@@ -1,0 +1,160 @@
+import { LayoutDashboard, Settings, Shapes, ShieldCheck, Users, type IconComponent } from "@/components/icons";
+import { hasPermission } from "@/lib/auth/permissions";
+import type { User } from "@/lib/auth/types";
+
+/**
+ * SINGLE SOURCE OF TRUTH for the sidebar, breadcrumbs and route permissions.
+ * To add a module:
+ *   1. add the menu to backend/config/permissions.php and run `php artisan permissions:sync`
+ *   2. add an entry here with `permission: "<menu>.view"`
+ *   3. create the route under src/app/(app)/ and protect its API routes with `permission:` middleware
+ * Nothing in the sidebar or the route guard needs to change.
+ */
+
+type NavBase = {
+  id: string;
+  label: string;
+  /**
+   * Permission needed to see the menu AND open its route (and every route below it). The
+   * RouteGuard blocks direct URL access; the backend enforces the same key on the API.
+   */
+  permission?: string;
+};
+
+export type NavLinkItem = NavBase & {
+  type: "link";
+  href: string;
+  icon?: IconComponent; // required at top level, optional for nested children
+  /** `exact` for "/" so it is not active on every page. Default: prefix match. */
+  match?: "exact" | "prefix";
+  badge?: string;
+};
+
+export type NavGroupItem = NavBase & {
+  type: "group";
+  icon: IconComponent;
+  children: NavLinkItem[];
+};
+
+export type NavItem = NavLinkItem | NavGroupItem;
+
+export type NavSection = {
+  id: string;
+  /** Small heading above the section (hidden in the icon rail). */
+  label?: string;
+  items: NavItem[];
+};
+
+export const navigation: NavSection[] = [
+  {
+    id: "main",
+    items: [
+      {
+        type: "link",
+        id: "dashboard",
+        label: "Dashboard",
+        href: "/",
+        icon: LayoutDashboard,
+        match: "exact",
+        permission: "dashboard.view",
+      },
+    ],
+  },
+  // Business modules (e.g. Registrations, Students, Reports) go here as new sections.
+  {
+    id: "admin",
+    label: "Administration",
+    items: [
+      { type: "link", id: "users", label: "Users", href: "/admin/users", icon: Users, permission: "users.view" },
+      { type: "link", id: "roles", label: "Roles & Permissions", href: "/admin/roles", icon: ShieldCheck, permission: "roles.view" },
+    ],
+  },
+  {
+    id: "system",
+    label: "System",
+    items: [
+      {
+        type: "group",
+        id: "ui-library",
+        label: "UI Library",
+        icon: Shapes,
+        permission: "ui-library.view",
+        children: [
+          { type: "link", id: "ui-actions", label: "Actions & Overlays", href: "/ui/actions" },
+          { type: "link", id: "ui-forms", label: "Forms", href: "/ui/forms" },
+          { type: "link", id: "ui-data", label: "Data & Feedback", href: "/ui/data" },
+        ],
+      },
+      { type: "link", id: "settings", label: "Settings", href: "/settings", icon: Settings, permission: "settings.view" },
+    ],
+  },
+];
+
+export function isLinkActive(item: NavLinkItem, pathname: string): boolean {
+  if (item.match === "exact" || item.href === "/") return pathname === item.href;
+  return pathname === item.href || pathname.startsWith(`${item.href}/`);
+}
+
+export function isGroupActive(group: NavGroupItem, pathname: string): boolean {
+  return group.children.some((child) => isLinkActive(child, pathname));
+}
+
+/** Removes items the user lacks permission for, and groups left without children. */
+export function filterNavigation(sections: NavSection[], user: User | null): NavSection[] {
+  const allowed = (item: NavBase) => hasPermission(user, item.permission);
+  return sections
+    .map((section) => ({
+      ...section,
+      items: section.items
+        .filter(allowed)
+        .map((item) => (item.type === "group" ? { ...item, children: item.children.filter(allowed) } : item))
+        .filter((item) => item.type === "link" || item.children.length > 0),
+    }))
+    .filter((section) => section.items.length > 0);
+}
+
+/**
+ * Every permission required to open `pathname` (a group's and its child's), or null when the
+ * path belongs to no menu. Deeper routes such as /admin/users/42 inherit their menu's permission.
+ */
+export function getRoutePermissions(pathname: string): string[] | null {
+  for (const section of navigation) {
+    for (const item of section.items) {
+      if (item.type === "link" && isLinkActive(item, pathname)) {
+        return item.permission ? [item.permission] : [];
+      }
+      if (item.type === "group") {
+        const child = item.children.find((c) => isLinkActive(c, pathname));
+        if (child) return [item.permission, child.permission].filter((p): p is string => !!p);
+      }
+    }
+  }
+  return null;
+}
+
+/** First menu the user may open — where to send someone who cannot see the dashboard. */
+export function getFirstAllowedHref(user: User | null): string | null {
+  for (const section of filterNavigation(navigation, user)) {
+    for (const item of section.items) {
+      if (item.type === "link") return item.href;
+      if (item.children[0]) return item.children[0].href;
+    }
+  }
+  return null;
+}
+
+/** Breadcrumb trail for a pathname, derived from the navigation tree. */
+export function getBreadcrumbs(pathname: string): { label: string; href?: string }[] {
+  for (const section of navigation) {
+    for (const item of section.items) {
+      if (item.type === "link" && isLinkActive(item, pathname)) {
+        return [{ label: item.label, href: item.href }];
+      }
+      if (item.type === "group") {
+        const child = item.children.find((c) => isLinkActive(c, pathname));
+        if (child) return [{ label: item.label }, { label: child.label, href: child.href }];
+      }
+    }
+  }
+  return [];
+}

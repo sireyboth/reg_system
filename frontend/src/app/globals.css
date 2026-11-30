@@ -1,0 +1,830 @@
+@import "tailwindcss";
+/* Enter/exit animation utilities (animate-in, fade-in-0, zoom-in-95, ...) used by shadcn/ui components. */
+@import "tw-animate-css";
+
+/* `dark:` utilities follow the app theme attribute, not the OS setting. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* =================================================================================================
+   1. DESIGN TOKENS
+   Raw values live on :root / [data-theme]. Components consume them through the Tailwind theme
+   below (bg-surface, text-fg-muted, border-border, ...) or directly via var(--token) in CSS.
+   ================================================================================================= */
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* Admin theme (shadcn neutral): white cards on an off-white canvas, the "primary" colour is the
+     inverted ink (black on light, white on dark). Colour is reserved for charts, icon tiles and status. */
+  --bg: #fafafa;
+  --surface: #ffffff;
+  --surface-raised: #ffffff; /* floating layers: menus, dialogs, toasts */
+  --surface-muted: #f5f5f5;
+  --surface-hover: #f0f0f0;
+  --surface-active: #e9e9e9;
+  --nav-active: #ebebeb;
+  --input-bg: #ffffff;
+
+  --border: #e5e5e5;
+  --border-strong: #d4d4d4;
+
+  --fg: #0a0a0a;
+  --fg-muted: #626262;
+  --fg-subtle: #8a8a8a;
+
+  --primary: #171717;
+  --primary-hover: #2e2e2e;
+  --primary-fg: #fafafa;
+  --primary-soft: #f0f0f0;
+  --primary-soft-fg: #171717;
+  --accent-2: #171717;
+
+  --success: #059669;
+  --success-soft: #e3f6ee;
+  --success-soft-fg: #047857;
+  --warning: #c27400;
+  --warning-soft: #fdf0dc;
+  --warning-soft-fg: #9a5c00;
+  --danger: #dc2626;
+  --danger-hover: #b91c1c;
+  --danger-fg: #ffffff;
+  --danger-soft: #fde6e6;
+  --danger-soft-fg: #b91c1c;
+  --info: #2563eb;
+  --info-soft: #e5edfd;
+  --info-soft-fg: #1d4ed8;
+
+  /* Chart / icon-tile palette */
+  --chart-blue: #2563eb;
+  --chart-green: #059669;
+  --chart-green-dim: #a7e3cc;
+  --chart-orange: #ea8a00;
+  --chart-orange-dim: #fbd9a5;
+  --chart-purple: #9333ea;
+  --chart-rose: #e11d48;
+  --chart-grey: #d4d4d4;
+  --tile-blue: #e5edfd;
+  --tile-green: #e3f6ee;
+  --tile-orange: #fdf0dc;
+  --tile-purple: #f2e7fd;
+  --tile-rose: #fde6eb;
+
+  --overlay: rgb(10 10 10 / 0.45);
+  --skeleton: #ededed;
+  --skeleton-shine: #f6f6f6;
+
+  --elevation-sm: 0 1px 2px rgb(0 0 0 / 0.04);
+  --elevation-md: 0 4px 12px -2px rgb(0 0 0 / 0.08), 0 1px 3px rgb(0 0 0 / 0.05);
+  --elevation-lg: 0 16px 48px -12px rgb(0 0 0 / 0.25), 0 2px 6px rgb(0 0 0 / 0.06);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #0b0b0b;
+  --surface: #161616;
+  --surface-raised: #181818;
+  --surface-muted: #121212;
+  --surface-hover: #1f1f1f;
+  --surface-active: #262626;
+  --nav-active: #262626;
+  --input-bg: transparent;
+
+  --border: #262626;
+  --border-strong: #333333;
+
+  --fg: #f5f5f5;
+  --fg-muted: #a3a3a3;
+  --fg-subtle: #767676;
+
+  --primary: #f5f5f5;
+  --primary-hover: #dcdcdc;
+  --primary-fg: #0a0a0a;
+  --primary-soft: #262626;
+  --primary-soft-fg: #f5f5f5;
+  --accent-2: #f5f5f5;
+
+  --success: #10b981;
+  --success-soft: #11291f;
+  --success-soft-fg: #34d399;
+  --warning: #f59e0b;
+  --warning-soft: #2b2210;
+  --warning-soft-fg: #fbbf24;
+  --danger: #dc2626;
+  --danger-hover: #ef4444;
+  --danger-fg: #ffffff;
+  --danger-soft: #2e1219;
+  --danger-soft-fg: #fb7185;
+  --info: #3b6ff5;
+  --info-soft: #141d33;
+  --info-soft-fg: #7ea2fa;
+
+  --chart-blue: #3b6ff5;
+  --chart-green: #10b981;
+  --chart-green-dim: #0f4a37;
+  --chart-orange: #f59e0b;
+  --chart-orange-dim: #4a3510;
+  --chart-purple: #a855f7;
+  --chart-rose: #f43f5e;
+  --chart-grey: #e5e5e5;
+  --tile-blue: #141d33;
+  --tile-green: #11291f;
+  --tile-orange: #2b2210;
+  --tile-purple: #23162f;
+  --tile-rose: #2e1219;
+
+  --overlay: rgb(0 0 0 / 0.7);
+  --skeleton: #1f1f1f;
+  --skeleton-shine: #292929;
+
+  --elevation-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+  --elevation-md: 0 6px 16px -4px rgb(0 0 0 / 0.55);
+  --elevation-lg: 0 16px 48px -10px rgb(0 0 0 / 0.75), 0 0 0 1px rgb(255 255 255 / 0.03);
+}
+
+:root {
+  /* Motion: one easing family and three durations used everywhere. */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in: cubic-bezier(0.55, 0, 1, 0.45);
+  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+  --duration-fast: 120ms;
+  --duration-base: 180ms;
+  --duration-slow: 260ms;
+
+  /* Layout */
+  --sidebar-width: 248px;
+  --sidebar-rail: 64px;
+  --topbar-height: 54px;
+  --shell-gap: 0px; /* full-bleed layout: no margin around the content */
+  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--primary) 30%, transparent);
+}
+
+@theme {
+  /* Remove Tailwind's default palette so only design tokens can be used for color. */
+  --color-*: initial;
+}
+
+@theme inline {
+  /* Kantumruy Pro is the only typeface. next/font exposes it as --font-kantumruy (app/layout.tsx). */
+  --font-sans: var(--font-kantumruy);
+  --font-serif: var(--font-kantumruy);
+  --font-mono: var(--font-kantumruy);
+
+  --color-white: #ffffff;
+  --color-black: #000000;
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
+  --color-surface-muted: var(--surface-muted);
+  --color-surface-hover: var(--surface-hover);
+  --color-surface-active: var(--surface-active);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-fg: var(--fg);
+  --color-fg-muted: var(--fg-muted);
+  --color-fg-subtle: var(--fg-subtle);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-fg: var(--primary-fg);
+  --color-primary-soft: var(--primary-soft);
+  --color-primary-soft-fg: var(--primary-soft-fg);
+  --color-accent-2: var(--accent-2);
+  --color-nav-active: var(--nav-active);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-success-soft-fg: var(--success-soft-fg);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-soft-fg: var(--warning-soft-fg);
+  --color-danger: var(--danger);
+  --color-danger-hover: var(--danger-hover);
+  --color-danger-fg: var(--danger-fg);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-soft-fg: var(--danger-soft-fg);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-info-soft-fg: var(--info-soft-fg);
+  --color-overlay: var(--overlay);
+
+  --color-chart-blue: var(--chart-blue);
+  --color-chart-green: var(--chart-green);
+  --color-chart-green-dim: var(--chart-green-dim);
+  --color-chart-orange: var(--chart-orange);
+  --color-chart-orange-dim: var(--chart-orange-dim);
+  --color-chart-purple: var(--chart-purple);
+  --color-chart-rose: var(--chart-rose);
+  --color-chart-grey: var(--chart-grey);
+  --color-tile-blue: var(--tile-blue);
+  --color-tile-green: var(--tile-green);
+  --color-tile-orange: var(--tile-orange);
+  --color-tile-purple: var(--tile-purple);
+  --color-tile-rose: var(--tile-rose);
+
+  /* shadcn/ui + Magic UI vocabulary, mapped onto the same tokens so components added with
+     `npx shadcn add ...` follow both themes without edits. */
+  --color-background: var(--surface);
+  --color-foreground: var(--fg);
+  --color-card: var(--surface);
+  --color-card-foreground: var(--fg);
+  --color-popover: var(--surface-raised);
+  --color-popover-foreground: var(--fg);
+  --color-primary-foreground: var(--primary-fg);
+  --color-secondary: var(--surface-hover);
+  --color-secondary-foreground: var(--fg);
+  --color-muted: var(--surface-muted);
+  --color-muted-foreground: var(--fg-muted);
+  --color-accent: var(--surface-hover);
+  --color-accent-foreground: var(--fg);
+  --color-destructive: var(--danger);
+  --color-destructive-foreground: var(--danger-fg);
+  --color-input: var(--border-strong);
+  --color-ring: var(--primary);
+
+  --shadow-sm: var(--elevation-sm);
+  --shadow-md: var(--elevation-md);
+  --shadow-lg: var(--elevation-lg);
+
+  --ease-out: var(--ease-out);
+  --ease-in: var(--ease-in);
+}
+
+@theme {
+  /* Controls 8px, cards and dialogs 12px. */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-2xl: 12px;
+
+  /* Khmer script has tall stacked vowels and subscripts, so line heights are more generous than usual. */
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1.125rem;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.375rem;
+  --text-base: 1rem;
+  --text-base--line-height: 1.625rem;
+  --text-lg: 1.125rem;
+  --text-lg--line-height: 1.75rem;
+  --text-xl: 1.25rem;
+  --text-xl--line-height: 1.875rem;
+  --text-2xl: 1.5rem;
+  --text-2xl--line-height: 2.125rem;
+  --text-3xl: 1.875rem;
+  --text-3xl--line-height: 2.5rem;
+}
+
+/* =================================================================================================
+   2. BASE
+   ================================================================================================= */
+
+@layer base {
+  html {
+    font-family: var(--font-kantumruy);
+    -webkit-text-size-adjust: 100%;
+    background: var(--bg);
+  }
+
+  body {
+    min-height: 100dvh;
+    background: var(--bg);
+    color: var(--fg);
+    font-size: var(--text-sm);
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* Form controls do not inherit fonts by default in every browser. */
+  button,
+  input,
+  select,
+  textarea,
+  optgroup,
+  code,
+  kbd,
+  samp,
+  pre {
+    font-family: inherit;
+  }
+
+  *,
+  ::before,
+  ::after {
+    border-color: var(--border);
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--fg);
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--primary) 22%, transparent);
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  summary {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--fg-subtle);
+  }
+
+  html[data-scroll-lock] {
+    overflow: hidden;
+  }
+
+  /* Applied for two frames while switching theme (see lib/preferences.ts). */
+  html[data-theme-switching] *,
+  html[data-theme-switching] *::before,
+  html[data-theme-switching] *::after {
+    transition: none !important;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+}
+
+/* =================================================================================================
+   3. MOTION PRIMITIVES
+   ================================================================================================= */
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+/* Entrance used by the sign-in card. Overlays (dialogs, menus, toasts) animate via shadcn/ui's
+   tw-animate-css utilities (animate-in, fade-in-0, zoom-in-95, slide-in-from-*) instead. */
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+}
+@keyframes shimmer {
+  from {
+    background-position: 150% 0;
+  }
+  to {
+    background-position: -50% 0;
+  }
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes progress-indeterminate {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+@layer components {
+  /* ---- Icon interaction motion (see components/icons.tsx) ---- */
+  .icon {
+    transition: transform var(--duration-base) var(--ease-out);
+  }
+  .motion-host:is(:hover, :focus-visible) .icon-motion-nudge {
+    transform: translateX(2px);
+  }
+  .motion-host:is(:hover, :focus-visible) .icon-motion-nudge-left {
+    transform: translateX(-2px);
+  }
+  .motion-host:is(:hover, :focus-visible) .icon-motion-nudge-down {
+    transform: translateY(2px);
+  }
+  /* Formal theme: icons stay still except a small directional nudge on arrows and a turn on refresh.
+     "pop", "rotate" and "wiggle" are accepted but intentionally do nothing. */
+  .motion-host:is(:hover, :focus-visible) .icon-motion-spin {
+    transform: rotate(180deg);
+    transition-duration: var(--duration-slow);
+  }
+  .spinner {
+    animation: spin 0.8s linear infinite;
+  }
+
+  /* ---- Press feedback shared by buttons ---- */
+  .pressable {
+    transition:
+      background-color var(--duration-fast) var(--ease-standard),
+      border-color var(--duration-fast) var(--ease-standard),
+      color var(--duration-fast) var(--ease-standard),
+      box-shadow var(--duration-fast) var(--ease-standard),
+      transform var(--duration-fast) var(--ease-standard),
+      opacity var(--duration-fast) var(--ease-standard);
+  }
+  .pressable:not(:disabled):not([aria-disabled="true"]):active {
+    transform: translateY(1px);
+  }
+
+  /* ---- Skeleton ---- */
+  .skeleton {
+    background: linear-gradient(90deg, var(--skeleton) 0%, var(--skeleton-shine) 50%, var(--skeleton) 100%);
+    background-size: 200% 100%;
+    animation: shimmer 1.6s ease-in-out infinite;
+  }
+
+  .progress-bar-indeterminate::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    width: 40%;
+    background: var(--primary);
+    border-radius: inherit;
+    animation: progress-indeterminate 1.1s var(--ease-standard) infinite;
+  }
+}
+
+/* =================================================================================================
+   4. APPLICATION SHELL & SIDEBAR
+   Layout modes (no JS needed to render the right one on first paint):
+     < 768px            off-canvas drawer, opened from the top bar
+     768px – 1279px     icon rail; the toggle expands it as an overlay
+     >= 1280px          docked; expanded or collapsed (persisted in localStorage → html[data-sidebar])
+   ================================================================================================= */
+
+@layer components {
+  .app-sidebar {
+    position: fixed;
+    inset-block: 0;
+    left: 0;
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    width: var(--sidebar-width);
+    /* Sits on the page canvas with no divider, like the floating top bar beside it. */
+    background: var(--bg);
+    transform: translateX(-100%);
+    transition:
+      transform var(--duration-slow) var(--ease-out),
+      width var(--duration-slow) var(--ease-out),
+      box-shadow var(--duration-slow) var(--ease-out);
+    view-transition-name: app-sidebar;
+  }
+  .app-sidebar[data-open] {
+    transform: none;
+    box-shadow: var(--elevation-lg);
+  }
+
+  .app-sidebar-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 35;
+    background: var(--overlay);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--duration-slow) var(--ease-out);
+  }
+  .app-sidebar-scrim[data-open] {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .app-main {
+    min-width: 0;
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    transition: padding-left var(--duration-slow) var(--ease-out);
+  }
+
+  /* Content area: a flat grey canvas that white cards sit on. Full-bleed (no floating panel), the
+     sidebar and top bar are separated by plain 1px rules. */
+  .app-surface {
+    position: relative;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    background: var(--bg);
+  }
+
+  /* Floating top bar: a rounded card with a gap above it, sticky while the page scrolls. The
+     ::before strip paints the canvas behind the gap so scrolled content does not show through. */
+  .app-topbar {
+    top: 0.75rem;
+    margin: 0.75rem 1rem 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xl);
+    background: var(--surface);
+    view-transition-name: app-topbar;
+  }
+  .app-topbar::before {
+    content: "";
+    position: absolute;
+    left: -1px;
+    right: -1px;
+    bottom: 100%;
+    height: calc(0.75rem + 1px);
+    background: var(--bg);
+  }
+  @media (min-width: 640px) {
+    .app-topbar {
+      margin-inline: 1.5rem;
+    }
+  }
+
+  @media (min-width: 768px) {
+    .app-sidebar {
+      transform: none;
+      width: var(--sidebar-rail);
+    }
+    .app-sidebar[data-open] {
+      width: var(--sidebar-width);
+    }
+    .app-main {
+      padding-left: var(--sidebar-rail);
+    }
+  }
+
+  @media (min-width: 1280px) {
+    .app-sidebar,
+    .app-sidebar[data-open] {
+      width: var(--sidebar-width);
+      box-shadow: none;
+    }
+    html[data-sidebar="collapsed"] .app-sidebar {
+      width: var(--sidebar-rail);
+    }
+    .app-sidebar-scrim {
+      display: none;
+    }
+    .app-main {
+      padding-left: var(--sidebar-width);
+    }
+    html[data-sidebar="collapsed"] .app-main {
+      padding-left: var(--sidebar-rail);
+    }
+  }
+  /* ---- Rail (icon-only) presentation ---- */
+  .sidebar-fade {
+    transition:
+      opacity var(--duration-base) var(--ease-out),
+      visibility var(--duration-base);
+    white-space: nowrap;
+  }
+
+  @media (min-width: 768px) and (max-width: 1279.98px) {
+    .app-sidebar:not([data-open]) .sidebar-fade {
+      opacity: 0;
+      visibility: hidden;
+    }
+    .app-sidebar:not([data-open]) .nav-group-panel {
+      grid-template-rows: 0fr;
+    }
+    .app-sidebar:not([data-open]) .sidebar-section-label {
+      height: 0;
+      margin: 0;
+      opacity: 0;
+    }
+  }
+  @media (min-width: 1280px) {
+    html[data-sidebar="collapsed"] .app-sidebar .sidebar-fade {
+      opacity: 0;
+      visibility: hidden;
+    }
+    html[data-sidebar="collapsed"] .app-sidebar .nav-group-panel {
+      grid-template-rows: 0fr;
+    }
+    html[data-sidebar="collapsed"] .app-sidebar .sidebar-section-label {
+      height: 0;
+      margin: 0;
+      opacity: 0;
+    }
+  }
+
+  .sidebar-section-label {
+    height: 1.625rem;
+    transition:
+      height var(--duration-slow) var(--ease-out),
+      margin var(--duration-slow) var(--ease-out),
+      opacity var(--duration-base) var(--ease-out);
+    overflow: hidden;
+  }
+
+  /* ---- Navigation items ---- */
+  .nav-item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    width: 100%;
+    height: 2rem;
+    padding: 0 0.625rem;
+    border-radius: var(--radius-lg);
+    color: var(--fg);
+    font-size: 0.84rem;
+    font-weight: 500;
+    text-align: left;
+    overflow: hidden;
+    transition:
+      background-color var(--duration-fast) var(--ease-standard),
+      box-shadow var(--duration-fast) var(--ease-standard),
+      color var(--duration-fast) var(--ease-standard);
+  }
+  .nav-item:hover {
+    background: var(--surface-hover);
+    color: var(--fg);
+  }
+  .nav-item:focus-visible {
+    outline-offset: -2px;
+  }
+  /* Active item: a filled neutral pill, no colour accent. */
+  .nav-item[data-active],
+  .nav-item[data-active]:hover {
+    background: var(--nav-active);
+    color: var(--fg);
+    font-weight: 600;
+  }
+  .nav-item[data-child-active] {
+    color: var(--fg);
+  }
+  .nav-item[data-danger]:hover {
+    background: var(--danger-soft);
+    color: var(--danger-soft-fg);
+  }
+
+  .nav-subitem {
+    height: 2rem;
+    padding-left: 2.5rem;
+    font-weight: 400;
+  }
+  /* Tree line connecting a group's children. */
+  .nav-subtree {
+    position: relative;
+  }
+  .nav-subtree::before {
+    content: "";
+    position: absolute;
+    left: 1.3125rem;
+    top: 0.25rem;
+    bottom: 0.25rem;
+    width: 1px;
+    background: var(--border-strong);
+  }
+
+  .nav-chevron {
+    margin-left: auto;
+    transition: transform var(--duration-base) var(--ease-out);
+  }
+  [aria-expanded="true"] > .nav-chevron {
+    transform: rotate(90deg);
+  }
+
+  /* Height animation without measuring: grid rows 0fr → 1fr. */
+  .nav-group-panel {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows var(--duration-slow) var(--ease-out);
+  }
+  .nav-group-panel[data-open] {
+    grid-template-rows: 1fr;
+  }
+  .nav-group-panel > div {
+    overflow: hidden;
+    min-height: 0;
+  }
+
+  /* ---- Brand mark, cards, sign-in backdrop ---- */
+  .brand-mark {
+    background: var(--primary);
+    color: var(--primary-fg);
+  }
+
+  /* Shared card surface: 12px corners, 1px border, no shadow. */
+  .bento-tile {
+    border-radius: var(--radius-xl);
+    border: 1px solid var(--border);
+    background: var(--surface);
+  }
+
+  .auth-backdrop {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background: var(--bg);
+  }
+}
+/* =================================================================================================
+   5. PAGE TRANSITIONS (React <ViewTransition>, see components/ui/page-container.tsx)
+   Only page content animates; the sidebar and top bar are anchored so the frame never moves.
+   ================================================================================================= */
+
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+}
+::view-transition-group(app-sidebar),
+::view-transition-group(app-topbar) {
+  animation: none;
+  z-index: 50;
+}
+::view-transition-old(app-sidebar),
+::view-transition-old(app-topbar) {
+  display: none;
+}
+::view-transition-new(app-sidebar),
+::view-transition-new(app-topbar) {
+  animation: none;
+}
+::view-transition-old(.page-exit) {
+  animation: fade-out 110ms var(--ease-in) both;
+}
+::view-transition-new(.page-enter) {
+  animation:
+    fade-in 220ms var(--ease-out) 60ms both,
+    page-rise 280ms var(--ease-out) both;
+}
+@keyframes page-rise {
+  from {
+    transform: translateY(8px);
+  }
+}
+
+/* =================================================================================================
+   5b. THEME REVEAL (see components/layout/theme-toggle.tsx)
+   Switching theme takes one View Transition snapshot of the whole page; the new theme grows out of
+   the toggle as a circle. The shell's own transition names are dropped for that one transition so
+   the sidebar and top bar are revealed together with the page instead of snapping.
+   ================================================================================================= */
+
+html[data-theme-transition] .app-sidebar,
+html[data-theme-transition] .app-topbar {
+  view-transition-name: none;
+}
+html[data-theme-transition]::view-transition-old(root) {
+  animation: none;
+}
+html[data-theme-transition]::view-transition-new(root) {
+  animation: theme-reveal 650ms cubic-bezier(0.65, 0, 0.35, 1) both;
+}
+@keyframes theme-reveal {
+  from {
+    clip-path: circle(0px at var(--reveal-x, 0px) var(--reveal-y, 0px));
+  }
+  to {
+    clip-path: circle(var(--reveal-r, 150vmax) at var(--reveal-x, 0px) var(--reveal-y, 0px));
+  }
+}
+
+/* =================================================================================================
+   6. REDUCED MOTION
+   Movement is removed; essential feedback (spinners, progress) is kept but slowed.
+   ================================================================================================= */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .spinner,
+  .progress-bar-indeterminate::after {
+    animation-duration: 1.6s !important;
+    animation-iteration-count: infinite !important;
+  }
+  .skeleton {
+    animation: none !important;
+  }
+  ::view-transition-old(*),
+  ::view-transition-new(*),
+  ::view-transition-group(*) {
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
+  }
+}

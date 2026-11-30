@@ -1,0 +1,54 @@
+"use client";
+
+import Link from "next/link";
+import { useMemo } from "react";
+import { GraduationCap, Icon, X } from "@/components/icons";
+import { IconButton } from "@/components/ui/icon-button";
+import { appConfig } from "@/config/app";
+import { filterNavigation, navigation } from "@/config/navigation";
+import { MEDIA, useMediaQuery } from "@/hooks/use-media-query";
+import { useAuth } from "@/providers/auth-provider";
+import { useShell } from "./shell-context";
+import { SidebarNav } from "./sidebar-nav";
+
+/**
+ * Sidebar on the page canvas (no divider). The sidebar toggle, theme switch and account menu
+ * (with Log out) live in the floating top bar.
+ */
+export function Sidebar() {
+  const { user } = useAuth();
+  const { mobileOpen, setMobileOpen } = useShell();
+  const isMobile = useMediaQuery(MEDIA.mobile);
+  const sections = useMemo(() => filterNavigation(navigation, user), [user]);
+
+  return (
+    <>
+      <div className="app-sidebar-scrim" data-open={mobileOpen || undefined} onClick={() => setMobileOpen(false)} aria-hidden="true" />
+      {/* The off-canvas drawer is inert while closed so keyboard focus cannot land in it. */}
+      <aside className="app-sidebar" data-open={mobileOpen || undefined} aria-label="Primary" inert={isMobile && !mobileOpen}>
+        <div className="flex h-[calc(var(--topbar-height)+0.75rem)] shrink-0 items-end gap-3 px-[15px] pb-1">
+          <Link href="/" className="flex min-w-0 items-center gap-2.5 rounded-md" aria-label={`${appConfig.name} home`}>
+            <span className="inline-flex size-[34px] shrink-0 items-center justify-center rounded-full bg-primary text-primary-fg">
+              <Icon icon={GraduationCap} size={18} />
+            </span>
+            <span className="sidebar-fade min-w-0">
+              <span className="block truncate text-[15px] font-bold leading-tight">{appConfig.name}</span>
+              <span className="block truncate text-xs leading-tight text-fg-muted">Registration Admin</span>
+            </span>
+          </Link>
+          <IconButton
+            icon={X}
+            label="Close navigation"
+            size="sm"
+            onClick={() => setMobileOpen(false)}
+            className="ml-auto self-center md:hidden"
+          />
+        </div>
+
+        <nav className="flex-1 overflow-y-auto overflow-x-hidden px-2.5 pb-6 pt-5">
+          <SidebarNav sections={sections} />
+        </nav>
+      </aside>
+    </>
+  );
+}

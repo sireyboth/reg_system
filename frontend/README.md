@@ -1,0 +1,378 @@
+# Reg System — Frontend
+
+The application shell and design system for Reg System. It is built so business modules
+(registrations, students, reports, …) can be added without restructuring anything.
+
+**Stack:** Next.js 16 (App Router, Cache Components) · React 19.3 · TypeScript · Tailwind CSS v4 ·
+`lucide-react` (icons) · shadcn/ui (`components.json`, Radix via `radix-ui`) · Sonner (toasts).
+There is no state or animation library.
+
+**Visual style:** formal and clean. Light by default (dark available), white cards on a soft grey
+canvas, one navy accent (`--primary`), thin borders, small corners, no gradients, glows or
+decorative animation. Keep new screens in that style: hierarchy comes from typography, spacing and
+borders, not from color effects.
+
+### Adding shadcn/ui components
+
+```bash
+npx shadcn@latest add popover   # → src/components/shadcn/
+```
+
+Two layers:
+
+- **`src/components/shadcn/`**: shadcn/ui source (Radix primitives + `cva`), owned by us and
+  restyled with our tokens. Use these directly when you need full composition (e.g. a custom
+  `DropdownMenu` with checkbox items).
+- **`src/components/ui/`** (`@/components/ui`): the app's components, built on the shadcn layer, with
+  the app's simpler API (`<Button loading leftIcon>`, `<Modal open onClose title footer>`, …).
+  Feature code should normally import from here.
+
+shadcn color names (`bg-background`, `text-muted-foreground`, `bg-popover`, `border-input`, …) are
+mapped onto our tokens in `globals.css`, so added components follow both themes. After adding one:
+replace `lucide-react` imports with `@/components/icons`; replace Tailwind palette colors
+(`gray-400`, `neutral-*`, `text-black`/`dark:text-white`, `bg-black/50` → `bg-overlay`) with tokens,
+because the default palette is removed; in inline styles use `var(--surface)` / `var(--border)`
+rather than `var(--color-…)` (those variables are inlined by Tailwind and do not exist at runtime).
+One `TooltipProvider` in AppProviders serves every tooltip.
+
+---
+
+## Quick start
+
+```bash
+cd frontend
+npm install
+cp .env.example .env.local      # then edit; see "Environment" below
+npm run dev                     # http://localhost:3000
+```
+
+| Command         | What it does                                            |
+| --------------- | ------------------------------------------------------- |
+| `npm run dev`   | Development server with hot reload                      |
+| `npm run build` | Production build (type-checks and prerenders all routes) |
+| `npm run start` | Serve the production build                              |
+| `npm run lint`  | ESLint (Next.js + React Hooks rules)                    |
+
+Run the backend separately: `cd backend && php artisan serve` (http://localhost:8000).
+
+## Environment
+
+All variables are `NEXT_PUBLIC_*`. They are embedded in the browser bundle at build time, so
+**never put secrets in them**. See `.env.example`.
+
+| Variable                  | Default                                 | Purpose                                             |
+| ------------------------- | --------------------------------------- | --------------------------------------------------- |
+| `NEXT_PUBLIC_API_URL`     | `http://localhost:8000/api`             | Laravel API base                                    |
+| `NEXT_PUBLIC_BACKEND_URL` | API URL without `/api`                  | Laravel origin for `/sanctum/csrf-cookie`, `/login`, `/logout` |
+| `NEXT_PUBLIC_AUTH_MODE`   | `sanctum`                               | `mock` = dev-only fake session (see Authentication) |
+
+---
+
+## Folder structure
+
+```
+src/
+├─ app/                        Routes only. Pages are thin and render a feature view.
+│  ├─ layout.tsx               Root: font, theme boot script, global providers
+│  ├─ globals.css              Design tokens, both themes, motion, shell/sidebar CSS
+│  ├─ not-found.tsx
+│  ├─ (auth)/                  Public routes (GuestGuard): /login
+│  └─ (app)/                   Authenticated routes (AuthGuard + AppShell)
+│     ├─ layout.tsx  loading.tsx  error.tsx
+│     ├─ page.tsx              /            Dashboard
+│     ├─ settings/             /settings
+│     └─ ui/{actions,forms,data}/  UI Library reference pages
+├─ features/                   One folder per module: views, module components, module API calls
+│  ├─ auth/  dashboard/  settings/  ui-library/
+├─ components/
+│  ├─ icons.tsx                The ONLY place lucide-react is imported. Icon wrapper + motion
+│  ├─ shadcn/                  shadcn/ui source (Radix + cva), restyled with our tokens
+│  ├─ ui/                      App component library built on shadcn/ (import from "@/components/ui")
+│  └─ layout/                  App shell: sidebar, top bar, guards, shell context
+├─ config/
+│  ├─ app.ts                   Runtime config + auth mode/endpoints
+│  └─ navigation.ts            Sidebar + breadcrumb source of truth
+├─ hooks/                      useRequest, useAsyncAction, useDebouncedValue, useMediaQuery, …
+├─ lib/
+│  ├─ api/                     HTTP client, ApiError
+│  ├─ auth/                    Auth service (Sanctum / mock), redirect safety, types
+│  ├─ preferences.ts           Theme + sidebar persistence and pre-paint boot script
+│  └─ persisted-store.ts  cn.ts
+└─ providers/                  ThemeProvider, AuthProvider, AppProviders
+```
+
+**Rules of thumb:** `app/` holds routing only. Feature code lives in `features/<module>`. If a piece
+of UI is needed by two modules, it belongs in `components/ui`.
+
+---
+
+## Design system
+
+### Tokens and themes (`src/app/globals.css`)
+
+- Colors are CSS variables on `:root` / `[data-theme="light"]` and `[data-theme="dark"]`:
+  `--bg`, `--surface`, `--surface-raised`, `--surface-muted`, `--border`, `--fg`, `--fg-muted`,
+  `--primary`, `--success`, `--warning`, `--danger`, `--info` (+ `-soft`, `-soft-fg`, `-hover`
+  variants), elevation, motion and layout tokens.
+- Tailwind's default color palette is **removed** (`--color-*: initial`). Only token-based utilities
+  exist: `bg-surface`, `text-fg-muted`, `border-border`, `bg-primary-soft`, … You cannot write
+  `bg-blue-500` by accident.
+- Both themes are complete. Dark mode uses dark greys (not black), lighter raised surfaces for
+  depth, and desaturated accents so long sessions stay comfortable.
+
+### How the theme system works
+
+1. An inline script in `<head>` (`preferencesBootScript`) reads `localStorage` and sets
+   `data-theme` (and `data-sidebar`) on `<html>` **before first paint**. There is no flash.
+2. `ThemeProvider` reads the same store through `useSyncExternalStore`. It keeps `<html>` in sync
+   when the user changes the theme, when the OS setting changes (on "System"), and across tabs.
+3. `useTheme()` returns `{ preference, resolvedTheme, setPreference, toggle }`. The preference is
+   `light | dark | system`. The top-bar toggle switches light/dark; Settings offers all three.
+
+### Typography
+
+**Kantumruy Pro** (Khmer + Latin, variable weight 100–700) is the only typeface. `next/font/google`
+downloads it at build time and serves it from this app, with no runtime request to Google. It is
+applied to `<html>`, mapped to Tailwind's `font-sans`, `font-serif` **and** `font-mono`, and form
+controls inherit it. Line heights are slightly taller than usual to fit Khmer's stacked glyphs.
+(The `Kantumruy Pro Fallback` face that next/font generates only holds space for the few
+milliseconds before the preloaded file is ready, to prevent layout shift.)
+
+### Icons
+
+- Use `lucide-react` **only through** `@/components/icons`, and render with the wrapper:
+  `<Icon icon={Settings} size={18} motion="rotate" />`.
+- To use a new icon, add it to the export list in `components/icons.tsx`.
+- `motion` (`nudge`, `nudge-left`, `nudge-down`, `pop`, `rotate`, `spin`, `wiggle`) plays once when
+  the nearest `.motion-host` ancestor (buttons, nav items, menu items) is hovered or focused.
+  Only loading spinners animate continuously.
+- No emoji anywhere in the UI.
+
+### Motion
+
+One easing family (`--ease-out`, `--ease-in`, `--ease-standard`) and three durations
+(`--duration-fast` 120ms, `--duration-base` 180ms, `--duration-slow` 260ms) are used everywhere:
+dropdowns, dialogs, drawers, toasts, sidebar, tabs and buttons. `prefers-reduced-motion` removes
+movement globally; spinners and progress bars keep running, slowed, so loading stays visible.
+
+---
+
+## Application shell and navigation
+
+### Adding a menu item or module
+
+Navigation is data. Edit **`src/config/navigation.ts`**:
+
+```ts
+{
+  id: "registrations",
+  label: "Registrations",
+  items: [
+    { type: "link", id: "reg-list", label: "All registrations", href: "/registrations", icon: ClipboardList },
+    {
+      type: "group", id: "reports", label: "Reports", icon: ChartBar,
+      children: [
+        { type: "link", id: "reports-daily", label: "Daily", href: "/reports/daily" },
+      ],
+    },
+  ],
+}
+```
+
+The sidebar, active states, group auto-expansion, rail tooltips and breadcrumbs all update from this.
+`permission: "registrations.view"` hides an item unless `user.permissions` contains it. That only
+keeps the UI tidy; **the backend must still authorize the request.**
+
+### Sidebar behavior
+
+| Width        | Behavior                                                                   |
+| ------------ | -------------------------------------------------------------------------- |
+| < 768px      | Off-canvas drawer opened from the top bar; closes on navigation, Escape, or scrim click; `inert` while closed |
+| 768–1279px   | Icon rail with tooltips; the toggle expands it as an overlay               |
+| ≥ 1280px     | Docked; expanded or collapsed. The choice persists in `localStorage` and is applied before paint |
+
+The layout is driven by CSS from `html[data-sidebar]` and `[data-open]`, so the correct width renders
+on first paint without JavaScript. `useShell()` exposes `collapsed`, `toggleSidebar`, `mobileOpen`,
+`isRail` and `requestLogout`.
+
+### Routing and page transitions
+
+- `(app)/layout.tsx` renders `AuthGuard` and `AppShell` once. The shell is never remounted when you
+  navigate; only the page changes.
+- With Cache Components, Next.js keeps recently visited pages mounted but hidden (React
+  `<Activity>`), so form drafts, filters and scroll position survive back/forward navigation.
+  Hidden pages' effects are cleaned up, which releases Radix overlays' focus traps and scroll locks.
+- **Every page wraps its content in `<PageContainer>`.** It applies consistent width and padding and
+  React's `<ViewTransition>`, which crossfades and lifts page content on navigation. The sidebar and
+  top bar are anchored with `view-transition-name`, so the frame never moves. Browsers without the
+  View Transitions API simply skip the animation.
+
+### Adding a page
+
+```
+src/features/students/students-view.tsx      "use client" view, composes components/ui
+src/app/(app)/students/page.tsx               export metadata, render <StudentsView />
+src/config/navigation.ts                      add the nav entry
+```
+
+```tsx
+// src/app/(app)/students/page.tsx
+import type { Metadata } from "next";
+import { StudentsView } from "@/features/students/students-view";
+export const metadata: Metadata = { title: "Students" };
+export default function Page() { return <StudentsView />; }
+
+// src/features/students/students-view.tsx
+"use client";
+export function StudentsView() {
+  return (
+    <PageContainer>
+      <PageHeader title="Students" description="…" actions={<Button leftIcon={Plus}>Add student</Button>} />
+      {/* Card, DataTable, … */}
+    </PageContainer>
+  );
+}
+```
+
+Pages under `(app)` are protected automatically. Add `loading.tsx` / `error.tsx` inside a module
+folder only if it needs something different from the shared ones.
+
+---
+
+## Component library (`@/components/ui`)
+
+| Group      | Components |
+| ---------- | ---------- |
+| Actions    | `Button` (variants, sizes, `loading`, icons), `ButtonLink`, `IconButton` (required `label`, optional tooltip), `Dropdown` |
+| Forms      | `Input`, `PasswordInput`, `SearchInput` (debounced), `Select` (`onValueChange`), `Checkbox` (`onCheckedChange`), `RadioGroup`, `Switch`, `Field` |
+| Overlays   | `Modal`, `Drawer`, `ConfirmationDialog` (async-aware), `Tooltip`, `ToastProvider` / `useToast()` (Sonner) |
+| Navigation | `Tabs`, `Breadcrumb`, `Pagination` |
+| Display    | `Card`, `Badge`, `Avatar`, `DataTable` |
+| States     | `LoadingSpinner`, `PageLoader`, `ProgressBar`, `Skeleton`, `SkeletonText`, `PageSkeleton`, `EmptyState`, `ErrorState` |
+| Layout     | `PageHeader`, `PageContainer` |
+
+The **UI Library** pages (`/ui/actions`, `/ui/forms`, `/ui/data`) are the living reference: every
+component in every state, in both themes.
+
+How the pieces connect:
+
+- Every component is built on its shadcn/ui counterpart in `components/shadcn` (Button, Input,
+  Label, Select, Checkbox, RadioGroup, Switch, Dialog, Sheet, AlertDialog, DropdownMenu, Tooltip,
+  Tabs, Badge, Avatar, Card, Breadcrumb, Pagination, Table, Skeleton, Sonner).
+- All text-like controls share `Field` (shadcn `Label`, hint, error, `aria-describedby`) and the
+  shadcn `Input` look (`inputClasses`), so errors, focus rings and disabled styles match everywhere.
+- `Modal` (Dialog), `Drawer` (Sheet) and `ConfirmationDialog` (AlertDialog) get focus trap and
+  restore, inert background, Escape handling, scroll lock and exit animations from Radix.
+  `dismissible={false}` blocks Escape and outside clicks while a request is pending.
+- `Dropdown` and `Tooltip` are Radix popovers (portalled, collision-aware). A dropdown item's action
+  runs after the menu has closed, so items can safely open dialogs.
+- `Select` is a Radix select (styled list, typeahead); pass `name` to submit it with a native form.
+- Variants are explicit maps (`cva` in the shadcn layer). To add one, extend the map. Don't pass
+  one-off color classes from a page.
+
+Guidelines for new components: build on tokens; accept `className` for layout only (margins,
+widths), not for restyling; forward native props; give every icon-only control a `label`; check
+both themes on a UI Library page.
+
+---
+
+## Loading, request protection and security
+
+### Making requests
+
+```ts
+import { api } from "@/lib/api";
+
+// reads
+const { data, loading, error, refetch } = useRequest(
+  (signal) => api.get<Paginated<Student>>("/students", { signal, query: { search, page } }),
+  { search, page },               // key: when it changes, the previous request is aborted
+);
+
+// writes
+const save = useAsyncAction((input: StudentInput) =>
+  api.post("/students", input, { idempotencyKey: true }),
+  { onSuccess: () => toast.success("Student saved") },
+);
+<Button loading={save.pending} onClick={() => save.run(form)}>Save</Button>
+```
+
+`apiRequest` (in `lib/api/client.ts`) handles:
+
+- Cookies (`credentials: "include"`) and Laravel's CSRF flow (fetches `/sanctum/csrf-cookie`,
+  sends `X-XSRF-TOKEN` on POST/PUT/PATCH/DELETE).
+- Timeouts (20s) and caller cancellation via `AbortSignal`.
+- Normalized `ApiError` with `status`, `errors` (Laravel 422 field errors), `retryAfterSeconds`
+  (429) and helpers `isValidation`, `isRateLimited`, `isForbidden`, `fieldError("email")`.
+- 401/419 anywhere → session marked expired → redirect to `/login?reason=expired&next=…`.
+- Optional `Idempotency-Key` header for sensitive operations.
+
+### Built-in protections
+
+| Concern                     | Where |
+| --------------------------- | ----- |
+| Double submit / double click | `useAsyncAction` uses a synchronous lock, so a second call in the same tick is ignored; `Button loading` disables it |
+| Search spam                  | `SearchInput` debounces (300ms); `useRequest` aborts superseded requests |
+| Stale responses              | `useRequest` drops results from aborted requests |
+| Table refreshes              | `DataTable` shows a skeleton on first load and dims rows with a progress bar on refetch |
+| Long operations in dialogs   | `ConfirmationDialog` / `Modal dismissible={false}` block closing while pending |
+| Open redirects               | `safeRedirectPath` only accepts same-origin relative paths for `?next=` |
+
+> **These are UX safeguards, not security.** Anyone can call the API directly. The backend must
+> enforce validation, authentication, authorization (policies), rate limiting (`throttle`
+> middleware) and idempotency for sensitive operations. Never put secrets in frontend code or
+> `NEXT_PUBLIC_*` variables.
+
+---
+
+## Authentication
+
+### How it works
+
+- **`AuthProvider`** asks the backend "who am I" (`GET /api/user`) on load. It exposes
+  `useAuth()` → `{ status, user, login, logout, refresh, mode }`.
+- **`AuthGuard`** (on `(app)`) shows a loader while checking, an error with retry if the backend is
+  unreachable, or redirects to `/login?next=<path>`. Protected pages are kept inside a hidden
+  `<Activity>` until the session is confirmed, so **no page code runs and no API calls fire before
+  auth is known.**
+- **`GuestGuard`** (on `(auth)`) sends signed-in users away from `/login`.
+- **Logout** asks for confirmation, calls the backend, then does a **full page load** to `/login`.
+  This clears all client state, including pages Next.js keeps alive in memory.
+- The session lives in Laravel's HttpOnly cookie. The frontend never sees or stores a token or
+  password.
+
+### Current status (be aware)
+
+The Laravel backend **does not yet expose login/logout endpoints**, so `.env.local` uses
+`NEXT_PUBLIC_AUTH_MODE=mock`. Mock mode accepts any credentials, stores a flag in `sessionStorage`,
+and shows a warning banner on every page. **It provides no security.** It is forced off in
+production builds; a production build always uses Sanctum.
+
+### Backend requirements for real authentication (Laravel Sanctum SPA mode)
+
+1. Login/logout routes (e.g. Laravel Breeze API or Fortify) at `POST /login` and `POST /logout`,
+   returning 204/200 and 422 with field errors on failure. Paths are configurable in
+   `src/config/app.ts` → `authConfig.endpoints`.
+2. `bootstrap/app.php`: `->withMiddleware(fn ($m) => $m->statefulApi())`.
+3. `.env`: `SANCTUM_STATEFUL_DOMAINS=localhost:3000`, `SESSION_DOMAIN=localhost`
+   (in production, a shared parent domain such as `.example.com`), `FRONTEND_URL=http://localhost:3000`.
+4. `php artisan config:publish cors`, then in `config/cors.php`: `supports_credentials => true`,
+   `allowed_origins => [env('FRONTEND_URL')]`, paths including `api/*`, `sanctum/csrf-cookie`,
+   `login`, `logout`.
+5. Rate limit the login route (`throttle:login`) and every sensitive endpoint.
+6. Set `NEXT_PUBLIC_AUTH_MODE=sanctum` (or remove it) and restart `npm run dev`.
+
+Frontend and API must be on the same site (e.g. `app.example.com` and `api.example.com`) for the
+session cookie to work.
+
+---
+
+## Notes on Next.js 16 specifics
+
+- **Cache Components** is enabled. `next.config.ts` sets instant-navigation validation to
+  `manual-warning`, because authenticated pages are deliberately hidden during prerender (the
+  session exists only in the browser). Public, server-rendered routes can opt in with
+  `export const instant = …`.
+- `src/proxy.ts` (formerly middleware) is intentionally not used for auth. The session cookie
+  belongs to the backend origin, and Next.js documents Proxy as unsuitable for authorization.
+- `AGENTS.md`: this Next.js version differs from older docs; check `node_modules/next/dist/docs/`.

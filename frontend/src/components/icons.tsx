@@ -1,0 +1,102 @@
+/**
+ * The single source of icons for the whole app. Import icons from here, never from `lucide-react`
+ * directly, so the set stays consistent (one library, one stroke width) and is easy to audit.
+ * Add new icons to the export list below.
+ */
+import type { LucideIcon, LucideProps } from "lucide-react";
+import { cn } from "@/lib/cn";
+
+export type { LucideIcon as IconComponent } from "lucide-react";
+
+export {
+  Activity,
+  ArrowDown,
+  ArrowRight,
+  ArrowUp,
+  ArrowUpRight,
+  Bell,
+  Bookmark,
+  Building,
+  Calculator,
+  CalendarDays,
+  ChartColumn,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsUpDown,
+  ChevronUp,
+  Circle,
+  CircleCheck,
+  CircleExclamationPoint,
+  CircleX,
+  Clock,
+  Code,
+  Database,
+  DollarSign,
+  Download,
+  Ellipsis,
+  EllipsisVertical,
+  Eye,
+  EyeOff,
+  Gauge,
+  Globe,
+  GraduationCap,
+  House,
+  Inbox,
+  Info,
+  KeyRound,
+  LayoutDashboard,
+  LoaderCircle,
+  Lock,
+  LogOut,
+  Menu,
+  Minus,
+  Monitor,
+  Moon,
+  PanelLeft,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  SearchX,
+  Server,
+  Settings,
+  Shapes,
+  ShieldCheck,
+  Sun,
+  Trash,
+  TriangleExclamationPoint,
+  User,
+  UserPlus,
+  Users,
+  Wallet,
+  X,
+} from "lucide-react";
+
+/**
+ * Interaction motion played when the nearest `.motion-host` ancestor (buttons, nav items) is
+ * hovered or focused. Purposeful and one-shot — nothing animates continuously except spinners.
+ */
+export type IconMotion = "none" | "nudge" | "nudge-left" | "nudge-down" | "pop" | "rotate" | "spin" | "wiggle";
+
+export type IconProps = Omit<LucideProps, "ref"> & {
+  icon: LucideIcon;
+  size?: number;
+  motion?: IconMotion;
+};
+
+export function Icon({ icon: Glyph, size = 18, motion = "none", className, ...props }: IconProps) {
+  return (
+    <Glyph
+      size={size}
+      strokeWidth={1.75}
+      aria-hidden="true"
+      focusable="false"
+      className={cn("icon shrink-0", motion !== "none" && `icon-motion-${motion}`, className)}
+      {...props}
+    />
+  );
+}
