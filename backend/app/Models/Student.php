@@ -1,0 +1,221 @@
+<?php
+
+namespace App\Models;
+
+use App\Models\Concerns\RecordsActivity;
+use Database\Factories\StudentFactory;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
+
+class Student extends Model
+{
+    /** @use HasFactory<StudentFactory> */
+    use HasFactory, RecordsActivity, SoftDeletes;
+
+    /** Fields the form writes directly. Placement and audit columns are set by the system. */
+    public const FORM_FIELDS = [
+        'student_code', 'batch_id', 'name_kh', 'name_en', 'gender', 'date_of_birth',
+        'degree_type_id', 'shift_id', 'major_id', 'campus_id', 'intake_id', 'status', 'registered_at',
+        'class_group_id', 'nationality', 'phone', 'father_phone', 'mother_phone',
+        'place_of_birth', 'address', 'occupation', 'marital_status',
+        'absent_option_id', 'paid_option_id', 'note',
+    ];
+
+    protected $fillable = [...self::FORM_FIELDS, 'current_year_level', 'current_semester', 'created_by', 'updated_by'];
+
+    /** Dropdown values shown in the student list. */
+    public const LIST_RELATIONS = ['batch', 'degreeType', 'shift', 'major.faculty', 'campus', 'intake', 'classGroup'];
+
+    /** Everything the student profile page shows. */
+    public const DETAIL_RELATIONS = [
+        ...self::LIST_RELATIONS,
+        'absentOption', 'paidOption', 'previousEducation', 'transfer.newMajor',
+        'termRecords.academicYear', 'termRecords.classGroup', 'scholarships',
+        'statusHistories.changedBy', 'createdBy',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'date_of_birth' => 'date',
+            'registered_at' => 'date',
+            'current_year_level' => 'integer',
+            'current_semester' => 'integer',
+        ];
+    }
+
+    // ---- Relations ---------------------------------------------------------
+
+    public function batch(): BelongsTo
+    {
+        return $this->belongsTo(Batch::class);
+    }
+
+    public function degreeType(): BelongsTo
+    {
+        return $this->belongsTo(DegreeType::class);
+    }
+
+    public function shift(): BelongsTo
+    {
+        return $this->belongsTo(Shift::class);
+    }
+
+    public function major(): BelongsTo
+    {
+        return $this->belongsTo(Major::class);
+    }
+
+    public function campus(): BelongsTo
+    {
+        return $this->belongsTo(Campus::class);
+    }
+
+    public function intake(): BelongsTo
+    {
+        return $this->belongsTo(Intake::class);
+    }
+
+    public function classGroup(): BelongsTo
+    {
+        return $this->belongsTo(ClassGroup::class);
+    }
+
+    public function absentOption(): BelongsTo
+    {
+        return $this->belongsTo(LookupOption::class, 'absent_option_id');
+    }
+
+    public function paidOption(): BelongsTo
+    {
+        return $this->belongsTo(LookupOption::class, 'paid_option_id');
+    }
+
+    public function termRecords(): HasMany
+    {
+        return $this->hasMany(StudentTermRecord::class)
+            ->orderBy('year_level')->orderBy('semester')->orderBy('id');
+    }
+
+    public function previousEducation(): HasOne
+    {
+        return $this->hasOne(StudentPreviousEducation::class);
+    }
+
+    public function transfer(): HasOne
+    {
+        return $this->hasOne(StudentTransfer::class);
+    }
+
+    public function scholarships(): HasMany
+    {
+        return $this->hasMany(StudentScholarship::class)->orderByDesc('approved_at')->orderByDesc('id');
+    }
+
+    public function statusHistories(): HasMany
+    {
+        return $this->hasMany(StudentStatusHistory::class)->orderByDesc('effective_date')->orderByDesc('id');
+    }
+
+    public function activityLogs(): MorphMany
+    {
+        return $this->morphMany(ActivityLog::class, 'subject')->latest('id');
+    }
+
+    public function createdBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+
+    // ---- Behaviour ---------------------------------------------------------
+
+    /** Age in whole years, calculated from the date of birth so it is never out of date. */
+    public function age(): ?int
+    {
+        return $this->date_of_birth?->age;
+    }
+
+    /** Copies year level, semester and group from the latest term record onto the student. */
+    public function syncCurrentPlacement(): void
+    {
+        $latest = $this->termRecords()->reorder()
+            ->orderByDesc('year_level')->orderByDesc('semester')->orderByDesc('id')
+            ->first();
+
+        $this->forceFill([
+            'current_year_level' => $latest?->year_level,
+            'current_semester' => $latest?->semester,
+            'class_group_id' => $latest?->class_group_id ?? $this->class_group_id,
+        ]);
+
+        // Quietly: the term record's own log already records this change.
+        if ($this->isDirty()) {
+            $this->saveQuietly();
+        }
+    }
+
+    /** Records a status change in the status history. Call after the new status has been saved. */
+    public function logStatusChange(?string $from, ?string $reason, ?string $effectiveDate, ?int $userId): void
+    {
+        $this->statusHistories()->create([
+            'from_status' => $from,
+            'to_status' => $this->status,
+            'reason' => $reason,
+            'effective_date' => $effectiveDate ?? now()->toDateString(),
+            'changed_by' => $userId,
+        ]);
+    }
+
+    // ---- Query filters -----------------------------------------------------
+
+    /** Applies the list screen / report filters. Unknown or empty keys are ignored. */
+    public function scopeFilter(Builder $query, array $filters): Builder
+    {
+        foreach (['batch_id', 'major_id', 'campus_id', 'shift_id', 'degree_type_id', 'intake_id', 'class_group_id', 'status', 'gender'] as $column) {
+            if (! empty($filters[$column])) {
+                $query->where($column, $filters[$column]);
+            }
+        }
+
+        if (! empty($filters['year_level'])) {
+            $query->where('current_year_level', $filters['year_level']);
+        }
+        if (! empty($filters['semester'])) {
+            $query->where('current_semester', $filters['semester']);
+        }
+        // Status of the student's current semester (Active, Dropout, Retake Subject...).
+        if (! empty($filters['term_status'])) {
+            $query->whereHas('termRecords', fn (Builder $q) => $q
+                ->where('status', $filters['term_status'])
+                ->whereColumn('student_term_records.year_level', 'students.current_year_level')
+                ->whereColumn('student_term_records.semester', 'students.current_semester'));
+        }
+        if (! empty($filters['faculty_id'])) {
+            $query->whereIn('major_id', Major::query()->select('id')->where('faculty_id', $filters['faculty_id']));
+        }
+        if (! empty($filters['registered_from'])) {
+            $query->whereDate('registered_at', '>=', $filters['registered_from']);
+        }
+        if (! empty($filters['registered_to'])) {
+            $query->whereDate('registered_at', '<=', $filters['registered_to']);
+        }
+
+        if (! empty($filters['search'])) {
+            $search = $filters['search'];
+            $query->where(function (Builder $q) use ($search) {
+                $q->where('student_code', 'like', "%{$search}%")
+                    ->orWhere('name_en', 'like', "%{$search}%")
+                    ->orWhere('name_kh', 'like', "%{$search}%")
+                    ->orWhere('phone', 'like', "%{$search}%");
+            });
+        }
+
+        return $query;
+    }
+}

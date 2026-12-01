@@ -1,0 +1,288 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\AcademicYear;
+use App\Models\Batch;
+use App\Models\Campus;
+use App\Models\DegreeType;
+use App\Models\Faculty;
+use App\Models\Intake;
+use App\Models\LookupOption;
+use App\Models\Major;
+use App\Models\Shift;
+use App\Models\Student;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class StudentManagementTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected bool $seed = true;
+
+    private User $admin;
+
+    private Major $major;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->admin = User::where('email', 'admin@example.com')->firstOrFail();
+        $faculty = Faculty::create(['code' => 'FST', 'name_en' => 'Science']);
+        $this->major = Major::create(['code' => 'CS', 'name_en' => 'Computer Science', 'faculty_id' => $faculty->id]);
+        Campus::create(['code' => 'MAIN', 'name_en' => 'Main Campus']);
+        Batch::create(['code' => 'G12', 'name_en' => 'Generation 12']);
+        Intake::create(['code' => 'OCT26', 'name_en' => 'October 2026']);
+    }
+
+    /** Only the required fields. */
+    private function payload(array $overrides = []): array
+    {
+        return [
+            'student_code' => 'ST0001',
+            'batch_id' => Batch::first()->id,
+            'name_kh' => 'សុខ ដារ៉ា',
+            'name_en' => 'Sok Dara',
+            'gender' => 'M',
+            'date_of_birth' => '2005-04-12',
+            'degree_type_id' => DegreeType::where('code', 'BACH')->value('id'),
+            'shift_id' => Shift::where('code', 'MOR')->value('id'),
+            'major_id' => $this->major->id,
+            'campus_id' => Campus::first()->id,
+            'intake_id' => Intake::first()->id,
+            'status' => 'new',
+            'registered_at' => '2026-10-01',
+            ...$overrides,
+        ];
+    }
+
+    public function test_staff_without_permission_cannot_use_student_endpoints(): void
+    {
+        $staff = User::where('email', 'staff@example.com')->firstOrFail();
+
+        $this->actingAs($staff)->getJson('/api/students')->assertForbidden();
+        $this->actingAs($staff)->postJson('/api/students', $this->payload())->assertForbidden();
+        $this->actingAs($staff)->getJson('/api/setup/majors')->assertForbidden();
+    }
+
+    public function test_student_can_be_created_with_only_required_fields(): void
+    {
+        $response = $this->actingAs($this->admin)->postJson('/api/students', $this->payload())
+            ->assertCreated()
+            ->assertJsonPath('data.student_code', 'ST0001')
+            ->assertJsonPath('data.faculty.name_en', 'Science')
+            ->assertJsonPath('data.term_records', [])
+            ->assertJsonPath('data.status_histories.0.to_status', 'new');
+
+        $this->assertIsInt($response->json('data.age'));
+    }
+
+    public function test_required_fields_are_validated(): void
+    {
+        $this->actingAs($this->admin)->postJson('/api/students', [])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors([
+                'student_code', 'batch_id', 'name_kh', 'name_en', 'gender', 'date_of_birth', 'degree_type_id',
+                'shift_id', 'major_id', 'campus_id', 'intake_id', 'status', 'registered_at',
+            ]);
+
+    }
+
+    public function test_same_id_status_and_major_cannot_be_registered_twice(): void
+    {
+        $this->actingAs($this->admin)->postJson('/api/students', $this->payload())->assertCreated();
+
+        $message = $this->actingAs($this->admin)->postJson('/api/students', $this->payload())
+            ->assertUnprocessable()->assertJsonValidationErrors('student_code')
+            ->json('errors.student_code.0');
+        $this->assertStringContainsString('ST0001', $message);
+        $this->assertStringContainsString('"New"', $message);
+        $this->assertStringContainsString('"Computer Science"', $message);
+
+        // Same ID in another major, or with another status, is allowed (one person, two majors).
+        $other = Major::create(['code' => 'EN', 'name_en' => 'English', 'faculty_id' => $this->major->faculty_id]);
+        $this->actingAs($this->admin)->postJson('/api/students', $this->payload(['major_id' => $other->id]))->assertCreated();
+        $id = $this->actingAs($this->admin)->postJson('/api/students', $this->payload(['status' => 'old']))->assertCreated()->json('data.id');
+
+        // Editing a registration into a clash is refused too; editing it in place is fine.
+        $this->actingAs($this->admin)->putJson("/api/students/{$id}", $this->payload(['status' => 'new']))
+            ->assertUnprocessable()->assertJsonValidationErrors('student_code');
+        $this->actingAs($this->admin)->putJson("/api/students/{$id}", $this->payload(['status' => 'old', 'phone' => '012']))->assertOk();
+
+        // A deleted registration still holds its slot until restored.
+        $this->actingAs($this->admin)->deleteJson("/api/students/{$id}")->assertOk();
+        $this->actingAs($this->admin)->postJson('/api/students', $this->payload(['status' => 'old']))
+            ->assertUnprocessable()->assertJsonValidationErrors('student_code');
+        $this->actingAs($this->admin)->postJson("/api/students/{$id}/restore")->assertOk();
+    }
+
+    public function test_optional_sections_are_saved_and_cleared(): void
+    {
+        $paid = LookupOption::where('type', 'paid_from_acc')->where('code', 'semester')->firstOrFail();
+        $absent = LookupOption::where('type', 'absent')->firstOrFail();
+
+        $id = $this->actingAs($this->admin)->postJson('/api/students', $this->payload([
+            'phone' => '012345678',
+            'father_phone' => '011111111',
+            'paid_option_id' => $paid->id,
+            'previous_education' => ['high_school' => 'Sisowath High School', 'exam_result' => 'pass', 'grade' => 'B', 'exam_year' => 2024],
+            'transfer' => ['from_school' => 'Other University', 'old_major' => 'Physics', 'entry_year_level' => 2, 'entry_semester' => 1],
+        ]))->assertCreated()
+            ->assertJsonPath('data.paid_from_acc.name_en', 'Semester')
+            ->assertJsonPath('data.previous_education.grade', 'B')
+            ->assertJsonPath('data.transfer.old_major', 'Physics')
+            ->json('data.id');
+
+        // The Absent field only accepts an Absent option, not a PAID option.
+        $this->actingAs($this->admin)->putJson("/api/students/{$id}", $this->payload(['absent_option_id' => $paid->id]))
+            ->assertUnprocessable()->assertJsonValidationErrors('absent_option_id');
+
+        $this->actingAs($this->admin)->putJson("/api/students/{$id}", $this->payload([
+            'absent_option_id' => $absent->id,
+            'transfer' => ['from_school' => null, 'old_major' => ''],
+        ]))->assertOk()
+            ->assertJsonPath('data.transfer', null)
+            ->assertJsonPath('data.previous_education.grade', 'B');
+    }
+
+    public function test_status_change_is_recorded_in_history_and_activity_log(): void
+    {
+        $id = $this->actingAs($this->admin)->postJson('/api/students', $this->payload())->json('data.id');
+
+        $this->actingAs($this->admin)->putJson("/api/students/{$id}", $this->payload([
+            'status' => 'old',
+            'status_reason' => 'Unpaid fees',
+            'status_effective_date' => '2027-01-15',
+        ]))->assertOk()
+            ->assertJsonPath('data.status_histories.0.from_status', 'new')
+            ->assertJsonPath('data.status_histories.0.to_status', 'old')
+            ->assertJsonPath('data.status_histories.0.reason', 'Unpaid fees');
+
+        $this->actingAs($this->admin)->getJson("/api/students/{$id}/activity")
+            ->assertOk()
+            ->assertJsonPath('data.0.event', 'updated')
+            ->assertJsonPath('data.0.old.status', 'new')
+            ->assertJsonPath('data.0.new.status', 'old')
+            ->assertJsonPath('data.0.causer', $this->admin->name);
+    }
+
+    public function test_term_records_keep_history_and_move_current_placement(): void
+    {
+        $year1 = AcademicYear::create(['code' => '2026-2027', 'name_en' => '2026-2027']);
+        $year2 = AcademicYear::create(['code' => '2027-2028', 'name_en' => '2027-2028']);
+
+        $id = $this->actingAs($this->admin)->postJson('/api/students', $this->payload([
+            'year_level' => 1, 'semester' => 1, 'academic_year_id' => $year1->id,
+        ]))->assertCreated()->assertJsonPath('data.current_term', 'Y1S1')->json('data.id');
+
+        $this->actingAs($this->admin)->postJson("/api/students/{$id}/term-records", [
+            'year_level' => 1, 'semester' => 2, 'academic_year_id' => $year1->id, 'status' => 'active',
+        ])->assertCreated()->assertJsonPath('data.label', 'Y1S2');
+
+        // Same semester of the same academic year twice is refused.
+        $this->actingAs($this->admin)->postJson("/api/students/{$id}/term-records", [
+            'year_level' => 1, 'semester' => 2, 'academic_year_id' => $year1->id, 'status' => 'active',
+        ])->assertUnprocessable()->assertJsonValidationErrors('semester');
+
+        $y2 = $this->actingAs($this->admin)->postJson("/api/students/{$id}/term-records", [
+            'year_level' => 2, 'semester' => 1, 'academic_year_id' => $year2->id, 'status' => 'active',
+        ])->assertCreated()->json('data.id');
+
+        $this->assertSame([2, 1], [Student::find($id)->current_year_level, Student::find($id)->current_semester]);
+
+        $this->actingAs($this->admin)->getJson("/api/students/{$id}")
+            ->assertJsonPath('data.current_term', 'Y2S1')
+            ->assertJsonCount(3, 'data.term_records')
+            ->assertJsonPath('data.term_records.0.label', 'Y1S1');
+
+        // Removing the latest record moves the student back.
+        $this->actingAs($this->admin)->deleteJson("/api/students/{$id}/term-records/{$y2}")->assertOk();
+        $this->assertSame(2, Student::find($id)->current_semester);
+    }
+
+    public function test_term_record_of_another_student_cannot_be_reached(): void
+    {
+        $a = $this->actingAs($this->admin)->postJson('/api/students', $this->payload(['year_level' => 1, 'semester' => 1]))->json('data');
+        $b = $this->actingAs($this->admin)->postJson('/api/students', $this->payload(['student_code' => 'ST0002']))->json('data.id');
+
+        $this->actingAs($this->admin)
+            ->deleteJson("/api/students/{$b}/term-records/{$a['term_records'][0]['id']}")
+            ->assertNotFound();
+    }
+
+    public function test_list_filters_and_search(): void
+    {
+        $this->actingAs($this->admin)->postJson('/api/students', $this->payload(['year_level' => 1, 'semester' => 1]));
+        $this->actingAs($this->admin)->postJson('/api/students', $this->payload([
+            'student_code' => 'ST0002', 'name_en' => 'Chan Sophea', 'gender' => 'F', 'status' => 'old',
+        ]));
+
+        $this->actingAs($this->admin)->getJson('/api/students')->assertOk()->assertJsonPath('meta.total', 2);
+        $this->actingAs($this->admin)->getJson('/api/students?search=sophea')->assertJsonPath('data.0.student_code', 'ST0002');
+        $this->actingAs($this->admin)->getJson('/api/students?gender=F')->assertJsonPath('meta.total', 1);
+        $this->actingAs($this->admin)->getJson('/api/students?year_level=1&semester=1')->assertJsonPath('meta.total', 1);
+        $this->actingAs($this->admin)->getJson('/api/students?faculty_id='.$this->major->faculty_id)->assertJsonPath('meta.total', 2);
+    }
+
+    public function test_scholarships_can_be_added(): void
+    {
+        $id = $this->actingAs($this->admin)->postJson('/api/students', $this->payload())->json('data.id');
+
+        $this->actingAs($this->admin)->postJson("/api/students/{$id}/scholarships", [
+            'source' => 'samdech', 'given_by' => 'Samdech Techo', 'year_level' => 1, 'semester' => 1, 'approved_at' => '2026-10-05',
+        ])->assertCreated()->assertJsonPath('data.source', 'samdech');
+
+        $this->actingAs($this->admin)->getJson("/api/students/{$id}")->assertJsonCount(1, 'data.scholarships');
+    }
+
+    public function test_deleted_student_is_soft_deleted(): void
+    {
+        $id = $this->actingAs($this->admin)->postJson('/api/students', $this->payload())->json('data.id');
+
+        $this->actingAs($this->admin)->deleteJson("/api/students/{$id}")->assertOk();
+        $this->actingAs($this->admin)->getJson("/api/students/{$id}")->assertNotFound();
+        $this->assertSoftDeleted('students', ['id' => $id]);
+    }
+
+    public function test_setup_lists_crud_and_in_use_protection(): void
+    {
+        $this->actingAs($this->admin)->postJson('/api/setup/majors', ['name_en' => 'Accounting'])
+            ->assertUnprocessable()->assertJsonValidationErrors('faculty_id');
+
+        $this->actingAs($this->admin)->postJson('/api/setup/majors', ['code' => 'ACC', 'name_en' => 'Accounting', 'faculty_id' => $this->major->faculty_id])
+            ->assertCreated();
+        $this->actingAs($this->admin)->getJson('/api/setup/majors')->assertOk()->assertJsonCount(2, 'data');
+        $this->actingAs($this->admin)->getJson('/api/setup/unknown')->assertNotFound();
+
+        // A major used by a student cannot be deleted.
+        $this->actingAs($this->admin)->postJson('/api/students', $this->payload())->assertCreated();
+        $this->actingAs($this->admin)->deleteJson("/api/setup/majors/{$this->major->id}")->assertUnprocessable();
+
+        // Only one current academic year.
+        $a = $this->actingAs($this->admin)->postJson('/api/setup/academic-years', ['name_en' => '2026-2027', 'is_current' => true])->json('data.id');
+        $this->actingAs($this->admin)->postJson('/api/setup/academic-years', ['name_en' => '2027-2028', 'is_current' => true])->assertCreated();
+        $this->assertFalse(AcademicYear::find($a)->is_current);
+
+        $this->actingAs($this->admin)->postJson('/api/setup/options', ['type' => 'paid_from_acc', 'code' => 'semester2', 'name_en' => 'Semester'])
+            ->assertUnprocessable()->assertJsonValidationErrors('name_en');
+        $this->actingAs($this->admin)->postJson('/api/setup/options', ['type' => 'student_status', 'code' => 'transfer', 'name_en' => 'Transfer'])
+            ->assertCreated();
+        // A status in use cannot be deleted (records store its code).
+        $newStatus = LookupOption::where('type', 'student_status')->where('code', 'new')->firstOrFail();
+        $this->actingAs($this->admin)->deleteJson("/api/setup/options/{$newStatus->id}")->assertUnprocessable();
+    }
+
+    public function test_lookups_return_all_dropdowns(): void
+    {
+        $this->actingAs($this->admin)->getJson('/api/lookups')
+            ->assertOk()
+            ->assertJsonCount(4, 'degree_types')
+            ->assertJsonCount(2, 'options.paid_from_acc')
+            ->assertJsonPath('options.student_status.0.code', 'new')
+            ->assertJsonPath('options.term_status.0.code', 'active')
+            ->assertJsonPath('majors.0.faculty_id', $this->major->faculty_id);
+    }
+}

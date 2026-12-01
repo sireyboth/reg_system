@@ -1,0 +1,102 @@
+<?php
+
+/*
+|--------------------------------------------------------------------------
+| Student management: fixed value lists
+|--------------------------------------------------------------------------
+|
+| Values the code relies on live here. Lists staff should be able to change
+| (Status, semester status, Absent, PAID From ACC, campuses, majors...) are
+| database tables managed from the Academic Setup screens instead.
+|
+| Each entry: stored value => [en, kh] labels. `aliases` are extra spellings
+| accepted by the Excel import.
+|
+*/
+
+return [
+
+    // Highest year level / semester a term record may have (Y1S1 ... Y6S2).
+    'max_year_level' => 6,
+    'semesters_per_year' => 2,
+
+    // Year level / semester columns of the Excel sheet (Y1S1 ... Y5S2).
+    'sheet_year_levels' => 5,
+
+    'genders' => [
+        'M' => ['en' => 'Male', 'kh' => 'ប្រុស', 'aliases' => ['male', 'ប្រុស']],
+        'F' => ['en' => 'Female', 'kh' => 'ស្រី', 'aliases' => ['female', 'ស្រី']],
+    ],
+
+    'marital_statuses' => [
+        'single' => ['en' => 'Single', 'kh' => 'នៅលីវ', 'aliases' => []],
+        'married' => ['en' => 'Married', 'kh' => 'រៀបការ', 'aliases' => []],
+        'other' => ['en' => 'Other', 'kh' => 'ផ្សេងៗ', 'aliases' => []],
+    ],
+
+    // ប្រភេទថ្នាក់ (high school stream)
+    'high_school_tracks' => [
+        'science' => ['en' => 'Science', 'kh' => 'វិទ្យាសាស្ត្រ', 'aliases' => ['វិទ្យាសាស្រ្ត']],
+        'social' => ['en' => 'Social science', 'kh' => 'វិទ្យាសាស្ត្រសង្គម', 'aliases' => ['វិទ្យាសាស្រ្តសង្គម']],
+        'none' => ['en' => 'Not separated', 'kh' => 'មិនមានបែងចែក', 'aliases' => []],
+        'vocational' => ['en' => 'Vocational', 'kh' => 'វិជ្ជាជីវៈ', 'aliases' => ['វិជ្ជាជីវៈកម្រិត៣']],
+        'other' => ['en' => 'Other', 'kh' => 'ផ្សេងៗ', 'aliases' => []],
+    ],
+
+    // លទ្ធផលជាប់/ធ្លាក់ (grade 12 exam result)
+    'exam_results' => [
+        'pass' => ['en' => 'Pass Bac II', 'kh' => 'ជាប់', 'aliases' => ['pass']],
+        'fail' => ['en' => 'Fail Bac II', 'kh' => 'ធ្លាក់', 'aliases' => ['fail']],
+    ],
+
+    // និន្ទេស
+    'exam_grades' => ['A', 'B', 'C', 'D', 'E', 'F', 'AUTO'],
+
+    // Scholarship granted by: ក្រសួង / សម្តេច / សាលា / other
+    'scholarship_sources' => [
+        'ministry' => ['en' => 'Ministry', 'kh' => 'ក្រសួង', 'aliases' => []],
+        'samdech' => ['en' => 'Samdech', 'kh' => 'សម្តេច', 'aliases' => []],
+        'school' => ['en' => 'University', 'kh' => 'សាលា', 'aliases' => []],
+        'other' => ['en' => 'Other', 'kh' => 'ផ្សេងៗ', 'aliases' => []],
+    ],
+
+    // Editable select lists stored in the lookup_options table, keyed by type.
+    // `defaults` are seeded once; staff can rename, add or deactivate them afterwards.
+    'option_types' => [
+        'student_status' => [
+            'en' => 'Status', 'kh' => 'ស្ថានភាព',
+            'defaults' => [
+                ['code' => 'new', 'name_en' => 'New', 'name_kh' => 'ថ្មី'],
+                ['code' => 'old', 'name_en' => 'Old', 'name_kh' => 'ចាស់'],
+            ],
+        ],
+        'term_status' => [
+            'en' => 'Semester status', 'kh' => 'ស្ថានភាពឆមាស',
+            'defaults' => [
+                ['code' => 'active', 'name_en' => 'Active', 'name_kh' => 'កំពុងសិក្សា'],
+                ['code' => 'retake_subject', 'name_en' => 'Retake Subject', 'name_kh' => 'រៀនសងមុខវិជ្ជា'],
+                ['code' => 'add_subject', 'name_en' => 'Add Subject', 'name_kh' => 'បន្ថែមមុខវិជ្ជា'],
+                ['code' => 're_enrolled', 'name_en' => 'Re-enrolled', 'name_kh' => 'ចុះឈ្មោះឡើងវិញ'],
+                ['code' => 'campus_move_in', 'name_en' => 'Campus Move In', 'name_kh' => 'ផ្ទេរចូលសាខា'],
+                ['code' => 'campus_move_out', 'name_en' => 'Campus Move Out', 'name_kh' => 'ផ្ទេរចេញសាខា'],
+                ['code' => 'dropout', 'name_en' => 'Dropout', 'name_kh' => 'បោះបង់ការសិក្សា'],
+                ['code' => 'graduated', 'name_en' => 'Graduated', 'name_kh' => 'បញ្ចប់ការសិក្សា'],
+                ['code' => 'other', 'name_en' => 'Other', 'name_kh' => 'ផ្សេងៗ'],
+            ],
+        ],
+        'absent' => [
+            'en' => 'Absent', 'kh' => 'អវត្តមាន',
+            'defaults' => [
+                ['code' => 'absent', 'name_en' => 'Absent', 'name_kh' => 'អវត្តមាន'],
+            ],
+        ],
+        'paid_from_acc' => [
+            'en' => 'PAID From ACC', 'kh' => 'បង់ប្រាក់ (គណនេយ្យ)',
+            'defaults' => [
+                ['code' => 'semester', 'name_en' => 'Semester', 'name_kh' => 'ឆមាស'],
+                ['code' => 'yearly', 'name_en' => 'Yearly', 'name_kh' => 'ប្រចាំឆ្នាំ'],
+            ],
+        ],
+    ],
+
+];

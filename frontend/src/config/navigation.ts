@@ -1,4 +1,4 @@
-import { LayoutDashboard, Settings, Shapes, ShieldCheck, Users, type IconComponent } from "@/components/icons";
+import { Building, GraduationCap, LayoutDashboard, Settings, Shapes, ShieldCheck, Users, type IconComponent } from "@/components/icons";
 import { hasPermission } from "@/lib/auth/permissions";
 import type { User } from "@/lib/auth/types";
 
@@ -60,7 +60,14 @@ export const navigation: NavSection[] = [
       },
     ],
   },
-  // Business modules (e.g. Registrations, Students, Reports) go here as new sections.
+  {
+    id: "students",
+    label: "Student Management",
+    items: [
+      { type: "link", id: "students", label: "Students", href: "/students", icon: GraduationCap, permission: "students.view" },
+      { type: "link", id: "academic-setup", label: "Academic Setup", href: "/academic-setup", icon: Building, permission: "academic-setup.view" },
+    ],
+  },
   {
     id: "admin",
     label: "Administration",

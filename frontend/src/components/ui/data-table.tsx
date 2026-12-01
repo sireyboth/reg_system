@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { ArrowDown, ArrowUp, ChevronsUpDown, Icon, SearchX } from "@/components/icons";
+import { ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown, Icon, SearchX } from "@/components/icons";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/shadcn/table";
 import { cn } from "@/lib/cn";
 import { EmptyState } from "./empty-state";
@@ -39,6 +39,8 @@ export type DataTableProps<T> = {
   empty?: ReactNode;
   skeletonRows?: number;
   caption?: string;
+  /** Alternate row shading. On by default. */
+  striped?: boolean;
   className?: string;
 };
 
@@ -65,11 +67,17 @@ export function DataTable<T>({
   empty,
   skeletonRows = 6,
   caption,
+  striped = true,
   className,
 }: DataTableProps<T>) {
   const hasRows = !!rows && rows.length > 0;
   const firstLoad = loading && !hasRows;
   const refetching = loading && hasRows;
+
+  // Clickable rows get a trailing chevron column that slides in on hover.
+  const clickable = !!onRowClick;
+  const colCount = columns.length + (clickable ? 1 : 0);
+  const skeletonWidths = ["w-3/5", "w-4/5", "w-2/5", "w-3/4", "w-1/2"];
 
   const toggleSort = (key: string) => {
     if (!onSortChange) return;
@@ -117,29 +125,31 @@ export function DataTable<T>({
                 </TableHead>
               );
             })}
+            {clickable && <TableHead aria-hidden="true" className="w-10 px-2" />}
           </TableRow>
         </TableHeader>
         <TableBody className={cn("transition-opacity duration-[var(--duration-base)]", refetching && "opacity-60")}>
           {firstLoad &&
             Array.from({ length: skeletonRows }, (_, i) => (
               <TableRow key={`s${i}`} className="hover:bg-transparent">
-                {columns.map((column) => (
+                {columns.map((column, c) => (
                   <TableCell key={column.key} className={cn(column.hideBelow && hideClass[column.hideBelow])}>
-                    <Skeleton className={cn("h-3.5", i % 2 ? "w-2/3" : "w-4/5")} />
+                    <Skeleton className={cn("h-3.5 rounded-full", skeletonWidths[(i + c) % skeletonWidths.length])} />
                   </TableCell>
                 ))}
+                {clickable && <TableCell className="w-10 px-2" />}
               </TableRow>
             ))}
           {!loading && !!error && (
             <TableRow className="hover:bg-transparent">
-              <TableCell colSpan={columns.length} className="h-auto whitespace-normal">
+              <TableCell colSpan={colCount} className="h-auto whitespace-normal">
                 <ErrorState error={error} onRetry={onRetry} compact />
               </TableCell>
             </TableRow>
           )}
           {!loading && !error && !hasRows && (
             <TableRow className="hover:bg-transparent">
-              <TableCell colSpan={columns.length} className="h-auto whitespace-normal">
+              <TableCell colSpan={colCount} className="h-auto whitespace-normal">
                 {empty ?? <EmptyState icon={SearchX} title="No results" description="Nothing matches the current filters." compact />}
               </TableCell>
             </TableRow>
@@ -150,16 +160,32 @@ export function DataTable<T>({
               <TableRow
                 key={getRowId(row)}
                 onClick={onRowClick ? () => onRowClick(row) : undefined}
-                className={cn(onRowClick && "cursor-pointer")}
+                className={cn("group/row", striped && "even:bg-surface-muted/50", clickable && "cursor-pointer")}
               >
-                {columns.map((column) => (
+                {columns.map((column, c) => (
                   <TableCell
                     key={column.key}
-                    className={cn(alignClass[column.align ?? "left"], column.hideBelow && hideClass[column.hideBelow], column.className)}
+                    className={cn(
+                      alignClass[column.align ?? "left"],
+                      column.hideBelow && hideClass[column.hideBelow],
+                      // Accent bar on the leading edge of a hovered, clickable row.
+                      clickable &&
+                        c === 0 &&
+                        "relative before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:origin-center before:scale-y-0 before:rounded-r-full before:bg-primary before:transition-transform before:duration-[var(--duration-base)] group-hover/row:before:scale-y-100",
+                      column.className,
+                    )}
                   >
                     {column.cell ? column.cell(row) : String((row as Record<string, unknown>)[column.key] ?? "")}
                   </TableCell>
                 ))}
+                {clickable && (
+                  <TableCell className="w-10 px-2 text-right">
+                    <ChevronRight
+                      aria-hidden="true"
+                      className="inline size-4 -translate-x-1 text-fg-subtle opacity-0 transition-all duration-[var(--duration-base)] group-hover/row:translate-x-0 group-hover/row:text-fg group-hover/row:opacity-100"
+                    />
+                  </TableCell>
+                )}
               </TableRow>
             ))}
         </TableBody>

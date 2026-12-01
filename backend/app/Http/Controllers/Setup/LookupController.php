@@ -1,0 +1,64 @@
+<?php
+
+namespace App\Http\Controllers\Setup;
+
+use App\Http\Controllers\Controller;
+use App\Models\AcademicYear;
+use App\Models\Batch;
+use App\Models\Campus;
+use App\Models\ClassGroup;
+use App\Models\DegreeType;
+use App\Models\Faculty;
+use App\Models\Intake;
+use App\Models\LookupOption;
+use App\Models\Major;
+use App\Models\Shift;
+use Illuminate\Http\JsonResponse;
+
+/** Every dropdown the student form and filters need, in one request. Active values only. */
+class LookupController extends Controller
+{
+    public function index(): JsonResponse
+    {
+        $base = ['id', 'code', 'name_en', 'name_kh'];
+        $list = fn (string $model, array $extra = []) => $model::query()->active()->ordered()->get([...$base, ...$extra]);
+
+        // Fixed lists from config/students.php, as [{value, en, kh}].
+        $fixed = fn (string $key) => collect(config("students.{$key}"))
+            ->map(fn ($labels, $value) => ['value' => $value, 'en' => $labels['en'], 'kh' => $labels['kh']])->values();
+
+        return response()->json([
+            'campuses' => $list(Campus::class),
+            'faculties' => $list(Faculty::class),
+            'majors' => $list(Major::class, ['faculty_id']),
+            'degree_types' => $list(DegreeType::class, ['duration_years']),
+            'shifts' => $list(Shift::class),
+            'batches' => $list(Batch::class, ['start_year']),
+            'intakes' => $list(Intake::class),
+            'academic_years' => $list(AcademicYear::class, ['is_current']),
+            'class_groups' => $list(ClassGroup::class, ['major_id', 'shift_id', 'campus_id', 'year_level']),
+            // Status, semester status, Absent, PAID From ACC: {type: [options]} (every type present).
+            'options' => $this->options(),
+
+            'genders' => $fixed('genders'),
+            'marital_statuses' => $fixed('marital_statuses'),
+            'high_school_tracks' => $fixed('high_school_tracks'),
+            'exam_results' => $fixed('exam_results'),
+            'exam_grades' => config('students.exam_grades'),
+            'scholarship_sources' => $fixed('scholarship_sources'),
+            'option_types' => collect(config('students.option_types'))
+                ->map(fn ($d, $value) => ['value' => $value, 'en' => $d['en'], 'kh' => $d['kh']])->values(),
+            'max_year_level' => config('students.max_year_level'),
+            'semesters_per_year' => config('students.semesters_per_year'),
+        ]);
+    }
+
+    private function options(): array
+    {
+        $byType = LookupOption::query()->active()->ordered()->get(['id', 'type', 'code', 'name_en', 'name_kh'])->groupBy('type');
+
+        return collect(config('students.option_types'))
+            ->map(fn ($definition, $type) => $byType->get($type, collect())->values())
+            ->all();
+    }
+}

@@ -24,6 +24,16 @@ return [
             'group' => 'Main',
             'actions' => ['view'],
         ],
+        'students' => [
+            'label' => 'Students',
+            'group' => 'Student Management',
+            'actions' => ['view', 'create', 'update', 'delete', 'import', 'export'],
+        ],
+        'academic-setup' => [
+            'label' => 'Academic Setup',
+            'group' => 'Student Management',
+            'actions' => ['view', 'create', 'update', 'delete'],
+        ],
         'users' => [
             'label' => 'Users',
             'group' => 'Administration',
@@ -51,6 +61,8 @@ return [
         'create' => 'Create',
         'update' => 'Edit',
         'delete' => 'Delete',
+        'import' => 'Import',
+        'export' => 'Export',
     ],
 
 ];

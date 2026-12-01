@@ -1,0 +1,304 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Download, GraduationCap, RefreshCw, UserPlus, X } from "@/components/icons";
+import {
+  Avatar,
+  Button,
+  ButtonLink,
+  Card,
+  DataTable,
+  EmptyState,
+  PageContainer,
+  PageHeader,
+  Pagination,
+  RowActions,
+  SearchInput,
+  Switch,
+  useToast,
+  type DataTableColumn,
+  type SortState,
+} from "@/components/ui";
+import { useAsyncAction } from "@/hooks/use-async-action";
+import { useRequest } from "@/hooks/use-request";
+import { getErrorMessage } from "@/lib/api/errors";
+import { useAuth } from "@/providers/auth-provider";
+import { downloadFile, studentsApi, type StudentFilters, type StudentListItem } from "./api";
+import { ImportModal } from "./import-modal";
+import { ChoiceSelect, codeOptions, lookupLabel, optionName, StatusBadge, toOptions, useLookups } from "./shared";
+
+const PAGE_SIZE = 20;
+
+export function StudentsView() {
+  const router = useRouter();
+  const toast = useToast();
+  const { can } = useAuth();
+  const lookups = useLookups();
+  const [filters, setFilters] = useState<StudentFilters>({});
+  const [page, setPage] = useState(1);
+  const [sort, setSort] = useState<SortState>(null);
+  const [importing, setImporting] = useState(false);
+
+  const query = {
+    ...filters,
+    page,
+    per_page: PAGE_SIZE,
+    sort: sort?.key,
+    direction: sort?.direction,
+  };
+  const { data, loading, error, refetch } = useRequest((signal) => studentsApi.list(query, signal), query);
+
+  const setFilter = (key: keyof StudentFilters, value: string) => {
+    setFilters((f) => {
+      const next = { ...f, [key]: value || undefined };
+      // A major from another faculty would match nothing.
+      if (key === "faculty_id") next.major_id = undefined;
+      return next;
+    });
+    setPage(1);
+  };
+
+  const activeFilters = Object.entries(filters).filter(([key, v]) => key !== "search" && v).length;
+  const showingDeleted = filters.trashed === "1";
+
+  const restore = useAsyncAction(async (row: StudentListItem) => {
+    await studentsApi.restore(row.id);
+    return row;
+  }, {
+    onSuccess: (row) => {
+      toast.success("Student restored", { description: `${row.student_code} · ${row.name_en}` });
+      refetch();
+    },
+    onError: (err) => toast.error("Could not restore", { description: getErrorMessage(err) }),
+  });
+
+  const exporting = useAsyncAction(() => downloadFile("/students/export", { ...filters }, "students.xlsx"), {
+    onError: (err) => toast.error("Export failed", { description: getErrorMessage(err) }),
+  });
+
+  const L = lookups.data;
+  const majors = useMemo(
+    () => (L?.majors ?? []).filter((m) => !filters.faculty_id || String(m.faculty_id) === filters.faculty_id),
+    [L, filters.faculty_id],
+  );
+
+  const columns: DataTableColumn<StudentListItem>[] = [
+    {
+      key: "student_code",
+      header: "ID",
+      sortable: true,
+      className: "w-24",
+      cell: (row) => (
+        <span className="inline-flex rounded-md border border-border bg-surface-muted px-1.5 py-0.5 font-mono text-xs font-medium tabular-nums text-fg-muted">
+          {row.student_code}
+        </span>
+      ),
+    },
+    {
+      key: "name_en",
+      header: "Student",
+      sortable: true,
+      cell: (row) => (
+        <div className="flex min-w-0 items-center gap-3">
+          <Avatar name={row.name_en} size="md" colorful className="shrink-0" />
+          <div className="min-w-0">
+            <p className="truncate font-medium transition-colors group-hover/row:text-primary">{row.name_en}</p>
+            <p className="truncate text-xs text-fg-muted">
+              {row.name_kh} · {row.gender === "F" ? "Female" : "Male"}
+              {row.age !== null ? ` · ${row.age} yrs` : ""}
+            </p>
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: "major",
+      header: "Major",
+      hideBelow: "md",
+      cell: (row) => (
+        <div className="min-w-0 max-w-72">
+          <p className="truncate">{lookupLabel(row.major)}</p>
+          <p className="truncate text-xs text-fg-muted">{lookupLabel(row.faculty)}</p>
+        </div>
+      ),
+    },
+    {
+      key: "batch",
+      header: "Batch",
+      hideBelow: "lg",
+      cell: (row) => (
+        <div>
+          <p>{row.batch?.code ?? lookupLabel(row.batch)}</p>
+          <p className="text-xs text-fg-muted">{lookupLabel(row.shift)}</p>
+        </div>
+      ),
+    },
+    {
+      key: "term",
+      header: "Semester",
+      hideBelow: "sm",
+      cell: (row) =>
+        row.current_term ? (
+          <div>
+            <span className="inline-flex rounded-full bg-info-soft px-2 py-0.5 text-xs font-semibold text-info-soft-fg">{row.current_term}</span>
+            {row.class_group && <p className="mt-0.5 text-xs text-fg-muted">Group {row.class_group.code ?? row.class_group.name_en}</p>}
+          </div>
+        ) : (
+          <span className="text-xs text-fg-subtle">—</span>
+        ),
+    },
+    {
+      key: "status",
+      header: "Status",
+      cell: (row) => <StatusBadge code={row.status} label={optionName(L, "student_status", row.status)} />,
+    },
+    ...(showingDeleted && can("students.delete")
+      ? [
+          {
+            key: "actions",
+            header: <span className="sr-only">Actions</span>,
+            align: "right" as const,
+            cell: (row: StudentListItem) => (
+              <RowActions subject={row.name_en} actions={[{ id: "restore", label: "Restore", icon: RefreshCw, onSelect: () => void restore.run(row) }]} />
+            ),
+          },
+        ]
+      : []),
+  ];
+
+  return (
+    <PageContainer>
+      <PageHeader
+        title="Students"
+        description="Every registration: one row per student ID, status and major."
+        actions={
+          <div className="flex flex-wrap gap-2">
+            {can("students.import") && (
+              <Button variant="outline" onClick={() => setImporting(true)}>
+                Import Excel
+              </Button>
+            )}
+            {can("students.export") && (
+              <Button variant="outline" leftIcon={Download} loading={exporting.pending} loadingText="Exporting…" onClick={() => void exporting.run()}>
+                Export
+              </Button>
+            )}
+            {can("students.create") && (
+              <ButtonLink href="/students/new" leftIcon={UserPlus}>
+                Add student
+              </ButtonLink>
+            )}
+          </div>
+        }
+      />
+
+      <Card flush>
+        <div className="flex flex-col gap-3 border-b border-border p-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <SearchInput
+              className="sm:max-w-sm"
+              placeholder="Search ID, name (English or Khmer), phone…"
+              loading={loading && !!filters.search}
+              onSearch={(value) => setFilter("search", value)}
+            />
+            <div className="flex items-center gap-3">
+              {activeFilters > 0 && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  leftIcon={X}
+                  onClick={() => {
+                    setFilters((f) => ({ search: f.search }));
+                    setPage(1);
+                  }}
+                >
+                  Clear {activeFilters} filter{activeFilters > 1 ? "s" : ""}
+                </Button>
+              )}
+              {can("students.delete") && (
+                <Switch size="sm" label="Deleted" checked={showingDeleted} onChange={(on) => setFilter("trashed", on ? "1" : "")} />
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+            <ChoiceSelect label="Faculty" emptyLabel="All faculties" value={filters.faculty_id ?? ""} onChange={(v) => setFilter("faculty_id", v)} options={toOptions(L?.faculties)} />
+            <ChoiceSelect label="Major" emptyLabel="All majors" value={filters.major_id ?? ""} onChange={(v) => setFilter("major_id", v)} options={toOptions(majors)} />
+            <ChoiceSelect label="Batch" emptyLabel="All batches" value={filters.batch_id ?? ""} onChange={(v) => setFilter("batch_id", v)} options={(L?.batches ?? []).map((b) => ({ value: String(b.id), label: b.code ?? b.name_en }))} />
+            <ChoiceSelect label="Shift" emptyLabel="All shifts" value={filters.shift_id ?? ""} onChange={(v) => setFilter("shift_id", v)} options={toOptions(L?.shifts)} />
+            <ChoiceSelect label="Degree" emptyLabel="All degrees" value={filters.degree_type_id ?? ""} onChange={(v) => setFilter("degree_type_id", v)} options={toOptions(L?.degree_types)} />
+            <ChoiceSelect label="Status" emptyLabel="Any status" value={filters.status ?? ""} onChange={(v) => setFilter("status", v)} options={codeOptions(L, "student_status")} />
+            <ChoiceSelect label="Semester status" emptyLabel="Any" value={filters.term_status ?? ""} onChange={(v) => setFilter("term_status", v)} options={codeOptions(L, "term_status")} />
+            <ChoiceSelect
+              label="Year"
+              emptyLabel="Any year"
+              value={filters.year_level ?? ""}
+              onChange={(v) => setFilter("year_level", v)}
+              options={Array.from({ length: L?.max_year_level ?? 5 }, (_, i) => ({ value: String(i + 1), label: `Year ${i + 1}` }))}
+            />
+            <ChoiceSelect
+              label="Semester"
+              emptyLabel="Any semester"
+              value={filters.semester ?? ""}
+              onChange={(v) => setFilter("semester", v)}
+              options={Array.from({ length: L?.semesters_per_year ?? 2 }, (_, i) => ({ value: String(i + 1), label: `Semester ${i + 1}` }))}
+            />
+            <ChoiceSelect
+              label="Sex"
+              emptyLabel="Any"
+              value={filters.gender ?? ""}
+              onChange={(v) => setFilter("gender", v)}
+              options={(L?.genders ?? []).map((g) => ({ value: g.value, label: g.en }))}
+            />
+            <ChoiceSelect label="Intake" emptyLabel="All intakes" value={filters.intake_id ?? ""} onChange={(v) => setFilter("intake_id", v)} options={toOptions(L?.intakes)} />
+          </div>
+        </div>
+
+        <DataTable
+          caption="Students"
+          columns={columns}
+          rows={data?.data}
+          getRowId={(row) => row.id}
+          loading={loading}
+          error={error}
+          onRetry={refetch}
+          sort={sort}
+          onSortChange={(next) => {
+            setSort(next);
+            setPage(1);
+          }}
+          onRowClick={showingDeleted ? undefined : (row) => router.push(`/students/${row.id}`)}
+          empty={
+            <EmptyState
+              compact
+              icon={GraduationCap}
+              title={filters.search || activeFilters ? "No matching students" : "No students yet"}
+              description={filters.search || activeFilters ? "Try other filters." : "Add a student or import your Excel sheet."}
+            />
+          }
+        />
+        <div className="border-t border-border px-4 py-3">
+          <Pagination
+            page={page}
+            pageCount={data?.meta.last_page ?? 1}
+            total={data?.meta.total}
+            pageSize={PAGE_SIZE}
+            onPageChange={setPage}
+            disabled={loading}
+          />
+        </div>
+      </Card>
+
+      {importing && (
+        <ImportModal
+          onClose={() => setImporting(false)}
+          onImported={() => {
+            refetch();
+            lookups.refetch();
+          }}
+        />
+      )}
+    </PageContainer>
+  );
+}

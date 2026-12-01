@@ -1,0 +1,603 @@
+<?php
+
+namespace App\Services\Students;
+
+use App\Models\Batch;
+use App\Models\Campus;
+use App\Models\ClassGroup;
+use App\Models\DegreeType;
+use App\Models\Faculty;
+use App\Models\Intake;
+use App\Models\LookupModel;
+use App\Models\LookupOption;
+use App\Models\Major;
+use App\Models\Shift;
+use App\Models\Student;
+use App\Support\StudentDuplicates;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use OpenSpout\Common\Entity\Row;
+use OpenSpout\Reader\CSV\Reader as CsvReader;
+use OpenSpout\Reader\XLSX\Reader as XlsxReader;
+use Throwable;
+
+/**
+ * Imports the student Excel sheet (see StudentSheet for the layout).
+ *
+ * - Every row is checked first; a row with an error is skipped and reported, the rest are saved.
+ * - Rule: the same ID + Status + Major cannot be registered twice. In "create" mode such a row is
+ *   rejected with a clear message; in "update" mode it updates that registration instead.
+ * - Faculties, majors, batches... that are not in Academic Setup yet are created (unless
+ *   $createMissing is false, then the row is rejected).
+ * - A dry run does the whole import inside a transaction and rolls it back, so the preview
+ *   shows exactly what a real import would do.
+ */
+class StudentImporter
+{
+    /** @var array<string, array<string, LookupModel>> per list: normalized name/code => model */
+    private array $index = [];
+
+    /** @var array<string, int> "ID|status|major" => first row number, to catch duplicates inside the file */
+    private array $seenInFile = [];
+
+    private ImportReport $report;
+
+    public function __construct(
+        private string $mode = 'create',
+        private bool $createMissing = true,
+        private ?int $userId = null,
+    ) {}
+
+    public function import(string $path, bool $dryRun, string $extension = 'xlsx'): ImportReport
+    {
+        $this->report = new ImportReport($dryRun, $this->mode);
+        $reader = strtolower($extension) === 'csv' ? new CsvReader : new XlsxReader;
+
+        try {
+            $reader->open($path);
+        } catch (Throwable) {
+            $this->report->fatal = 'The file could not be opened. Upload an .xlsx or .csv file.';
+
+            return $this->report;
+        }
+
+        DB::beginTransaction();
+        try {
+            foreach ($reader->getSheetIterator() as $sheet) {
+                $this->importSheet($sheet->getRowIterator());
+                break; // first sheet only
+            }
+            $dryRun || $this->report->fatal ? DB::rollBack() : DB::commit();
+        } catch (Throwable $e) {
+            DB::rollBack();
+            throw $e;
+        } finally {
+            $reader->close();
+        }
+
+        return $this->report;
+    }
+
+    private function importSheet(iterable $rows): void
+    {
+        $columns = null;
+        $rowNumber = 0;
+
+        foreach ($rows as $row) {
+            /** @var Row $row */
+            $rowNumber++;
+            $values = array_map(fn ($cell) => $cell->getValue(), $row->getCells());
+
+            if ($columns === null) {
+                $columns = StudentSheet::mapHeaders($values);
+                $missing = array_diff(['student_code', 'name_en', 'name_kh', 'major'], $columns);
+                if ($missing !== []) {
+                    $this->report->fatal = 'This does not look like the student sheet: the first row must contain the column headers '
+                        .'(ID, Khmer Name, English Name, Majors / Skills ...). Download the template to see the layout.';
+
+                    return;
+                }
+
+                continue;
+            }
+
+            $fields = [];
+            foreach ($columns as $index => $field) {
+                $fields[$field] = $values[$index] ?? null;
+            }
+
+            if ($this->isBlank($fields)) {
+                continue;
+            }
+
+            $this->report->totalRows++;
+            $this->importRow($rowNumber, $fields);
+        }
+
+        if ($columns === null) {
+            $this->report->fatal = 'The file is empty.';
+        }
+    }
+
+    private function importRow(int $rowNumber, array $f): void
+    {
+        $errors = [];
+        $warnings = [];
+
+        $code = CellValue::code($f['student_code'] ?? null);
+        $nameKh = CellValue::text($f['name_kh'] ?? null);
+        $nameEn = CellValue::text($f['name_en'] ?? null);
+
+        foreach (['ID' => $code, 'Khmer Name' => $nameKh, 'English Name' => $nameEn] as $column => $value) {
+            if ($value === null) {
+                $errors[] = "{$column} is missing.";
+            }
+        }
+
+        $gender = $this->fixed('genders', $f['gender'] ?? null);
+        if ($gender === null) {
+            $errors[] = 'Sex must be M or F.';
+        }
+
+        // ---- Academic Setup lists ----
+        $batch = $this->requiredLookup('Batches', Batch::class, $f['batch'] ?? null, 'Batch', $errors);
+        $shift = $this->requiredLookup('Shifts', Shift::class, $f['shift'] ?? null, 'Shift', $errors);
+        $campus = $this->requiredLookup('Campuses', Campus::class, $f['campus'] ?? null, 'Campus', $errors);
+        $major = $this->major($f['major'] ?? null, $f['faculty'] ?? null, $errors, $warnings);
+        $degree = $this->optionalLookup('Degree types', DegreeType::class, $f['degree_type'] ?? null, 'Degree Type', $errors);
+        $intake = $this->optionalLookup('Intakes', Intake::class, $f['intake'] ?? null, 'Intake', $errors);
+        $group = $this->optionalLookup('Groups', ClassGroup::class, $f['class_group'] ?? null, 'GROUP', $errors);
+
+        $status = $this->option('student_status', $f['status'] ?? null, 'Status', $errors);
+        $absent = $this->option('absent', $f['absent'] ?? null, 'Absent', $errors);
+        $paid = $this->option('paid_from_acc', $f['paid_from_acc'] ?? null, 'PAID From ACC', $errors);
+
+        $label = $nameEn ?? $nameKh;
+
+        if ($errors === [] && $code && $major) {
+            $key = $code.'|'.($status?->code ?? '').'|'.$major->id;
+            if (isset($this->seenInFile[$key])) {
+                $errors[] = "Duplicate: row {$this->seenInFile[$key]} of this file already has the same ID, Status and Major.";
+            } else {
+                $this->seenInFile[$key] = $rowNumber;
+            }
+        }
+
+        $existing = null;
+        if ($errors === []) {
+            $existing = StudentDuplicates::find($code, $status?->code, $major->id);
+            if ($existing && ($this->mode === 'create' || $existing->trashed())) {
+                $errors[] = StudentDuplicates::message($existing);
+            }
+        }
+
+        if ($errors !== []) {
+            $this->report->addError($rowNumber, $code, $label, $errors);
+
+            return;
+        }
+
+        // ---- Plain values ----
+        $note = collect([CellValue::text($f['note'] ?? null), CellValue::text($f['note_extra'] ?? null)])->filter();
+
+        $maritalRaw = CellValue::text($f['marital_status'] ?? null);
+        $marital = $this->fixed('marital_statuses', $maritalRaw);
+        if ($maritalRaw !== null && $marital === null) {
+            // The sheet sometimes holds remarks in this column: keep them in the note.
+            $note->push('ស្ថានភាពគ្រួសារ: '.$maritalRaw);
+        }
+
+        $attributes = [
+            'student_code' => $code,
+            'batch_id' => $batch->id,
+            'name_kh' => $this->limit($nameKh, 255),
+            'name_en' => $this->limit($nameEn, 255),
+            'gender' => $gender,
+            'date_of_birth' => $this->date($f['date_of_birth'] ?? null, 'Date of Birth', $warnings)?->toDateString(),
+            'degree_type_id' => $degree?->id,
+            'shift_id' => $shift->id,
+            'major_id' => $major->id,
+            'campus_id' => $campus->id,
+            'intake_id' => $intake?->id,
+            'class_group_id' => $group?->id,
+            'status' => $status?->code,
+            'registered_at' => $this->date($f['registered_at'] ?? null, 'Date Register', $warnings)?->toDateString(),
+            'nationality' => $this->limit(CellValue::text($f['nationality'] ?? null), 60),
+            'phone' => $this->limit(CellValue::phone($f['phone'] ?? null), 30),
+            'father_phone' => $this->limit(CellValue::phone($f['father_phone'] ?? null), 30),
+            'mother_phone' => $this->limit(CellValue::phone($f['mother_phone'] ?? null), 30),
+            'place_of_birth' => $this->limit(CellValue::text($f['place_of_birth'] ?? null), 255),
+            'address' => CellValue::text($f['address'] ?? null),
+            'occupation' => $this->limit(CellValue::text($f['occupation'] ?? null), 255),
+            'marital_status' => $marital,
+            'absent_option_id' => $absent?->id,
+            'paid_option_id' => $paid?->id,
+            'note' => $note->isEmpty() ? null : $note->implode("\n"),
+        ];
+
+        $terms = $this->terms($f, $errors);
+        $education = $this->previousEducation($f, $warnings);
+        $transfer = $this->transfer($f, $warnings);
+        $scholarship = $this->scholarship($f, $warnings);
+
+        if ($errors !== []) {
+            $this->report->addError($rowNumber, $code, $label, $errors);
+
+            return;
+        }
+
+        // ---- Save ----
+        if ($existing) {
+            if ($this->mode === 'update' && array_key_exists('note', $attributes) && $attributes['note'] === null) {
+                unset($attributes['note']); // never wipe staff notes on re-import
+            }
+            $existing->fill([...$attributes, 'updated_by' => $this->userId]);
+            $oldStatus = $existing->isDirty('status') ? $existing->getOriginal('status') : false;
+            $existing->save();
+            if ($oldStatus !== false) {
+                $existing->logStatusChange($oldStatus, 'Updated by Excel import', null, $this->userId);
+            }
+            $student = $existing;
+            $this->report->updated++;
+        } else {
+            $student = Student::create([...$attributes, 'created_by' => $this->userId, 'updated_by' => $this->userId]);
+            $student->logStatusChange(null, 'Imported from Excel', $attributes['registered_at'], $this->userId);
+            $this->report->created++;
+        }
+
+        foreach ($terms as $term) {
+            $student->termRecords()->updateOrCreate(
+                ['year_level' => $term['year_level'], 'semester' => $term['semester'], 'academic_year_id' => null],
+                [...$term, 'class_group_id' => $group?->id, 'created_by' => $this->userId],
+            );
+        }
+        if ($education) {
+            $student->previousEducation()->updateOrCreate([], $education);
+        }
+        if ($transfer) {
+            $student->transfer()->updateOrCreate([], $transfer);
+        }
+        if ($scholarship) {
+            $student->scholarships()->updateOrCreate(
+                ['source' => $scholarship['source'], 'year_level' => $scholarship['year_level'], 'semester' => $scholarship['semester']],
+                $scholarship,
+            );
+        }
+
+        $this->report->addWarnings($rowNumber, $code, $label, $warnings);
+    }
+
+    // ---- Sections -------------------------------------------------------------------------
+
+    /** Y1S1...Y5S2: status from the first set of columns, register date from the second. */
+    private function terms(array $f, array &$errors): array
+    {
+        $terms = [];
+        foreach (StudentSheet::terms() as $term) {
+            $statusRaw = $f["term_status:{$term}"] ?? null;
+            $dateRaw = $f["term_date:{$term}"] ?? null;
+            if (CellValue::text($statusRaw) === null && CellValue::text($dateRaw) === null) {
+                continue;
+            }
+
+            $status = $this->option('term_status', $statusRaw, $term, $errors);
+            $terms[] = [
+                'year_level' => (int) $term[1],
+                'semester' => (int) $term[3],
+                'status' => $status?->code ?? 'active',
+                'registered_at' => CellValue::dateTime($dateRaw),
+            ];
+        }
+
+        return $terms;
+    }
+
+    private function previousEducation(array $f, array &$warnings): ?array
+    {
+        $trackRaw = CellValue::text($f['track'] ?? null);
+        $track = $this->fixed('high_school_tracks', $trackRaw);
+        if ($trackRaw !== null && $track === null) {
+            $warnings[] = "ប្រភេទថ្នាក់ \"{$trackRaw}\" is not a known stream; saved as Other.";
+            $track = 'other';
+        }
+
+        $resultRaw = CellValue::text($f['exam_result'] ?? null);
+        $result = $this->fixed('exam_results', $resultRaw);
+        if ($resultRaw !== null && $result === null) {
+            $warnings[] = "លទ្ធផលជាប់/ធ្លាក់ \"{$resultRaw}\" is not Pass or Fail; left blank.";
+        }
+
+        $yearRaw = CellValue::text($f['exam_year'] ?? null);
+        $year = CellValue::integer($yearRaw);
+        if ($yearRaw !== null && ($year === null || $year < 1950 || $year > 2100)) {
+            $warnings[] = "ឆ្នាំ \"{$yearRaw}\" is not a valid year; left blank.";
+            $year = null;
+        }
+
+        $gradeRaw = CellValue::text($f['grade'] ?? null);
+        $grade = $gradeRaw === null ? null : strtoupper(preg_replace('/[^A-Za-z]/', '', $gradeRaw));
+        if ($gradeRaw !== null && ! in_array($grade, config('students.exam_grades'), true)) {
+            $warnings[] = "និន្ទេស \"{$gradeRaw}\" is not a known grade; left blank.";
+            $grade = null;
+        }
+
+        $values = [
+            'high_school' => $this->limit(CellValue::text($f['high_school'] ?? null), 255),
+            'track' => $track,
+            'exam_result' => $result,
+            'exam_year' => $year,
+            'certificate_no' => $this->limit(CellValue::text($f['certificate_no'] ?? null), 100),
+            'grade' => $grade,
+            'overall_score' => $this->limit(CellValue::score($f['overall_score'] ?? null), 30),
+        ];
+
+        return array_filter($values, fn ($v) => $v !== null) ? $values : null;
+    }
+
+    private function transfer(array $f, array &$warnings): ?array
+    {
+        $newMajorName = CellValue::text($f['transfer_new_major'] ?? null);
+        $newMajor = $newMajorName ? $this->find('Majors', Major::class, $newMajorName) : null;
+        if ($newMajorName && ! $newMajor) {
+            $warnings[] = "ជំនាញថ្មី \"{$newMajorName}\" is not a major in Academic Setup; left blank.";
+        }
+
+        $values = [
+            'from_school' => $this->limit(CellValue::text($f['transfer_from_school'] ?? null), 255),
+            'old_major' => $this->limit(CellValue::text($f['transfer_old_major'] ?? null), 255),
+            'new_major_id' => $newMajor?->id,
+            'entry_year_level' => CellValue::ordinal($f['transfer_entry_year'] ?? null),
+            'entry_semester' => CellValue::ordinal($f['transfer_entry_semester'] ?? null),
+        ];
+
+        return array_filter($values, fn ($v) => $v !== null) ? $values : null;
+    }
+
+    /** ក្រសួង / សម្តេច / សាលា hold the discount; the first filled one is the source. */
+    private function scholarship(array $f, array &$warnings): ?array
+    {
+        $source = null;
+        $discount = null;
+        foreach (['ministry' => 'scholarship_ministry', 'samdech' => 'scholarship_samdech', 'school' => 'scholarship_school'] as $key => $field) {
+            $value = CellValue::discount($f[$field] ?? null);
+            if ($value !== null) {
+                $source = $key;
+                $discount = $value;
+                break;
+            }
+        }
+
+        $type = CellValue::text($f['scholarship_type'] ?? null);
+        $givenBy = CellValue::text($f['scholarship_given_by'] ?? null);
+        if ($source === null && $type === null && $givenBy === null) {
+            return null; // Year / Semester alone do not make a scholarship.
+        }
+
+        $approvedText = CellValue::text($f['scholarship_approved'] ?? null);
+        $approvedDate = $this->date($f['scholarship_approved_date'] ?? null, 'Approved date', $warnings);
+
+        return [
+            'source' => $source ?? 'school',
+            'discount' => $this->limit($discount, 30),
+            'scholarship_type' => $this->limit($type, 100),
+            'given_by' => $this->limit($givenBy, 255),
+            'year_level' => CellValue::ordinal($f['scholarship_year'] ?? null),
+            'semester' => CellValue::ordinal($f['scholarship_semester'] ?? null),
+            'is_approved' => $approvedDate !== null || ($approvedText !== null && str_contains(mb_strtolower($approvedText), 'approv')),
+            'approved_at' => $approvedDate?->toDateString(),
+        ];
+    }
+
+    // ---- Lookups ----------------------------------------------------------------------------
+
+    private function major(mixed $majorRaw, mixed $facultyRaw, array &$errors, array &$warnings): ?Major
+    {
+        $name = CellValue::text($majorRaw);
+        $facultyName = CellValue::text($facultyRaw);
+        if ($name === null) {
+            $errors[] = 'Majors / Skills is missing.';
+
+            return null;
+        }
+
+        /** @var Major|null $major */
+        $major = $this->find('Majors', Major::class, $name);
+        if ($major) {
+            if ($facultyName) {
+                $faculty = $this->find('Faculties', Faculty::class, $facultyName);
+                if (! $faculty || $faculty->id !== $major->faculty_id) {
+                    $warnings[] = "Major \"{$major->name_en}\" belongs to another faculty in Academic Setup; the sheet says \"{$facultyName}\".";
+                }
+            }
+
+            return $major;
+        }
+
+        if (! $this->createMissing) {
+            $errors[] = "Major \"{$name}\" is not in Academic Setup.";
+
+            return null;
+        }
+        if ($facultyName === null) {
+            $errors[] = "Major \"{$name}\" is new, so its Faculty is required.";
+
+            return null;
+        }
+
+        $faculty = $this->find('Faculties', Faculty::class, $facultyName)
+            ?? $this->create('Faculties', Faculty::class, ['name_en' => $this->limit($facultyName, 255)]);
+
+        return $this->create('Majors', Major::class, ['name_en' => $this->limit($name, 255), 'faculty_id' => $faculty->id]);
+    }
+
+    private function requiredLookup(string $list, string $model, mixed $raw, string $column, array &$errors): ?LookupModel
+    {
+        if (CellValue::text($raw) === null) {
+            $errors[] = "{$column} is missing.";
+
+            return null;
+        }
+
+        return $this->optionalLookup($list, $model, $raw, $column, $errors);
+    }
+
+    private function optionalLookup(string $list, string $model, mixed $raw, string $column, array &$errors): ?LookupModel
+    {
+        $value = CellValue::text($raw);
+        if ($value === null) {
+            return null;
+        }
+
+        $found = $this->find($list, $model, $value)
+            ?? ($model === Intake::class && ctype_digit($value) ? $this->find($list, $model, "Intake {$value}") : null);
+        if ($found) {
+            return $found;
+        }
+
+        if (! $this->createMissing) {
+            $errors[] = "{$column} \"{$value}\" is not in Academic Setup.";
+
+            return null;
+        }
+
+        $attributes = ['name_en' => $this->limit($value, 255)];
+        if (in_array($model, [Batch::class, Intake::class, ClassGroup::class], true) && mb_strlen($value) <= 30) {
+            $attributes['code'] = $value; // short codes such as B24, 1, A
+        }
+        if ($model === Intake::class && ctype_digit($value)) {
+            $attributes['name_en'] = "Intake {$value}";
+        }
+
+        return $this->create($list, $model, $attributes);
+    }
+
+    /** Status / semester status / Absent / PAID From ACC option, matched by name or code. */
+    private function option(string $type, mixed $raw, string $column, array &$errors): ?LookupOption
+    {
+        $value = CellValue::text($raw);
+        if ($value === null) {
+            return null;
+        }
+
+        $list = "Options:{$type}";
+        if (! isset($this->index[$list])) {
+            $this->buildIndex($list, LookupOption::query()->where('type', $type)->get());
+        }
+        $found = $this->index[$list][$this->key($value)] ?? null;
+        if ($found) {
+            return $found;
+        }
+
+        if (! $this->createMissing) {
+            $errors[] = "{$column} \"{$value}\" is not in Academic Setup.";
+
+            return null;
+        }
+
+        $code = Str::limit(Str::slug($value, '_'), 30, '') ?: 'option_'.(count($this->index[$list]) + 1);
+        while (LookupOption::where('type', $type)->where('code', $code)->exists()) {
+            $code = Str::limit($code, 26, '').'_'.random_int(10, 99);
+        }
+
+        $option = LookupOption::create(['type' => $type, 'code' => $code, 'name_en' => $this->limit($value, 255)]);
+        $this->addToIndex($list, $option);
+        $label = config("students.option_types.{$type}.en", $type);
+        $this->report->addCreatedSetup($label, $value);
+
+        return $option;
+    }
+
+    private function find(string $list, string $model, string $value): ?LookupModel
+    {
+        if (! isset($this->index[$list])) {
+            $this->buildIndex($list, $model::query()->get());
+        }
+
+        return $this->index[$list][$this->key($value)] ?? null;
+    }
+
+    private function create(string $list, string $model, array $attributes): LookupModel
+    {
+        $item = $model::create($attributes);
+        $this->addToIndex($list, $item);
+        $this->report->addCreatedSetup($list, $item->name_en);
+
+        return $item;
+    }
+
+    private function buildIndex(string $list, iterable $items): void
+    {
+        $this->index[$list] = [];
+        foreach ($items as $item) {
+            $this->addToIndex($list, $item);
+        }
+    }
+
+    private function addToIndex(string $list, LookupModel $item): void
+    {
+        // Name matches win over code matches.
+        foreach ([$item->code, $item->name_kh, $item->name_en] as $value) {
+            if ($value !== null && $value !== '') {
+                $this->index[$list][$this->key($value)] = $item;
+            }
+        }
+    }
+
+    // ---- Helpers ----------------------------------------------------------------------------
+
+    /** Matches a config list (genders, tracks...) by value, English, Khmer or alias. */
+    private function fixed(string $list, mixed $raw): ?string
+    {
+        $value = CellValue::text($raw);
+        if ($value === null) {
+            return null;
+        }
+        $key = $this->key($value);
+        foreach (config("students.{$list}") as $code => $labels) {
+            $names = [$code, $labels['en'], $labels['kh'], ...($labels['aliases'] ?? [])];
+            foreach ($names as $name) {
+                if ($this->key((string) $name) === $key) {
+                    return (string) $code;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private function date(mixed $raw, string $column, array &$warnings): ?CarbonImmutable
+    {
+        $text = CellValue::text($raw);
+        if ($text === null) {
+            return null;
+        }
+        $date = CellValue::date($raw);
+        if ($date === null) {
+            $warnings[] = "{$column} \"{$text}\" is not a valid date; left blank.";
+        }
+
+        return $date;
+    }
+
+    private function key(string $value): string
+    {
+        return mb_strtolower(preg_replace('/\s+/u', ' ', trim(str_replace("\u{200B}", '', $value))));
+    }
+
+    private function limit(?string $value, int $length): ?string
+    {
+        return $value === null ? null : mb_substr($value, 0, $length);
+    }
+
+    private function isBlank(array $fields): bool
+    {
+        foreach ($fields as $field => $value) {
+            if ($field !== 'row_no' && $field !== 'age' && CellValue::text($value) !== null) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+}

@@ -7,8 +7,24 @@ export type AvatarProps = {
   name: string;
   src?: string | null;
   size?: "xs" | "sm" | "md" | "lg";
+  /** Tint the initials with a colour derived from the name (stable per name). */
+  colorful?: boolean;
   className?: string;
 };
+
+const TINTS = [
+  "bg-tile-blue text-info-soft-fg",
+  "bg-tile-green text-success-soft-fg",
+  "bg-tile-orange text-warning-soft-fg",
+  "bg-tile-purple text-chart-purple",
+  "bg-tile-rose text-chart-rose",
+];
+
+function tintFor(name: string): string {
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.codePointAt(0)!) | 0;
+  return TINTS[Math.abs(h) % TINTS.length];
+}
 
 const sizes = {
   xs: "size-6 text-[10px]",
@@ -29,12 +45,12 @@ export function getInitials(name: string): string {
  * shadcn/ui (Radix) Avatar: shows the image once it has loaded, otherwise initials.
  * The name is always the accessible label.
  */
-export function Avatar({ name, src, size = "sm", className }: AvatarProps) {
+export function Avatar({ name, src, size = "sm", colorful = false, className }: AvatarProps) {
   return (
     <ShadAvatar role="img" aria-label={name} className={cn(sizes[size], className)}>
       {/* Avatars can come from arbitrary backend storage URLs, so a plain image is used rather than next/image. */}
       {src && <AvatarImage src={src} alt="" className="object-cover" />}
-      <AvatarFallback aria-hidden="true">{getInitials(name)}</AvatarFallback>
+      <AvatarFallback aria-hidden="true" className={colorful ? tintFor(name) : undefined}>{getInitials(name)}</AvatarFallback>
     </ShadAvatar>
   );
 }

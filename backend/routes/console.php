@@ -1,6 +1,9 @@
 <?php
 
 use App\Models\Permission;
+use App\Models\User;
+use App\Services\Setup\AcademicSetupTransfer;
+use App\Services\Students\StudentImporter;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 
@@ -12,3 +15,74 @@ Artisan::command('permissions:sync', function () {
     Permission::syncCatalog();
     $this->info('Permissions synced: '.Permission::count().' keys from config/permissions.php.');
 })->purpose('Create/remove permission rows to match config/permissions.php');
+
+Artisan::command('students:import {file : Path to the .xlsx or .csv student sheet}
+    {--update : Update registrations that already exist (same ID + Status + Major) instead of rejecting them}
+    {--no-create : Reject rows whose faculty, major, batch... is not in Academic Setup yet}
+    {--dry-run : Check the file and show the report without saving anything}
+    {--user= : Email of the user recorded as the importer}', function () {
+    $path = $this->argument('file');
+    if (! is_file($path)) {
+        $this->error("File not found: {$path}");
+
+        return 1;
+    }
+
+    $userId = $this->option('user') ? User::where('email', $this->option('user'))->value('id') : null;
+    $importer = new StudentImporter($this->option('update') ? 'update' : 'create', ! $this->option('no-create'), $userId);
+    $report = $importer->import($path, (bool) $this->option('dry-run'), pathinfo($path, PATHINFO_EXTENSION));
+
+    if ($report->fatal) {
+        $this->error($report->fatal);
+
+        return 1;
+    }
+
+    $this->info(($report->dryRun ? '[DRY RUN, nothing saved] ' : '')."Rows: {$report->totalRows}, created: {$report->created}, "
+        ."updated: {$report->updated}, failed: {$report->failed}, rows with warnings: {$report->warningRows}");
+
+    foreach ($report->createdSetup as $list => $names) {
+        $this->line("New {$list}: ".implode(', ', $names));
+    }
+    foreach ($report->errors as $error) {
+        $this->line("<fg=red>Row {$error['row']} ({$error['student_code']} {$error['name']}):</> ".implode(' ', $error['messages']));
+    }
+    foreach ($report->warnings as $warning) {
+        $this->line("<fg=yellow>Row {$warning['row']} ({$warning['student_code']} {$warning['name']}):</> ".implode(' ', $warning['messages']));
+    }
+
+    return $report->failed > 0 ? 2 : 0;
+})->purpose('Import students from the registration Excel sheet');
+
+Artisan::command('setup:export {--path= : Where to write the JSON (default: database/data/academic-setup.json)}', function () {
+    $path = $this->option('path') ?: AcademicSetupTransfer::defaultPath();
+    if (! is_dir(dirname($path))) {
+        mkdir(dirname($path), 0755, true);
+    }
+    file_put_contents($path, (new AcademicSetupTransfer)->exportJson());
+    $this->info("Academic Setup exported to {$path}");
+})->purpose('Write every Academic Setup list (faculties, majors, batches, options...) to one JSON file');
+
+Artisan::command('setup:import {--path= : JSON file to load (default: database/data/academic-setup.json)}
+    {--overwrite : Also update rows that already exist with the values in the file}', function () {
+    $path = $this->option('path') ?: AcademicSetupTransfer::defaultPath();
+    if (! is_file($path)) {
+        $this->error("File not found: {$path}");
+
+        return 1;
+    }
+
+    try {
+        $stats = (new AcademicSetupTransfer)->import(
+            json_decode(file_get_contents($path), true, flags: JSON_THROW_ON_ERROR),
+            (bool) $this->option('overwrite'),
+        );
+    } catch (JsonException|InvalidArgumentException $e) {
+        $this->error($e->getMessage());
+
+        return 1;
+    }
+
+    $this->table(['List', 'Created', 'Updated', 'Unchanged / skipped'],
+        collect($stats)->map(fn ($s, $list) => [$list, $s['created'], $s['updated'], $s['skipped']])->values()->all());
+})->purpose('Load Academic Setup lists from the JSON written by setup:export');

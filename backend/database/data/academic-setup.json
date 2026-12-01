@@ -1,0 +1,426 @@
+{
+    "format": 1,
+    "exported_at": "2026-12-01T00:36:59+00:00",
+    "campuses": [
+        {
+            "code": null,
+            "name_en": "Toul Kork",
+            "name_kh": null,
+            "is_active": true,
+            "sort_order": 0
+        }
+    ],
+    "faculties": [
+        {
+            "code": null,
+            "name_en": "Architecture, Engineering and Construction",
+            "name_kh": null,
+            "is_active": true,
+            "sort_order": 0
+        },
+        {
+            "code": null,
+            "name_en": "Arts, Humanities and Languages",
+            "name_kh": null,
+            "is_active": true,
+            "sort_order": 0
+        },
+        {
+            "code": null,
+            "name_en": "Management and Hotel-Tourism",
+            "name_kh": null,
+            "is_active": true,
+            "sort_order": 0
+        },
+        {
+            "code": null,
+            "name_en": "Science and Technologies",
+            "name_kh": null,
+            "is_active": true,
+            "sort_order": 0
+        },
+        {
+            "code": null,
+            "name_en": "Social Science",
+            "name_kh": null,
+            "is_active": true,
+            "sort_order": 0
+        }
+    ],
+    "degree_types": [
+        {
+            "code": "ASSOC",
+            "name_en": "Associate",
+            "name_kh": "បរិញ្ញាបត្ររង",
+            "is_active": true,
+            "sort_order": 0,
+            "duration_years": 2
+        },
+        {
+            "code": "BACH",
+            "name_en": "Bachelor",
+            "name_kh": "បរិញ្ញាបត្រ",
+            "is_active": true,
+            "sort_order": 1,
+            "duration_years": 4
+        },
+        {
+            "code": "MAST",
+            "name_en": "Master",
+            "name_kh": "បរិញ្ញាបត្រជាន់ខ្ពស់",
+            "is_active": true,
+            "sort_order": 2,
+            "duration_years": 2
+        },
+        {
+            "code": "PHD",
+            "name_en": "Doctoral",
+            "name_kh": "បណ្ឌិត",
+            "is_active": true,
+            "sort_order": 3,
+            "duration_years": 3
+        }
+    ],
+    "shifts": [
+        {
+            "code": "MOR",
+            "name_en": "Morning",
+            "name_kh": "ពេលព្រឹក",
+            "is_active": true,
+            "sort_order": 0
+        },
+        {
+            "code": "AFT",
+            "name_en": "Afternoon",
+            "name_kh": "ពេលរសៀល",
+            "is_active": true,
+            "sort_order": 1
+        },
+        {
+            "code": "EVE",
+            "name_en": "Evening",
+            "name_kh": "ពេលល្ងាច",
+            "is_active": true,
+            "sort_order": 2
+        },
+        {
+            "code": "WKD",
+            "name_en": "Weekend",
+            "name_kh": "ចុងសប្តាហ៍",
+            "is_active": true,
+            "sort_order": 3
+        }
+    ],
+    "batches": [
+        {
+            "code": "B19",
+            "name_en": "B19",
+            "name_kh": null,
+            "is_active": true,
+            "sort_order": 0,
+            "start_year": null
+        },
+        {
+            "code": "B20",
+            "name_en": "B20",
+            "name_kh": null,
+            "is_active": true,
+            "sort_order": 0,
+            "start_year": null
+        },
+        {
+            "code": "B21",
+            "name_en": "B21",
+            "name_kh": null,
+            "is_active": true,
+            "sort_order": 0,
+            "start_year": null
+        },
+        {
+            "code": "B22",
+            "name_en": "B22",
+            "name_kh": null,
+            "is_active": true,
+            "sort_order": 0,
+            "start_year": null
+        },
+        {
+            "code": "B23",
+            "name_en": "B23",
+            "name_kh": null,
+            "is_active": true,
+            "sort_order": 0,
+            "start_year": null
+        },
+        {
+            "code": "B24",
+            "name_en": "B24",
+            "name_kh": null,
+            "is_active": true,
+            "sort_order": 0,
+            "start_year": null
+        }
+    ],
+    "intakes": [
+        {
+            "code": "1",
+            "name_en": "Intake 1",
+            "name_kh": null,
+            "is_active": true,
+            "sort_order": 0,
+            "start_date": null
+        },
+        {
+            "code": "2",
+            "name_en": "Intake 2",
+            "name_kh": null,
+            "is_active": true,
+            "sort_order": 0,
+            "start_date": null
+        }
+    ],
+    "academic_years": [],
+    "majors": [
+        {
+            "code": null,
+            "name_en": "Accounting",
+            "name_kh": null,
+            "is_active": true,
+            "sort_order": 0,
+            "faculty": "Management and Hotel-Tourism"
+        },
+        {
+            "code": null,
+            "name_en": "Architecture",
+            "name_kh": null,
+            "is_active": true,
+            "sort_order": 0,
+            "faculty": "Architecture, Engineering and Construction"
+        },
+        {
+            "code": null,
+            "name_en": "Banking and Finance",
+            "name_kh": null,
+            "is_active": true,
+            "sort_order": 0,
+            "faculty": "Management and Hotel-Tourism"
+        },
+        {
+            "code": null,
+            "name_en": "Computer Networking and Cybersecurity",
+            "name_kh": null,
+            "is_active": true,
+            "sort_order": 0,
+            "faculty": "Science and Technologies"
+        },
+        {
+            "code": null,
+            "name_en": "Computer Science",
+            "name_kh": null,
+            "is_active": true,
+            "sort_order": 0,
+            "faculty": "Science and Technologies"
+        },
+        {
+            "code": null,
+            "name_en": "Design and Creative Arts",
+            "name_kh": null,
+            "is_active": true,
+            "sort_order": 0,
+            "faculty": "Science and Technologies"
+        },
+        {
+            "code": null,
+            "name_en": "Digital Innovation Management",
+            "name_kh": null,
+            "is_active": true,
+            "sort_order": 0,
+            "faculty": "Science and Technologies"
+        },
+        {
+            "code": null,
+            "name_en": "English for Communication",
+            "name_kh": null,
+            "is_active": true,
+            "sort_order": 0,
+            "faculty": "Arts, Humanities and Languages"
+        },
+        {
+            "code": null,
+            "name_en": "Hotel Tourism Management",
+            "name_kh": null,
+            "is_active": true,
+            "sort_order": 0,
+            "faculty": "Management and Hotel-Tourism"
+        },
+        {
+            "code": null,
+            "name_en": "International Relations",
+            "name_kh": null,
+            "is_active": true,
+            "sort_order": 0,
+            "faculty": "Social Science"
+        },
+        {
+            "code": null,
+            "name_en": "Law",
+            "name_kh": null,
+            "is_active": true,
+            "sort_order": 0,
+            "faculty": "Social Science"
+        },
+        {
+            "code": null,
+            "name_en": "Management",
+            "name_kh": null,
+            "is_active": true,
+            "sort_order": 0,
+            "faculty": "Management and Hotel-Tourism"
+        },
+        {
+            "code": null,
+            "name_en": "Marketing",
+            "name_kh": null,
+            "is_active": true,
+            "sort_order": 0,
+            "faculty": "Management and Hotel-Tourism"
+        },
+        {
+            "code": null,
+            "name_en": "Public Administration",
+            "name_kh": null,
+            "is_active": true,
+            "sort_order": 0,
+            "faculty": "Social Science"
+        },
+        {
+            "code": null,
+            "name_en": "Teaching English to Speakers of Other Languages",
+            "name_kh": null,
+            "is_active": true,
+            "sort_order": 0,
+            "faculty": "Arts, Humanities and Languages"
+        }
+    ],
+    "class_groups": [
+        {
+            "code": "A",
+            "name_en": "A",
+            "name_kh": null,
+            "is_active": true,
+            "sort_order": 0,
+            "year_level": null,
+            "major": null,
+            "shift": null,
+            "campus": null
+        }
+    ],
+    "options": {
+        "student_status": [
+            {
+                "code": "new",
+                "name_en": "New",
+                "name_kh": "ថ្មី",
+                "is_active": true,
+                "sort_order": 0
+            },
+            {
+                "code": "old",
+                "name_en": "Old",
+                "name_kh": "ចាស់",
+                "is_active": true,
+                "sort_order": 1
+            }
+        ],
+        "term_status": [
+            {
+                "code": "active",
+                "name_en": "Active",
+                "name_kh": "កំពុងសិក្សា",
+                "is_active": true,
+                "sort_order": 0
+            },
+            {
+                "code": "retake_subject",
+                "name_en": "Retake Subject",
+                "name_kh": "រៀនសងមុខវិជ្ជា",
+                "is_active": true,
+                "sort_order": 1
+            },
+            {
+                "code": "add_subject",
+                "name_en": "Add Subject",
+                "name_kh": "បន្ថែមមុខវិជ្ជា",
+                "is_active": true,
+                "sort_order": 2
+            },
+            {
+                "code": "re_enrolled",
+                "name_en": "Re-enrolled",
+                "name_kh": "ចុះឈ្មោះឡើងវិញ",
+                "is_active": true,
+                "sort_order": 3
+            },
+            {
+                "code": "campus_move_in",
+                "name_en": "Campus Move In",
+                "name_kh": "ផ្ទេរចូលសាខា",
+                "is_active": true,
+                "sort_order": 4
+            },
+            {
+                "code": "campus_move_out",
+                "name_en": "Campus Move Out",
+                "name_kh": "ផ្ទេរចេញសាខា",
+                "is_active": true,
+                "sort_order": 5
+            },
+            {
+                "code": "dropout",
+                "name_en": "Dropout",
+                "name_kh": "បោះបង់ការសិក្សា",
+                "is_active": true,
+                "sort_order": 6
+            },
+            {
+                "code": "graduated",
+                "name_en": "Graduated",
+                "name_kh": "បញ្ចប់ការសិក្សា",
+                "is_active": true,
+                "sort_order": 7
+            },
+            {
+                "code": "other",
+                "name_en": "Other",
+                "name_kh": "ផ្សេងៗ",
+                "is_active": true,
+                "sort_order": 8
+            }
+        ],
+        "absent": [
+            {
+                "code": "absent",
+                "name_en": "Absent",
+                "name_kh": "អវត្តមាន",
+                "is_active": true,
+                "sort_order": 0
+            }
+        ],
+        "paid_from_acc": [
+            {
+                "code": "semester",
+                "name_en": "Semester",
+                "name_kh": "ឆមាស",
+                "is_active": true,
+                "sort_order": 0
+            },
+            {
+                "code": "yearly",
+                "name_en": "Yearly",
+                "name_kh": "ប្រចាំឆ្នាំ",
+                "is_active": true,
+                "sort_order": 1
+            }
+        ]
+    }
+}

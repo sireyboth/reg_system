@@ -26,7 +26,8 @@ return [
 
     'allowed_headers' => ['*'],
 
-    'exposed_headers' => [],
+    // Lets the SPA read the file name of Excel downloads.
+    'exposed_headers' => ['Content-Disposition'],
 
     'max_age' => 0,
 

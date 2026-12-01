@@ -46,5 +46,9 @@ class DatabaseSeeder extends Seeder
             ['name' => 'Staff Member', 'password' => env('SEED_STAFF_PASSWORD', 'Staff@12345'), 'is_active' => true],
         );
         $staffUser->roles()->syncWithoutDetaching([$staff->id]);
+
+        // Fake students are not added automatically (they would mix with real imported data).
+        // For a demo database run: php artisan db:seed --class=DemoStudentSeeder
+        $this->call(AcademicSetupSeeder::class);
     }
 }
