@@ -1,13 +1,14 @@
 "use client";
 
 import { useMemo, useState, type FormEvent } from "react";
-import { Download, Pencil, Plus, Settings, Trash } from "@/components/icons";
+import { ChevronDown, Download, FileSpreadsheet, Pencil, Plus, Settings, Trash, Upload } from "@/components/icons";
 import {
   Badge,
   Button,
   Card,
   ConfirmationDialog,
   DataTable,
+  Dropdown,
   EmptyState,
   Input,
   Modal,
@@ -25,6 +26,7 @@ import { ApiError, getErrorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
 import { downloadFile, studentsApi, type Lookups, type SetupItem } from "./api";
+import { SetupImportModal } from "./setup-import-modal";
 import { ChoiceSelect, formatDate, toOptions, useLookups } from "./shared";
 
 type FieldKind = "number" | "date" | "bool" | "faculty" | "major" | "year";
@@ -80,14 +82,21 @@ const LISTS: ListDef[] = [
   { id: "paid_from_acc", type: "options", optionType: "paid_from_acc", label: "PAID From ACC", description: "Payment plan: Semester, Yearly…" },
 ];
 
+type ExportFormat = "xlsx" | "csv" | "json";
+
 export function SetupView() {
+  const { can } = useAuth();
   const [active, setActive] = useState(LISTS[0].id);
+  const [importing, setImporting] = useState(false);
+  const [version, setVersion] = useState(0);
   const list = LISTS.find((l) => l.id === active) ?? LISTS[0];
   const lookups = useLookups();
   const toast = useToast();
-  const exporting = useAsyncAction(() => downloadFile("/setup-export", {}, "academic-setup.json"), {
-    onError: (err) => toast.error("Export failed", { description: getErrorMessage(err) }),
-  });
+  const exporting = useAsyncAction(
+    (format: ExportFormat) =>
+      downloadFile("/setup-export", { format, list: format === "csv" ? list.id : undefined }, `academic-setup.${format}`),
+    { onError: (err) => toast.error("Export failed", { description: getErrorMessage(err) }) },
+  );
 
   return (
     <PageContainer>
@@ -95,9 +104,26 @@ export function SetupView() {
         title="Academic Setup"
         description="The values offered in the student form and the Excel import."
         actions={
-          <Button variant="outline" leftIcon={Download} loading={exporting.pending} loadingText="Exporting…" onClick={() => void exporting.run()}>
-            Export all (JSON)
-          </Button>
+          <>
+            {can("academic-setup.create") && (
+              <Button variant="outline" leftIcon={Upload} onClick={() => setImporting(true)}>
+                Import
+              </Button>
+            )}
+            <Dropdown
+              align="end"
+              items={[
+                { id: "xlsx", label: "Excel (.xlsx)", icon: FileSpreadsheet, description: "Every list, one sheet each", onSelect: () => void exporting.run("xlsx") },
+                { id: "csv", label: "CSV", icon: FileSpreadsheet, description: `${list.label} only`, onSelect: () => void exporting.run("csv") },
+                { id: "json", label: "JSON", icon: Download, description: "Every list, for another system", onSelect: () => void exporting.run("json") },
+              ]}
+              trigger={(props) => (
+                <Button {...props} variant="outline" leftIcon={Download} rightIcon={ChevronDown} loading={exporting.pending} loadingText="Exporting…">
+                  Export
+                </Button>
+              )}
+            />
+          </>
         }
       />
       <div className="grid gap-5 lg:grid-cols-[180px_minmax(0,1fr)]">
@@ -117,8 +143,19 @@ export function SetupView() {
             </button>
           ))}
         </nav>
-        <SetupList key={list.id} list={list} lookups={lookups.data} onChanged={lookups.refetch} />
+        <SetupList key={`${list.id}-${version}`} list={list} lookups={lookups.data} onChanged={lookups.refetch} />
       </div>
+
+      {importing && (
+        <SetupImportModal
+          list={{ id: list.id, label: list.label }}
+          onClose={() => setImporting(false)}
+          onImported={() => {
+            setVersion((v) => v + 1);
+            lookups.refetch();
+          }}
+        />
+      )}
     </PageContainer>
   );
 }

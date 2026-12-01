@@ -7,6 +7,7 @@ use App\Models\Student;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use OpenSpout\Common\Entity\Row;
 use OpenSpout\Reader\XLSX\Reader;
 use OpenSpout\Writer\XLSX\Writer;
@@ -196,6 +197,35 @@ class StudentImportExportTest extends TestCase
             ->assertJsonPath('warnings.0.messages.0', 'Date of Birth "29 October 0208" is not a valid date; left blank.');
 
         $this->assertNull(Student::sole()->date_of_birth);
+    }
+
+    public function test_rejected_rows_come_back_with_their_cells_and_a_clear_reason(): void
+    {
+        $response = $this->import($this->sheet([$this->row([]), $this->row(['id' => 22910, 'sex' => 'X'])]), dryRun: true)
+            ->assertOk()
+            ->assertJsonPath('created', 1)
+            ->assertJsonPath('failed', 1)
+            ->assertJsonPath('headers.5', 'ID')
+            ->assertJsonPath('errors.0.row', 3)
+            ->assertJsonPath('errors.0.messages.0', 'Sex "X" is not valid: write M or F.');
+
+        $values = $response->json('errors.0.values');
+        $this->assertSame(['X', '22910', 'SOK DARA'], [$values[4], $values[5], $values[3]]);
+    }
+
+    public function test_a_row_the_database_refuses_is_reported_and_the_rest_still_import(): void
+    {
+        DB::unprepared("CREATE TRIGGER refuse_boom BEFORE INSERT ON students WHEN NEW.student_code = '99999'
+            BEGIN SELECT RAISE(ABORT, 'refused for test'); END");
+
+        $this->import($this->sheet([$this->row([]), $this->row(['id' => 99999]), $this->row(['id' => 22911])]))
+            ->assertOk()
+            ->assertJsonPath('created', 2)
+            ->assertJsonPath('failed', 1)
+            ->assertJsonPath('errors.0.row', 3)
+            ->assertJsonPath('errors.0.student_code', '99999');
+
+        $this->assertEqualsCanonicalizing(['22909', '22911'], Student::pluck('student_code')->all());
     }
 
     public function test_wrong_file_layout_is_refused(): void

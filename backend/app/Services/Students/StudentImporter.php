@@ -15,7 +15,10 @@ use App\Models\Shift;
 use App\Models\Student;
 use App\Support\StudentDuplicates;
 use Carbon\CarbonImmutable;
+use DateTimeInterface;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use OpenSpout\Common\Entity\Row;
 use OpenSpout\Reader\CSV\Reader as CsvReader;
@@ -42,6 +45,9 @@ class StudentImporter
     private array $seenInFile = [];
 
     private ImportReport $report;
+
+    /** @var list<?string> the current row's cells as text, returned with a rejected row */
+    private array $rowValues = [];
 
     public function __construct(
         private string $mode = 'create',
@@ -91,16 +97,22 @@ class StudentImporter
 
             if ($columns === null) {
                 $columns = StudentSheet::mapHeaders($values);
+                $this->report->headers = array_map(fn ($v) => $this->cellText($v), $values);
                 $missing = array_diff(['student_code', 'name_en', 'name_kh', 'major'], $columns);
                 if ($missing !== []) {
-                    $this->report->fatal = 'This does not look like the student sheet: the first row must contain the column headers '
-                        .'(ID, Khmer Name, English Name, Majors / Skills ...). Download the template to see the layout.';
+                    $labels = array_flip(StudentSheet::columns());
+                    $names = implode(', ', array_map(fn ($field) => '"'.($labels[$field] ?? $field).'"', $missing));
+                    $this->report->fatal = "This does not look like the student sheet: the first row has no {$names} column. "
+                        .'The first row must hold the column headers (ID, Khmer Name, English Name, Majors / Skills ...). '
+                        .'Download the template to see the layout.';
 
                     return;
                 }
 
                 continue;
             }
+
+            $this->rowValues = array_map(fn ($v) => $this->cellText($v), $values);
 
             $fields = [];
             foreach ($columns as $index => $field) {
@@ -135,9 +147,12 @@ class StudentImporter
             }
         }
 
-        $gender = $this->fixed('genders', $f['gender'] ?? null);
-        if ($gender === null) {
-            $errors[] = 'Sex must be M or F.';
+        $genderRaw = CellValue::text($f['gender'] ?? null);
+        $gender = $this->fixed('genders', $genderRaw);
+        if ($genderRaw === null) {
+            $errors[] = 'Sex is missing: write M or F.';
+        } elseif ($gender === null) {
+            $errors[] = "Sex \"{$genderRaw}\" is not valid: write M or F.";
         }
 
         // ---- Academic Setup lists ----
@@ -173,7 +188,7 @@ class StudentImporter
         }
 
         if ($errors !== []) {
-            $this->report->addError($rowNumber, $code, $label, $errors);
+            $this->report->addError($rowNumber, $code, $label, $errors, $this->rowValues);
 
             return;
         }
@@ -222,48 +237,59 @@ class StudentImporter
         $scholarship = $this->scholarship($f, $warnings);
 
         if ($errors !== []) {
-            $this->report->addError($rowNumber, $code, $label, $errors);
+            $this->report->addError($rowNumber, $code, $label, $errors, $this->rowValues);
 
             return;
         }
 
         // ---- Save ----
-        if ($existing) {
-            if ($this->mode === 'update' && array_key_exists('note', $attributes) && $attributes['note'] === null) {
-                unset($attributes['note']); // never wipe staff notes on re-import
-            }
-            $existing->fill([...$attributes, 'updated_by' => $this->userId]);
-            $oldStatus = $existing->isDirty('status') ? $existing->getOriginal('status') : false;
-            $existing->save();
-            if ($oldStatus !== false) {
-                $existing->logStatusChange($oldStatus, 'Updated by Excel import', null, $this->userId);
-            }
-            $student = $existing;
-            $this->report->updated++;
-        } else {
-            $student = Student::create([...$attributes, 'created_by' => $this->userId, 'updated_by' => $this->userId]);
-            $student->logStatusChange(null, 'Imported from Excel', $attributes['registered_at'], $this->userId);
-            $this->report->created++;
+        // Each row is saved inside its own savepoint: if the database refuses it, only this row is
+        // undone and reported, and the rest of the file still imports.
+        try {
+            DB::transaction(function () use ($existing, $attributes, $terms, $group, $education, $transfer, $scholarship) {
+                if ($existing) {
+                    if ($this->mode === 'update' && array_key_exists('note', $attributes) && $attributes['note'] === null) {
+                        unset($attributes['note']); // never wipe staff notes on re-import
+                    }
+                    $existing->fill([...$attributes, 'updated_by' => $this->userId]);
+                    $oldStatus = $existing->isDirty('status') ? $existing->getOriginal('status') : false;
+                    $existing->save();
+                    if ($oldStatus !== false) {
+                        $existing->logStatusChange($oldStatus, 'Updated by Excel import', null, $this->userId);
+                    }
+                    $student = $existing;
+                } else {
+                    $student = Student::create([...$attributes, 'created_by' => $this->userId, 'updated_by' => $this->userId]);
+                    $student->logStatusChange(null, 'Imported from Excel', $attributes['registered_at'], $this->userId);
+                }
+
+                foreach ($terms as $term) {
+                    $student->termRecords()->updateOrCreate(
+                        ['year_level' => $term['year_level'], 'semester' => $term['semester'], 'academic_year_id' => null],
+                        [...$term, 'class_group_id' => $group?->id, 'created_by' => $this->userId],
+                    );
+                }
+                if ($education) {
+                    $student->previousEducation()->updateOrCreate([], $education);
+                }
+                if ($transfer) {
+                    $student->transfer()->updateOrCreate([], $transfer);
+                }
+                if ($scholarship) {
+                    $student->scholarships()->updateOrCreate(
+                        ['source' => $scholarship['source'], 'year_level' => $scholarship['year_level'], 'semester' => $scholarship['semester']],
+                        $scholarship,
+                    );
+                }
+            });
+        } catch (Throwable $e) {
+            Log::warning('Student import: row could not be saved.', ['row' => $rowNumber, 'student_code' => $code, 'error' => $e->getMessage()]);
+            $this->report->addError($rowNumber, $code, $label, [$this->saveFailure($e)], $this->rowValues);
+
+            return;
         }
 
-        foreach ($terms as $term) {
-            $student->termRecords()->updateOrCreate(
-                ['year_level' => $term['year_level'], 'semester' => $term['semester'], 'academic_year_id' => null],
-                [...$term, 'class_group_id' => $group?->id, 'created_by' => $this->userId],
-            );
-        }
-        if ($education) {
-            $student->previousEducation()->updateOrCreate([], $education);
-        }
-        if ($transfer) {
-            $student->transfer()->updateOrCreate([], $transfer);
-        }
-        if ($scholarship) {
-            $student->scholarships()->updateOrCreate(
-                ['source' => $scholarship['source'], 'year_level' => $scholarship['year_level'], 'semester' => $scholarship['semester']],
-                $scholarship,
-            );
-        }
+        $existing ? $this->report->updated++ : $this->report->created++;
 
         $this->report->addWarnings($rowNumber, $code, $label, $warnings);
     }
@@ -545,6 +571,43 @@ class StudentImporter
     }
 
     // ---- Helpers ----------------------------------------------------------------------------
+
+    /** A cell as the person typed it, for handing a rejected row back. */
+    private function cellText(mixed $value): ?string
+    {
+        if ($value instanceof DateTimeInterface) {
+            return $value->format($value->format('H:i:s') === '00:00:00' ? 'Y-m-d' : 'Y-m-d H:i');
+        }
+        if (is_bool($value)) {
+            return $value ? 'TRUE' : 'FALSE';
+        }
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        return (string) $value;
+    }
+
+    /** Plain-language reason for a row the database refused. */
+    private function saveFailure(Throwable $e): string
+    {
+        $message = $e->getMessage();
+        if ($e instanceof QueryException) {
+            if (preg_match('/unique|duplicate/i', $message)) {
+                return 'Could not be saved: a registration with the same ID, Status and Major already exists.';
+            }
+            if (preg_match('/too long|data too long|right truncated/i', $message)) {
+                return 'Could not be saved: one of the values is too long for its column. Shorten long texts and try again.';
+            }
+            if (preg_match('/incorrect (date|datetime)|invalid datetime|out of range/i', $message)) {
+                return 'Could not be saved: one of the dates or numbers is out of range. Check the date columns.';
+            }
+
+            return 'Could not be saved: the database refused this row. Check its values or ask an administrator (details are in the server log).';
+        }
+
+        return 'Could not be saved: '.Str::limit($message, 200);
+    }
 
     /** Matches a config list (genders, tracks...) by value, English, Khmer or alias. */
     private function fixed(string $list, mixed $raw): ?string

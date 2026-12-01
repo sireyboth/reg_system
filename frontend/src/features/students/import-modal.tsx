@@ -152,13 +152,13 @@ export function ImportModal({ onClose, onImported }: { onClose: () => void; onIm
           </div>
         )}
 
-        {report && <ReportView report={report} />}
+        {report && <ReportView report={report} fileName={file?.name ?? "students"} />}
       </div>
     </Modal>
   );
 }
 
-function ReportView({ report }: { report: ImportReport }) {
+function ReportView({ report, fileName }: { report: ImportReport; fileName: string }) {
   if (report.fatal) {
     return (
       <div className="flex items-start gap-3 rounded-lg border border-danger/30 bg-danger-soft p-4 text-sm text-danger-soft-fg">
@@ -184,6 +184,31 @@ function ReportView({ report }: { report: ImportReport }) {
         <Stat label="Rejected" value={report.failed} tone={report.failed ? "danger" : undefined} />
       </div>
 
+      {report.errors.length > 0 && (
+        <Section
+          title={`${report.failed.toLocaleString()} row${report.failed === 1 ? "" : "s"} can't be imported`}
+          icon={<CircleExclamationPoint className="size-4 text-danger" />}
+          action={
+            <Button size="sm" variant="outline" leftIcon={Download} onClick={() => downloadRejectedRows(report, fileName)}>
+              Download rejected rows
+            </Button>
+          }
+        >
+          <p className="text-xs text-fg-muted">
+            {report.dry_run
+              ? "These rows will be skipped. The other rows can still be imported."
+              : "These rows were skipped. Everything else was saved."}{" "}
+            Download them (with the problem written on each row), fix the values and import that file again.
+          </p>
+          <MessageTable rows={report.errors} />
+          {report.failed > report.errors.length && (
+            <p className="text-xs text-fg-muted">
+              Showing the first {report.errors.length.toLocaleString()} of {report.failed.toLocaleString()} rejected rows.
+            </p>
+          )}
+        </Section>
+      )}
+
       {setupEntries.length > 0 && (
         <Section title={`${report.dry_run ? "Will be added" : "Added"} to Academic Setup`}>
           <div className="flex flex-col gap-2">
@@ -196,12 +221,6 @@ function ReportView({ report }: { report: ImportReport }) {
               </div>
             ))}
           </div>
-        </Section>
-      )}
-
-      {report.errors.length > 0 && (
-        <Section title={`Rejected rows (${report.failed})`} icon={<CircleExclamationPoint className="size-4 text-danger" />}>
-          <MessageTable rows={report.errors} />
         </Section>
       )}
 
@@ -241,13 +260,16 @@ function Stat({ label, value, tone }: { label: string; value: number; tone?: "su
   );
 }
 
-function Section({ title, icon, children }: { title: string; icon?: ReactNode; children: ReactNode }) {
+function Section({ title, icon, action, children }: { title: string; icon?: ReactNode; action?: ReactNode; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-2">
-      <h3 className="flex items-center gap-1.5 text-sm font-semibold">
-        {icon}
-        {title}
-      </h3>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="flex items-center gap-1.5 text-sm font-semibold">
+          {icon}
+          {title}
+        </h3>
+        {action}
+      </div>
       {children}
     </section>
   );
@@ -259,7 +281,7 @@ function MessageTable({ rows }: { rows: ImportRowMessage[] }) {
       <table className="w-full text-sm">
         <thead className="sticky top-0 bg-surface-muted text-left text-xs text-fg-muted">
           <tr>
-            <th className="px-3 py-2 font-medium">Row</th>
+            <th className="px-3 py-2 font-medium">Excel row</th>
             <th className="px-3 py-2 font-medium">ID</th>
             <th className="px-3 py-2 font-medium">Name</th>
             <th className="px-3 py-2 font-medium">Problem</th>
@@ -272,9 +294,15 @@ function MessageTable({ rows }: { rows: ImportRowMessage[] }) {
               <td className="px-3 py-2 font-mono text-xs">{r.student_code ?? "—"}</td>
               <td className="px-3 py-2">{r.name ?? "—"}</td>
               <td className="px-3 py-2">
-                {r.messages.map((m) => (
-                  <p key={m}>{m}</p>
-                ))}
+                {r.messages.length === 1 ? (
+                  <p>{r.messages[0]}</p>
+                ) : (
+                  <ul className="list-disc space-y-0.5 pl-4">
+                    {r.messages.map((m) => (
+                      <li key={m}>{m}</li>
+                    ))}
+                  </ul>
+                )}
               </td>
             </tr>
           ))}
@@ -282,4 +310,34 @@ function MessageTable({ rows }: { rows: ImportRowMessage[] }) {
       </table>
     </div>
   );
+}
+
+/**
+ * The rejected rows as a CSV in the uploaded file's own column layout, plus "Import problem" and
+ * "Row in original file" at the end (the importer ignores those two), so staff can fix the values
+ * and import this file directly.
+ */
+function downloadRejectedRows(report: ImportReport, fileName: string) {
+  const headers = [...report.headers, "Import problem", "Row in original file"];
+  const rows = report.errors.map((r) => [
+    ...report.headers.map((_, i) => r.values?.[i] ?? ""),
+    r.messages.join(" | "),
+    String(r.row),
+  ]);
+  const csv = [headers, ...rows].map((cells) => cells.map(csvCell).join(",")).join("\r\n");
+  // The BOM makes Excel read the Khmer text as UTF-8.
+  const blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `rejected-rows-${fileName.replace(/\.[^.]+$/, "")}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+function csvCell(value: string | null | undefined): string {
+  const text = value ?? "";
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }

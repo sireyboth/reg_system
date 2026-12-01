@@ -185,7 +185,14 @@ export type StudentInput = Record<string, unknown>;
 
 // ---- Import ------------------------------------------------------------------------------------
 
-export type ImportRowMessage = { row: number; student_code: string | null; name: string | null; messages: string[] };
+export type ImportRowMessage = {
+  row: number;
+  student_code: string | null;
+  name: string | null;
+  messages: string[];
+  /** The row's cells as written in the file (rejected rows only), in the order of `headers`. */
+  values?: (string | null)[];
+};
 
 export type ImportReport = {
   dry_run: boolean;
@@ -196,6 +203,10 @@ export type ImportReport = {
   updated: number;
   failed: number;
   warning_rows: number;
+  /** Rows listed in errors / warnings are capped at this many. */
+  details_limit: number;
+  /** The file's header row as written. */
+  headers: (string | null)[];
   errors: ImportRowMessage[];
   warnings: ImportRowMessage[];
   created_setup: Record<string, string[]>;
@@ -244,6 +255,25 @@ export const studentsApi = {
   setupSave: (type: string, input: Record<string, unknown>, id?: number) =>
     id ? api.put(`/setup/${type}/${id}`, input) : api.post(`/setup/${type}`, input),
   setupDelete: (type: string, id: number) => api.delete(`/setup/${type}/${id}`),
+
+  /** Excel (every sheet it recognises), CSV (into `list`) or JSON. dryRun = preview only. */
+  setupImport: (file: File, options: { dryRun: boolean; overwrite: boolean; list?: string }) => {
+    const body = new FormData();
+    body.append("file", file);
+    body.append("dry_run", options.dryRun ? "1" : "0");
+    body.append("overwrite", options.overwrite ? "1" : "0");
+    if (options.list) body.append("list", options.list);
+    return api.post<SetupImportReport>("/setup-import", body, { timeoutMs: 5 * 60_000 });
+  },
+};
+
+export type SetupImportReport = {
+  dry_run: boolean;
+  overwrite: boolean;
+  fatal: string | null;
+  lists: { list: string; created: number; updated: number; skipped: number }[];
+  problems: { list: string; row: number | null; name: string | null; message: string }[];
+  ignored_sheets: string[];
 };
 
 /**

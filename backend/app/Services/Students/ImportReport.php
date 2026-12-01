@@ -18,7 +18,10 @@ class ImportReport
 
     public int $warningRows = 0;
 
-    /** @var list<array{row:int, student_code:?string, name:?string, messages:list<string>}> */
+    /** The file's header row as written, so rejected rows can be handed back in the same layout. */
+    public array $headers = [];
+
+    /** @var list<array{row:int, student_code:?string, name:?string, messages:list<string>, values:list<?string>}> */
     public array $errors = [];
 
     /** @var list<array{row:int, student_code:?string, name:?string, messages:list<string>}> */
@@ -32,11 +35,15 @@ class ImportReport
 
     public function __construct(public bool $dryRun, public string $mode) {}
 
-    public function addError(int $row, ?string $code, ?string $name, array $messages): void
+    /** @param  list<?string>  $values  the row's cells as written in the file */
+    public function addError(int $row, ?string $code, ?string $name, array $messages, array $values = []): void
     {
         $this->failed++;
         if (count($this->errors) < self::MAX_DETAILS) {
-            $this->errors[] = ['row' => $row, 'student_code' => $code, 'name' => $name, 'messages' => array_values($messages)];
+            $this->errors[] = [
+                'row' => $row, 'student_code' => $code, 'name' => $name,
+                'messages' => array_values(array_unique($messages)), 'values' => $values,
+            ];
         }
     }
 
@@ -67,6 +74,8 @@ class ImportReport
             'updated' => $this->updated,
             'failed' => $this->failed,
             'warning_rows' => $this->warningRows,
+            'details_limit' => self::MAX_DETAILS,
+            'headers' => $this->headers,
             'errors' => $this->errors,
             'warnings' => $this->warnings,
             'created_setup' => $this->createdSetup,
