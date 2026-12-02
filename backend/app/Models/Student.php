@@ -27,10 +27,13 @@ class Student extends Model
         'absent_option_id', 'paid_option_id', 'note',
     ];
 
-    protected $fillable = [...self::FORM_FIELDS, 'current_year_level', 'current_semester', 'created_by', 'updated_by'];
+    protected $fillable = [...self::FORM_FIELDS, 'photo_path', 'photo_uploaded_at', 'current_year_level', 'current_semester', 'created_by', 'updated_by'];
 
     /** Dropdown values shown in the student list. */
     public const LIST_RELATIONS = ['batch', 'degreeType', 'shift', 'major.faculty', 'campus', 'intake', 'classGroup'];
+
+    /** What the ID card needs. */
+    public const ID_CARD_RELATIONS = ['shift', 'major.faculty'];
 
     /** Everything the student profile page shows. */
     public const DETAIL_RELATIONS = [
@@ -45,6 +48,7 @@ class Student extends Model
         return [
             'date_of_birth' => 'date',
             'registered_at' => 'date',
+            'photo_uploaded_at' => 'datetime',
             'current_year_level' => 'integer',
             'current_semester' => 'integer',
         ];

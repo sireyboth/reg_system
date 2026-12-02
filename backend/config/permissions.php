@@ -34,6 +34,12 @@ return [
             'group' => 'Student Management',
             'actions' => ['view', 'create', 'update', 'delete'],
         ],
+        'id-cards' => [
+            'label' => 'ID Cards',
+            'group' => 'Student Management',
+            // view: open the page and preview cards, update: upload/remove a photo, export: print cards
+            'actions' => ['view', 'update', 'export'],
+        ],
         'users' => [
             'label' => 'Users',
             'group' => 'Administration',

@@ -3,6 +3,8 @@
 use App\Http\Controllers\Admin\RoleController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\IdCards\IdCardController;
+use App\Http\Controllers\IdCards\PublicPhotoController;
 use App\Http\Controllers\Setup\LookupController;
 use App\Http\Controllers\Setup\SetupController;
 use App\Http\Controllers\Students\StudentController;
@@ -19,6 +21,12 @@ Route::get('/health', function () {
         'app' => config('app.name'),
         'database' => config('database.default'),
     ]);
+});
+
+// Public page where students upload their own ID card photo (no login). Rate limited per IP.
+Route::prefix('public/id-photo')->middleware('throttle:20,1')->group(function () {
+    Route::post('/lookup', [PublicPhotoController::class, 'lookup']);
+    Route::post('/upload', [PublicPhotoController::class, 'upload']);
 });
 
 /*
@@ -61,6 +69,12 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::put('/students/{student}/scholarships/{scholarship}', [StudentScholarshipController::class, 'update'])->middleware('permission:students.update');
         Route::delete('/students/{student}/scholarships/{scholarship}', [StudentScholarshipController::class, 'destroy'])->middleware('permission:students.update');
     });
+
+    // ---- ID cards ----------------------------------------------------------------------------
+    Route::get('/id-cards', [IdCardController::class, 'index'])->middleware('permission:id-cards.view');
+    Route::get('/id-cards/{student}', [IdCardController::class, 'show'])->whereNumber('student')->middleware('permission:id-cards.view');
+    Route::post('/id-cards/{student}/photo', [IdCardController::class, 'uploadPhoto'])->whereNumber('student')->middleware('permission:id-cards.update');
+    Route::delete('/id-cards/{student}/photo', [IdCardController::class, 'deletePhoto'])->whereNumber('student')->middleware('permission:id-cards.update');
 
     // Academic Setup lists: campuses, faculties, majors, degree-types, shifts, batches, intakes,
     // academic-years, class-groups, options (Absent / PAID From ACC).

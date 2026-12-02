@@ -1,4 +1,4 @@
-import { Building, GraduationCap, LayoutDashboard, Settings, Shapes, ShieldCheck, Users, type IconComponent } from "@/components/icons";
+import { Building, GraduationCap, IdCard, LayoutDashboard, Settings, Shapes, ShieldCheck, Users, type IconComponent } from "@/components/icons";
 import { hasPermission } from "@/lib/auth/permissions";
 import type { User } from "@/lib/auth/types";
 
@@ -66,6 +66,7 @@ export const navigation: NavSection[] = [
     items: [
       { type: "link", id: "students", label: "Students", href: "/students", icon: GraduationCap, permission: "students.view" },
       { type: "link", id: "academic-setup", label: "Academic Setup", href: "/academic-setup", icon: Building, permission: "academic-setup.view" },
+      { type: "link", id: "id-cards", label: "ID Cards", href: "/id-cards", icon: IdCard, permission: "id-cards.view" },
     ],
   },
   {

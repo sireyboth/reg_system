@@ -828,3 +828,39 @@ html[data-theme-transition]::view-transition-new(root) {
     animation-delay: 0s !important;
   }
 }
+/* ---- ID cards -----------------------------------------------------------------------------
+   Cards are CR80 portrait (54 x 85.6 mm) and always light, whatever the app theme, because they are printed.
+   On screen the print sheet is hidden; when printing, everything else is hidden instead. */
+.id-print-sheet {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 10mm;
+  }
+
+  body > *:not(.id-print-sheet) {
+    display: none !important;
+  }
+
+  html,
+  body {
+    background: #fff !important;
+  }
+
+  .id-print-sheet {
+    display: grid !important;
+    grid-template-columns: repeat(3, 54mm);
+    gap: 6mm;
+    justify-content: center;
+  }
+
+  .id-print-sheet .id-card {
+    break-inside: avoid;
+    box-shadow: none !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

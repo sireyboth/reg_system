@@ -2,13 +2,14 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Download, GraduationCap, RefreshCw, UserPlus, X } from "@/components/icons";
+import { ChevronDown, Download, GraduationCap, IdCard, RefreshCw, UserPlus, X } from "@/components/icons";
 import {
   Avatar,
   Button,
   ButtonLink,
   Card,
   DataTable,
+  Dropdown,
   EmptyState,
   PageContainer,
   PageHeader,
@@ -78,6 +79,18 @@ export function StudentsView() {
   });
 
   const L = lookups.data;
+
+  /** Opens the ID Cards page with what is on screen: the search for "individually", the filters for "by academic setup". */
+  const idCardUrl = (tab: "individual" | "setup") => {
+    const params = new URLSearchParams({ tab });
+    if (filters.search) params.set("search", filters.search);
+    if (tab === "setup") {
+      for (const key of ["faculty_id", "major_id", "batch_id", "shift_id", "year_level", "semester"] as const) {
+        if (filters[key]) params.set(key, filters[key]);
+      }
+    }
+    return `/id-cards?${params}`;
+  };
   const majors = useMemo(
     () => (L?.majors ?? []).filter((m) => !filters.faculty_id || String(m.faculty_id) === filters.faculty_id),
     [L, filters.faculty_id],
@@ -179,10 +192,26 @@ export function StudentsView() {
                 Import Excel
               </Button>
             )}
-            {can("students.export") && (
-              <Button variant="outline" leftIcon={Download} loading={exporting.pending} loadingText="Exporting…" onClick={() => void exporting.run()}>
-                Export
-              </Button>
+            {(can("students.export") || can("id-cards.view")) && (
+              <Dropdown
+                align="end"
+                trigger={(props) => (
+                  <Button variant="outline" leftIcon={Download} rightIcon={ChevronDown} loading={exporting.pending} loadingText="Exporting…" {...props}>
+                    Export
+                  </Button>
+                )}
+                items={[
+                  ...(can("students.export")
+                    ? [{ id: "excel", label: "Excel file (.xlsx)", icon: Download, description: "Students matching the current filters", onSelect: () => void exporting.run() }]
+                    : []),
+                  ...(can("id-cards.view")
+                    ? [
+                        { id: "card-individual", label: "ID card · individually", icon: IdCard, description: "Search one student ID and print their card", onSelect: () => router.push(idCardUrl("individual")) },
+                        { id: "card-setup", label: "ID cards · by academic setup", icon: IdCard, description: "Faculty, major, batch, shift, year… (uses the current filters)", onSelect: () => router.push(idCardUrl("setup")) },
+                      ]
+                    : []),
+                ]}
+              />
             )}
             {can("students.create") && (
               <ButtonLink href="/students/new" leftIcon={UserPlus}>
