@@ -7,6 +7,7 @@ use App\Http\Controllers\IdCards\IdCardController;
 use App\Http\Controllers\IdCards\PublicPhotoController;
 use App\Http\Controllers\Setup\LookupController;
 use App\Http\Controllers\Setup\SetupController;
+use App\Http\Controllers\Setup\SetupTransferController;
 use App\Http\Controllers\Students\StudentController;
 use App\Http\Controllers\Students\StudentImportExportController;
 use App\Http\Controllers\Students\StudentScholarshipController;
@@ -78,9 +79,10 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
 
     // Academic Setup lists: campuses, faculties, majors, degree-types, shifts, batches, intakes,
     // academic-years, class-groups, options (Absent / PAID From ACC).
-    // Everything at once as JSON (same format as `php artisan setup:export`). Declared outside the
-    // {type} group so "export" is not read as a list name.
-    Route::get('/setup-export', [SetupController::class, 'export'])->middleware('permission:academic-setup.view');
+    // Export / import as Excel (every list), CSV (one list) or JSON (`php artisan setup:export` format).
+    // Declared outside the {type} group so "export" is not read as a list name.
+    Route::get('/setup-export', [SetupTransferController::class, 'export'])->middleware('permission:academic-setup.view');
+    Route::post('/setup-import', [SetupTransferController::class, 'import'])->middleware('permission:academic-setup.create');
     Route::prefix('setup')->where(['type' => '[a-z-]+'])->group(function () {
         Route::get('/{type}', [SetupController::class, 'index'])->middleware('permission:academic-setup.view');
         Route::post('/{type}', [SetupController::class, 'store'])->middleware('permission:academic-setup.create');

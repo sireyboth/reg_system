@@ -14,11 +14,9 @@ use App\Models\LookupModel;
 use App\Models\LookupOption;
 use App\Models\Major;
 use App\Models\Shift;
-use App\Services\Setup\AcademicSetupTransfer;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
@@ -60,15 +58,6 @@ class SetupController extends Controller
             ->get();
 
         return response()->json(['data' => $items]);
-    }
-
-    /** Every list in one JSON download, loadable with `php artisan setup:import --path=...`. */
-    public function export(AcademicSetupTransfer $transfer): Response
-    {
-        return response($transfer->exportJson(), 200, [
-            'Content-Type' => 'application/json; charset=UTF-8',
-            'Content-Disposition' => 'attachment; filename="academic-setup-'.now()->format('Y-m-d').'.json"',
-        ]);
     }
 
     public function store(Request $request, string $type): JsonResponse

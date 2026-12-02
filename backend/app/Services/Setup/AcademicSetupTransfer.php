@@ -48,6 +48,9 @@ class AcademicSetupTransfer
 
     private const DATE_COLUMNS = ['start_date', 'end_date'];
 
+    /** What the last import() could not link: list of [list, name, message]. */
+    public array $problems = [];
+
     public function export(): array
     {
         $data = ['format' => self::FORMAT_VERSION, 'exported_at' => now()->toIso8601String()];
@@ -97,6 +100,7 @@ class AcademicSetupTransfer
         }
 
         $stats = [];
+        $this->problems = [];
 
         DB::transaction(function () use ($data, $overwrite, &$stats) {
             foreach (self::SIMPLE as $key => [$model, $extra]) {
@@ -108,7 +112,9 @@ class AcademicSetupTransfer
             foreach ($data['majors'] ?? [] as $order => $row) {
                 $faculty = $this->resolve(Faculty::class, $row['faculty'] ?? null);
                 if (! $faculty) {
-                    $stats['majors']['skipped'] = ($stats['majors']['skipped'] ?? 0) + 1;
+                    $stats['majors'] ??= ['created' => 0, 'updated' => 0, 'skipped' => 0];
+                    $stats['majors']['skipped']++;
+                    $this->problems[] = ['majors', $row['name_en'] ?? '', 'Faculty "'.($row['faculty'] ?? '').'" not found; major skipped.'];
 
                     continue;
                 }
@@ -120,9 +126,9 @@ class AcademicSetupTransfer
             foreach ($data['class_groups'] ?? [] as $order => $row) {
                 $attributes = [
                     ...$this->attributes($row, ['year_level'], $order),
-                    'major_id' => $this->resolve(Major::class, $row['major'] ?? null)?->id,
-                    'shift_id' => $this->resolve(Shift::class, $row['shift'] ?? null)?->id,
-                    'campus_id' => $this->resolve(Campus::class, $row['campus'] ?? null)?->id,
+                    'major_id' => $this->link('class_groups', $row, 'major', Major::class),
+                    'shift_id' => $this->link('class_groups', $row, 'shift', Shift::class),
+                    'campus_id' => $this->link('class_groups', $row, 'campus', Campus::class),
                 ];
                 $this->apply($stats, 'class_groups', ClassGroup::query(), $attributes, $overwrite);
             }
@@ -238,6 +244,18 @@ class AcademicSetupTransfer
         } else {
             $stats[$key]['skipped']++;
         }
+    }
+
+    /** Id of the row $row[$field] points at; a reference that matches nothing is reported and left blank. */
+    private function link(string $list, array $row, string $field, string $model): ?int
+    {
+        $ref = $row[$field] ?? null;
+        $found = $this->resolve($model, $ref);
+        if (! $found && $ref !== null && $ref !== '') {
+            $this->problems[] = [$list, $row['name_en'] ?? '', ucfirst($field)." \"{$ref}\" not found; left blank."];
+        }
+
+        return $found?->id;
     }
 
     /** @param class-string<LookupModel> $model */
