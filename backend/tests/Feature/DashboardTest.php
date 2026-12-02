@@ -1,0 +1,73 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Batch;
+use App\Models\Faculty;
+use App\Models\LookupOption;
+use App\Models\Major;
+use App\Models\Student;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class DashboardTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected bool $seed = true;
+
+    private User $admin;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->admin = User::where('email', 'admin@example.com')->firstOrFail();
+    }
+
+    public function test_dashboard_counts_registrations_and_follows_filters(): void
+    {
+        $faculty = Faculty::create(['code' => 'FST', 'name_en' => 'Science']);
+        $cs = Major::create(['code' => 'CS', 'name_en' => 'Computer Science', 'faculty_id' => $faculty->id]);
+        $b23 = Batch::create(['code' => 'B23', 'name_en' => 'Batch 23']);
+        $b24 = Batch::create(['code' => 'B24', 'name_en' => 'Batch 24']);
+        $approved = LookupOption::where('type', 'account_approval')->where('code', 'approved')->value('id');
+
+        $new = Student::factory()->count(3)->create([
+            'batch_id' => $b24->id, 'major_id' => $cs->id, 'gender' => 'F', 'status' => 'new', 'registered_at' => now()->subDays(2),
+        ]);
+        Student::factory()->create([
+            'batch_id' => $b23->id, 'major_id' => $cs->id, 'gender' => 'M', 'status' => 'old', 'registered_at' => now()->subYears(2),
+            'account_approval_option_id' => $approved, 'account_approved_at' => '2026-11-15',
+        ]);
+        $new->first()->termRecords()->create(['year_level' => 1, 'semester' => 1, 'status' => 'dropout']);
+        $new->first()->scholarships()->create(['source' => 'school', 'discount' => '15%']);
+
+        $this->actingAs($this->admin)->getJson('/api/dashboard/students')
+            ->assertOk()
+            ->assertJsonPath('totals.registrations', 4)
+            ->assertJsonPath('totals.female', 3)
+            ->assertJsonPath('totals.new_last_30', 3)
+            ->assertJsonPath('totals.scholarship_students', 1)
+            ->assertJsonPath('totals.account_approved', 1)
+            ->assertJsonPath('account_approvals.0.approval', 'Approved')
+            ->assertJsonPath('majors.0.total', 4)
+            ->assertJsonCount(12, 'monthly')
+            ->assertJsonCount(4, 'recent');
+
+        $response = $this->actingAs($this->admin)->getJson("/api/dashboard/students?batch_id={$b24->id}")
+            ->assertOk()
+            ->assertJsonPath('totals.registrations', 3)
+            ->assertJsonPath('totals.account_approved', 0);
+
+        $dropout = collect($response->json('term_status.items'))->firstWhere('code', 'dropout');
+        $this->assertSame(1, $dropout['total']);
+        $this->assertSame(1, collect($response->json('scholarships'))->firstWhere('code', 'school')['total']);
+    }
+
+    public function test_dashboard_needs_the_dashboard_permission(): void
+    {
+        $this->getJson('/api/dashboard/students')->assertUnauthorized();
+        $this->actingAs(User::factory()->create(['is_active' => true]))->getJson('/api/dashboard/students')->assertForbidden();
+    }
+}

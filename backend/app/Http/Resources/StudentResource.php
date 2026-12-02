@@ -74,6 +74,9 @@ class StudentResource extends JsonResource
                 'paid_option_id' => $this->paid_option_id,
                 'absent' => self::lookup($this->absentOption),
                 'paid_from_acc' => self::lookup($this->paidOption),
+                'account_approval_option_id' => $this->account_approval_option_id,
+                'account_approval' => self::lookup($this->accountApprovalOption),
+                'account_approved_at' => $date($this->account_approved_at),
                 'note' => $this->note,
                 'previous_education' => $this->previousEducation?->only(StudentPreviousEducation::FIELDS),
                 'transfer' => $this->transfer ? [

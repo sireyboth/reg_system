@@ -167,6 +167,7 @@ class StudentImporter
         $status = $this->option('student_status', $f['status'] ?? null, 'Status', $errors);
         $absent = $this->option('absent', $f['absent'] ?? null, 'Absent', $errors);
         $paid = $this->option('paid_from_acc', $f['paid_from_acc'] ?? null, 'PAID From ACC', $errors);
+        $accountApproval = $this->option('account_approval', $f['account_approval'] ?? null, 'Account Approved', $errors);
 
         $label = $nameEn ?? $nameKh;
 
@@ -228,13 +229,15 @@ class StudentImporter
             'marital_status' => $marital,
             'absent_option_id' => $absent?->id,
             'paid_option_id' => $paid?->id,
+            'account_approval_option_id' => $accountApproval?->id,
+            'account_approved_at' => $this->date($f['account_approved_at'] ?? null, 'Account Approved date', $warnings)?->toDateString(),
             'note' => $note->isEmpty() ? null : $note->implode("\n"),
         ];
 
         $terms = $this->terms($f, $errors);
         $education = $this->previousEducation($f, $warnings);
         $transfer = $this->transfer($f, $warnings);
-        $scholarship = $this->scholarship($f, $warnings);
+        $scholarship = $this->scholarship($f);
 
         if ($errors !== []) {
             $this->report->addError($rowNumber, $code, $label, $errors, $this->rowValues);
@@ -381,7 +384,7 @@ class StudentImporter
     }
 
     /** ក្រសួង / សម្តេច / សាលា hold the discount; the first filled one is the source. */
-    private function scholarship(array $f, array &$warnings): ?array
+    private function scholarship(array $f): ?array
     {
         $source = null;
         $discount = null;
@@ -395,23 +398,16 @@ class StudentImporter
         }
 
         $type = CellValue::text($f['scholarship_type'] ?? null);
-        $givenBy = CellValue::text($f['scholarship_given_by'] ?? null);
-        if ($source === null && $type === null && $givenBy === null) {
+        if ($source === null && $type === null) {
             return null; // Year / Semester alone do not make a scholarship.
         }
-
-        $approvedText = CellValue::text($f['scholarship_approved'] ?? null);
-        $approvedDate = $this->date($f['scholarship_approved_date'] ?? null, 'Approved date', $warnings);
 
         return [
             'source' => $source ?? 'school',
             'discount' => $this->limit($discount, 30),
             'scholarship_type' => $this->limit($type, 100),
-            'given_by' => $this->limit($givenBy, 255),
             'year_level' => CellValue::ordinal($f['scholarship_year'] ?? null),
             'semester' => CellValue::ordinal($f['scholarship_semester'] ?? null),
-            'is_approved' => $approvedDate !== null || ($approvedText !== null && str_contains(mb_strtolower($approvedText), 'approv')),
-            'approved_at' => $approvedDate?->toDateString(),
         ];
     }
 

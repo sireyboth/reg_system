@@ -76,11 +76,11 @@ class StudentSheet
             'សម្តេច' => 'scholarship_samdech',
             'សាលា' => 'scholarship_school',
             'Scholarship Type' => 'scholarship_type',
-            'ដែលអោយ' => 'scholarship_given_by',
             'Year' => 'scholarship_year',
             'Semester' => 'scholarship_semester',
-            'Approved Dated' => 'scholarship_approved',
-            'Approved Date' => 'scholarship_approved_date',
+            // Accounting's approval of a dropout / deferral / move / out / graduation, then its date.
+            'Account Approved Dro/Deff/Move/Out/Graduate' => 'account_approval',
+            'Account Approved Date' => 'account_approved_at',
             'All infor. of st. take note in this column.' => 'note',
         ];
     }
@@ -116,6 +116,8 @@ class StudentSheet
         $lookup += [
             'major' => 'major', 'majors' => 'major', 'student id' => 'student_code',
             'note' => 'note', 'notes' => 'note', 'phone' => 'phone', 'group' => 'class_group',
+            'approved dated' => 'account_approval', 'account approved' => 'account_approval',
+            'approved date' => 'account_approved_at',
         ];
 
         $map = [];
@@ -130,7 +132,7 @@ class StudentSheet
                 // Blank header: meaning depends on the named column before it.
                 $field = match ($previous) {
                     'scholarship_school' => 'scholarship_type',
-                    'scholarship_approved' => 'scholarship_approved_date',
+                    'account_approval' => 'account_approved_at',
                     'note' => 'note_extra',
                     default => null,
                 };

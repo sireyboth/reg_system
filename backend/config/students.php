@@ -97,6 +97,14 @@ return [
                 ['code' => 'yearly', 'name_en' => 'Yearly', 'name_kh' => 'ប្រចាំឆ្នាំ'],
             ],
         ],
+        // Accounting's decision on a dropout / deferral / move / out / graduation.
+        'account_approval' => [
+            'en' => 'Account Approved', 'kh' => 'គណនេយ្យអនុម័ត',
+            'defaults' => [
+                ['code' => 'approved', 'name_en' => 'Approved', 'name_kh' => 'អនុម័ត'],
+                ['code' => 'not_approved', 'name_en' => 'Not approved', 'name_kh' => 'មិនអនុម័ត'],
+            ],
+        ],
     ],
 
 ];

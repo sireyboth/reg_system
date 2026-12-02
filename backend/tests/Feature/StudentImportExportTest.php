@@ -37,7 +37,8 @@ class StudentImportExportTest extends TestCase
             'Majors / Skills', 'Nationality', 'Campus', 'Personal', 'Father', 'Mother', ...$terms, 'GROUP', 'Intake', 'Status', ...$terms,
             'Date Register', 'Absent', 'PAID From ACC', 'មកពីសាលា', 'ជំនាញចាស់', 'ជំនាញថ្មី', 'ឆ្នាំទី', 'ឆមាសទី', 'មកពីវិទ្យាល័យ',
             'ប្រភេទថ្នាក់', 'លទ្ធផលជាប់/ធ្លាក់', 'ឆ្នាំ', 'លេខសញ្ញាបត្រ', 'និន្ទេស', "លំដាប់ពិន្ទុ\nរួម", 'ទីកន្លែងកំណើត', 'អាសយដ្ឋាន',
-            'មុខរបរនិស្សិត', 'ស្ថានភាពគ្រួសារ', 'ក្រសួង', 'សម្តេច', 'សាលា', null, 'ដែលអោយ', 'Year', 'Semester', 'Approved Dated', null,
+            'មុខរបរនិស្សិត', 'ស្ថានភាពគ្រួសារ', 'ក្រសួង', 'សម្តេច', 'សាលា', null, 'ដែលអោយ', 'Year', 'Semester', "Account Approved
+Dro/Deff/Move/Out/Graduate", null,
             'All infor. of st. take note in this column.', null,
         ];
     }
@@ -82,8 +83,9 @@ class StudentImportExportTest extends TestCase
         $set(62, 'Grade');                        // blank header: scholarship type
         $set(64, 'I');
         $set(65, 'I');
-        $set(66, 'Approved');
-        $set(67, 46311);                          // blank header: approved date
+        $set(63, 'Mr. Dara');                     // ដែលអោយ: no longer kept, ignored
+        $set(66, 'Approved');                     // Account Approved Dro/Deff/Move/Out/Graduate
+        $set(67, 46311);                          // blank header: account approved date
         $set(68, $v['note'] ?? 'Registered by Reaksa');
 
         return $row;
@@ -149,11 +151,13 @@ class StudentImportExportTest extends TestCase
         $this->assertSame('77.667', $s->previousEducation->overall_score);
 
         $scholarship = $s->scholarships->sole();
-        $this->assertSame(['school', '15%', 'Grade', 1, 1, true], [
+        $this->assertSame(['school', '15%', 'Grade', 1, 1], [
             $scholarship->source, $scholarship->discount, $scholarship->scholarship_type,
-            $scholarship->year_level, $scholarship->semester, $scholarship->is_approved,
+            $scholarship->year_level, $scholarship->semester,
         ]);
-        $this->assertSame('2026-10-16', $scholarship->approved_at->toDateString());
+
+        $this->assertSame('approved', $s->accountApprovalOption->code);
+        $this->assertSame('2026-10-16', $s->account_approved_at->toDateString());
     }
 
     public function test_same_id_in_two_majors_is_allowed_but_exact_duplicates_are_rejected(): void

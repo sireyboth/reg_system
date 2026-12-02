@@ -39,7 +39,6 @@ class StudentScholarshipController extends Controller
             'source' => ['required', Rule::in(array_keys(config('students.scholarship_sources')))],
             'discount' => ['nullable', 'string', 'max:30'],
             'scholarship_type' => ['nullable', 'string', 'max:100'],
-            'given_by' => ['nullable', 'string', 'max:255'],
             'is_approved' => ['sometimes', 'boolean'],
             'year_level' => ['nullable', 'integer', 'between:1,'.config('students.max_year_level')],
             'semester' => ['nullable', 'integer', 'between:1,'.config('students.semesters_per_year')],

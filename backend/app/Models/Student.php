@@ -24,7 +24,7 @@ class Student extends Model
         'degree_type_id', 'shift_id', 'major_id', 'campus_id', 'intake_id', 'status', 'registered_at',
         'class_group_id', 'nationality', 'phone', 'father_phone', 'mother_phone',
         'place_of_birth', 'address', 'occupation', 'marital_status',
-        'absent_option_id', 'paid_option_id', 'note',
+        'absent_option_id', 'paid_option_id', 'account_approval_option_id', 'account_approved_at', 'note',
     ];
 
     protected $fillable = [...self::FORM_FIELDS, 'photo_path', 'photo_uploaded_at', 'current_year_level', 'current_semester', 'created_by', 'updated_by'];
@@ -38,7 +38,7 @@ class Student extends Model
     /** Everything the student profile page shows. */
     public const DETAIL_RELATIONS = [
         ...self::LIST_RELATIONS,
-        'absentOption', 'paidOption', 'previousEducation', 'transfer.newMajor',
+        'absentOption', 'paidOption', 'accountApprovalOption', 'previousEducation', 'transfer.newMajor',
         'termRecords.academicYear', 'termRecords.classGroup', 'scholarships',
         'statusHistories.changedBy', 'createdBy',
     ];
@@ -48,6 +48,7 @@ class Student extends Model
         return [
             'date_of_birth' => 'date',
             'registered_at' => 'date',
+            'account_approved_at' => 'date',
             'photo_uploaded_at' => 'datetime',
             'current_year_level' => 'integer',
             'current_semester' => 'integer',
@@ -99,6 +100,11 @@ class Student extends Model
     public function paidOption(): BelongsTo
     {
         return $this->belongsTo(LookupOption::class, 'paid_option_id');
+    }
+
+    public function accountApprovalOption(): BelongsTo
+    {
+        return $this->belongsTo(LookupOption::class, 'account_approval_option_id');
     }
 
     public function termRecords(): HasMany

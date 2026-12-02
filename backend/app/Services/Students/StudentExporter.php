@@ -34,7 +34,7 @@ class StudentExporter
         $count = 0;
         $query?->with([
             ...Student::LIST_RELATIONS,
-            'absentOption', 'paidOption', 'previousEducation', 'transfer.newMajor',
+            'absentOption', 'paidOption', 'accountApprovalOption', 'previousEducation', 'transfer.newMajor',
             'termRecords', 'scholarships',
         ])->chunkById(500, function ($students) use ($writer, &$count) {
             foreach ($students as $student) {
@@ -101,11 +101,10 @@ class StudentExporter
             'scholarship_samdech' => $scholarship?->source === 'samdech' ? $scholarship->discount : null,
             'scholarship_school' => in_array($scholarship?->source, ['school', 'other'], true) ? $scholarship->discount : null,
             'scholarship_type' => $scholarship?->scholarship_type,
-            'scholarship_given_by' => $scholarship?->given_by,
             'scholarship_year' => self::ROMAN[$scholarship?->year_level] ?? null,
             'scholarship_semester' => self::ROMAN[$scholarship?->semester] ?? null,
-            'scholarship_approved' => $scholarship?->is_approved ? 'Approved' : null,
-            'scholarship_approved_date' => $scholarship?->approved_at?->toDateString(),
+            'account_approval' => $s->accountApprovalOption?->name_en,
+            'account_approved_at' => $s->account_approved_at?->toDateString(),
             'note' => $s->note,
         ];
 

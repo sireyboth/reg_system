@@ -16,7 +16,6 @@ class StudentScholarshipResource extends JsonResource
             'source' => $this->source,
             'discount' => $this->discount,
             'scholarship_type' => $this->scholarship_type,
-            'given_by' => $this->given_by,
             'is_approved' => $this->is_approved,
             'year_level' => $this->year_level,
             'semester' => $this->semester,

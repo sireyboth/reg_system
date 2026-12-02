@@ -39,6 +39,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/user', fn (Request $request) => new CurrentUserResource($request->user()));
 
     Route::get('/dashboard/summary', [DashboardController::class, 'summary'])->middleware('permission:dashboard.view');
+    Route::get('/dashboard/students', [DashboardController::class, 'students'])->middleware('permission:dashboard.view');
 
     // ---- Student management ----------------------------------------------------------------
 

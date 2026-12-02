@@ -128,10 +128,14 @@ class StudentManagementTest extends TestCase
             'phone' => '012345678',
             'father_phone' => '011111111',
             'paid_option_id' => $paid->id,
+            'account_approval_option_id' => LookupOption::where('type', 'account_approval')->where('code', 'approved')->value('id'),
+            'account_approved_at' => '2026-11-15',
             'previous_education' => ['high_school' => 'Sisowath High School', 'exam_result' => 'pass', 'grade' => 'B', 'exam_year' => 2024],
             'transfer' => ['from_school' => 'Other University', 'old_major' => 'Physics', 'entry_year_level' => 2, 'entry_semester' => 1],
         ]))->assertCreated()
             ->assertJsonPath('data.paid_from_acc.name_en', 'Semester')
+            ->assertJsonPath('data.account_approval.name_en', 'Approved')
+            ->assertJsonPath('data.account_approved_at', '2026-11-15')
             ->assertJsonPath('data.previous_education.grade', 'B')
             ->assertJsonPath('data.transfer.old_major', 'Physics')
             ->json('data.id');
@@ -232,7 +236,7 @@ class StudentManagementTest extends TestCase
         $id = $this->actingAs($this->admin)->postJson('/api/students', $this->payload())->json('data.id');
 
         $this->actingAs($this->admin)->postJson("/api/students/{$id}/scholarships", [
-            'source' => 'samdech', 'given_by' => 'Samdech Techo', 'year_level' => 1, 'semester' => 1, 'approved_at' => '2026-10-05',
+            'source' => 'samdech', 'year_level' => 1, 'semester' => 1, 'approved_at' => '2026-10-05',
         ])->assertCreated()->assertJsonPath('data.source', 'samdech');
 
         $this->actingAs($this->admin)->getJson("/api/students/{$id}")->assertJsonCount(1, 'data.scholarships');

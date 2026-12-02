@@ -9,7 +9,7 @@ class StudentScholarship extends Model
 {
     use BelongsToStudent;
 
-    public const FIELDS = ['source', 'discount', 'scholarship_type', 'given_by', 'year_level', 'semester', 'is_approved', 'approved_at', 'note'];
+    public const FIELDS = ['source', 'discount', 'scholarship_type', 'year_level', 'semester', 'is_approved', 'approved_at', 'note'];
 
     protected $fillable = self::FIELDS;
 

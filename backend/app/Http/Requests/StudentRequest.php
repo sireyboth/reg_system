@@ -54,6 +54,8 @@ class StudentRequest extends FormRequest
             'marital_status' => ['nullable', Rule::in($keys('marital_statuses'))],
             'absent_option_id' => ['nullable', 'integer', $option('absent')],
             'paid_option_id' => ['nullable', 'integer', $option('paid_from_acc')],
+            'account_approval_option_id' => ['nullable', 'integer', $option('account_approval')],
+            'account_approved_at' => ['nullable', 'date'],
             'note' => ['nullable', 'string', 'max:5000'],
 
             // Why the status changed (stored in the status history). Used on update.
@@ -134,6 +136,8 @@ class StudentRequest extends FormRequest
             'class_group_id' => 'group',
             'absent_option_id' => 'absent',
             'paid_option_id' => 'PAID From ACC',
+            'account_approval_option_id' => 'account approved',
+            'account_approved_at' => 'account approved date',
         ];
     }
 }
