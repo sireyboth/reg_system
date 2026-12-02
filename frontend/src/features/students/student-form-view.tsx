@@ -53,7 +53,7 @@ function initialForm(student: StudentDetail | null, lookups: Lookups | undefined
   const fields = [
     "student_code", "name_kh", "name_en", "gender", "date_of_birth", "batch_id", "degree_type_id", "shift_id", "major_id",
     "campus_id", "intake_id", "status", "registered_at", "class_group_id", "nationality", "phone", "father_phone",
-    "mother_phone", "place_of_birth", "address", "occupation", "marital_status", "absent_option_id", "paid_option_id", "note",
+    "mother_phone", "place_of_birth", "address", "occupation", "marital_status", "absent_option_id", "paid_option_id", "account_approval_option_id", "account_approved_at", "note",
   ] as const;
   for (const f of fields) form[f] = str(student[f]);
   form.faculty_id = str(student.faculty?.id);
@@ -239,6 +239,8 @@ function StudentForm({ lookups, student }: { lookups: Lookups; student: StudentD
         <ChoiceSelect id="f-marital_status" label="Family status · ស្ថានភាពគ្រួសារ" options={fixedOptions(lookups.marital_statuses)} {...select("marital_status")} />
         <ChoiceSelect id="f-absent_option_id" label="Absent" options={toOptions(lookups.options.absent)} {...select("absent_option_id")} />
         <ChoiceSelect id="f-paid_option_id" label="PAID From ACC" options={toOptions(lookups.options.paid_from_acc)} {...select("paid_option_id")} />
+        <ChoiceSelect id="f-account_approval_option_id" label="Account Approved · Dro/Deff/Move/Out/Graduate" options={toOptions(lookups.options.account_approval)} {...select("account_approval_option_id")} />
+        <Input id="f-account_approved_at" label="Account approved date" type="date" {...input("account_approved_at")} />
       </Section>
 
       <Section title="High school · មកពីវិទ្យាល័យ">

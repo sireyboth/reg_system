@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, Download, GraduationCap, IdCard, RefreshCw, UserPlus, X } from "@/components/icons";
 import {
   Avatar,
@@ -31,12 +31,28 @@ import { ChoiceSelect, codeOptions, lookupLabel, optionName, StatusBadge, toOpti
 
 const PAGE_SIZE = 20;
 
+const URL_FILTERS = [
+  "search", "faculty_id", "major_id", "batch_id", "campus_id", "shift_id", "degree_type_id", "intake_id",
+  "status", "term_status", "gender", "year_level", "semester",
+] as const satisfies readonly (keyof StudentFilters)[];
+
+function filtersFromParams(params: { get(key: string): string | null }): StudentFilters {
+  const filters: StudentFilters = {};
+  for (const key of URL_FILTERS) {
+    const value = params.get(key);
+    if (value) filters[key] = value;
+  }
+  return filters;
+}
+
 export function StudentsView() {
   const router = useRouter();
   const toast = useToast();
   const { can } = useAuth();
   const lookups = useLookups();
-  const [filters, setFilters] = useState<StudentFilters>({});
+  const params = useSearchParams();
+  // Filters can arrive in the URL, e.g. from a dashboard chart: /students?major_id=3&batch_id=6
+  const [filters, setFilters] = useState<StudentFilters>(() => filtersFromParams(params));
   const [page, setPage] = useState(1);
   const [sort, setSort] = useState<SortState>(null);
   const [importing, setImporting] = useState(false);

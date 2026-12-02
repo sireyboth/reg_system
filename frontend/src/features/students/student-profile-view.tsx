@@ -170,6 +170,9 @@ function Overview({ student: s, lookups: L }: { student: StudentDetail; lookups:
         <DetailItem label="Status">{optionName(L, "student_status", s.status)}</DetailItem>
         <DetailItem label="Absent">{lookupLabel(s.absent)}</DetailItem>
         <DetailItem label="PAID From ACC">{lookupLabel(s.paid_from_acc)}</DetailItem>
+        <DetailItem label="Account Approved">
+          {s.account_approval ? `${lookupLabel(s.account_approval)}${s.account_approved_at ? ` · ${formatDate(s.account_approved_at)}` : ""}` : null}
+        </DetailItem>
       </InfoCard>
 
       <InfoCard title="High school · មកពីវិទ្យាល័យ" icon={BookOpen}>
@@ -418,7 +421,6 @@ function Scholarships({ student, lookups: L, onChanged }: { student: StudentDeta
       header: "Approved",
       cell: (x) => (x.is_approved ? <Badge tone="success" dot>{x.approved_at ? formatDate(x.approved_at) : "Approved"}</Badge> : <Badge>Pending</Badge>),
     },
-    { key: "given_by", header: "Given by", hideBelow: "lg", cell: (x) => x.given_by ?? "" },
     ...(canEdit
       ? [
           {
@@ -502,7 +504,6 @@ function ScholarshipModal({
     source: x?.source ?? "school",
     discount: x?.discount ?? "",
     scholarship_type: x?.scholarship_type ?? "",
-    given_by: x?.given_by ?? "",
     year_level: String(x?.year_level ?? ""),
     semester: String(x?.semester ?? ""),
     approved_at: x?.approved_at ?? "",
@@ -527,7 +528,6 @@ function ScholarshipModal({
       <ChoiceSelect label="From" required value={form.source} onChange={set("source")} options={fixedOptions(L.scholarship_sources)} error={fieldError("source")} />
       <Input label="Discount" hint="e.g. 15%, 720$, SHIFT" value={form.discount} onChange={(e) => set("discount")(e.target.value)} error={fieldError("discount")} />
       <Input label="Type" hint="Grade, Chairman, GOV…" value={form.scholarship_type} onChange={(e) => set("scholarship_type")(e.target.value)} />
-      <Input label="Given by · ដែលអោយ" value={form.given_by} onChange={(e) => set("given_by")(e.target.value)} />
       <ChoiceSelect label="Year" value={form.year_level} onChange={set("year_level")}
         options={Array.from({ length: L.max_year_level }, (_, i) => ({ value: String(i + 1), label: `Year ${i + 1}` }))} />
       <ChoiceSelect label="Semester" value={form.semester} onChange={set("semester")}
@@ -605,6 +605,7 @@ const FIELD_NAMES: Record<string, string> = {
   batch_id: "Batch", degree_type_id: "Degree type", shift_id: "Shift", major_id: "Major", campus_id: "Campus",
   intake_id: "Intake", class_group_id: "Group", status: "Status", registered_at: "Registered", phone: "Phone",
   father_phone: "Father's phone", mother_phone: "Mother's phone", absent_option_id: "Absent", paid_option_id: "PAID From ACC",
+  account_approval_option_id: "Account Approved", account_approved_at: "Account approved date",
   year_level: "Year", semester: "Semester", academic_year_id: "Academic year", note: "Note",
 };
 
@@ -628,6 +629,7 @@ function ChangeLog({ studentId, lookups: L }: { studentId: number; lookups: Look
       academic_year_id: () => find(L.academic_years)?.name_en,
       absent_option_id: () => L.options.absent.find((o) => o.id === id)?.name_en,
       paid_option_id: () => L.options.paid_from_acc.find((o) => o.id === id)?.name_en,
+      account_approval_option_id: () => L.options.account_approval.find((o) => o.id === id)?.name_en,
     };
     return named[field]?.() ?? String(value);
   };

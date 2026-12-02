@@ -80,6 +80,7 @@ const LISTS: ListDef[] = [
   { id: "term_status", type: "options", optionType: "term_status", label: "Semester status", description: "Active, Retake Subject, Dropout… (Y1S1 … Y5S2)." },
   { id: "absent", type: "options", optionType: "absent", label: "Absent", description: "Values of the Absent column." },
   { id: "paid_from_acc", type: "options", optionType: "paid_from_acc", label: "PAID From ACC", description: "Payment plan: Semester, Yearly…" },
+  { id: "account_approval", type: "options", optionType: "account_approval", label: "Account Approved", description: "Accounting's decision on Dropout / Deferral / Move / Out / Graduate." },
 ];
 
 type ExportFormat = "xlsx" | "csv" | "json";

@@ -7,7 +7,7 @@ export type Lookup = { id: number; code: string | null; name_en: string; name_kh
 export type Option = { id: number; type: string; code: string; name_en: string; name_kh: string | null };
 export type FixedOption = { value: string; en: string; kh: string };
 
-export type OptionType = "student_status" | "term_status" | "absent" | "paid_from_acc";
+export type OptionType = "student_status" | "term_status" | "absent" | "paid_from_acc" | "account_approval";
 
 export type Lookups = {
   campuses: Lookup[];
@@ -83,7 +83,6 @@ export type Scholarship = {
   source: string;
   discount: string | null;
   scholarship_type: string | null;
-  given_by: string | null;
   year_level: number | null;
   semester: number | null;
   is_approved: boolean;
@@ -123,6 +122,9 @@ export type StudentDetail = StudentListItem & {
   paid_option_id: number | null;
   absent: Lookup | null;
   paid_from_acc: Lookup | null;
+  account_approval_option_id: number | null;
+  account_approval: Lookup | null;
+  account_approved_at: string | null;
   note: string | null;
   previous_education: PreviousEducation | null;
   transfer: Transfer | null;
@@ -162,6 +164,7 @@ export type StudentFilters = {
   faculty_id?: string;
   major_id?: string;
   batch_id?: string;
+  campus_id?: string;
   shift_id?: string;
   degree_type_id?: string;
   intake_id?: string;
