@@ -3,6 +3,10 @@
 use App\Http\Controllers\Admin\RoleController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\Exams\ExamPaymentController;
+use App\Http\Controllers\Exams\ExamPeriodController;
+use App\Http\Controllers\Exams\ExamScheduleController;
+use App\Http\Controllers\Exams\ExamSetupController;
 use App\Http\Controllers\IdCards\IdCardController;
 use App\Http\Controllers\IdCards\PublicPhotoController;
 use App\Http\Controllers\Setup\LookupController;
@@ -89,6 +93,61 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::post('/{type}', [SetupController::class, 'store'])->middleware('permission:academic-setup.create');
         Route::put('/{type}/{id}', [SetupController::class, 'update'])->whereNumber('id')->middleware('permission:academic-setup.update');
         Route::delete('/{type}/{id}', [SetupController::class, 'destroy'])->whereNumber('id')->middleware('permission:academic-setup.delete');
+    });
+
+    // ---- Exam management (retake exams) ----------------------------------------------------------
+
+    // Exam Setup: lecturers, subjects, rooms. The rooms list is also read by the exam screens.
+    Route::post('/exam-setup/lecturers/import', [ExamSetupController::class, 'importLecturers'])->middleware('permission:exam-setup.import');
+    // Declared outside the {type} group so "export" is not read as a list name.
+    Route::get('/exam-setup-export', [ExamSetupController::class, 'export'])->middleware('permission:exam-setup.export');
+    Route::prefix('exam-setup')->where(['type' => 'lecturers|subjects|rooms'])->group(function () {
+        Route::get('/{type}', [ExamSetupController::class, 'index'])->middleware('permission:exam-setup.view|exam-periods.view');
+        Route::post('/{type}', [ExamSetupController::class, 'store'])->middleware('permission:exam-setup.create');
+        Route::put('/{type}/{id}', [ExamSetupController::class, 'update'])->whereNumber('id')->middleware('permission:exam-setup.update');
+        Route::delete('/{type}/{id}', [ExamSetupController::class, 'destroy'])->whereNumber('id')->middleware('permission:exam-setup.delete');
+    });
+
+    Route::get('/exam-periods', [ExamPeriodController::class, 'index'])->middleware('permission:exam-periods.view');
+    Route::post('/exam-periods', [ExamPeriodController::class, 'store'])->middleware('permission:exam-periods.create');
+    Route::get('/exam-periods/{period}', [ExamPeriodController::class, 'show'])->whereNumber('period')->middleware('permission:exam-periods.view');
+    Route::put('/exam-periods/{period}', [ExamPeriodController::class, 'update'])->whereNumber('period')->middleware('permission:exam-periods.update');
+    Route::delete('/exam-periods/{period}', [ExamPeriodController::class, 'destroy'])->whereNumber('period')->middleware('permission:exam-periods.delete');
+    Route::put('/exam-periods/{period}/time-slots', [ExamPeriodController::class, 'saveTimeSlots'])->whereNumber('period')->middleware('permission:exam-periods.update');
+    Route::put('/exam-periods/{period}/days', [ExamPeriodController::class, 'saveDays'])->whereNumber('period')->middleware('permission:exam-periods.update');
+
+    Route::prefix('exam-periods/{period}')->whereNumber('period')->group(function () {
+        // Student file import (dry_run=1 to review first) and payment verification.
+        Route::post('/import', [ExamPaymentController::class, 'import'])->middleware('permission:exam-periods.import');
+        Route::get('/candidates', [ExamPaymentController::class, 'candidates'])->middleware('permission:exam-periods.view');
+        Route::put('/registrations/{registration}/payment', [ExamPaymentController::class, 'setPayment'])->whereNumber('registration')->middleware('permission:exam-periods.update');
+        Route::post('/candidates/{candidate}/pay-all', [ExamPaymentController::class, 'payAll'])->whereNumber('candidate')->middleware('permission:exam-periods.update');
+        Route::delete('/registrations/{registration}', [ExamPaymentController::class, 'destroyRegistration'])->whereNumber('registration')->middleware('permission:exam-periods.delete');
+
+        // Scheduling.
+        Route::get('/board', [ExamScheduleController::class, 'board'])->middleware('permission:exam-periods.view');
+        Route::get('/check', [ExamScheduleController::class, 'check'])->middleware('permission:exam-periods.view');
+        Route::post('/place', [ExamScheduleController::class, 'place'])->middleware('permission:exam-periods.update');
+        Route::delete('/assignments/{assignment}', [ExamScheduleController::class, 'unassign'])->whereNumber('assignment')->middleware('permission:exam-periods.update');
+        Route::delete('/sections/{section}', [ExamScheduleController::class, 'removeSection'])->whereNumber('section')->middleware('permission:exam-periods.update');
+        Route::post('/auto-schedule', [ExamScheduleController::class, 'autoSchedule'])->middleware('permission:exam-periods.update');
+        Route::post('/lock',[ExamScheduleController::class, 'lock'])->middleware('permission:exam-periods.update');
+        Route::post('/unlock', [ExamScheduleController::class, 'unlock'])->middleware('permission:exam-periods.update');
+        Route::get('/late-additions', [ExamScheduleController::class, 'lateAdditions'])->middleware('permission:exam-periods.view');
+        Route::post('/late-additions', [ExamScheduleController::class, 'addLate'])->middleware('permission:exam-periods.update');
+
+        // Printing and Excel.
+        Route::get('/rows', [ExamScheduleController::class, 'rows'])->middleware('permission:exam-periods.view');
+        Route::get('/export/schedule', [ExamScheduleController::class, 'exportSchedule'])->middleware('permission:exam-periods.export');
+        Route::get('/export/attendance', [ExamScheduleController::class, 'exportAttendance'])->middleware('permission:exam-periods.export');
+        Route::get('/export/roster', [ExamScheduleController::class, 'exportRoster'])->middleware('permission:exam-periods.export');
+
+        // Attendance and the graders roster.
+        Route::get('/sections', [ExamScheduleController::class, 'sections'])->middleware('permission:exam-periods.view');
+        Route::get('/sections/{section}/attendance', [ExamScheduleController::class, 'attendance'])->whereNumber('section')->middleware('permission:exam-periods.view');
+        Route::put('/sections/{section}/attendance', [ExamScheduleController::class, 'saveAttendance'])->whereNumber('section')->middleware('permission:exam-periods.update');
+        Route::get('/roster', [ExamScheduleController::class, 'roster'])->middleware('permission:exam-periods.view');
+        Route::put('/days/{day}/lunar-date', [ExamScheduleController::class, 'saveLunarDate'])->whereNumber('day')->middleware('permission:exam-periods.update');
     });
 
     Route::prefix('admin')->group(function () {

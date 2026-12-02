@@ -1,0 +1,244 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Exam\ExamAssignment;
+use App\Models\Exam\ExamCandidate;
+use App\Models\Exam\ExamPeriod;
+use App\Models\Exam\ExamRegistration;
+use App\Models\Exam\ExamRoom;
+use App\Models\Exam\ExamSection;
+use App\Models\Exam\ExamSubject;
+use App\Models\Exam\Lecturer;
+use App\Models\User;
+use Illuminate\Database\QueryException;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Tests\TestCase;
+
+class ExamSetupAndPeriodTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected bool $seed = true;
+
+    private function admin(): User
+    {
+        return User::where('email', 'admin@example.com')->firstOrFail();
+    }
+
+    private function staff(): User
+    {
+        return User::where('email', 'staff@example.com')->firstOrFail();
+    }
+
+    private function newPeriod(array $overrides = []): array
+    {
+        return $this->actingAs($this->admin())->postJson('/api/exam-periods', $overrides + [
+            'title' => 'បញ្ជីរាយនាមសាស្ត្រាចារ្យកែវិញ្ញាសាប្រឡងសងលើកទី១',
+            'term_title' => 'ឆ្នាំទី១ ឆមាសទី២ ជំនាន់២៣',
+            'start_date' => '2026-10-03',
+            'end_date' => '2026-10-05',
+        ])->assertCreated()->json('data');
+    }
+
+    /** Places one student in a room so the period has a scheduled exam. */
+    private function scheduleOne(array $period, int $seat = 5): ExamSection
+    {
+        $room = ExamRoom::create(['code' => 'A101', 'capacity' => 40]);
+        $subject = ExamSubject::create(['name_en' => 'Microeconomics']);
+        $candidate = ExamCandidate::create(['exam_period_id' => $period['id'], 'student_code' => 'WU23-0001', 'full_name' => 'Test']);
+        $registration = ExamRegistration::create(['exam_period_id' => $period['id'], 'exam_candidate_id' => $candidate->id,
+            'exam_subject_id' => $subject->id, 'is_paid' => true]);
+        $section = ExamSection::create(['exam_period_id' => $period['id'], 'exam_day_id' => $period['days'][0]['id'],
+            'exam_time_slot_id' => $period['time_slots'][0]['id'], 'exam_room_id' => $room->id, 'exam_subject_id' => $subject->id]);
+        ExamAssignment::create(['exam_period_id' => $period['id'], 'exam_registration_id' => $registration->id,
+            'exam_section_id' => $section->id, 'exam_candidate_id' => $candidate->id, 'exam_day_id' => $section->exam_day_id,
+            'exam_time_slot_id' => $section->exam_time_slot_id, 'exam_room_id' => $room->id, 'seat_no' => $seat]);
+
+        return $section;
+    }
+
+    public function test_exam_menus_require_permission(): void
+    {
+        $this->getJson('/api/exam-periods')->assertUnauthorized();
+        $this->actingAs($this->staff())->getJson('/api/exam-periods')->assertForbidden();
+        $this->actingAs($this->staff())->getJson('/api/exam-setup/lecturers')->assertForbidden();
+        $this->actingAs($this->admin())->getJson('/api/exam-periods')->assertOk();
+    }
+
+    public function test_lecturer_crud_and_unique_id(): void
+    {
+        $this->actingAs($this->admin());
+        $id = $this->postJson('/api/exam-setup/lecturers', ['code' => 'L-0012', 'name_en' => 'Sok Dara', 'name_kh' => 'សុខ ដារា'])
+            ->assertCreated()->json('data.id');
+        $this->postJson('/api/exam-setup/lecturers', ['code' => 'L-0012', 'name_en' => 'Other'])
+            ->assertUnprocessable()->assertJsonValidationErrors('code');
+        $this->putJson("/api/exam-setup/lecturers/{$id}", ['code' => 'L-0012', 'name_en' => 'Sok Dara', 'phone' => '012 345 678'])
+            ->assertOk()->assertJsonPath('data.phone', '012 345 678');
+        $this->getJson('/api/exam-setup/lecturers?search=dara')->assertOk()->assertJsonCount(1, 'data');
+        $this->deleteJson("/api/exam-setup/lecturers/{$id}")->assertOk();
+    }
+
+    public function test_lecturer_import_creates_updates_and_reports_problems(): void
+    {
+        Lecturer::create(['code' => 'L-0001', 'name_en' => 'Old Name']);
+        $csv = "ID,English Name,Khmer Name,Phone\nL-0001,Chan Sophea,ចាន់ សុភា,12345678\nL-0002,Keo Vanna,,\n,No Id,,\nL-0002,Duplicate,,\n";
+        $path = tempnam(sys_get_temp_dir(), 'lec').'.csv';
+        file_put_contents($path, $csv);
+        $file = new UploadedFile($path, 'lecturers.csv', 'text/csv', null, true);
+
+        $this->actingAs($this->admin());
+        $preview = $this->post('/api/exam-setup/lecturers/import', ['file' => $file, 'dry_run' => '1'], ['Accept' => 'application/json'])
+            ->assertOk()->json();
+        $this->assertSame([1, 1, 2], [$preview['created'], $preview['updated'], $preview['skipped']]);
+        $this->assertSame('Old Name', Lecturer::where('code', 'L-0001')->value('name_en'), 'Dry run must not save.');
+
+        $file = new UploadedFile($path, 'lecturers.csv', 'text/csv', null, true);
+        $this->post('/api/exam-setup/lecturers/import', ['file' => $file], ['Accept' => 'application/json'])->assertOk();
+        $this->assertSame('Chan Sophea', Lecturer::where('code', 'L-0001')->value('name_en'));
+        $this->assertSame('012345678', Lecturer::where('code', 'L-0001')->value('phone'));
+        $this->assertSame(2, Lecturer::count());
+    }
+
+    public function test_export_xlsx_and_csv_and_lecturer_round_trip(): void
+    {
+        Lecturer::create(['code' => 'L-0012', 'name_en' => 'Sok Dara', 'name_kh' => 'សុខ ដារា', 'phone' => '012345678']);
+        ExamRoom::create(['code' => 'A101', 'building' => 'Building A', 'capacity' => 40]);
+        $this->actingAs($this->admin());
+
+        $this->get('/api/exam-setup-export?format=xlsx')->assertOk()
+            ->assertHeader('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        $this->getJson('/api/exam-setup-export?format=csv')->assertUnprocessable()->assertJsonValidationErrors('list');
+
+        $csv = $this->get('/api/exam-setup-export?format=csv&list=lecturers')->assertOk();
+        $contents = file_get_contents($csv->baseResponse->getFile()->getPathname());
+        $this->assertStringContainsString('សុខ ដារា', $contents);
+
+        // The exported file imports back unchanged.
+        $path = tempnam(sys_get_temp_dir(), 'lec').'.csv';
+        file_put_contents($path, $contents);
+        $report = $this->post('/api/exam-setup/lecturers/import', ['file' => new UploadedFile($path, 'l.csv', 'text/csv', null, true)],
+            ['Accept' => 'application/json'])->assertOk()->json();
+        $this->assertSame([0, 1, 0], [$report['created'], $report['updated'], $report['skipped']]);
+        $this->assertSame('សុខ ដារា', Lecturer::where('code', 'L-0012')->value('name_kh'));
+
+        $this->actingAs($this->staff())->get('/api/exam-setup-export?format=xlsx')->assertForbidden();
+    }
+
+    public function test_room_capacity_cannot_drop_below_a_seat_in_use(): void
+    {
+        $period = $this->newPeriod();
+        $section = $this->scheduleOne($period, seat: 30);
+
+        $this->actingAs($this->admin())
+            ->putJson("/api/exam-setup/rooms/{$section->exam_room_id}", ['code' => 'A101', 'capacity' => 25])
+            ->assertUnprocessable()->assertJsonValidationErrors('capacity');
+        $this->putJson("/api/exam-setup/rooms/{$section->exam_room_id}", ['code' => 'A101', 'capacity' => 30])->assertOk();
+        $this->deleteJson("/api/exam-setup/rooms/{$section->exam_room_id}")->assertUnprocessable();
+    }
+
+    public function test_new_period_gets_default_time_slots_and_one_day_per_date(): void
+    {
+        $period = $this->newPeriod();
+
+        $this->assertSame('draft', $period['status']);
+        $this->assertSame(
+            [['08:00', '09:30'], ['09:50', '11:20'], ['13:00', '14:30'], ['14:50', '16:20']],
+            array_map(fn ($s) => [$s['start_time'], $s['end_time']], $period['time_slots']),
+        );
+        $this->assertSame(['2026-10-03', '2026-10-04', '2026-10-05'], array_column($period['days'], 'date'));
+    }
+
+    public function test_time_slots_may_not_overlap_and_can_be_edited(): void
+    {
+        $period = $this->newPeriod();
+        $this->actingAs($this->admin());
+
+        $this->putJson("/api/exam-periods/{$period['id']}/time-slots", ['slots' => [
+            ['start_time' => '08:00', 'end_time' => '10:00'],
+            ['start_time' => '09:30', 'end_time' => '11:00'],
+        ]])->assertUnprocessable()->assertJsonValidationErrors('slots.1.start_time');
+
+        $this->putJson("/api/exam-periods/{$period['id']}/time-slots", ['slots' => [
+            ['start_time' => '10:00', 'end_time' => '09:00'],
+        ]])->assertUnprocessable()->assertJsonValidationErrors('slots.0.end_time');
+
+        $slots = $period['time_slots'];
+        $saved = $this->putJson("/api/exam-periods/{$period['id']}/time-slots", ['slots' => [
+            ['id' => $slots[0]['id'], 'start_time' => '07:30', 'end_time' => '09:00'],
+            ['id' => $slots[1]['id'], 'start_time' => '09:30', 'end_time' => '11:00'],
+        ]])->assertOk()->json('data.time_slots');
+        $this->assertSame([$slots[0]['id'], $slots[1]['id']], array_column($saved, 'id'));
+        $this->assertSame(['07:30', '09:30'], array_column($saved, 'start_time'));
+    }
+
+    public function test_slot_or_day_with_exams_cannot_be_removed(): void
+    {
+        $period = $this->newPeriod();
+        $this->scheduleOne($period);
+        $this->actingAs($this->admin());
+
+        $this->putJson("/api/exam-periods/{$period['id']}/time-slots", ['slots' => [
+            ['id' => $period['time_slots'][1]['id'], 'start_time' => '09:50', 'end_time' => '11:20'],
+        ]])->assertUnprocessable()->assertJsonValidationErrors('slots');
+
+        $this->putJson("/api/exam-periods/{$period['id']}/days", ['dates' => ['2026-10-04']])
+            ->assertUnprocessable()->assertJsonValidationErrors('dates');
+        $this->putJson("/api/exam-periods/{$period['id']}/days", ['dates' => ['2026-10-03']])
+            ->assertOk()->assertJsonCount(1, 'data.days');
+
+        $this->putJson("/api/exam-periods/{$period['id']}", [
+            'title' => 'T', 'start_date' => '2026-10-04', 'end_date' => '2026-10-06',
+        ])->assertUnprocessable()->assertJsonValidationErrors('start_date');
+    }
+
+    public function test_locked_period_rejects_timetable_changes_and_delete(): void
+    {
+        $period = $this->newPeriod();
+        ExamPeriod::whereKey($period['id'])->update(['status' => 'locked']);
+        $this->actingAs($this->admin());
+
+        $this->putJson("/api/exam-periods/{$period['id']}/days", ['dates' => ['2026-10-03']])->assertUnprocessable();
+        $this->deleteJson("/api/exam-periods/{$period['id']}")->assertUnprocessable();
+    }
+
+    public function test_database_blocks_double_booking_a_student_or_a_seat(): void
+    {
+        $period = $this->newPeriod();
+        $section = $this->scheduleOne($period, seat: 5);
+        $other = ExamSubject::create(['name_en' => 'Khmer Studies']);
+        $candidate = ExamCandidate::first();
+        $registration = ExamRegistration::create(['exam_period_id' => $period['id'], 'exam_candidate_id' => $candidate->id,
+            'exam_subject_id' => $other->id, 'is_paid' => true]);
+        $base = ['exam_period_id' => $period['id'], 'exam_registration_id' => $registration->id, 'exam_section_id' => $section->id,
+            'exam_day_id' => $section->exam_day_id, 'exam_time_slot_id' => $section->exam_time_slot_id, 'exam_room_id' => $section->exam_room_id];
+
+        // Same student, same day and time slot, different seat.
+        try {
+            ExamAssignment::create($base + ['exam_candidate_id' => $candidate->id, 'seat_no' => 6]);
+            $this->fail('A student was booked twice in one time slot.');
+        } catch (QueryException) {
+        }
+
+        // Different student, same seat.
+        $second = ExamCandidate::create(['exam_period_id' => $period['id'], 'student_code' => 'WU23-0002', 'full_name' => 'Two']);
+        try {
+            ExamAssignment::create($base + ['exam_candidate_id' => $second->id, 'seat_no' => 5]);
+            $this->fail('One seat was given to two students.');
+        } catch (QueryException) {
+        }
+
+        $this->assertSame(1, ExamAssignment::count());
+    }
+
+    public function test_delete_draft_period_removes_its_schedule(): void
+    {
+        $period = $this->newPeriod();
+        $this->scheduleOne($period);
+
+        $this->actingAs($this->admin())->deleteJson("/api/exam-periods/{$period['id']}")->assertOk();
+        $this->assertSame(0, ExamAssignment::count());
+        $this->assertSame(0, ExamPeriod::count());
+    }
+}

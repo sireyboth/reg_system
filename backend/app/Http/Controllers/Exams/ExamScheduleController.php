@@ -1,0 +1,214 @@
+<?php
+
+namespace App\Http\Controllers\Exams;
+
+use App\Http\Controllers\Controller;
+use App\Models\Exam\ExamAssignment;
+use App\Models\Exam\ExamDay;
+use App\Models\Exam\ExamPeriod;
+use App\Models\Exam\ExamSection;
+use App\Services\Exams\ExamReports;
+use App\Services\Exams\ExamScheduler;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
+
+/**
+ * Scheduling board, conflict check, lock / unlock, add after lock, attendance, printing lists,
+ * the graders roster and the Excel exports.
+ */
+class ExamScheduleController extends Controller
+{
+    public function __construct(private ExamScheduler $scheduler, private ExamReports $reports) {}
+
+    public function board(Request $request, ExamPeriod $period): JsonResponse
+    {
+        $dayId = $request->validate(['day_id' => ['nullable', 'integer']])['day_id'] ?? null;
+
+        return response()->json(['data' => $this->reports->board($period, $dayId)]);
+    }
+
+    public function place(Request $request, ExamPeriod $period): JsonResponse
+    {
+        $data = $request->validate([
+            'subject_id' => ['required', 'integer'],
+            'lecturer_id' => ['nullable', 'integer'],
+            'day_id' => ['required', 'integer'],
+            'time_slot_id' => ['required', 'integer'],
+            'room_ids' => ['nullable', 'array'],
+            'room_ids.*' => ['integer', Rule::exists('exam_rooms', 'id')],
+            'registration_ids' => ['nullable', 'array'],
+            'registration_ids.*' => ['integer'],
+        ]);
+
+        $result = $this->scheduler->place($period, $data['subject_id'], $data['lecturer_id'] ?? null, $data['day_id'],
+            $data['time_slot_id'], $data['room_ids'] ?? [], $data['registration_ids'] ?? null, $request->user()->id);
+
+        return response()->json($result);
+    }
+
+    /** Places every waiting subject automatically. */
+    public function autoSchedule(Request $request, ExamPeriod $period): JsonResponse
+    {
+        return response()->json($this->scheduler->autoSchedule($period, $request->user()->id));
+    }
+
+    public function unassign(ExamPeriod $period, ExamAssignment $assignment): JsonResponse
+    {
+        abort_unless($assignment->exam_period_id === $period->id, 404);
+        $this->scheduler->unassign($assignment);
+
+        return response()->json(['message' => 'Removed from the schedule.']);
+    }
+
+    public function removeSection(ExamPeriod $period, ExamSection $section): JsonResponse
+    {
+        abort_unless($section->exam_period_id === $period->id, 404);
+        $this->scheduler->removeSection($section);
+
+        return response()->json(['message' => 'Removed from the schedule.']);
+    }
+
+    public function check(ExamPeriod $period): JsonResponse
+    {
+        return response()->json(['data' => $this->scheduler->check($period)]);
+    }
+
+    public function lock(Request $request, ExamPeriod $period): JsonResponse
+    {
+        $this->scheduler->lock($period, $request->user()->id);
+
+        return response()->json(['message' => 'Schedule locked.', 'status' => $period->fresh()->status]);
+    }
+
+    public function unlock(ExamPeriod $period): JsonResponse
+    {
+        $this->scheduler->unlock($period);
+
+        return response()->json(['message' => 'Schedule unlocked.', 'status' => $period->fresh()->status]);
+    }
+
+    public function lateAdditions(ExamPeriod $period): JsonResponse
+    {
+        return response()->json(['data' => $this->scheduler->previewLateAdditions($period)]);
+    }
+
+    public function addLate(Request $request, ExamPeriod $period): JsonResponse
+    {
+        $ids = $request->validate(['registration_ids' => ['required', 'array', 'min:1'], 'registration_ids.*' => ['integer']])['registration_ids'];
+
+        return response()->json($this->scheduler->addLate($period, $ids, $request->user()->id));
+    }
+
+    /** Placed students, for the print screens. */
+    public function rows(Request $request, ExamPeriod $period): JsonResponse
+    {
+        return response()->json(['data' => $this->reports->scheduleRows($period, $this->rowFilters($request))]);
+    }
+
+    public function exportSchedule(Request $request, ExamPeriod $period): BinaryFileResponse
+    {
+        $path = tempnam(sys_get_temp_dir(), 'exam');
+        $this->reports->writeScheduleXlsx($path, $this->reports->scheduleRows($period, $this->rowFilters($request)));
+
+        return response()->download($path, 'exam-schedule-'.now()->format('Y-m-d').'.xlsx', [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ])->deleteFileAfterSend();
+    }
+
+    /** Attendance lists (one sheet per room + time) as Excel, same filters as the print screen. */
+    public function exportAttendance(Request $request, ExamPeriod $period): BinaryFileResponse
+    {
+        $path = tempnam(sys_get_temp_dir(), 'att');
+        $this->reports->writeAttendanceXlsx($path, $period, $this->reports->scheduleRows($period, $this->rowFilters($request)));
+
+        return response()->download($path, 'attendance-list-'.now()->format('Y-m-d').'.xlsx', [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ])->deleteFileAfterSend();
+    }
+
+    // ---- Attendance ---------------------------------------------------------------------------------
+
+    public function sections(Request $request, ExamPeriod $period): JsonResponse
+    {
+        $dayId = $request->validate(['day_id' => ['nullable', 'integer']])['day_id'] ?? null;
+
+        return response()->json(['data' => $this->reports->sections($period, $dayId)]);
+    }
+
+    public function attendance(ExamPeriod $period, ExamSection $section): JsonResponse
+    {
+        abort_unless($section->exam_period_id === $period->id, 404);
+
+        return response()->json(['data' => $this->reports->attendance($section)]);
+    }
+
+    /** attendance: {assignment_id: present | reject | delay}. Students not listed stay as they are. */
+    public function saveAttendance(Request $request, ExamPeriod $period, ExamSection $section): JsonResponse
+    {
+        abort_unless($section->exam_period_id === $period->id, 404);
+        $data = $request->validate([
+            'attendance' => ['present', 'array'],
+            'attendance.*' => ['required', Rule::in(ExamAssignment::ATTENDANCE)],
+        ]);
+
+        DB::transaction(function () use ($section, $data, $request) {
+            $ids = $section->assignments()->pluck('id')->all();
+            foreach ($data['attendance'] ?? [] as $id => $value) {
+                if (in_array((int) $id, $ids, true)) {
+                    ExamAssignment::whereKey($id)->update(['attendance' => $value]);
+                }
+            }
+            $section->update(['attendance_saved_at' => now(), 'attendance_saved_by' => $request->user()->id]);
+        });
+
+        return response()->json(['data' => $this->reports->attendance($section->fresh())]);
+    }
+
+    // ---- Roster ---------------------------------------------------------------------------------------
+
+    public function roster(Request $request, ExamPeriod $period): JsonResponse
+    {
+        $dayId = $request->validate(['day_id' => ['nullable', 'integer']])['day_id'] ?? null;
+
+        return response()->json(['data' => $this->reports->roster($period, $dayId)]);
+    }
+
+    public function exportRoster(Request $request, ExamPeriod $period): BinaryFileResponse
+    {
+        $dayId = $request->validate(['day_id' => ['nullable', 'integer']])['day_id'] ?? null;
+        $path = tempnam(sys_get_temp_dir(), 'roster');
+        $this->reports->writeRosterXlsx($path, $this->reports->roster($period, $dayId));
+
+        return response()->download($path, 'roster-of-examination-graders-'.now()->format('Y-m-d').'.xlsx', [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ])->deleteFileAfterSend();
+    }
+
+    /** Correct the calculated Khmer lunar date of one exam day (blank = use the calculated one). */
+    public function saveLunarDate(Request $request, ExamPeriod $period, ExamDay $day): JsonResponse
+    {
+        abort_unless($day->exam_period_id === $period->id, 404);
+        $text = $request->validate(['lunar_date_text' => ['nullable', 'string', 'max:255']])['lunar_date_text'] ?? null;
+        $day->update(['lunar_date_text' => $text ? trim($text) : null]);
+
+        return response()->json(['data' => $this->reports->roster($period, $day->id)]);
+    }
+
+    private function rowFilters(Request $request): array
+    {
+        return $request->validate([
+            'day_id' => ['nullable', 'integer'],
+            'time_slot_id' => ['nullable', 'integer'],
+            'room_id' => ['nullable', 'integer'],
+            'subject_id' => ['nullable', 'integer'],
+            'lecturer_id' => ['nullable', 'integer'],
+            'batch' => ['nullable', 'string', 'max:60'],
+            'candidate_id' => ['nullable', 'integer'],
+            'section_id' => ['nullable', 'integer'],
+            'search' => ['nullable', 'string', 'max:100'],
+        ]);
+    }
+}

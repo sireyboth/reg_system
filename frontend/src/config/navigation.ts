@@ -1,4 +1,4 @@
-import { Building, GraduationCap, IdCard, LayoutDashboard, Settings, Shapes, ShieldCheck, Users, type IconComponent } from "@/components/icons";
+import { BookOpen, Building, CalendarDays, GraduationCap, IdCard, LayoutDashboard, Settings, Shapes, ShieldCheck, Users, type IconComponent } from "@/components/icons";
 import { hasPermission } from "@/lib/auth/permissions";
 import type { User } from "@/lib/auth/types";
 
@@ -67,6 +67,14 @@ export const navigation: NavSection[] = [
       { type: "link", id: "students", label: "Students", href: "/students", icon: GraduationCap, permission: "students.view" },
       { type: "link", id: "academic-setup", label: "Academic Setup", href: "/academic-setup", icon: Building, permission: "academic-setup.view" },
       { type: "link", id: "id-cards", label: "ID Cards", href: "/id-cards", icon: IdCard, permission: "id-cards.view" },
+    ],
+  },
+  {
+    id: "exams",
+    label: "Examinations",
+    items: [
+      { type: "link", id: "exam-periods", label: "Exam Periods", href: "/exams", icon: CalendarDays, permission: "exam-periods.view" },
+      { type: "link", id: "exam-setup", label: "Exam Setup", href: "/exam-setup", icon: BookOpen, permission: "exam-setup.view" },
     ],
   },
   {

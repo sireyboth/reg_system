@@ -1,0 +1,403 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Exam\ExamAssignment;
+use App\Models\Exam\ExamCandidate;
+use App\Models\Exam\ExamNameAlias;
+use App\Models\Exam\ExamRegistration;
+use App\Models\Exam\ExamRoom;
+use App\Models\Exam\ExamSubject;
+use App\Models\Exam\Lecturer;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Tests\TestCase;
+
+class ExamWorkflowTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected bool $seed = true;
+
+    private array $period;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->actingAs(User::where('email', 'admin@example.com')->firstOrFail());
+        $this->period = $this->postJson('/api/exam-periods', [
+            'title' => 'បញ្ជីរាយនាមសាស្ត្រាចារ្យកែវិញ្ញាសាប្រឡងសងលើកទី១',
+            'term_title' => 'ឆ្នាំទី១ ឆមាសទី២ ជំនាន់២៣',
+            'start_date' => '2026-10-03',
+            'end_date' => '2026-10-04',
+        ])->assertCreated()->json('data');
+    }
+
+    private function url(string $path = ''): string
+    {
+        return "/api/exam-periods/{$this->period['id']}{$path}";
+    }
+
+    private function csv(string $contents): UploadedFile
+    {
+        $path = tempnam(sys_get_temp_dir(), 'exam').'.csv';
+        file_put_contents($path, $contents);
+
+        return new UploadedFile($path, 'retake.csv', 'text/csv', null, true);
+    }
+
+    private function import(string $csv, array $mappings = [], bool $dryRun = false): array
+    {
+        return $this->post($this->url('/import'), [
+            'file' => $this->csv($csv),
+            'dry_run' => $dryRun ? '1' : '0',
+            'mappings' => json_encode($mappings),
+        ], ['Accept' => 'application/json'])->assertOk()->json();
+    }
+
+    private const FILE = "N.O,Full Name,Student ID,Phone Number,Major,Subject,Lecturer,Batch\n"
+        ."1,Sok Pisith,WU23-0145,12345678,Accounting,Principles of Accounting,Chan Sophea,23\n"
+        ."2,Sok Pisith,WU23-0145,12345678,Accounting,Business English II,Keo Vanna,23\n"
+        ."3,Chan Sreynich,WU23-0188,096221870,Management,Microeconomics,Dr. Sok Dara,23\n"
+        ."4,Ly Vichet,WU23-0203,088902114,IT,Principles of Accounting,Chan Sophea,23\n"
+        ."5,Ly Vichet,WU23-0203,088902114,IT,Business English II,Keo Vanna,23\n"
+        ."6,,,,,Khmer Studies,Meas Sovann,23\n"
+        ."7,Ly Vichet,WU23-0203,088902114,IT,Business English II,Keo Vanna,23\n";
+
+    /** Imports the standard file with every subject paid. */
+    private function importPaid(): void
+    {
+        $this->import(self::FILE);
+        ExamRegistration::query()->update(['is_paid' => true]);
+    }
+
+    private function day(int $i = 0): int
+    {
+        return $this->period['days'][$i]['id'];
+    }
+
+    private function slot(int $i = 0): int
+    {
+        return $this->period['time_slots'][$i]['id'];
+    }
+
+    private function place(string $subject, int $slot, array $roomIds = [], int $day = 0): array
+    {
+        $s = ExamSubject::where('name_en', $subject)->firstOrFail();
+        $lecturer = ExamRegistration::where('exam_subject_id', $s->id)->value('lecturer_id');
+
+        return $this->postJson($this->url('/place'), [
+            'subject_id' => $s->id, 'lecturer_id' => $lecturer, 'day_id' => $this->day($day),
+            'time_slot_id' => $this->slot($slot), 'room_ids' => $roomIds,
+        ])->assertOk()->json();
+    }
+
+    // ---- Import -------------------------------------------------------------------------------------
+
+    public function test_import_preview_saves_nothing_and_reports_rows(): void
+    {
+        Lecturer::create(['code' => 'L-0012', 'name_en' => 'Sok Dara']);
+        $report = $this->import(self::FILE, dryRun: true);
+
+        $this->assertSame(7, $report['total_rows']);
+        $this->assertSame(5, $report['ready']);
+        $this->assertSame(2, $report['errors']); // empty student ID, duplicate row 7
+        $this->assertSame(3, $report['students']);
+        $this->assertSame(0, ExamCandidate::count());
+
+        $sokDara = collect($report['unknown'])->firstWhere('text', 'Dr. Sok Dara');
+        $this->assertSame('Sok Dara', $sokDara['suggestion']['name']);
+        $this->assertSame(Lecturer::where('code', 'L-0012')->value('id'), $sokDara['choice']);
+    }
+
+    public function test_import_links_chosen_names_and_remembers_them(): void
+    {
+        $dara = Lecturer::create(['code' => 'L-0012', 'name_en' => 'Sok Dara']);
+        $report = $this->import(self::FILE, ['lecturer|dr. sok dara' => $dara->id]);
+
+        $this->assertSame(5, $report['ready']);
+        $this->assertSame(3, ExamCandidate::count());
+        $this->assertSame('012345678', ExamCandidate::where('student_code', 'WU23-0145')->value('phone'));
+        $this->assertSame($dara->id, ExamRegistration::whereHas('subject', fn ($q) => $q->where('name_en', 'Microeconomics'))->value('lecturer_id'));
+        $this->assertTrue(ExamNameAlias::where('alias', 'dr. sok dara')->exists());
+        $this->assertSame(0, ExamRegistration::where('is_paid', true)->count(), 'Imported subjects start unpaid.');
+
+        // Importing the same file again adds nothing.
+        $again = $this->import(self::FILE);
+        $this->assertSame(0, $again['ready']);
+        $this->assertSame(5, $again['already_imported']);
+        $this->assertSame([], $again['unknown'], 'Remembered spellings are not asked again.');
+    }
+
+    public function test_two_new_spellings_in_one_file_become_one_subject(): void
+    {
+        $csv = "Student ID,Full Name,Subject,Lecturer\n"
+            ."A1,One,Business English II,Keo Vanna\n"
+            ."A2,Two,Business English II,Keo Vanna\n"
+            ."A3,Three,Bus. English II,Keo Vanna\n";
+
+        $preview = $this->import($csv, dryRun: true);
+        $short = collect($preview['unknown'])->firstWhere('text', 'Bus. English II');
+        $this->assertSame('as:subject|business english ii', $short['choice']);
+        $this->assertSame('Business English II', $short['same_as']);
+
+        $this->import($csv, collect($preview['unknown'])->pluck('choice', 'key')->all());
+        $this->assertSame(1, ExamSubject::count());
+        $this->assertSame(3, ExamRegistration::count());
+        $this->assertTrue(ExamNameAlias::where('alias', 'bus. english ii')->exists());
+    }
+
+    public function test_lecturers_with_alike_names_are_never_suggested_as_the_same_person(): void
+    {
+        Lecturer::create(['code' => 'L-1', 'name_en' => 'CHAN SOCHEAT']);
+        Lecturer::create(['code' => 'L-2', 'name_en' => 'SOU DARA']);
+        Lecturer::create(['code' => 'L-3', 'name_en' => 'Sok Dara']);
+        $csv = "Student ID,Full Name,Subject,Lecturer\nA1,One,Accounting,Chan Sophea\nA2,Two,Accounting,Dr. Sok Dara\n";
+
+        $unknown = collect($this->import($csv, dryRun: true)['unknown'])->keyBy('text');
+        $this->assertNull($unknown['Chan Sophea']['suggestion']);
+        $this->assertSame('new', $unknown['Chan Sophea']['choice']);
+        $this->assertSame('Sok Dara', $unknown['Dr. Sok Dara']['suggestion']['name'], 'Title ignored, exact name wins over SOU DARA.');
+    }
+
+    public function test_import_rejects_a_file_without_the_needed_columns(): void
+    {
+        $this->post($this->url('/import'), ['file' => $this->csv("Name,Phone\nA,1\n")], ['Accept' => 'application/json'])
+            ->assertUnprocessable()->assertJsonPath('fatal', fn ($v) => str_contains($v, 'Student ID'));
+    }
+
+    // ---- Payment ------------------------------------------------------------------------------------
+
+    public function test_payment_filters_and_audit(): void
+    {
+        $this->import(self::FILE);
+        $reg = ExamRegistration::whereHas('candidate', fn ($q) => $q->where('student_code', 'WU23-0145'))->first();
+
+        $this->putJson($this->url("/registrations/{$reg->id}/payment"), ['is_paid' => true])
+            ->assertOk()->assertJsonPath('data.paid', 1)->assertJsonPath('data.total', 2);
+        $this->assertDatabaseHas('activity_logs', ['record_type' => 'ExamRegistration', 'record_id' => $reg->id]);
+
+        $this->getJson($this->url('/candidates?payment=partial'))->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson($this->url('/candidates?payment=none'))->assertOk()->assertJsonCount(2, 'data');
+
+        $this->postJson($this->url("/candidates/{$reg->exam_candidate_id}/pay-all"))->assertOk()->assertJsonPath('data.paid', 2);
+        $this->getJson($this->url('/candidates?payment=paid'))->assertOk()->assertJsonCount(1, 'data');
+    }
+
+    public function test_only_paid_subjects_are_placed_and_a_placed_subject_cannot_be_unpaid(): void
+    {
+        $this->import(self::FILE);
+        $accounting = ExamSubject::where('name_en', 'Principles of Accounting')->first();
+        $room = ExamRoom::create(['code' => 'A101', 'capacity' => 40]);
+
+        $result = $this->place('Principles of Accounting', 0, [$room->id]);
+        $this->assertSame(0, $result['placed'], 'Unpaid subjects are not placed.');
+
+        $reg = ExamRegistration::where('exam_subject_id', $accounting->id)->first();
+        $this->putJson($this->url("/registrations/{$reg->id}/payment"), ['is_paid' => true])->assertOk();
+        $this->assertSame(1, $this->place('Principles of Accounting', 0, [$room->id])['placed']);
+
+        $this->putJson($this->url("/registrations/{$reg->id}/payment"), ['is_paid' => false])->assertUnprocessable();
+        $this->deleteJson($this->url("/registrations/{$reg->id}"))->assertUnprocessable();
+    }
+
+    // ---- Scheduling ---------------------------------------------------------------------------------
+
+    public function test_seats_are_numbered_and_rooms_never_overfill(): void
+    {
+        $this->importPaid();
+        $small = ExamRoom::create(['code' => 'S1', 'capacity' => 1]);
+        $big = ExamRoom::create(['code' => 'B1', 'capacity' => 30]);
+
+        // Two students for Accounting, one seat in S1: the second goes to B1.
+        $result = $this->place('Principles of Accounting', 0, [$small->id, $big->id]);
+        $this->assertSame(2, $result['placed']);
+        $this->assertSame(1, ExamAssignment::where('exam_room_id', $small->id)->count());
+        $this->assertSame([1], ExamAssignment::where('exam_room_id', $big->id)->pluck('seat_no')->all());
+
+        // Only S1 offered and it is full: nobody placed, with a reason.
+        $result = $this->place('Microeconomics', 0, [$small->id]);
+        $this->assertSame(0, $result['placed']);
+        $this->assertStringContainsString('No free seat', $result['skipped'][0]['reason']);
+    }
+
+    public function test_a_student_cannot_sit_two_exams_at_the_same_time(): void
+    {
+        $this->importPaid();
+        $room = ExamRoom::create(['code' => 'A101', 'capacity' => 40]);
+        $other = ExamRoom::create(['code' => 'B201', 'capacity' => 40]);
+
+        $this->assertSame(2, $this->place('Principles of Accounting', 0, [$room->id])['placed']);
+
+        // Business English at the same day + time, even in another room: both students already sit Accounting.
+        $result = $this->place('Business English II', 0, [$other->id]);
+        $this->assertSame(0, $result['placed']);
+        $this->assertCount(2, $result['skipped']);
+        $this->assertStringContainsString('Already sits Principles of Accounting', $result['skipped'][0]['reason']);
+
+        // Next slot is fine.
+        $this->assertSame(2, $this->place('Business English II', 1, [$other->id])['placed']);
+    }
+
+    public function test_auto_schedule_places_everyone_without_clashes_and_can_be_locked(): void
+    {
+        $this->importPaid();
+        ExamRoom::create(['code' => 'A101', 'capacity' => 2]);
+        ExamRoom::create(['code' => 'B201', 'capacity' => 2]);
+
+        $result = $this->postJson($this->url('/auto-schedule'))->assertOk()->json();
+
+        $this->assertSame(0, $result['left']);
+        $this->assertSame(ExamRegistration::where('is_paid', true)->count(), $result['placed']);
+        $this->assertSame($result['placed'], ExamAssignment::count());
+        // Never two exams for one student at the same time.
+        $clashes = ExamAssignment::selectRaw('exam_candidate_id, exam_day_id, exam_time_slot_id, count(*) n')
+            ->groupBy('exam_candidate_id', 'exam_day_id', 'exam_time_slot_id')->having('n', '>', 1)->count();
+        $this->assertSame(0, $clashes);
+        // Running it again has nothing left to do, and the result can be locked.
+        $this->assertSame(0, $this->postJson($this->url('/auto-schedule'))->assertOk()->json('placed'));
+        $this->postJson($this->url('/lock'))->assertOk();
+    }
+
+    public function test_attendance_excel_has_the_form_layout_and_the_logo(): void
+    {
+        $this->importPaid();
+        $room = ExamRoom::create(['code' => '104', 'capacity' => 40]);
+        $this->place('Principles of Accounting', 0, [$room->id]);
+
+        $response = $this->get($this->url('/export/attendance'))->assertOk();
+        $file = $response->baseResponse->getFile()->getPathname();
+        $zip = new \ZipArchive;
+        $this->assertTrue($zip->open($file));
+        $this->assertNotFalse($zip->getFromName('xl/media/logo_wu.png'));
+        $sheet = $zip->getFromName('xl/worksheets/sheet1.xml');
+        $this->assertStringContainsString('<drawing r:id="rIdLogo"/>', $sheet);
+        $this->assertStringContainsString('<mergeCell ref="A5:I5"', $sheet);
+        $this->assertStringContainsString('Principles of Accounting', $sheet);
+        $this->assertStringContainsString('ម៉ោងប្រឡង', $sheet);
+        $zip->close();
+        copy($file, sys_get_temp_dir().'/attendance-sample.xlsx');
+    }
+
+    public function test_lock_requires_no_problems_and_blocks_board_changes(): void
+    {
+        $this->importPaid();
+        $room = ExamRoom::create(['code' => 'A101', 'capacity' => 40]);
+        $this->place('Principles of Accounting', 0, [$room->id]);
+
+        // A seat above the room's capacity (e.g. from a damaged import) is a problem.
+        ExamAssignment::first()->update(['seat_no' => 41]);
+        $this->getJson($this->url('/check'))->assertOk()->assertJsonPath('data.problems.0.type', 'capacity');
+        $this->postJson($this->url('/lock'))->assertUnprocessable();
+
+        ExamAssignment::first()->update(['seat_no' => 3]);
+        $warnings = $this->getJson($this->url('/check'))->assertOk()->json('data.warnings');
+        $this->assertSame('waiting', $warnings[0]['type']);
+        $this->postJson($this->url('/lock'))->assertOk()->assertJsonPath('status', 'locked');
+        $this->deleteJson($this->url('/assignments/'.ExamAssignment::first()->id))->assertUnprocessable();
+    }
+
+    public function test_place_is_refused_while_locked(): void
+    {
+        $this->importPaid();
+        $this->postJson($this->url('/lock'))->assertOk();
+        $s = ExamSubject::where('name_en', 'Microeconomics')->first();
+        $this->postJson($this->url('/place'), ['subject_id' => $s->id, 'day_id' => $this->day(), 'time_slot_id' => $this->slot()])
+            ->assertUnprocessable();
+        $this->postJson($this->url('/unlock'))->assertOk()->assertJsonPath('status', 'draft');
+    }
+
+    public function test_add_after_lock_uses_the_subjects_time_and_never_moves_others(): void
+    {
+        $this->import(self::FILE);
+        $accounting = ExamSubject::where('name_en', 'Principles of Accounting')->first();
+        $room = ExamRoom::create(['code' => 'A101', 'capacity' => 1]);
+        $second = ExamRoom::create(['code' => 'A102', 'capacity' => 5]);
+
+        // One student paid before the lock and placed at slot 3.
+        $first = ExamRegistration::where('exam_subject_id', $accounting->id)->orderBy('id')->first();
+        $first->update(['is_paid' => true]);
+        $this->place('Principles of Accounting', 2, [$room->id]);
+        $before = ExamAssignment::first()->only(['exam_room_id', 'seat_no', 'exam_time_slot_id']);
+        $this->postJson($this->url('/lock'))->assertOk();
+
+        // The other student pays late.
+        $late = ExamRegistration::where('exam_subject_id', $accounting->id)->where('id', '!=', $first->id)->first();
+        $this->putJson($this->url("/registrations/{$late->id}/payment"), ['is_paid' => true])->assertOk();
+
+        $preview = $this->getJson($this->url('/late-additions'))->assertOk()->json('data');
+        $this->assertTrue($preview[0]['ok']);
+        $this->assertSame('13:00 - 14:30', $preview[0]['place']['time']);
+        $this->assertSame('A102', $preview[0]['place']['room'], 'A101 is full, so the next room with space is used.');
+
+        $this->postJson($this->url('/late-additions'), ['registration_ids' => [$late->id]])->assertOk()->assertJsonPath('placed', 1);
+        $added = ExamAssignment::where('exam_registration_id', $late->id)->first();
+        $this->assertTrue($added->added_after_lock);
+        $this->assertSame($before, ExamAssignment::where('exam_registration_id', $first->id)->first()->only(['exam_room_id', 'seat_no', 'exam_time_slot_id']));
+
+        // A subject with no exam time yet cannot be added after the lock.
+        $econ = ExamRegistration::whereHas('subject', fn ($q) => $q->where('name_en', 'Microeconomics'))->first();
+        $this->putJson($this->url("/registrations/{$econ->id}/payment"), ['is_paid' => true])->assertOk();
+        $preview = collect($this->getJson($this->url('/late-additions'))->json('data'))->firstWhere('registration_id', $econ->id);
+        $this->assertFalse($preview['ok']);
+        $this->assertStringContainsString('no exam time yet', $preview['reason']);
+    }
+
+    // ---- Attendance, roster, printing ----------------------------------------------------------------
+
+    public function test_roster_counts_present_and_delay_after_attendance_is_saved(): void
+    {
+        $this->importPaid();
+        $room = ExamRoom::create(['code' => 'A101', 'capacity' => 40]);
+        $sokDara = Lecturer::where('name_en', 'Dr. Sok Dara')->first();
+        $sokDara->update(['code' => 'L-0012', 'name_kh' => 'សុខ ដារា']);
+        $this->place('Principles of Accounting', 0, [$room->id]);
+        $this->place('Microeconomics', 1, [$room->id]);
+
+        $roster = $this->getJson($this->url('/roster'))->assertOk()->json('data');
+        $day = $roster['days'][0];
+        $this->assertSame('ថ្ងៃសៅរ៍ ៧រោច ខែភទ្របទ ឆ្នាំមមី អដ្ឋស័ក ពុទ្ធសករាជ ២៥៧០', $day['lunar_text']);
+        $this->assertSame('ត្រូវនឹងថ្ងៃទី៣ ខែតុលា ឆ្នាំ២០២៦', $day['solar_text']);
+        $this->assertSame(['Microeconomics', 'Principles of Accounting'], array_column($day['rows'], 'subject'), 'Sorted Subject A-Z.');
+        $this->assertSame('សុខ ដារា', $day['rows'][0]['lecturer']);
+        $this->assertSame('L-0012', $day['rows'][0]['lecturer_code']);
+        $this->assertNull($day['rows'][1]['sheets'], 'No number until attendance is saved.');
+
+        $sectionId = $day['rows'][1]['section_id'];
+        $students = $this->getJson($this->url("/sections/{$sectionId}/attendance"))->assertOk()->json('data.students');
+        $this->assertSame([1, 2], array_column($students, 'seat'));
+        $this->putJson($this->url("/sections/{$sectionId}/attendance"), ['attendance' => [
+            $students[0]['assignment_id'] => 'reject',
+            $students[1]['assignment_id'] => 'delay',
+        ]])->assertOk();
+
+        $roster = $this->getJson($this->url('/roster'))->json('data');
+        $this->assertSame(1, $roster['days'][0]['rows'][1]['sheets'], 'Delay counts, Reject does not.');
+
+        // Corrected lunar text wins; clearing it goes back to the calculated one.
+        $this->putJson($this->url("/days/{$this->day()}/lunar-date"), ['lunar_date_text' => 'ថ្ងៃសៅរ៍ ៨រោច'])->assertOk()
+            ->assertJsonPath('data.days.0.lunar_text', 'ថ្ងៃសៅរ៍ ៨រោច');
+    }
+
+    public function test_print_rows_are_sorted_and_filterable_and_exports_download(): void
+    {
+        $this->importPaid();
+        $room = ExamRoom::create(['code' => 'A101', 'capacity' => 40]);
+        $this->place('Principles of Accounting', 0, [$room->id]);
+        $this->place('Business English II', 1, [$room->id]);
+
+        $rows = $this->getJson($this->url('/rows'))->assertOk()->json('data');
+        $this->assertSame(['Business English II', 'Business English II', 'Principles of Accounting', 'Principles of Accounting'], array_column($rows, 'subject'));
+
+        $one = ExamCandidate::where('student_code', 'WU23-0203')->first();
+        $this->getJson($this->url("/rows?candidate_id={$one->id}"))->assertOk()->assertJsonCount(2, 'data');
+        $this->getJson($this->url('/rows?batch=99'))->assertOk()->assertJsonCount(0, 'data');
+
+        $this->get($this->url('/export/schedule'))->assertOk();
+        $this->get($this->url('/export/roster'))->assertOk();
+        $board = $this->getJson($this->url('/board'))->assertOk()->json('data');
+        $this->assertSame(4, collect($board['cells'])->where('room_id', $room->id)->sum('used'));
+        $this->assertSame(['Microeconomics'], array_column($board['waiting'], 'subject'));
+    }
+}

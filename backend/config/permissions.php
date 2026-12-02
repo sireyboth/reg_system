@@ -40,6 +40,18 @@ return [
             // view: open the page and preview cards, update: upload/remove a photo, export: print cards
             'actions' => ['view', 'update', 'export'],
         ],
+        'exam-periods' => [
+            'label' => 'Exam Periods',
+            'group' => 'Examinations',
+            // update covers payment, scheduling and attendance; import: student file; export: print and Excel/PDF
+            'actions' => ['view', 'create', 'update', 'delete', 'import', 'export'],
+        ],
+        'exam-setup' => [
+            'label' => 'Exam Setup',
+            'group' => 'Examinations',
+            // Lecturers, subjects and rooms
+            'actions' => ['view', 'create', 'update', 'delete', 'import', 'export'],
+        ],
         'users' => [
             'label' => 'Users',
             'group' => 'Administration',

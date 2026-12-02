@@ -1,0 +1,73 @@
+<?php
+
+namespace App\Models\Exam;
+
+use App\Models\User;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+/** One retake exam event. Everything else (import, payment, schedule, roster) belongs to it. */
+class ExamPeriod extends Model
+{
+    public const STATUS_DRAFT = 'draft';
+
+    public const STATUS_LOCKED = 'locked';
+
+    public const STATUS_CLOSED = 'closed';
+
+    /** Timetable every new period starts with: [start, end]. */
+    public const DEFAULT_SLOTS = [
+        ['08:00', '09:30'],
+        ['09:50', '11:20'],
+        ['13:00', '14:30'],
+        ['14:50', '16:20'],
+    ];
+
+    protected $guarded = ['id', 'created_at', 'updated_at'];
+
+    protected function casts(): array
+    {
+        return ['start_date' => 'date', 'end_date' => 'date', 'locked_at' => 'datetime'];
+    }
+
+    public function timeSlots(): HasMany
+    {
+        return $this->hasMany(ExamTimeSlot::class)->orderBy('start_time');
+    }
+
+    public function days(): HasMany
+    {
+        return $this->hasMany(ExamDay::class)->orderBy('exam_date');
+    }
+
+    public function candidates(): HasMany
+    {
+        return $this->hasMany(ExamCandidate::class);
+    }
+
+    public function registrations(): HasMany
+    {
+        return $this->hasMany(ExamRegistration::class);
+    }
+
+    public function sections(): HasMany
+    {
+        return $this->hasMany(ExamSection::class);
+    }
+
+    public function assignments(): HasMany
+    {
+        return $this->hasMany(ExamAssignment::class);
+    }
+
+    public function creator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function isLocked(): bool
+    {
+        return $this->status !== self::STATUS_DRAFT;
+    }
+}

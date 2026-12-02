@@ -1,0 +1,100 @@
+import type { RowFilters, ScheduleRow } from "./api";
+
+export type PrintType = "student" | "batch" | "subject" | "lecturer" | "room" | "day" | "attendance" | "all";
+
+export type PrintTypeDef = {
+  id: PrintType;
+  label: string;
+  description: string;
+  /** Row filter the chosen value goes into. */
+  filter?: keyof RowFilters;
+  /** Label of the value picker. */
+  pick?: string;
+  /** Picker option meaning "every value, one page each". */
+  allLabel?: string;
+  requiresValue?: boolean;
+  excel: boolean;
+  /** Rows are split into pages by this key, with this page heading. */
+  group?: (r: ScheduleRow) => { key: string; heading: string };
+};
+
+const day = (date: string) => new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" }).format(new Date(`${date}T00:00:00`));
+
+export const PRINT_TYPES: PrintTypeDef[] = [
+  {
+    id: "student",
+    label: "Individual student",
+    description: "One student's exam slip.",
+    filter: "candidate_id",
+    pick: "Student",
+    allLabel: "Every student, one slip each",
+    excel: true,
+    group: (r) => ({ key: String(r.candidate_id), heading: `${r.student_code} · ${r.full_name}${r.batch ? ` · Batch ${r.batch}` : ""}` }),
+  },
+  {
+    id: "batch",
+    label: "Class / batch",
+    description: "Everyone in one batch.",
+    filter: "batch",
+    pick: "Batch",
+    allLabel: "Every batch, one page each",
+    excel: true,
+    group: (r) => ({ key: r.batch ?? "", heading: r.batch ? `Batch ${r.batch}` : "No batch" }),
+  },
+  {
+    id: "subject",
+    label: "Subject",
+    description: "Everyone sitting one subject.",
+    filter: "subject_id",
+    pick: "Subject",
+    allLabel: "Every subject, one page each",
+    excel: true,
+    group: (r) => ({ key: String(r.subject_id), heading: r.subject }),
+  },
+  {
+    id: "lecturer",
+    label: "Lecturer",
+    description: "Every exam of one lecturer.",
+    filter: "lecturer_id",
+    pick: "Lecturer",
+    allLabel: "Every lecturer, one page each",
+    excel: true,
+    group: (r) => ({ key: String(r.lecturer_id ?? ""), heading: r.lecturer ?? "No lecturer" }),
+  },
+  {
+    id: "room",
+    label: "Room",
+    description: "Door list: who sits where in one room.",
+    filter: "room_id",
+    pick: "Room",
+    allLabel: "Every room, one page each",
+    excel: true,
+    group: (r) => ({ key: `${r.room_id}|${r.date}|${r.start_time}`, heading: `Room ${r.room} · ${day(r.date)} · ${r.time}` }),
+  },
+  {
+    id: "day",
+    label: "Exam day",
+    description: "Everything on one day.",
+    filter: "day_id",
+    pick: "Day",
+    allLabel: "Every day, one page each",
+    excel: true,
+    group: (r) => ({ key: String(r.day_id), heading: day(r.date) }),
+  },
+  {
+    id: "attendance",
+    label: "Attendance sheets",
+    description: "One page per room and time, with a signature column.",
+    filter: "room_id",
+    pick: "Room",
+    allLabel: "Every room",
+    excel: true,
+    group: (r) => ({ key: String(r.section_id), heading: `${r.subject} · ${r.lecturer ?? "No lecturer"} · Room ${r.room} · ${day(r.date)} · ${r.time}` }),
+  },
+  {
+    id: "all",
+    label: "Full schedule",
+    description: "Every seat in one list.",
+    excel: true,
+  },
+];

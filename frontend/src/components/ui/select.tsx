@@ -30,6 +30,8 @@ export type SelectProps = {
   disabled?: boolean;
   className?: string;
   containerClassName?: string;
+  /** Accessible name when there is no visible label (e.g. a select inside a table row). */
+  "aria-label"?: string;
 };
 
 /**
@@ -51,6 +53,7 @@ export function Select({
   disabled,
   className,
   containerClassName,
+  "aria-label": ariaLabel,
 }: SelectProps) {
   const autoId = useId();
   const selectId = id ?? autoId;
@@ -66,6 +69,7 @@ export function Select({
       >
         <SelectTrigger
           id={selectId}
+          aria-label={ariaLabel}
           aria-invalid={error ? true : undefined}
           aria-describedby={fieldDescribedBy(selectId, { hint, error })}
           className={cn("w-full", className)}

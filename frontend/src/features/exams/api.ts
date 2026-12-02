@@ -1,0 +1,351 @@
+import { api } from "@/lib/api";
+
+// ---- Exam Setup: lecturers, subjects, rooms ---------------------------------------------------
+
+export type Lecturer = {
+  id: number;
+  code: string;
+  name_en: string;
+  name_kh: string | null;
+  phone: string | null;
+  is_active: boolean;
+  sort_order: number;
+};
+
+export type ExamSubject = {
+  id: number;
+  code: string | null;
+  name_en: string;
+  name_kh: string | null;
+  is_active: boolean;
+  sort_order: number;
+};
+
+export type ExamRoom = {
+  id: number;
+  code: string;
+  building: string | null;
+  capacity: number;
+  is_active: boolean;
+  sort_order: number;
+};
+
+export type ExamSetupType = "lecturers" | "subjects" | "rooms";
+
+export type ExamSetupItem = Lecturer | ExamSubject | ExamRoom;
+
+export type LecturerImportReport = {
+  dry_run: boolean;
+  fatal: string | null;
+  total_rows: number;
+  created: number;
+  updated: number;
+  skipped: number;
+  problems: { row: number; message: string }[];
+};
+
+// ---- Exam periods -------------------------------------------------------------------------------
+
+export type ExamPeriodStatus = "draft" | "locked" | "closed";
+
+export type ExamPeriodSummary = {
+  id: number;
+  title: string;
+  term_title: string | null;
+  start_date: string;
+  end_date: string;
+  status: ExamPeriodStatus;
+  locked_at: string | null;
+  note: string | null;
+  candidates_count: number;
+  registrations_count: number;
+  paid_count: number;
+  assignments_count: number;
+  created_at: string | null;
+};
+
+export type ExamTimeSlot = { id: number; start_time: string; end_time: string; in_use: boolean };
+export type ExamDay = { id: number; date: string; lunar_date_text: string | null; in_use: boolean };
+
+export type ExamPeriodDetail = ExamPeriodSummary & {
+  time_slots: ExamTimeSlot[];
+  days: ExamDay[];
+  default_time_slots: { start_time: string; end_time: string }[];
+};
+
+export type ExamPeriodInput = {
+  title: string;
+  term_title: string | null;
+  start_date: string;
+  end_date: string;
+  note: string | null;
+};
+
+// ---- Import -----------------------------------------------------------------------------------------
+
+export type ImportUnknownName = {
+  key: string;
+  kind: "lecturer" | "subject";
+  text: string;
+  rows: number;
+  suggestion: { id: number; name: string } | null;
+  /** Set when the suggested choice is "same as" another new name in this file. */
+  same_as: string | null;
+  /** An existing record's id, "new", or "as:<key>" (same as another new name in the file). */
+  choice: number | string;
+};
+
+export type ImportProblem = {
+  row: number;
+  kind: "error" | "skip" | "warning";
+  message: string;
+  student_code: string | null;
+  full_name: string | null;
+  phone: string | null;
+  major: string | null;
+  subject: string | null;
+  lecturer: string | null;
+  batch: string | null;
+};
+
+export type ExamImportReport = {
+  dry_run: boolean;
+  fatal: string | null;
+  file_name: string;
+  total_rows: number;
+  ready: number;
+  already_imported: number;
+  errors: number;
+  students: number;
+  new_students: number;
+  new_subjects: number;
+  new_lecturers: number;
+  unknown: ImportUnknownName[];
+  problems: ImportProblem[];
+  details_limit: number;
+};
+
+// ---- Payment ------------------------------------------------------------------------------------------
+
+export type CandidateSubject = {
+  registration_id: number;
+  subject: string;
+  lecturer: string | null;
+  is_paid: boolean;
+  paid_marked_at: string | null;
+  scheduled: boolean;
+};
+
+export type Candidate = {
+  id: number;
+  student_code: string;
+  full_name: string;
+  phone: string | null;
+  major: string | null;
+  batch: string | null;
+  total: number;
+  paid: number;
+  subjects: CandidateSubject[];
+};
+
+export type CandidatePage = {
+  data: Candidate[];
+  meta: { current_page: number; last_page: number; per_page: number; total: number };
+  batches: string[];
+  totals: { students: number; registrations: number; paid: number };
+};
+
+// ---- Schedule -----------------------------------------------------------------------------------------
+
+export type CheckItem = { type: string; message: string; section_id?: number; assignment_id?: number };
+export type CheckResult = { problems: CheckItem[]; warnings: CheckItem[] };
+
+export type WaitingGroup = { subject_id: number; subject: string; lecturer_id: number | null; lecturer: string | null; count: number };
+
+export type Board = {
+  status: ExamPeriodStatus;
+  day_id: number | null;
+  days: { id: number; date: string }[];
+  slots: { id: number; label: string }[];
+  rooms: { id: number; code: string; building: string | null; capacity: number; is_active: boolean }[];
+  cells: {
+    slot_id: number;
+    room_id: number;
+    used: number;
+    sections: { id: number; subject: string; lecturer: string | null; count: number }[];
+  }[];
+  waiting: WaitingGroup[];
+  check: CheckResult;
+};
+
+export type PlaceResult = { placed: number; skipped: { registration_id: number; student_code: string; full_name: string; reason: string }[] };
+
+export type AutoScheduleResult = {
+  placed: number;
+  left: number;
+  skipped: { subject: string; lecturer: string | null; count: number; reason: string }[];
+};
+
+export type LateAddition = {
+  registration_id: number;
+  student_code: string;
+  full_name: string;
+  subject: string;
+  lecturer: string | null;
+  ok: boolean;
+  reason: string | null;
+  place: { date: string; time: string; room: string; seat: number } | null;
+};
+
+export type ScheduleRow = {
+  assignment_id: number;
+  section_id: number;
+  candidate_id: number;
+  student_code: string;
+  full_name: string;
+  phone: string | null;
+  major: string | null;
+  batch: string | null;
+  subject_id: number;
+  subject: string;
+  lecturer_id: number | null;
+  lecturer: string | null;
+  lecturer_code: string | null;
+  day_id: number;
+  date: string;
+  time: string;
+  start_time: string;
+  room_id: number;
+  room: string;
+  seat: number;
+  attendance: Attendance;
+  added_after_lock: boolean;
+};
+
+export type RowFilters = {
+  day_id?: string;
+  time_slot_id?: string;
+  room_id?: string;
+  subject_id?: string;
+  lecturer_id?: string;
+  batch?: string;
+  candidate_id?: string;
+  section_id?: string;
+  search?: string;
+};
+
+// ---- Attendance and roster ---------------------------------------------------------------------------------
+
+export type Attendance = "present" | "reject" | "delay";
+
+export type SectionInfo = {
+  id: number;
+  day_id: number;
+  date: string;
+  time_slot_id: number;
+  time: string;
+  start_time: string;
+  room_id: number;
+  room: string;
+  subject_id: number;
+  subject: string;
+  lecturer_id: number | null;
+  lecturer: string | null;
+  lecturer_kh: string | null;
+  lecturer_code: string | null;
+};
+
+export type SectionSummary = SectionInfo & { students: number; sheets: number | null; attendance_saved_at: string | null };
+
+export type SectionAttendance = {
+  section: SectionInfo;
+  saved_at: string | null;
+  students: { assignment_id: number; seat: number; student_code: string; full_name: string; batch: string | null; attendance: Attendance; added_after_lock: boolean }[];
+};
+
+export type RosterDay = {
+  day_id: number;
+  date: string;
+  lunar_text: string;
+  lunar_text_calculated: string;
+  lunar_text_overridden: boolean;
+  solar_text: string;
+  rows: { no: number; section_id: number; subject: string; lecturer: string | null; lecturer_code: string | null; room: string; time: string; students: number; sheets: number | null }[];
+};
+
+export type Roster = { title: string; term_title: string | null; days: RosterDay[] };
+
+const p = (id: number) => `/exam-periods/${id}`;
+
+export const examsApi = {
+  setupList: <T extends ExamSetupItem>(type: ExamSetupType, signal?: AbortSignal) =>
+    api.get<{ data: T[] }>(`/exam-setup/${type}`, { signal }).then((r) => r.data),
+  setupSave: (type: ExamSetupType, input: Record<string, unknown>, id?: number) =>
+    id ? api.put(`/exam-setup/${type}/${id}`, input) : api.post(`/exam-setup/${type}`, input),
+  setupDelete: (type: ExamSetupType, id: number) => api.delete(`/exam-setup/${type}/${id}`),
+
+  importLecturers: (file: File, dryRun: boolean) => {
+    const body = new FormData();
+    body.append("file", file);
+    body.append("dry_run", dryRun ? "1" : "0");
+    return api.post<LecturerImportReport>("/exam-setup/lecturers/import", body, { timeoutMs: 5 * 60_000 });
+  },
+
+  periods: (signal?: AbortSignal) => api.get<{ data: ExamPeriodSummary[] }>("/exam-periods", { signal }).then((r) => r.data),
+  period: (id: number, signal?: AbortSignal) => api.get<{ data: ExamPeriodDetail }>(`/exam-periods/${id}`, { signal }).then((r) => r.data),
+  createPeriod: (input: ExamPeriodInput) => api.post<{ data: ExamPeriodDetail }>("/exam-periods", input).then((r) => r.data),
+  updatePeriod: (id: number, input: ExamPeriodInput) => api.put<{ data: ExamPeriodDetail }>(`/exam-periods/${id}`, input).then((r) => r.data),
+  deletePeriod: (id: number) => api.delete(`/exam-periods/${id}`),
+  saveTimeSlots: (id: number, slots: { id?: number; start_time: string; end_time: string }[]) =>
+    api.put<{ data: ExamPeriodDetail }>(`/exam-periods/${id}/time-slots`, { slots }).then((r) => r.data),
+  saveDays: (id: number, dates: string[]) => api.put<{ data: ExamPeriodDetail }>(`/exam-periods/${id}/days`, { dates }).then((r) => r.data),
+
+  importFile: (id: number, file: File, dryRun: boolean, mappings: Record<string, number | string>) => {
+    const body = new FormData();
+    body.append("file", file);
+    body.append("dry_run", dryRun ? "1" : "0");
+    body.append("mappings", JSON.stringify(mappings));
+    return api.post<ExamImportReport>(`${p(id)}/import`, body, { timeoutMs: 10 * 60_000 });
+  },
+
+  candidates: (id: number, query: { search?: string; batch?: string; payment?: string; page?: number }, signal?: AbortSignal) =>
+    api.get<CandidatePage>(`${p(id)}/candidates`, { query, signal }),
+  setPayment: (id: number, registrationId: number, isPaid: boolean) =>
+    api.put<{ data: Candidate }>(`${p(id)}/registrations/${registrationId}/payment`, { is_paid: isPaid }).then((r) => r.data),
+  payAll: (id: number, candidateId: number) => api.post<{ data: Candidate }>(`${p(id)}/candidates/${candidateId}/pay-all`).then((r) => r.data),
+  deleteRegistration: (id: number, registrationId: number) => api.delete(`${p(id)}/registrations/${registrationId}`),
+
+  board: (id: number, dayId: number | null, signal?: AbortSignal) =>
+    api.get<{ data: Board }>(`${p(id)}/board`, { query: { day_id: dayId ?? undefined }, signal }).then((r) => r.data),
+  place: (id: number, input: { subject_id: number; lecturer_id: number | null; day_id: number; time_slot_id: number; room_ids: number[] }) =>
+    api.post<PlaceResult>(`${p(id)}/place`, input),
+  autoSchedule: (id: number) => api.post<AutoScheduleResult>(`${p(id)}/auto-schedule`),
+  removeSection: (id: number, sectionId: number) => api.delete(`${p(id)}/sections/${sectionId}`),
+  unassign: (id: number, assignmentId: number) => api.delete(`${p(id)}/assignments/${assignmentId}`),
+  lock: (id: number) => api.post(`${p(id)}/lock`),
+  unlock: (id: number) => api.post(`${p(id)}/unlock`),
+  lateAdditions: (id: number, signal?: AbortSignal) => api.get<{ data: LateAddition[] }>(`${p(id)}/late-additions`, { signal }).then((r) => r.data),
+  addLate: (id: number, registrationIds: number[]) => api.post<PlaceResult>(`${p(id)}/late-additions`, { registration_ids: registrationIds }),
+
+  rows: (id: number, filters: RowFilters, signal?: AbortSignal) =>
+    api.get<{ data: ScheduleRow[] }>(`${p(id)}/rows`, { query: filters, signal }).then((r) => r.data),
+
+  sections: (id: number, dayId: number | null, signal?: AbortSignal) =>
+    api.get<{ data: SectionSummary[] }>(`${p(id)}/sections`, { query: { day_id: dayId ?? undefined }, signal }).then((r) => r.data),
+  attendance: (id: number, sectionId: number, signal?: AbortSignal) =>
+    api.get<{ data: SectionAttendance }>(`${p(id)}/sections/${sectionId}/attendance`, { signal }).then((r) => r.data),
+  saveAttendance: (id: number, sectionId: number, attendance: Record<number, Attendance>) =>
+    api.put<{ data: SectionAttendance }>(`${p(id)}/sections/${sectionId}/attendance`, { attendance }).then((r) => r.data),
+
+  roster: (id: number, dayId: number | null, signal?: AbortSignal) =>
+    api.get<{ data: Roster }>(`${p(id)}/roster`, { query: { day_id: dayId ?? undefined }, signal }).then((r) => r.data),
+  saveLunarDate: (id: number, dayId: number, text: string | null) =>
+    api.put<{ data: Roster }>(`${p(id)}/days/${dayId}/lunar-date`, { lunar_date_text: text }).then((r) => r.data),
+};
+
+/** API paths for file downloads (used with downloadFile). */
+export const examDownloads = {
+  schedule: (id: number) => `${p(id)}/export/schedule`,
+  roster: (id: number) => `${p(id)}/export/roster`,
+  attendance: (id: number) => `${p(id)}/export/attendance`,
+};
