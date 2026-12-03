@@ -15,7 +15,8 @@ class StudentDuplicates
     /** The existing registration that clashes, or null. Includes deleted records (they still hold the slot). */
     public static function find(string $studentCode, ?string $status, int $majorId, ?int $ignoreId = null): ?Student
     {
-        return Student::withTrashed()
+        // Ignores the campus filter: the database rule is global, so a clash at another campus still counts.
+        return Student::withTrashed()->withoutGlobalScopes()
             ->where('student_code', $studentCode)
             ->where('major_id', $majorId)
             ->when($status === null || $status === '',
@@ -33,7 +34,10 @@ class StudentDuplicates
         $major = Major::whereKey($existing->major_id)->value('name_en');
         $deleted = $existing->trashed() ? ' (the record is deleted; restore it instead)' : '';
 
+        // Do not reveal the name of a student from a campus the user cannot access.
+        $who = (request()->user()?->canAccessCampus($existing->campus_id) ?? true) ? $existing->name_en : 'another campus';
+
         return "Student ID {$existing->student_code} is already registered with status \"{$status}\" in major \"{$major}\": "
-            ."{$existing->name_en}{$deleted}. The same ID, status and major cannot be added twice.";
+            ."{$who}{$deleted}. The same ID, status and major cannot be added twice.";
     }
 }

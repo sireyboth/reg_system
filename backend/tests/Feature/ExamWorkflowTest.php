@@ -2,12 +2,15 @@
 
 namespace Tests\Feature;
 
+use App\Models\Campus;
 use App\Models\Exam\ExamAssignment;
 use App\Models\Exam\ExamCandidate;
+use App\Models\Exam\ExamDay;
 use App\Models\Exam\ExamNameAlias;
 use App\Models\Exam\ExamRegistration;
 use App\Models\Exam\ExamRoom;
 use App\Models\Exam\ExamSubject;
+use App\Models\Exam\ExamTimeSlot;
 use App\Models\Exam\Lecturer;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -27,6 +30,7 @@ class ExamWorkflowTest extends TestCase
         parent::setUp();
         $this->actingAs(User::where('email', 'admin@example.com')->firstOrFail());
         $this->period = $this->postJson('/api/exam-periods', [
+            'campus_id' => Campus::firstOrCreate(['code' => 'MAIN'], ['name_en' => 'Main', 'name_kh' => 'Main'])->id,
             'title' => 'បញ្ជីរាយនាមសាស្ត្រាចារ្យកែវិញ្ញាសាប្រឡងសងលើកទី១',
             'term_title' => 'ឆ្នាំទី១ ឆមាសទី២ ជំនាន់២៣',
             'start_date' => '2026-10-03',
@@ -399,5 +403,22 @@ class ExamWorkflowTest extends TestCase
         $board = $this->getJson($this->url('/board'))->assertOk()->json('data');
         $this->assertSame(4, collect($board['cells'])->where('room_id', $room->id)->sum('used'));
         $this->assertSame(['Microeconomics'], array_column($board['waiting'], 'subject'));
+    }
+
+    public function test_check_warns_when_a_student_has_more_subjects_than_exam_times(): void
+    {
+        $this->importPaid();
+
+        // Plenty of days and slots: no warning.
+        $types = collect($this->getJson($this->url('/check'))->assertOk()->json('data.warnings'))->pluck('type');
+        $this->assertFalse($types->contains('too_many_subjects'));
+
+        // One day with one slot gives one exam time, but Sok Pisith and Ly Vichet have two subjects each.
+        ExamDay::whereKeyNot($this->day(0))->delete();
+        ExamTimeSlot::whereKeyNot($this->slot(0))->delete();
+        $warnings = collect($this->getJson($this->url('/check'))->assertOk()->json('data.warnings'))->where('type', 'too_many_subjects');
+        $this->assertCount(2, $warnings);
+        $this->assertStringContainsString('WU23-0145', $warnings->first()['message']);
+        $this->assertStringContainsString('Add an exam day or time slot', $warnings->first()['message']);
     }
 }

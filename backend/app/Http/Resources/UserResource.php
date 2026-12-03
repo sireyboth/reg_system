@@ -17,6 +17,8 @@ class UserResource extends JsonResource
             'is_super' => $this->isSuperAdmin(),
             'last_login_at' => $this->last_login_at?->toIso8601String(),
             'created_at' => $this->created_at?->toIso8601String(),
+            'campus_ids' => $this->campuses->pluck('id')->values(),
+            'campuses' => $this->campuses->map(fn ($c) => ['id' => $c->id, 'name_en' => $c->name_en, 'name_kh' => $c->name_kh])->values(),
             'roles' => $this->roles->map(fn ($role) => ['id' => $role->id, 'name' => $role->name])->values(),
         ];
     }

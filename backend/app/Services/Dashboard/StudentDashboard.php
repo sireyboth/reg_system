@@ -326,7 +326,8 @@ class StudentDashboard
 
         return [
             'batches' => $list(Batch::class),
-            'campuses' => $list(Campus::class),
+            // Users limited to some campuses only get those campuses as a filter.
+            'campuses' => array_values(array_filter($list(Campus::class), fn ($c) => request()->user()?->canAccessCampus($c['id']) ?? true)),
             'faculties' => $list(Faculty::class),
             'shifts' => $list(Shift::class),
         ];

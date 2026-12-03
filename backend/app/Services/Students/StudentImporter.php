@@ -159,6 +159,9 @@ class StudentImporter
         $batch = $this->requiredLookup('Batches', Batch::class, $f['batch'] ?? null, 'Batch', $errors);
         $shift = $this->requiredLookup('Shifts', Shift::class, $f['shift'] ?? null, 'Shift', $errors);
         $campus = $this->requiredLookup('Campuses', Campus::class, $f['campus'] ?? null, 'Campus', $errors);
+        if ($campus && ! (request()->user()?->canAccessCampus($campus->id) ?? true)) {
+            $errors[] = "Campus \"{$campus->name_en}\" is not one of your campuses, so this student cannot be imported.";
+        }
         $major = $this->major($f['major'] ?? null, $f['faculty'] ?? null, $errors, $warnings);
         $degree = $this->optionalLookup('Degree types', DegreeType::class, $f['degree_type'] ?? null, 'Degree Type', $errors);
         $intake = $this->optionalLookup('Intakes', Intake::class, $f['intake'] ?? null, 'Intake', $errors);

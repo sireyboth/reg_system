@@ -836,17 +836,12 @@ html[data-theme-transition]::view-transition-new(root) {
 }
 
 @media print {
-  @page {
-    size: A4;
-    margin: 10mm;
-  }
-
-  body > *:not(.id-print-sheet) {
+  /* Only take over the page when an ID-card sheet is mounted; other print pages (exam lists) style themselves. */
+  body:has(> .id-print-sheet) > *:not(.id-print-sheet) {
     display: none !important;
   }
 
-  html,
-  body {
+  body:has(> .id-print-sheet) {
     background: #fff !important;
   }
 

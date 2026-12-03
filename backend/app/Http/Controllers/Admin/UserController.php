@@ -26,7 +26,7 @@ class UserController extends Controller
         ]);
 
         $users = User::query()
-            ->with('roles')
+            ->with(['roles', 'campuses'])
             ->when($validated['search'] ?? null, function ($query, string $search) {
                 $query->where(fn ($q) => $q->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%"));
             })
@@ -45,6 +45,9 @@ class UserController extends Controller
             'is_active' => ['sometimes', 'boolean'],
             'role_ids' => ['array'],
             'role_ids.*' => ['integer', 'exists:roles,id'],
+            // Campuses the user is limited to. Empty = every campus.
+            'campus_ids' => ['array'],
+            'campus_ids.*' => ['integer', 'distinct', 'exists:campuses,id'],
         ]);
 
         $roles = Role::with('permissions')->findMany($data['role_ids'] ?? []);
@@ -58,11 +61,12 @@ class UserController extends Controller
                 'is_active' => $data['is_active'] ?? true,
             ]);
             $user->roles()->sync($roles->pluck('id'));
+            $user->campuses()->sync($data['campus_ids'] ?? []);
 
             return $user;
         });
 
-        return new UserResource($user->load('roles'));
+        return new UserResource($user->load(['roles', 'campuses']));
     }
 
     public function update(Request $request, User $user): UserResource
@@ -78,6 +82,9 @@ class UserController extends Controller
             'is_active' => ['sometimes', 'boolean'],
             'role_ids' => ['array'],
             'role_ids.*' => ['integer', 'exists:roles,id'],
+            // Campuses the user is limited to. Empty = every campus.
+            'campus_ids' => ['array'],
+            'campus_ids.*' => ['integer', 'distinct', 'exists:campuses,id'],
         ]);
 
         $roles = Role::with('permissions')->findMany($data['role_ids'] ?? []);
@@ -112,11 +119,12 @@ class UserController extends Controller
             }
             $user->save();
             $user->roles()->sync($roles->pluck('id'));
+            $user->campuses()->sync($data['campus_ids'] ?? []);
         });
 
         $user->flushPermissionCache();
 
-        return new UserResource($user->load('roles'));
+        return new UserResource($user->load(['roles', 'campuses']));
     }
 
     public function destroy(Request $request, User $user): JsonResponse

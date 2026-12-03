@@ -49,7 +49,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
 
     // All dropdown values for the student form and filters.
     Route::get('/lookups', [LookupController::class, 'index'])
-        ->middleware('permission:students.view|students.create|students.update|academic-setup.view');
+        ->middleware('permission:students.view|students.create|students.update|academic-setup.view|exam-periods.create|exam-periods.update|users.create|users.update');
 
     // Excel import / export (same column layout as the registration office's sheet).
     Route::get('/students/export', [StudentImportExportController::class, 'export'])->middleware('permission:students.export');
@@ -146,6 +146,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::get('/sections', [ExamScheduleController::class, 'sections'])->middleware('permission:exam-periods.view');
         Route::get('/sections/{section}/attendance', [ExamScheduleController::class, 'attendance'])->whereNumber('section')->middleware('permission:exam-periods.view');
         Route::put('/sections/{section}/attendance', [ExamScheduleController::class, 'saveAttendance'])->whereNumber('section')->middleware('permission:exam-periods.update');
+        Route::post('/sections/finalize-attendance', [ExamScheduleController::class, 'finalizeAttendance'])->middleware('permission:exam-periods.update');
         Route::get('/roster', [ExamScheduleController::class, 'roster'])->middleware('permission:exam-periods.view');
         Route::put('/days/{day}/lunar-date', [ExamScheduleController::class, 'saveLunarDate'])->whereNumber('day')->middleware('permission:exam-periods.update');
     });

@@ -11,6 +11,9 @@ export type AdminUser = {
   last_login_at: string | null;
   created_at: string | null;
   roles: RoleSummary[];
+  /** Campuses the user is limited to. Empty = every campus. */
+  campus_ids: number[];
+  campuses: { id: number; name_en: string; name_kh: string | null }[];
 };
 
 export type Role = {
@@ -36,6 +39,7 @@ export type UserInput = {
   password?: string;
   is_active: boolean;
   role_ids: number[];
+  campus_ids: number[];
 };
 
 export type RoleInput = { name: string; description: string; permissions: string[] };

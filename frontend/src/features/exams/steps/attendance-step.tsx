@@ -24,10 +24,27 @@ export function AttendanceStep({ period }: { period: ExamPeriodDetail }) {
   const sections = useRequest((s) => examsApi.sections(period.id, dayId, s), [period.id, dayId]);
   const [q, setQ] = useState("");
   const shown = (sections.data ?? []).filter((s) => matches(q, s.subject, s.lecturer, s.room, s.time));
+  const toast = useToast();
+  const { can } = useAuth();
+  const [version, setVersion] = useState(0);
+  const total = sections.data?.length ?? 0;
+  const pending = (sections.data ?? []).filter((s) => !s.attendance_saved_at).length;
+  const finalize = useAsyncAction(() => examsApi.finalizeAttendance(period.id, dayId), {
+    onSuccess: (r) => {
+      setVersion((v) => v + 1); // reload the open room so it shows as saved
+      sections.refetch();
+      toast.success("Attendance finalized", { description: `${r.finalized} room${r.finalized === 1 ? "" : "s"} saved with everyone Present.` });
+    },
+    onError: (err) => toast.error("Not finalized", { description: getErrorMessage(err) }),
+  });
 
   return (
-    <div className="grid gap-5 xl:grid-cols-[320px_minmax(0,1fr)]">
-      <Card title="Rooms" description="Choose the exam day, then a room and time.">
+    <div className="grid items-start gap-5 xl:grid-cols-[320px_minmax(0,1fr)]">
+      <Card
+        title="Rooms"
+        description="Choose the exam day, then a room and time."
+        className="xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:self-start xl:overflow-y-auto"
+      >
         <div className="mb-3 flex flex-wrap gap-1" role="tablist" aria-label="Exam day">
           {period.days.map((d) => (
             <button
@@ -45,6 +62,17 @@ export function AttendanceStep({ period }: { period: ExamPeriodDetail }) {
             </button>
           ))}
         </div>
+        {total > 0 && (
+          <div className="mb-3 rounded-lg border border-border p-3">
+            <p className="text-sm font-medium tabular-nums">{total - pending} of {total} rooms saved</p>
+            <p className="mb-2 text-xs text-fg-muted">Save the rooms with Reject or Delay first. Finalize then saves every remaining room with everyone Present.</p>
+            {can("exam-periods.update") && (
+              <Button className="w-full" disabled={pending === 0} onClick={() => void finalize.run()} loading={finalize.pending} loadingText="Finalizing…">
+                {pending === 0 ? "All rooms saved" : `Finalize (${pending} left)`}
+              </Button>
+            )}
+          </div>
+        )}
         <SearchInput className="mb-3" placeholder="Search subject, lecturer or room…" onSearch={setQ} />
         {!!sections.error && <ErrorState compact error={sections.error} onRetry={sections.refetch} />}
         {sections.loading && !sections.data && <LoadingSpinner label="Loading rooms…" />}
@@ -76,7 +104,7 @@ export function AttendanceStep({ period }: { period: ExamPeriodDetail }) {
       </Card>
 
       {sectionId ? (
-        <AttendanceSheet key={sectionId} periodId={period.id} sectionId={sectionId} onSaved={sections.refetch} />
+        <AttendanceSheet key={`${sectionId}-${version}`}periodId={period.id} sectionId={sectionId} onSaved={sections.refetch} />
       ) : (
         <Card>
           <EmptyState icon={CircleCheck} title="Choose a room" description="Everyone starts as Present. Change only the students marked Reject or Delay." />
@@ -170,7 +198,7 @@ function AttendanceSheet({ periodId, sectionId, onSaved }: { periodId: number; s
           </table>
         </div>
       </Card>
-      <Card title="This room" className="order-1 2xl:order-2">
+      <Card title="This room" className="order-1 2xl:sticky 2xl:top-4 2xl:order-2 2xl:self-start">
         <dl className="flex flex-col gap-2 text-sm">
           <div className="flex justify-between"><dt className="text-fg-muted">Scheduled</dt><dd className="tabular-nums">{data.students.length}</dd></div>
           <div className="flex justify-between"><dt className="text-fg-muted">Present</dt><dd className="tabular-nums text-success">{counts.present}</dd></div>

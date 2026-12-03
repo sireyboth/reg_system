@@ -27,6 +27,7 @@ import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
 import { useAuth } from "@/providers/auth-provider";
+import { useLookups } from "@/features/students/shared";
 import { adminApi, type AdminUser, type UserInput } from "./api";
 
 const PAGE_SIZE = 10;
@@ -78,6 +79,21 @@ export function UsersView() {
           </div>
         ) : (
           <span className="text-xs text-fg-subtle">No role</span>
+        ),
+    },
+    {
+      key: "campuses",
+      header: "Campus",
+      hideBelow: "lg",
+      cell: (row) =>
+        row.campuses.length ? (
+          <div className="flex flex-wrap gap-1">
+            {row.campuses.map((c) => (
+              <Badge key={c.id}>{c.name_en}</Badge>
+            ))}
+          </div>
+        ) : (
+          <span className="text-xs text-fg-muted">All campuses</span>
         ),
     },
     {
@@ -228,9 +244,11 @@ function UserFormModal({
     password: "",
     is_active: user?.is_active ?? true,
     role_ids: user?.roles.map((r) => r.id) ?? [],
+    campus_ids: user?.campus_ids ?? [],
   });
   const [errors, setErrors] = useState<FieldErrors>({});
   const roles = useRequest((signal) => adminApi.listRoles(signal), "roles");
+  const lookups = useLookups();
 
   const { run, pending, error } = useAsyncAction(
     async () => {
@@ -267,6 +285,9 @@ function UserFormModal({
 
   const toggleRole = (id: number, checked: boolean) =>
     setForm((f) => ({ ...f, role_ids: checked ? [...f.role_ids, id] : f.role_ids.filter((r) => r !== id) }));
+
+  const toggleCampus = (id: number, checked: boolean) =>
+    setForm((f) => ({ ...f, campus_ids: checked ? [...f.campus_ids, id] : f.campus_ids.filter((c) => c !== id) }));
 
   const formError =
     error && !(error instanceof ApiError && error.isValidation && Object.keys(error.errors).length > 0) ? getErrorMessage(error) : null;
@@ -344,6 +365,24 @@ function UserFormModal({
           ))}
           {roles.data?.length === 0 && <p className="text-sm text-fg-muted">No roles exist yet.</p>}
           {errors.role_ids && <p className="text-xs text-danger">{errors.role_ids}</p>}
+        </fieldset>
+
+        <fieldset className="flex flex-col gap-2.5">
+          <legend className="text-sm font-medium">Campus</legend>
+          <p className="mb-1 text-xs text-fg-muted">
+            Tick the campuses this person works at: they will only see and edit those campuses. Leave all unticked to allow every campus.
+          </p>
+          {lookups.loading && !lookups.data && <p className="text-sm text-fg-muted">Loading campuses…</p>}
+          {lookups.data?.campuses.map((campus) => (
+            <Checkbox
+              key={campus.id}
+              label={campus.name_en}
+              checked={form.campus_ids.includes(campus.id)}
+              onCheckedChange={(checked) => toggleCampus(campus.id, checked)}
+              disabled={pending}
+            />
+          ))}
+          {lookups.data?.campuses.length === 0 && <p className="text-sm text-fg-muted">No campuses exist yet. Add them in Academic Setup.</p>}
         </fieldset>
       </form>
     </Modal>

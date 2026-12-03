@@ -37,7 +37,8 @@ class StudentRequest extends FormRequest
             'degree_type_id' => ['required', 'integer', 'exists:degree_types,id'],
             'shift_id' => ['required', 'integer', 'exists:shifts,id'],
             'major_id' => ['required', 'integer', 'exists:majors,id'],
-            'campus_id' => ['required', 'integer', 'exists:campuses,id'],
+            // A campus user can only place students in their own campuses.
+            'campus_id' => ['required', 'integer', 'exists:campuses,id', ...(($campusIds = $this->user()?->campusIds()) === null ? [] : [Rule::in($campusIds)])],
             'intake_id' => ['required', 'integer', 'exists:intakes,id'],
             'status' => ['required', 'string', $code('student_status')],
             'registered_at' => ['required', 'date'],

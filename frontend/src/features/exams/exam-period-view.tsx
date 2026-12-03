@@ -79,7 +79,7 @@ export function ExamPeriodView({ id }: { id: number }) {
       <PageHeader
         eyebrow={<StatusBadge status={current.status} />}
         title={current.title}
-        description={[current.term_title, formatRange(current.start_date, current.end_date)].filter(Boolean).join(" · ")}
+        description={[current.campus?.name_en, current.term_title, formatRange(current.start_date, current.end_date)].filter(Boolean).join(" · ")}
         actions={
           <>
             <ButtonLink href="/exams" variant="outline">
@@ -127,7 +127,7 @@ export function ExamPeriodView({ id }: { id: number }) {
 
       <div className="mb-5 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <Stat icon={Users} label="Students imported" value={current.candidates_count} />
-        <Stat icon={CalendarDays} label="Subject registrations" value={current.registrations_count} />
+        <Stat icon={CalendarDays} label="Subjects" value={current.subjects_count} />
         <Stat icon={Wallet} label="Paid, can be scheduled" value={current.paid_count} tone="success" />
         <Stat icon={Clock} label="Placed in a seat" value={current.assignments_count} />
       </div>

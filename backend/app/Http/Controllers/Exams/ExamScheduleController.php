@@ -167,6 +167,22 @@ class ExamScheduleController extends Controller
         return response()->json(['data' => $this->reports->attendance($section->fresh())]);
     }
 
+    /**
+     * Finalize: every room of the day (or period) that has no saved attendance yet is saved as it stands,
+     * i.e. everyone Present. Rooms already saved (with absences) are never touched.
+     */
+    public function finalizeAttendance(Request $request, ExamPeriod $period): JsonResponse
+    {
+        $dayId = $request->validate(['day_id' => ['nullable', 'integer']])['day_id'] ?? null;
+
+        $count = ExamSection::where('exam_period_id', $period->id)
+            ->when($dayId, fn ($q) => $q->where('exam_day_id', $dayId))
+            ->whereNull('attendance_saved_at')
+            ->update(['attendance_saved_at' => now(), 'attendance_saved_by' => $request->user()->id]);
+
+        return response()->json(['data' => ['finalized' => $count]]);
+    }
+
     // ---- Roster ---------------------------------------------------------------------------------------
 
     public function roster(Request $request, ExamPeriod $period): JsonResponse

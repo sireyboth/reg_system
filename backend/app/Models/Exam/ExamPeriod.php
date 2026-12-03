@@ -2,12 +2,20 @@
 
 namespace App\Models\Exam;
 
+use App\Models\Campus;
+use App\Models\Scopes\CampusScope;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Attributes\ScopedBy;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-/** One retake exam event. Everything else (import, payment, schedule, roster) belongs to it. */
+/**
+ * One retake exam event at one campus. Everything else (import, payment, schedule, roster) belongs to it.
+ * Users limited to some campuses only ever see the periods of those campuses (CampusScope), which also
+ * guards every /exam-periods/{period}/... URL because the route binding goes through the same scope.
+ */
+#[ScopedBy([CampusScope::class])]
 class ExamPeriod extends Model
 {
     public const STATUS_DRAFT = 'draft';
@@ -29,6 +37,11 @@ class ExamPeriod extends Model
     protected function casts(): array
     {
         return ['start_date' => 'date', 'end_date' => 'date', 'locked_at' => 'datetime'];
+    }
+
+    public function campus(): BelongsTo
+    {
+        return $this->belongsTo(Campus::class);
     }
 
     public function timeSlots(): HasMany

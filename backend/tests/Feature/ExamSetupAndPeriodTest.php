@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Campus;
 use App\Models\Exam\ExamAssignment;
 use App\Models\Exam\ExamCandidate;
 use App\Models\Exam\ExamPeriod;
@@ -32,9 +33,15 @@ class ExamSetupAndPeriodTest extends TestCase
         return User::where('email', 'staff@example.com')->firstOrFail();
     }
 
+    private function campus(string $code = 'MAIN'): Campus
+    {
+        return Campus::firstOrCreate(['code' => $code], ['name_en' => "Campus {$code}", 'name_kh' => "Campus {$code}"]);
+    }
+
     private function newPeriod(array $overrides = []): array
     {
         return $this->actingAs($this->admin())->postJson('/api/exam-periods', $overrides + [
+            'campus_id' => $this->campus()->id,
             'title' => 'បញ្ជីរាយនាមសាស្ត្រាចារ្យកែវិញ្ញាសាប្រឡងសងលើកទី១',
             'term_title' => 'ឆ្នាំទី១ ឆមាសទី២ ជំនាន់២៣',
             'start_date' => '2026-10-03',
@@ -189,7 +196,7 @@ class ExamSetupAndPeriodTest extends TestCase
             ->assertOk()->assertJsonCount(1, 'data.days');
 
         $this->putJson("/api/exam-periods/{$period['id']}", [
-            'title' => 'T', 'start_date' => '2026-10-04', 'end_date' => '2026-10-06',
+            'campus_id' => $period['campus_id'], 'title' => 'T', 'start_date' => '2026-10-04', 'end_date' => '2026-10-06',
         ])->assertUnprocessable()->assertJsonValidationErrors('start_date');
     }
 
@@ -240,5 +247,52 @@ class ExamSetupAndPeriodTest extends TestCase
         $this->actingAs($this->admin())->deleteJson("/api/exam-periods/{$period['id']}")->assertOk();
         $this->assertSame(0, ExamAssignment::count());
         $this->assertSame(0, ExamPeriod::count());
+    }
+
+    public function test_period_needs_a_campus(): void
+    {
+        $this->actingAs($this->admin())->postJson('/api/exam-periods', [
+            'title' => 'T', 'start_date' => '2026-10-03', 'end_date' => '2026-10-03',
+        ])->assertUnprocessable()->assertJsonValidationErrors('campus_id');
+    }
+
+    public function test_campus_user_only_sees_and_edits_their_own_campus(): void
+    {
+        $a = $this->campus('A');
+        $b = $this->campus('B');
+        $periodA = $this->newPeriod(['campus_id' => $a->id, 'title' => 'Period A']);
+        $periodB = $this->newPeriod(['campus_id' => $b->id, 'title' => 'Period B']);
+
+        $limited = User::factory()->create(['is_active' => true]);
+        $limited->roles()->sync($this->admin()->roles->pluck('id')->all());
+        $limited->campuses()->sync([$a->id]);
+        $this->actingAs($limited);
+
+        // The list shows only campus A, and the other campus's URLs do not exist for this user.
+        $this->getJson('/api/exam-periods')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $periodA['id']);
+        $this->getJson("/api/exam-periods/{$periodA['id']}")->assertOk();
+        $this->getJson("/api/exam-periods/{$periodB['id']}")->assertNotFound();
+        $this->getJson("/api/exam-periods/{$periodB['id']}/sections")->assertNotFound();
+        $this->putJson("/api/exam-periods/{$periodB['id']}", ['campus_id' => $a->id, 'title' => 'x', 'start_date' => '2026-10-03', 'end_date' => '2026-10-05'])->assertNotFound();
+        $this->deleteJson("/api/exam-periods/{$periodB['id']}")->assertNotFound();
+
+        // They cannot create or move a period into a campus they do not have.
+        $this->postJson('/api/exam-periods', ['campus_id' => $b->id, 'title' => 'T', 'start_date' => '2026-10-03', 'end_date' => '2026-10-03'])
+            ->assertUnprocessable()->assertJsonValidationErrors('campus_id');
+        $this->postJson('/api/exam-periods', ['campus_id' => $a->id, 'title' => 'T', 'start_date' => '2026-10-03', 'end_date' => '2026-10-03'])->assertCreated();
+
+        // A user with no campus ticked still sees everything.
+        $this->actingAs($this->admin())->getJson('/api/exam-periods')->assertJsonCount(3, 'data');
+    }
+
+    public function test_campus_user_only_gets_their_campuses_as_choices(): void
+    {
+        $a = $this->campus('A');
+        $this->campus('B');
+        $limited = User::factory()->create(['is_active' => true]);
+        $limited->roles()->sync($this->admin()->roles->pluck('id')->all());
+        $limited->campuses()->sync([$a->id]);
+
+        $this->actingAs($limited)->getJson('/api/lookups')->assertOk()->assertJsonCount(1, 'campuses')->assertJsonPath('campuses.0.id', $a->id);
     }
 }

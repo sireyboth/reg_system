@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Kantumruy_Pro } from "next/font/google";
+import { Kantumruy_Pro, Moul } from "next/font/google";
 import { appConfig } from "@/config/app";
 import { preferencesBootScript } from "@/lib/preferences";
 import { AppProviders } from "@/providers/app-providers";
@@ -14,6 +14,14 @@ import "./globals.css";
 const kantumruy = Kantumruy_Pro({
   subsets: ["khmer", "latin", "latin-ext"],
   variable: "--font-kantumruy",
+  display: "swap",
+});
+
+/** Moul is used only for the titles on printed exam papers (it matches the registrar's paper forms). */
+const moul = Moul({
+  subsets: ["khmer"],
+  weight: "400",
+  variable: "--font-moul",
   display: "swap",
 });
 
@@ -32,7 +40,7 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     // data-theme / data-sidebar are corrected by the boot script before paint, hence suppressHydrationWarning.
-    <html lang="en" data-theme="dark" className={kantumruy.variable} suppressHydrationWarning>
+    <html lang="en" data-theme="dark" className={`${kantumruy.variable} ${moul.variable}`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: preferencesBootScript }} />
       </head>

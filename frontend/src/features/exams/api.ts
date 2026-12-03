@@ -50,6 +50,9 @@ export type ExamPeriodStatus = "draft" | "locked" | "closed";
 
 export type ExamPeriodSummary = {
   id: number;
+  /** Null only for periods made before campuses existed. */
+  campus_id: number | null;
+  campus: { id: number; name_en: string; name_kh: string | null } | null;
   title: string;
   term_title: string | null;
   start_date: string;
@@ -68,12 +71,14 @@ export type ExamTimeSlot = { id: number; start_time: string; end_time: string; i
 export type ExamDay = { id: number; date: string; lunar_date_text: string | null; in_use: boolean };
 
 export type ExamPeriodDetail = ExamPeriodSummary & {
+  subjects_count: number;
   time_slots: ExamTimeSlot[];
   days: ExamDay[];
   default_time_slots: { start_time: string; end_time: string }[];
 };
 
 export type ExamPeriodInput = {
+  campus_id: number;
   title: string;
   term_title: string | null;
   start_date: string;
@@ -203,6 +208,8 @@ export type ScheduleRow = {
   candidate_id: number;
   student_code: string;
   full_name: string;
+  /** "M" / "F" from the student record with the same ID; null when there is none. */
+  gender: string | null;
   phone: string | null;
   major: string | null;
   batch: string | null;
@@ -294,7 +301,9 @@ export const examsApi = {
   periods: (signal?: AbortSignal) => api.get<{ data: ExamPeriodSummary[] }>("/exam-periods", { signal }).then((r) => r.data),
   period: (id: number, signal?: AbortSignal) => api.get<{ data: ExamPeriodDetail }>(`/exam-periods/${id}`, { signal }).then((r) => r.data),
   createPeriod: (input: ExamPeriodInput) => api.post<{ data: ExamPeriodDetail }>("/exam-periods", input).then((r) => r.data),
-  updatePeriod: (id: number, input: ExamPeriodInput) => api.put<{ data: ExamPeriodDetail }>(`/exam-periods/${id}`, input).then((r) => r.data),
+  /** removeScheduled: also drop days outside the new range that already have exams (unschedules them). */
+  updatePeriod: (id: number, input: ExamPeriodInput, removeScheduled = false) =>
+    api.put<{ data: ExamPeriodDetail }>(`/exam-periods/${id}`, removeScheduled ? { ...input, remove_scheduled: true } : input).then((r) => r.data),
   deletePeriod: (id: number) => api.delete(`/exam-periods/${id}`),
   saveTimeSlots: (id: number, slots: { id?: number; start_time: string; end_time: string }[]) =>
     api.put<{ data: ExamPeriodDetail }>(`/exam-periods/${id}/time-slots`, { slots }).then((r) => r.data),
@@ -336,6 +345,9 @@ export const examsApi = {
     api.get<{ data: SectionAttendance }>(`${p(id)}/sections/${sectionId}/attendance`, { signal }).then((r) => r.data),
   saveAttendance: (id: number, sectionId: number, attendance: Record<number, Attendance>) =>
     api.put<{ data: SectionAttendance }>(`${p(id)}/sections/${sectionId}/attendance`, { attendance }).then((r) => r.data),
+
+  finalizeAttendance: (id: number, dayId: number | null) =>
+    api.post<{ data: { finalized: number } }>(`${p(id)}/sections/finalize-attendance`, { day_id: dayId ?? undefined }).then((r) => r.data),
 
   roster: (id: number, dayId: number | null, signal?: AbortSignal) =>
     api.get<{ data: Roster }>(`${p(id)}/roster`, { query: { day_id: dayId ?? undefined }, signal }).then((r) => r.data),

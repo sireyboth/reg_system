@@ -95,13 +95,22 @@ class ExamReports
             ->when($filters['search'] ?? null, fn ($q, $v) => $q->whereHas('candidate', fn ($c) => $c
                 ->where('student_code', 'like', "%{$v}%")->orWhere('full_name', 'like', "%{$v}%")))
             ->with(['candidate', 'section.subject', 'section.lecturer', 'section.room', 'section.day', 'section.timeSlot'])
-            ->get()
+            ->get();
+
+        // Exam candidates are imported on their own; gender comes from the student record with the same ID
+        // (unscoped, so campus limits never change the printed head-count).
+        $genders = DB::table('students')->whereNull('deleted_at')
+            ->whereIn('student_code', $rows->pluck('candidate.student_code')->unique()->all())
+            ->pluck('gender', 'student_code');
+
+        $rows = $rows
             ->map(fn (ExamAssignment $a) => [
                 'assignment_id' => $a->id,
                 'section_id' => $a->exam_section_id,
                 'candidate_id' => $a->exam_candidate_id,
                 'student_code' => $a->candidate->student_code,
                 'full_name' => $a->candidate->full_name,
+                'gender' => $genders[$a->candidate->student_code] ?? null,
                 'phone' => $a->candidate->phone,
                 'major' => $a->candidate->major,
                 'batch' => $a->candidate->batch,

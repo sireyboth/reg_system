@@ -3,6 +3,7 @@
 namespace App\Services\Exams;
 
 use App\Models\Exam\ExamAssignment;
+use App\Models\Exam\ExamCandidate;
 use App\Models\Exam\ExamDay;
 use App\Models\Exam\ExamPeriod;
 use App\Models\Exam\ExamRegistration;
@@ -216,6 +217,22 @@ class ExamScheduler
             ->get();
         foreach ($double as $d) {
             $problems[] = ['type' => 'double_booked', 'message' => "A student has {$d->n} exams at ".($labels[$d->exam_day_id][$d->exam_time_slot_id] ?? 'the same time').'.'];
+        }
+
+        // A student sits one exam per day + time slot, so more paid subjects than slots can never all fit.
+        $capacity = ExamDay::where('exam_period_id', $period->id)->count() * ExamTimeSlot::where('exam_period_id', $period->id)->count();
+        $tooMany = ExamRegistration::where('exam_period_id', $period->id)->where('is_paid', true)
+            ->selectRaw('exam_candidate_id, count(*) as subjects')
+            ->groupBy('exam_candidate_id')
+            ->having('subjects', '>', $capacity)
+            ->pluck('subjects', 'exam_candidate_id');
+        if ($tooMany->isNotEmpty()) {
+            $names = ExamCandidate::whereIn('id', $tooMany->keys())->get()->keyBy('id');
+            foreach ($tooMany as $candidateId => $subjects) {
+                $c = $names[$candidateId];
+                $warnings[] = ['type' => 'too_many_subjects',
+                    'message' => "{$c->student_code} {$c->full_name} has {$subjects} paid subjects but the period only has {$capacity} exam time".($capacity === 1 ? '' : 's').' (days × time slots). Add an exam day or time slot.'];
+            }
         }
 
         $waiting = $this->waitingQuery($period)->count();

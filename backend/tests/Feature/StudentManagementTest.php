@@ -289,4 +289,30 @@ class StudentManagementTest extends TestCase
             ->assertJsonPath('options.term_status.0.code', 'active')
             ->assertJsonPath('majors.0.faculty_id', $this->major->faculty_id);
     }
+
+    public function test_campus_user_only_sees_and_edits_students_of_their_campus(): void
+    {
+        $main = Campus::first();
+        $other = Campus::create(['code' => 'OTH', 'name_en' => 'Other Campus']);
+
+        $this->actingAs($this->admin)->postJson('/api/students', $this->payload(['student_code' => 'A1']))->assertCreated();
+        $theirs = $this->postJson('/api/students', $this->payload(['student_code' => 'B1', 'campus_id' => $other->id]))->assertCreated()->json('data.id');
+
+        $limited = User::factory()->create(['is_active' => true]);
+        $limited->roles()->sync($this->admin->roles->pluck('id')->all());
+        $limited->campuses()->sync([$main->id]);
+        $this->actingAs($limited);
+
+        $this->getJson('/api/students')->assertOk()->assertJsonPath('meta.total', 1);
+        $this->getJson("/api/students/{$theirs}")->assertNotFound();
+        $this->putJson("/api/students/{$theirs}", $this->payload(['student_code' => 'B1', 'campus_id' => $main->id]))->assertNotFound();
+        $this->deleteJson("/api/students/{$theirs}")->assertNotFound();
+
+        // Cannot create a student in, or move a student to, another campus.
+        $this->postJson('/api/students', $this->payload(['student_code' => 'C1', 'campus_id' => $other->id]))
+            ->assertUnprocessable()->assertJsonValidationErrors('campus_id');
+
+        // A user with no campus ticked still sees both.
+        $this->actingAs($this->admin)->getJson('/api/students')->assertJsonPath('meta.total', 2);
+    }
 }

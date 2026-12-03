@@ -14,12 +14,15 @@ use App\Models\LookupOption;
 use App\Models\Major;
 use App\Models\Shift;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 /** Every dropdown the student form and filters need, in one request. Active values only. */
 class LookupController extends Controller
 {
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
+        // A user limited to some campuses only gets those campuses (and their class groups) to pick from.
+        $campusIds = $request->user()->campusIds();
         $base = ['id', 'code', 'name_en', 'name_kh'];
         $list = fn (string $model, array $extra = []) => $model::query()->active()->ordered()->get([...$base, ...$extra]);
 
@@ -28,7 +31,7 @@ class LookupController extends Controller
             ->map(fn ($labels, $value) => ['value' => $value, 'en' => $labels['en'], 'kh' => $labels['kh']])->values();
 
         return response()->json([
-            'campuses' => $list(Campus::class),
+            'campuses' => $campusIds === null ? $list(Campus::class) : $list(Campus::class)->whereIn('id', $campusIds)->values(),
             'faculties' => $list(Faculty::class),
             'majors' => $list(Major::class, ['faculty_id']),
             'degree_types' => $list(DegreeType::class, ['duration_years']),
@@ -36,7 +39,9 @@ class LookupController extends Controller
             'batches' => $list(Batch::class, ['start_year']),
             'intakes' => $list(Intake::class),
             'academic_years' => $list(AcademicYear::class, ['is_current']),
-            'class_groups' => $list(ClassGroup::class, ['major_id', 'shift_id', 'campus_id', 'year_level']),
+            'class_groups' => $campusIds === null
+                ? $list(ClassGroup::class, ['major_id', 'shift_id', 'campus_id', 'year_level'])
+                : $list(ClassGroup::class, ['major_id', 'shift_id', 'campus_id', 'year_level'])->whereIn('campus_id', $campusIds)->values(),
             // Status, semester status, Absent, PAID From ACC: {type: [options]} (every type present).
             'options' => $this->options(),
 

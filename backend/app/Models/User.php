@@ -40,6 +40,9 @@ class User extends Authenticatable
     /** Per-request cache of the user's permission keys. */
     private ?array $permissionKeyCache = null;
 
+    /** Per-request cache of campusIds(); false = not loaded yet. */
+    private array|null|false $campusIdCache = false;
+
     /**
      * Get the attributes that should be cast.
      *
@@ -58,6 +61,29 @@ class User extends Authenticatable
     public function roles(): BelongsToMany
     {
         return $this->belongsToMany(Role::class);
+    }
+
+    public function campuses(): BelongsToMany
+    {
+        return $this->belongsToMany(Campus::class);
+    }
+
+    /** Campuses this user is limited to, or null when none are ticked (= every campus). */
+    public function campusIds(): ?array
+    {
+        if ($this->campusIdCache === false) {
+            $ids = $this->campuses()->pluck('campuses.id')->map(fn ($id) => (int) $id)->all();
+            $this->campusIdCache = $ids === [] ? null : $ids;
+        }
+
+        return $this->campusIdCache;
+    }
+
+    public function canAccessCampus(?int $campusId): bool
+    {
+        $ids = $this->campusIds();
+
+        return $ids === null || ($campusId !== null && in_array($campusId, $ids, true));
     }
 
     public function isSuperAdmin(): bool
@@ -91,6 +117,8 @@ class User extends Authenticatable
     public function flushPermissionCache(): void
     {
         $this->permissionKeyCache = null;
+        $this->campusIdCache = false;
         $this->unsetRelation('roles');
+        $this->unsetRelation('campuses');
     }
 }

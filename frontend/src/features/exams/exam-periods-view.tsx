@@ -42,6 +42,7 @@ export function ExamPeriodsView() {
         </Link>
       ),
     },
+    { key: "campus", header: "Campus", hideBelow: "md", cell: (p) => (p.campus ? p.campus.name_en : <span className="text-fg-muted">Not set</span>) },
     { key: "dates", header: "Dates", hideBelow: "md", cell: (p) => <span className="whitespace-nowrap">{formatRange(p.start_date, p.end_date)}</span> },
     { key: "students", header: "Students", align: "right", cell: (p) => <span className="tabular-nums">{p.candidates_count}</span> },
     {

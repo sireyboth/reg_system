@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Exams;
 
 use App\Http\Controllers\Controller;
+use App\Models\Exam\ExamAssignment;
 use App\Models\Exam\ExamDay;
 use App\Models\Exam\ExamPeriod;
 use App\Models\Exam\ExamSection;
@@ -12,6 +13,7 @@ use Carbon\CarbonPeriod;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -25,6 +27,7 @@ class ExamPeriodController extends Controller
     public function index(): JsonResponse
     {
         $periods = ExamPeriod::query()
+            ->with('campus')
             ->withCount([
                 'candidates',
                 'registrations',
@@ -41,7 +44,7 @@ class ExamPeriodController extends Controller
 
     public function show(ExamPeriod $period): JsonResponse
     {
-        $period->loadCount([
+        $period->load('campus')->loadCount([
             'candidates',
             'registrations',
             'registrations as paid_count' => fn ($q) => $q->where('is_paid', true),
@@ -76,17 +79,26 @@ class ExamPeriodController extends Controller
     public function update(Request $request, ExamPeriod $period): JsonResponse
     {
         $data = $this->validatePeriod($request);
+        $removeScheduled = $request->boolean('remove_scheduled');
 
-        DB::transaction(function () use ($period, $data) {
+        DB::transaction(function () use ($period, $data, $removeScheduled) {
             $start = CarbonImmutable::parse($data['start_date']);
             $end = CarbonImmutable::parse($data['end_date']);
 
             $outside = $period->days()->get()->filter(fn (ExamDay $d) => $d->exam_date->lt($start) || $d->exam_date->gt($end));
             $used = $outside->filter(fn (ExamDay $d) => ExamSection::where('exam_day_id', $d->id)->exists());
             if ($used->isNotEmpty()) {
-                throw ValidationException::withMessages([
-                    'start_date' => ['Exams are already scheduled on '.$used->map(fn ($d) => $d->exam_date->format('j M Y'))->implode(', ').'. Keep those dates inside the period.'],
-                ]);
+                if (! $removeScheduled) {
+                    throw ValidationException::withMessages([
+                        'start_date' => ['Exams are already scheduled on '.$used->map(fn ($d) => $d->exam_date->format('j M Y'))->implode(', ').'. Keep those dates inside the period, or remove them and unschedule their exams.'],
+                    ]);
+                }
+                // Confirmed by the user: take those days' exams out of the schedule (students go back to unplaced).
+                $this->ensureEditable($period);
+                foreach ($used as $day) {
+                    ExamAssignment::where('exam_day_id', $day->id)->delete();
+                    ExamSection::where('exam_day_id', $day->id)->delete();
+                }
             }
 
             if ($start->ne($period->start_date) || $end->ne($period->end_date)) {
@@ -217,7 +229,10 @@ class ExamPeriodController extends Controller
 
     private function validatePeriod(Request $request): array
     {
+        $campusIds = $request->user()->campusIds();
         $data = $request->validate([
+            // A campus user can only create or move a period within their own campuses.
+            'campus_id' => ['required', 'integer', 'exists:campuses,id', ...($campusIds === null ? [] : [Rule::in($campusIds)])],
             'title' => ['required', 'string', 'max:255'],
             'term_title' => ['nullable', 'string', 'max:255'],
             'start_date' => ['required', 'date_format:Y-m-d'],
@@ -241,6 +256,8 @@ class ExamPeriodController extends Controller
     {
         return [
             'id' => $p->id,
+            'campus_id' => $p->campus_id,
+            'campus' => $p->campus ? ['id' => $p->campus->id, 'name_en' => $p->campus->name_en, 'name_kh' => $p->campus->name_kh] : null,
             'title' => $p->title,
             'term_title' => $p->term_title,
             'start_date' => $p->start_date->toDateString(),
@@ -262,6 +279,8 @@ class ExamPeriodController extends Controller
         $usedDays = ExamSection::where('exam_period_id', $p->id)->distinct()->pluck('exam_day_id')->all();
 
         return $this->summary($p) + [
+            // Same subject registered by many students counts once.
+            'subjects_count' => (int) $p->registrations()->distinct()->count('exam_subject_id'),
             'time_slots' => $p->timeSlots()->get()->map(fn (ExamTimeSlot $s) => [
                 'id' => $s->id,
                 'start_time' => substr($s->start_time, 0, 5),
