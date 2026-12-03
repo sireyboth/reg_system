@@ -10,6 +10,7 @@ use App\Models\Exam\ExamSection;
 use App\Models\Exam\ExamTimeSlot;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use OpenSpout\Common\Entity\Cell;
 use OpenSpout\Common\Entity\Row;
 use OpenSpout\Common\Entity\Style\Border;
 use OpenSpout\Common\Entity\Style\BorderPart;
@@ -18,6 +19,7 @@ use OpenSpout\Common\Entity\Style\CellVerticalAlignment;
 use OpenSpout\Common\Entity\Style\Color;
 use OpenSpout\Common\Entity\Style\Style;
 use OpenSpout\Writer\XLSX\Options as XlsxOptions;
+use OpenSpout\Writer\XLSX\Options\PageMargin;
 use OpenSpout\Writer\XLSX\Options\PageOrientation;
 use OpenSpout\Writer\XLSX\Options\PageSetup;
 use OpenSpout\Writer\XLSX\Options\PaperSize;
@@ -188,10 +190,13 @@ class ExamReports
         return [
             'title' => $period->title,
             'term_title' => $period->term_title,
+            'signers' => $this->rosterSigners($period),
             'days' => $days->map(function (ExamDay $day) use ($sections) {
+                // Lecturer A-Z (by the name printed: Khmer if set, else English; no lecturer last), then subject, time, room.
+                $lecturerKey = fn ($s) => ($s['lecturer_kh'] ?: $s['lecturer']) === null ? "\u{FFFF}" : mb_strtolower($s['lecturer_kh'] ?: $s['lecturer']);
                 $rows = $sections->where('day_id', $day->id)
-                    ->sort(fn ($a, $b) => [$this->subjectLecturerKey($a['subject'], $a['lecturer']), $a['start_time'], $a['room']]
-                        <=> [$this->subjectLecturerKey($b['subject'], $b['lecturer']), $b['start_time'], $b['room']])
+                    ->sort(fn ($a, $b) => [$lecturerKey($a), mb_strtolower($a['subject']), $a['start_time'], $a['room']]
+                        <=> [$lecturerKey($b), mb_strtolower($b['subject']), $b['start_time'], $b['room']])
                     ->values();
 
                 return [
@@ -217,6 +222,29 @@ class ExamReports
         ];
     }
 
+    /**
+     * The three signature blocks under the roster, left to right. The last one (the preparer) also carries the
+     * day's lunar and solar date; the first two get a blank "ថ្ងៃ ទី ខែ ឆ្នាំ" line to fill in by hand.
+     */
+    public const DEFAULT_ROSTER_SIGNERS = [
+        ['heading' => 'បានឃើញ និង ឯកភាព', 'position' => 'ការិយាល័យសិក្សា', 'name' => 'លោក. ឈឹម គឹមលី'],
+        ['heading' => 'ទទួលវិញ្ញាសាដោយ', 'position' => 'អនុប្រធាន ការិយាល័យកម្មវិធីសិក្សា និងអភិវឌ្ឍន៍', 'name' => 'កញ្ញា. គីណា ម៉ាថាវី'],
+        ['heading' => 'រៀបចំដោយ', 'position' => 'កិច្ចការប្រឡង', 'name' => 'ថៃ ងួនឡេង'],
+    ];
+
+    /** This period's signers; a period that has none yet reuses the most recently saved ones, then the defaults. */
+    public function rosterSigners(ExamPeriod $period): array
+    {
+        $saved = $period->roster_signers
+            ?? ExamPeriod::query()->whereNotNull('roster_signers')->latest('updated_at')->value('roster_signers');
+        $saved = is_string($saved) ? json_decode($saved, true) : $saved;
+
+        return array_map(
+            fn (array $default, int $i) => array_map(fn ($key) => (string) ($saved[$i][$key] ?? $default[$key]), ['heading' => 'heading', 'position' => 'position', 'name' => 'name']),
+            self::DEFAULT_ROSTER_SIGNERS, array_keys(self::DEFAULT_ROSTER_SIGNERS),
+        );
+    }
+
     // ---- Excel ------------------------------------------------------------------------------------
 
     public function writeScheduleXlsx(string $path, Collection $rows): void
@@ -229,36 +257,140 @@ class ExamReports
             ]));
     }
 
+    /** Column widths (characters) of the roster, A..M, in the printed page's proportions. */
+    private const ROSTER_WIDTHS = [5, 22, 17, 8, 13, 10, 11, 11, 11, 11, 11, 13, 10];
+
+    /**
+     * Roster of Examination Graders: one sheet per exam day, laid out like the printed page (logo, country
+     * heading, title lines, blue header row, Khmer row numbers, handwriting columns left blank).
+     * A4 landscape, 0.25 in margins, fitted to one page wide.
+     */
     public function writeRosterXlsx(string $path, array $roster): void
     {
-        $writer = new XlsxWriter;
-        $writer->openToFile($path);
-        $bold = (new Style)->setFontBold();
-        $first = true;
-        foreach ($roster['days'] as $day) {
-            if (! $first) {
-                $writer->addNewSheetAndMakeItCurrent();
+        $days = collect($roster['days'])->values();
+        $count = max(1, $days->count());
+        $lastCol = count(self::ROSTER_WIDTHS) - 1;
+        $signers = $roster['signers'] ?? self::DEFAULT_ROSTER_SIGNERS;
+        // Signature blocks: [first column, last column] (0-based) for left, middle and right.
+        $blocks = [[0, 3], [4, 8], [9, $lastCol]];
+        // Rows (1-based): 1-3 country heading, 4 blank, 5-8 titles, 9 table header, then one row per exam,
+        // a blank row and the footer (2 date lines, heading, position, blank date line, 3 signing rows, name).
+        $bodyRows = fn ($day) => $day ? max(1, count($day['rows'])) : 0;
+        $footerStart = fn ($day) => 9 + $bodyRows($day) + 2;
+
+        $options = new XlsxOptions;
+        $options->setPageSetup(new PageSetup(PageOrientation::LANDSCAPE, PaperSize::A4, 0, 1));
+        $options->setPageMargin(new PageMargin(0.25, 0.25, 0.25, 0.25, 0, 0));
+        for ($i = 0; $i < $count; $i++) {
+            $day = $days[$i] ?? null;
+            foreach ([1, 2, 3] as $r) {
+                $options->mergeCells(9, $r, $lastCol, $r, $i);
             }
-            $first = false;
-            $writer->getCurrentSheet()->setName($day['date']);
-            foreach ([$roster['title'], $roster['term_title'], $day['lunar_text'], $day['solar_text']] as $line) {
-                if ($line) {
-                    $writer->addRow(Row::fromValues([$line], $bold));
+            foreach ([5, 6, 7, 8] as $r) {
+                $options->mergeCells(0, $r, $lastCol, $r, $i);
+            }
+            if ($day && count($day['rows']) === 0) {
+                $options->mergeCells(0, 10, $lastCol, 10, $i);
+            }
+            $f = $footerStart($day);
+            $options->mergeCells(6, $f, $lastCol, $f, $i);
+            $options->mergeCells(6, $f + 1, $lastCol, $f + 1, $i);
+            foreach ([2, 3, 4, 8] as $offset) {
+                foreach ($blocks as [$from, $to]) {
+                    $options->mergeCells($from, $f + $offset, $to, $f + $offset, $i);
                 }
             }
-            $writer->addRow(Row::fromValues([]));
-            $writer->addRow(Row::fromValues(self::ROSTER_HEADERS, $bold));
-            foreach ($day['rows'] as $r) {
-                $writer->addRow(Row::fromValues([
-                    KhmerCalendar::digits($r['no']), $r['subject'], $r['lecturer'], $r['room'], $r['time'], $r['sheets'], $r['lecturer_code'],
-                    null, null, null, null, null, null,
-                ]));
-            }
         }
-        if ($first) {
-            $writer->addRow(Row::fromValues(self::ROSTER_HEADERS, $bold));
+
+        $thin = fn (string $side) => new BorderPart($side, Color::BLACK, Border::WIDTH_THIN, Border::STYLE_SOLID);
+        $box = new Border($thin(Border::TOP), $thin(Border::RIGHT), $thin(Border::BOTTOM), $thin(Border::LEFT));
+        $base = fn () => (new Style)->setFontName('Khmer OS Battambang')->setFontSize(10)->setShouldWrapText(false)
+            ->setCellVerticalAlignment(CellVerticalAlignment::CENTER);
+        $muol = fn (int $size) => $base()->setFontName('Khmer OS Muol Light')->setFontSize($size)->setCellAlignment(CellAlignment::CENTER);
+        $heading = fn (int $size) => $base()->setFontBold()->setFontSize($size)->setCellAlignment(CellAlignment::CENTER);
+        $header = $base()->setFontBold()->setFontSize(9)->setBackgroundColor('8FD0EE')->setBorder($box)
+            ->setCellAlignment(CellAlignment::CENTER)->setShouldWrapText(true);
+        // Body styles; a room where every student was absent (sheets = 0) is filled light red.
+        $body = function (bool $red) use ($base, $box) {
+            $fill = fn (Style $s) => $red ? $s->setBackgroundColor('FFC7CE') : $s;
+
+            return [
+                'cell' => $fill($base()->setBorder($box)->setShouldShrinkToFit(true)),
+                'center' => $fill($base()->setBorder($box)->setCellAlignment(CellAlignment::CENTER)->setShouldShrinkToFit(true)),
+                'bold' => $fill($base()->setBorder($box)->setCellAlignment(CellAlignment::CENTER)->setFontBold()),
+            ];
+        };
+        $plain = $body(false);
+        $red = $body(true);
+        $dateRight = $base()->setCellAlignment(CellAlignment::RIGHT);
+        $blankDate = $base()->setFontBold()->setCellAlignment(CellAlignment::CENTER);
+        $width = count(self::ROSTER_WIDTHS);
+        $footerRow = function (array $texts) use ($blocks, $width) {
+            $cells = array_fill(0, $width, null);
+            foreach ($blocks as $b => [$from]) {
+                $cells[$from] = $texts[$b] ?? null;
+            }
+
+            return $cells;
+        };
+        $at = fn (int $col, ?string $text) => array_fill(0, $col, null) + [$col => $text];
+
+        $writer = new XlsxWriter($options);
+        $writer->openToFile($path);
+        foreach ($days->isEmpty() ? [null] : $days as $i => $day) {
+            if ($i > 0) {
+                $writer->addNewSheetAndMakeItCurrent();
+            }
+            $sheet = $writer->getCurrentSheet();
+            foreach (self::ROSTER_WIDTHS as $col => $w) {
+                $sheet->setColumnWidth($w, $col + 1);
+            }
+            if ($day) {
+                $sheet->setName($day['date']);
+            }
+
+            $writer->addRow(Row::fromValues($at(9, 'ព្រះរាជាណាចក្រកម្ពុជា'), $muol(12))->setHeight(26));
+            $writer->addRow(Row::fromValues($at(9, 'ជាតិ សាសនា ព្រះមហាក្សត្រ'), $muol(11))->setHeight(26));
+            $writer->addRow(Row::fromValues([])->setHeight(16));
+            $writer->addRow(Row::fromValues([])->setHeight(40)); // room for the logo (rows 1-4)
+            $writer->addRow(Row::fromValues([$roster['title']], $muol(13))->setHeight(28));
+            $writer->addRow(Row::fromValues([$roster['term_title']], $muol(12))->setHeight(28));
+            $writer->addRow(Row::fromValues([$day['lunar_text'] ?? null], $heading(11))->setHeight(22));
+            $writer->addRow(Row::fromValues([$day['solar_text'] ?? null], $heading(11))->setHeight(22));
+            $writer->addRow(Row::fromValues(self::ROSTER_HEADERS, $header)->setHeight(42));
+
+            foreach ($day['rows'] ?? [] as $r) {
+                $s = $r['sheets'] === 0 ? $red : $plain;
+                $writer->addRow((new Row([
+                    Cell::fromValue(KhmerCalendar::digits($r['no']), $s['center']),
+                    Cell::fromValue($r['subject'], $s['cell']),
+                    Cell::fromValue($r['lecturer'] ?? '', $s['cell']),
+                    Cell::fromValue($r['room'], $s['center']),
+                    Cell::fromValue($r['time'], $s['center']),
+                    Cell::fromValue($r['sheets'] ?? '', $s['bold']),
+                    Cell::fromValue($r['lecturer_code'] ?? '', $s['center']),
+                    ...array_map(fn () => Cell::fromValue('', $s['cell']), range(1, 6)),
+                ]))->setHeight(24));
+            }
+            if ($day && count($day['rows']) === 0) {
+                $writer->addRow(Row::fromValues(['No exams scheduled on this day.'], $plain['center'])->setHeight(24));
+            }
+
+            // Footer: three signature blocks; the date lines on the right belong to the preparer.
+            $blank = 'ថ្ងៃ          ទី          ខែ          ឆ្នាំ២០';
+            $writer->addRow(Row::fromValues([])->setHeight(12));
+            $writer->addRow(Row::fromValues($at(6, $day['lunar_text'] ?? null), $dateRight)->setHeight(20));
+            $writer->addRow(Row::fromValues($at(6, $day['solar_text'] ?? null), $dateRight)->setHeight(20));
+            $writer->addRow(Row::fromValues($footerRow(array_column($signers, 'heading')), $muol(10))->setHeight(24));
+            $writer->addRow(Row::fromValues($footerRow(array_column($signers, 'position')), $muol(10))->setHeight(24));
+            $writer->addRow(Row::fromValues($footerRow([$blank, $blank]), $blankDate)->setHeight(22));
+            foreach ([1, 2, 3] as $_) {
+                $writer->addRow(Row::fromValues([])->setHeight(20));
+            }
+            $writer->addRow(Row::fromValues($footerRow(array_column($signers, 'name')), $muol(10))->setHeight(26));
         }
         $writer->close();
+        $this->addLogo($path, $count);
     }
 
     /** Column widths (characters) of the attendance sheet, A..I. Fixed: long names never resize or shrink a column. */
@@ -357,27 +489,161 @@ class ExamReports
         $this->addLogo($path, max(1, $groups->count()));
     }
 
-    /** Puts the university logo in the top-left corner (rows 1-4) of every sheet; the writer library cannot do images itself. */
-    private function addLogo(string $path, int $sheets): void
+    /** Column widths (characters) of the room door list, A..H. */
+    private const ROOM_WIDTHS = [7, 11, 24, 7, 26, 18, 11, 10];
+
+    private const ROOM_HEADERS = ['លេខតុ', 'អត្តលេខ', 'នាម-គោត្តនាម', 'ជំនាន់', 'មុខវិជ្ជាប្រឡង', 'សាស្ត្រាចារ្យ', 'ហត្ថលេខា', 'ផ្សេងៗ'];
+
+    /**
+     * Room door list: one sheet per room + day + time, laid out like the printed page (logo, Khmer headings,
+     * room and time, students in seat order, head count, then the signature block with the exam stamp).
+     * A4 portrait, 0.25 in margins, fitted to one page wide.
+     */
+    public function writeRoomXlsx(string $path, ExamPeriod $period, Collection $rows): void
+    {
+        $groups = $rows->groupBy(fn ($r) => $r['date'].'|'.$r['start_time'].'|'.$r['room_id'])->sortKeys()->values();
+        $days = ExamDay::query()->whereIn('id', $rows->pluck('day_id')->unique()->all())->get()->keyBy('id');
+        $lunar = fn (?array $r) => $r ? (($days[$r['day_id']] ?? null)?->lunar_date_text ?: $this->calendar->lunarText($r['date'])) : null;
+
+        $options = new XlsxOptions;
+        $options->setPageSetup(new PageSetup(PageOrientation::PORTRAIT, PaperSize::A4, 0, 1));
+        $options->setPageMargin(new PageMargin(0.25, 0.25, 0.25, 0.25, 0, 0));
+        $lastCol = count(self::ROOM_WIDTHS) - 1;
+        $count = max(1, $groups->count());
+        // Rows (1-based): 1-2 country heading, 3-4 logo space, 5-8 titles, 9 room/time, 10 table header, then students.
+        // Students fill rows 11..10+n, head count is 11+n, a blank row, then the footer starts at 13+n.
+        $footerRow = fn (int $i) => 13 + ($groups[$i] ?? collect())->count();
+        for ($i = 0; $i < $count; $i++) {
+            $options->mergeCells(5, 1, $lastCol, 1, $i);
+            $options->mergeCells(5, 2, $lastCol, 2, $i);
+            foreach ([5, 6, 7, 8] as $r) {
+                $options->mergeCells(0, $r, $lastCol, $r, $i);
+            }
+            $options->mergeCells(0, 9, 2, 9, $i);
+            $options->mergeCells(5, 9, $lastCol, 9, $i);
+            $total = 11 + ($groups[$i] ?? collect())->count();
+            $options->mergeCells(0, $total, $lastCol, $total, $i);
+            $f = $footerRow($i);
+            $options->mergeCells(5, $f, $lastCol, $f, $i);
+            $options->mergeCells(5, $f + 1, $lastCol, $f + 1, $i);
+            $options->mergeCells(0, $f + 2, 2, $f + 2, $i);
+            $options->mergeCells(5, $f + 2, $lastCol, $f + 2, $i);
+        }
+
+        $thin = fn (string $side) => new BorderPart($side, Color::BLACK, Border::WIDTH_THIN, Border::STYLE_SOLID);
+        $box = new Border($thin(Border::TOP), $thin(Border::RIGHT), $thin(Border::BOTTOM), $thin(Border::LEFT));
+        $base = fn () => (new Style)->setFontName('Khmer OS Battambang')->setFontSize(10)->setShouldWrapText(false)
+            ->setCellVerticalAlignment(CellVerticalAlignment::CENTER);
+        $muol = fn (int $size) => $base()->setFontName('Khmer OS Muol Light')->setFontSize($size)->setCellAlignment(CellAlignment::CENTER);
+        $header = $base()->setFontBold()->setBackgroundColor('C0EFC9')->setBorder($box)->setCellAlignment(CellAlignment::CENTER);
+        $cell = $base()->setBorder($box)->setShouldShrinkToFit(true);
+        $center = $base()->setBorder($box)->setCellAlignment(CellAlignment::CENTER);
+        $centerBold = $base()->setBorder($box)->setCellAlignment(CellAlignment::CENTER)->setFontBold();
+        $plainCenter = $base()->setCellAlignment(CellAlignment::CENTER);
+        $pad = fn (array $cells) => array_pad($cells, count(self::ROOM_WIDTHS), null);
+
+        $writer = new XlsxWriter($options);
+        $writer->openToFile($path);
+        $names = [];
+        $stamps = [];
+        foreach ($groups->isEmpty() ? [collect()] : $groups as $i => $group) {
+            if ($i > 0) {
+                $writer->addNewSheetAndMakeItCurrent();
+            }
+            $sheet = $writer->getCurrentSheet();
+            foreach (self::ROOM_WIDTHS as $col => $w) {
+                $sheet->setColumnWidth($w, $col + 1);
+            }
+            $sorted = $group->sortBy('seat')->values();
+            $first = $sorted->first();
+            $name = $first ? $first['room'].' '.substr($first['date'], 5).' '.str_replace(':', '.', $first['start_time']) : 'Room';
+            $name = mb_substr(preg_replace('/[\\\\\/?*\[\]:]/', '-', $name), 0, 28);
+            $names[$name] = ($names[$name] ?? 0) + 1;
+            $sheet->setName($names[$name] > 1 ? $name.' ('.$names[$name].')' : $name);
+
+            $writer->addRow(Row::fromValues($pad([null, null, null, null, null, 'ព្រះរាជាណាចក្រកម្ពុជា']), $muol(10))->setHeight(24));
+            $writer->addRow(Row::fromValues($pad([null, null, null, null, null, 'ជាតិ សាសនា ព្រះមហាក្សត្រ']), $muol(10))->setHeight(24));
+            $writer->addRow(Row::fromValues([])->setHeight(24));
+            $writer->addRow(Row::fromValues([])->setHeight(24));
+
+            $solar = $first ? $this->calendar->solarText($first['date']) : null;
+            foreach (['បញ្ជីរាយនាមនិស្សិត'.$period->title, $period->term_title, $lunar($first), $solar] as $line) {
+                $writer->addRow(Row::fromValues([$line], $muol(12))->setHeight(28));
+            }
+
+            [$from, $to] = array_pad($first ? preg_split('/\s*[-–]\s*/u', $first['time']) : [''], 2, null);
+            $writer->addRow(Row::fromValues($pad([
+                'បន្ទប់៖ '.($first['room'] ?? ''), null, null, null, null, 'ម៉ោងប្រឡង៖ '.($to ? "$from ដល់ $to" : $from),
+            ]), $base()->setFontBold())->setHeight(22));
+            $writer->addRow(Row::fromValues(self::ROOM_HEADERS, $header)->setHeight(26));
+
+            foreach ($sorted as $r) {
+                $writer->addRow((new Row([
+                    Cell::fromValue($r['seat'], $centerBold),
+                    Cell::fromValue($r['student_code'], $center),
+                    Cell::fromValue($r['full_name'], $cell),
+                    Cell::fromValue($r['batch'] ?? '', $center),
+                    Cell::fromValue($r['subject'], $cell),
+                    Cell::fromValue($r['lecturer'] ?? '', $cell),
+                    Cell::fromValue('', $cell),
+                    Cell::fromValue('', $cell),
+                ]))->setHeight(24));
+            }
+
+            $women = $sorted->where('gender', 'F')->count();
+            $writer->addRow(Row::fromValues(['ចំនួនសរុប៖ '.KhmerCalendar::digits($sorted->count()).' នាក់ ក្នុងនោះស្រី '.KhmerCalendar::digits($women).' នាក់'], $base())->setHeight(22));
+            $writer->addRow(Row::fromValues([])->setHeight(10));
+            // Footer: date lines on the right; ហត្ថលេខាអនុរក្ស level with កិច្ចការប្រឡង; stamp below (added after saving).
+            $writer->addRow(Row::fromValues($pad([null, null, null, null, null, $lunar($first)]), $plainCenter)->setHeight(20));
+            $writer->addRow(Row::fromValues($pad([null, null, null, null, null, $solar ? 'រាជធានីភ្នំពេញ, '.str_replace('ត្រូវនឹង', '', $solar) : null]), $plainCenter)->setHeight(20));
+            $writer->addRow(Row::fromValues($pad(['ហត្ថលេខាអនុរក្ស', null, null, null, null, 'កិច្ចការប្រឡង']), $muol(10))->setHeight(24));
+            for ($k = 0; $k < 4; $k++) {
+                $writer->addRow(Row::fromValues([])->setHeight(18));
+            }
+            $stamps[$i + 1] = $footerRow($i) + 2; // 0-based row just below កិច្ចការប្រឡង
+        }
+        $writer->close();
+        $this->addLogo($path, $count, $stamps);
+    }
+
+    /**
+     * Puts the university logo in the top-left corner (rows 1-4) of every sheet, and optionally the exam stamp
+     * at column F of the given 0-based row ([sheet number => row]); the writer library cannot do images itself.
+     */
+    private function addLogo(string $path, int $sheets, array $stamps = []): void
     {
         $logo = resource_path('exports/logo_wu.png');
+        $stamp = resource_path('exports/stamp-exam.png');
         $zip = new \ZipArchive;
         if (! is_file($logo) || $zip->open($path) !== true) {
             return;
         }
         $zip->addFile($logo, 'xl/media/logo_wu.png');
+        if ($stamps && is_file($stamp)) {
+            $zip->addFile($stamp, 'xl/media/stamp-exam.png');
+        } else {
+            $stamps = [];
+        }
+        $pic = fn (int $id, string $rId, int $col, int $colOff, int $row, int $rowOff, int $cx, int $cy) => '<xdr:oneCellAnchor><xdr:from><xdr:col>'.$col.'</xdr:col><xdr:colOff>'.$colOff.'</xdr:colOff><xdr:row>'.$row.'</xdr:row><xdr:rowOff>'.$rowOff.'</xdr:rowOff></xdr:from><xdr:ext cx="'.$cx.'" cy="'.$cy.'"/>'
+            .'<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="'.$id.'" name="Picture '.$id.'"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>'
+            .'<xdr:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="'.$rId.'"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>'
+            .'<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'.$cx.'" cy="'.$cy.'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>';
         $types = $zip->getFromName('[Content_Types].xml');
         $overrides = '';
         for ($i = 1; $i <= $sheets; $i++) {
             $overrides .= '<Override PartName="/xl/drawings/drawing'.$i.'.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>';
+            $pics = $pic(2, 'rId1', 0, 285750, 0, 95250, 857250, 1200150);
+            $imageRels = '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/logo_wu.png"/>';
+            if (isset($stamps[$i])) {
+                // 84 px tall like the printed page (597 x 249 source), roughly centred under កិច្ចការប្រឡង.
+                $pics .= $pic(3, 'rId2', 5, 381000, $stamps[$i], 38100, 1918335, 800100);
+                $imageRels .= '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/stamp-exam.png"/>';
+            }
             $zip->addFromString("xl/drawings/drawing$i.xml",
                 '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
-                .'<xdr:oneCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>285750</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>95250</xdr:rowOff></xdr:from><xdr:ext cx="857250" cy="1200150"/>'
-                .'<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="2" name="Logo"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>'
-                .'<xdr:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>'
-                .'<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="857250" cy="1200150"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>');
+                .$pics.'</xdr:wsDr>');
             $zip->addFromString("xl/drawings/_rels/drawing$i.xml.rels",
-                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/logo_wu.png"/></Relationships>');
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'.$imageRels.'</Relationships>');
 
             $relName = "xl/worksheets/_rels/sheet$i.xml.rels";
             $drawingRel = '<Relationship Id="rIdLogo" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing'.$i.'.xml"/>';
@@ -403,7 +669,7 @@ class ExamReports
         $zip->close();
     }
 
-    public const ROSTER_HEADERS =['ល.រ', 'ឈ្មោះវិញ្ញាសា', 'ឈ្មោះសាស្ត្រាចារ្យ', 'លេខបន្ទប់', 'ម៉ោងប្រឡង', 'ចំនួនសន្លឹកកិច្ចការ', 'អត្តលេខសាស្ត្រាចារ្យ',
+    public const ROSTER_HEADERS =['ល.រ', 'ឈ្មោះវិញ្ញាសា', 'ឈ្មោះសាស្ត្រាចារ្យ', 'លេខបន្ទប់', 'ម៉ោងប្រឡង', 'ចំនួនសន្លឹកកិច្ចការ', "អត្តលេខ\nសាស្ត្រាចារ្យ",
         'ហត្ថលេខាទទួល', 'កាលបរិច្ឆេទទទួល', 'ហត្ថលេខាប្រគល់', 'កាលបរិច្ឆេទប្រគល់', 'ចំនួនកិច្ចការប្រឡងទទួលបាន', 'ផ្សេងៗ'];
 
     private function writeXlsx(string $path, string $sheet, array $headers, iterable $rows): void

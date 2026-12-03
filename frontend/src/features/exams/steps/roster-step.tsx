@@ -9,7 +9,7 @@ import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
-import { examDownloads, examsApi, type ExamPeriodDetail, type RosterDay } from "../api";
+import { examDownloads, examsApi, type ExamPeriodDetail, type RosterDay, type RosterSigner } from "../api";
 import { RosterSheet } from "../roster-sheet";
 import { formatDay, matches } from "../shared";
 
@@ -77,6 +77,8 @@ export function RosterStep({ period }: { period: ExamPeriodDetail }) {
       {!!error && <ErrorState error={error} onRetry={refetch} />}
       {loading && !data && <LoadingSpinner label="Loading roster…" />}
 
+      {data && <SignersEditor periodId={period.id} signers={data.signers} editable={can("exam-periods.update")} onSaved={refetch} />}
+
       {data && dayId === null && (
         <p className="text-sm text-fg-muted">
           {data.days.length} day{data.days.length === 1 ? "" : "s"} with exams. Print / PDF puts each day on its own page; Excel puts each day on its own sheet.
@@ -100,6 +102,53 @@ export function RosterStep({ period }: { period: ExamPeriodDetail }) {
         </>
       )}
     </div>
+  );
+}
+
+const SIGNER_LABELS = ["Left: approved by", "Middle: received by", "Right: prepared by"];
+
+/** The three signature blocks under the roster. Saved per exam period; a new period starts from the last saved ones. */
+function SignersEditor({ periodId, signers, editable, onSaved }: { periodId: number; signers: RosterSigner[]; editable: boolean; onSaved: () => void }) {
+  const toast = useToast();
+  const [draft, setDraft] = useState(signers);
+  const [prev, setPrev] = useState(signers);
+  if (prev !== signers) {
+    setPrev(signers);
+    setDraft(signers);
+  }
+  const changed = JSON.stringify(draft) !== JSON.stringify(signers);
+  const save = useAsyncAction(() => examsApi.saveRosterSigners(periodId, draft), {
+    onSuccess: () => {
+      toast.success("Signers saved");
+      onSaved();
+    },
+    onError: (err) => toast.error("Not saved", { description: getErrorMessage(err) }),
+  });
+  const set = (i: number, key: keyof RosterSigner, value: string) => setDraft((d) => d.map((s, j) => (j === i ? { ...s, [key]: value } : s)));
+
+  return (
+    <Card
+      title="Signature blocks"
+      description="Printed under the roster on every page and in Excel. The right block also gets the day's lunar and solar date."
+      actions={
+        editable && (
+          <Button size="sm" variant="outline" onClick={() => void save.run()} loading={save.pending} disabled={!changed}>
+            Save
+          </Button>
+        )
+      }
+    >
+      <div className="grid gap-4 md:grid-cols-3">
+        {draft.map((s, i) => (
+          <fieldset key={i} className="flex flex-col gap-2">
+            <legend className="mb-1 text-sm font-medium">{SIGNER_LABELS[i]}</legend>
+            <Input label="Heading" value={s.heading} disabled={!editable} onChange={(e) => set(i, "heading", e.target.value)} />
+            <Input label="Office / position" value={s.position} disabled={!editable} onChange={(e) => set(i, "position", e.target.value)} />
+            <Input label="Name" value={s.name} disabled={!editable} onChange={(e) => set(i, "name", e.target.value)} />
+          </fieldset>
+        ))}
+      </div>
+    </Card>
   );
 }
 

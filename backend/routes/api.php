@@ -140,6 +140,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::get('/rows', [ExamScheduleController::class, 'rows'])->middleware('permission:exam-periods.view');
         Route::get('/export/schedule', [ExamScheduleController::class, 'exportSchedule'])->middleware('permission:exam-periods.export');
         Route::get('/export/attendance', [ExamScheduleController::class, 'exportAttendance'])->middleware('permission:exam-periods.export');
+        Route::get('/export/room', [ExamScheduleController::class, 'exportRoom'])->middleware('permission:exam-periods.export');
         Route::get('/export/roster', [ExamScheduleController::class, 'exportRoster'])->middleware('permission:exam-periods.export');
 
         // Attendance and the graders roster.
@@ -149,6 +150,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::post('/sections/finalize-attendance', [ExamScheduleController::class, 'finalizeAttendance'])->middleware('permission:exam-periods.update');
         Route::get('/roster', [ExamScheduleController::class, 'roster'])->middleware('permission:exam-periods.view');
         Route::put('/days/{day}/lunar-date', [ExamScheduleController::class, 'saveLunarDate'])->whereNumber('day')->middleware('permission:exam-periods.update');
+        Route::put('/roster-signers', [ExamScheduleController::class, 'saveRosterSigners'])->middleware('permission:exam-periods.update');
+        Route::put('/score-due', [ExamScheduleController::class, 'saveScoreDue'])->middleware('permission:exam-periods.update');
     });
 
     Route::prefix('admin')->group(function () {

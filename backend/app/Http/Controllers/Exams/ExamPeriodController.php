@@ -265,6 +265,7 @@ class ExamPeriodController extends Controller
             'status' => $p->status,
             'locked_at' => $p->locked_at?->toIso8601String(),
             'note' => $p->note,
+            'score_due_text' => $p->score_due_text,
             'candidates_count' => (int) $p->candidates_count,
             'registrations_count' => (int) $p->registrations_count,
             'paid_count' => (int) $p->paid_count,

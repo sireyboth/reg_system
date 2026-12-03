@@ -60,6 +60,8 @@ export type ExamPeriodSummary = {
   status: ExamPeriodStatus;
   locked_at: string | null;
   note: string | null;
+  /** Score hand-in deadline printed on the exam packet labels. */
+  score_due_text: string | null;
   candidates_count: number;
   registrations_count: number;
   paid_count: number;
@@ -280,7 +282,10 @@ export type RosterDay = {
   rows: { no: number; section_id: number; subject: string; lecturer: string | null; lecturer_code: string | null; room: string; time: string; students: number; sheets: number | null }[];
 };
 
-export type Roster = { title: string; term_title: string | null; days: RosterDay[] };
+/** One signature block under the roster: left (approves), middle (receives), right (prepares). */
+export type RosterSigner = { heading: string; position: string; name: string };
+
+export type Roster = { title: string; term_title: string | null; signers: RosterSigner[]; days: RosterDay[] };
 
 const p = (id: number) => `/exam-periods/${id}`;
 
@@ -353,6 +358,10 @@ export const examsApi = {
     api.get<{ data: Roster }>(`${p(id)}/roster`, { query: { day_id: dayId ?? undefined }, signal }).then((r) => r.data),
   saveLunarDate: (id: number, dayId: number, text: string | null) =>
     api.put<{ data: Roster }>(`${p(id)}/days/${dayId}/lunar-date`, { lunar_date_text: text }).then((r) => r.data),
+  saveScoreDue: (id: number, text: string | null) =>
+    api.put<{ data: { score_due_text: string | null } }>(`${p(id)}/score-due`, { score_due_text: text }).then((r) => r.data),
+  saveRosterSigners: (id: number, signers: RosterSigner[]) =>
+    api.put<{ data: RosterSigner[] }>(`${p(id)}/roster-signers`, { signers }).then((r) => r.data),
 };
 
 /** API paths for file downloads (used with downloadFile). */
@@ -360,4 +369,5 @@ export const examDownloads = {
   schedule: (id: number) => `${p(id)}/export/schedule`,
   roster: (id: number) => `${p(id)}/export/roster`,
   attendance: (id: number) => `${p(id)}/export/attendance`,
+  room: (id: number) => `${p(id)}/export/room`,
 };

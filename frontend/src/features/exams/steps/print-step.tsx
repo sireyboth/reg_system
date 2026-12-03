@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Download, Printer } from "@/components/icons";
-import { Button, Card, ErrorState, LoadingSpinner, SearchInput, useToast } from "@/components/ui";
+import { Button, Card, ErrorState, Input, LoadingSpinner, SearchInput, useToast } from "@/components/ui";
 import { downloadFile } from "@/features/students/api";
 import { ChoiceSelect } from "@/features/students/shared";
 import { useAsyncAction } from "@/hooks/use-async-action";
@@ -31,6 +31,8 @@ export function PrintStep({ period }: { period: ExamPeriodDetail }) {
     () =>
       type === "attendance"
         ? downloadFile(examDownloads.attendance(period.id), filter, "attendance-list.xlsx")
+        : type === "room"
+        ? downloadFile(examDownloads.room(period.id), filter, "room-list.xlsx")
         : downloadFile(examDownloads.schedule(period.id), filter, "exam-schedule.xlsx"),
     {
       onError: (err) => toast.error("Export failed", { description: getErrorMessage(err) }),
@@ -87,6 +89,7 @@ export function PrintStep({ period }: { period: ExamPeriodDetail }) {
               options={options}
             />
           )}
+          {type === "label" && <ScoreDueInput periodId={period.id} initial={period.score_due_text ?? ""} editable={can("exam-periods.update")} />}
           <div className="flex flex-wrap gap-2">
             <Button leftIcon={Printer} onClick={openPrint} disabled={rows.length === 0 || (def.requiresValue && !value)}>
               Print / PDF
@@ -100,6 +103,38 @@ export function PrintStep({ period }: { period: ExamPeriodDetail }) {
           <p className="text-xs text-fg-muted">To save a PDF, choose &ldquo;Save as PDF&rdquo; as the printer in the print dialog.</p>
         </div>
       </Card>
+    </div>
+  );
+}
+
+/** Item 1 of the label notice: the score hand-in deadline, saved with the period so every print uses it. */
+function ScoreDueInput({ periodId, initial, editable }: { periodId: number; initial: string; editable: boolean }) {
+  const toast = useToast();
+  const [text, setText] = useState(initial);
+  const [saved, setSaved] = useState(initial);
+  const save = useAsyncAction(() => examsApi.saveScoreDue(periodId, text.trim() || null), {
+    onSuccess: (r) => {
+      setSaved(r.score_due_text ?? "");
+      setText(r.score_due_text ?? "");
+      toast.success("Deadline saved");
+    },
+    onError: (err) => toast.error("Not saved", { description: getErrorMessage(err) }),
+  });
+  return (
+    <div className="flex flex-col gap-2">
+      <Input
+        label="កាលបរិច្ឆេទប្រគល់ពិន្ទុ (score hand-in deadline)"
+        placeholder="៣១ សីហា ២០២៦ ម៉ោង៖ ១១:០០នាទីព្រឹក"
+        value={text}
+        disabled={!editable}
+        onChange={(e) => setText(e.target.value)}
+      />
+      {editable && (
+        <Button size="sm" variant="outline" className="self-start" onClick={() => void save.run()} loading={save.pending} disabled={text === saved}>
+          Save deadline
+        </Button>
+      )}
+      {text !== saved && <p className="text-xs text-warning-soft-fg">Save it first; the printed labels use the saved deadline.</p>}
     </div>
   );
 }
@@ -122,6 +157,7 @@ function optionsFor(type: PrintType, rows: ScheduleRow[]) {
         break;
       case "room":
       case "attendance":
+      case "label":
         unique.set(String(r.room_id), `Room ${r.room}`);
         break;
       case "day":

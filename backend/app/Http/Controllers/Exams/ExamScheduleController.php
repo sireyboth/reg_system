@@ -129,6 +129,17 @@ class ExamScheduleController extends Controller
         ])->deleteFileAfterSend();
     }
 
+    /** Room door lists (one sheet per room + time) as Excel, laid out like the printed page. */
+    public function exportRoom(Request $request, ExamPeriod $period): BinaryFileResponse
+    {
+        $path = tempnam(sys_get_temp_dir(), 'room');
+        $this->reports->writeRoomXlsx($path, $period, $this->reports->scheduleRows($period, $this->rowFilters($request)));
+
+        return response()->download($path, 'room-list-'.now()->format('Y-m-d').'.xlsx', [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ])->deleteFileAfterSend();
+    }
+
     // ---- Attendance ---------------------------------------------------------------------------------
 
     public function sections(Request $request, ExamPeriod $period): JsonResponse
@@ -211,6 +222,33 @@ class ExamScheduleController extends Controller
         $day->update(['lunar_date_text' => $text ? trim($text) : null]);
 
         return response()->json(['data' => $this->reports->roster($period, $day->id)]);
+    }
+
+    /** The three signature blocks under the roster (heading, position, name), used by print and Excel. */
+    public function saveRosterSigners(Request $request, ExamPeriod $period): JsonResponse
+    {
+        $data = $request->validate([
+            'signers' => ['required', 'array', 'size:3'],
+            'signers.*.heading' => ['nullable', 'string', 'max:255'],
+            'signers.*.position' => ['nullable', 'string', 'max:255'],
+            'signers.*.name' => ['nullable', 'string', 'max:255'],
+        ]);
+        $period->update(['roster_signers' => array_map(fn ($s) => [
+            'heading' => trim($s['heading'] ?? ''),
+            'position' => trim($s['position'] ?? ''),
+            'name' => trim($s['name'] ?? ''),
+        ], array_values($data['signers']))]);
+
+        return response()->json(['data' => $this->reports->rosterSigners($period->refresh())]);
+    }
+
+    /** Score hand-in deadline printed on the exam packet labels (blank = a dotted line to fill in by hand). */
+    public function saveScoreDue(Request $request, ExamPeriod $period): JsonResponse
+    {
+        $text = $request->validate(['score_due_text' => ['nullable', 'string', 'max:255']])['score_due_text'] ?? null;
+        $period->update(['score_due_text' => $text ? trim($text) : null]);
+
+        return response()->json(['data' => ['score_due_text' => $period->score_due_text]]);
     }
 
     private function rowFilters(Request $request): array

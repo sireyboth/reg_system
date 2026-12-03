@@ -284,6 +284,29 @@ class ExamWorkflowTest extends TestCase
         copy($file, sys_get_temp_dir().'/attendance-sample.xlsx');
     }
 
+    public function test_room_excel_matches_the_printed_door_list(): void
+    {
+        $this->importPaid();
+        $room = ExamRoom::create(['code' => '104', 'capacity' => 40]);
+        $this->place('Principles of Accounting', 0, [$room->id]);
+
+        $response = $this->get($this->url('/export/room?room_id='.$room->id))->assertOk();
+        $file = $response->baseResponse->getFile()->getPathname();
+        $zip = new \ZipArchive;
+        $this->assertTrue($zip->open($file));
+        $this->assertNotFalse($zip->getFromName('xl/media/logo_wu.png'));
+        $this->assertNotFalse($zip->getFromName('xl/media/stamp-exam.png'));
+        $this->assertStringContainsString('stamp-exam.png', $zip->getFromName('xl/drawings/_rels/drawing1.xml.rels'));
+        $sheet = $zip->getFromName('xl/worksheets/sheet1.xml');
+        $this->assertStringContainsString('<mergeCell ref="A5:H5"', $sheet);
+        $this->assertMatchesRegularExpression('/<pageMargins[^>]*left="0.25"/', $sheet);
+        foreach (['នាម-គោត្តនាម', 'ផ្សេងៗ', 'ហត្ថលេខាអនុរក្ស', 'កិច្ចការប្រឡង', 'Principles of Accounting'] as $text) {
+            $this->assertStringContainsString($text, $sheet);
+        }
+        $zip->close();
+        copy($file, sys_get_temp_dir().'/room-sample.xlsx');
+    }
+
     public function test_lock_requires_no_problems_and_blocks_board_changes(): void
     {
         $this->importPaid();
@@ -363,12 +386,16 @@ class ExamWorkflowTest extends TestCase
         $day = $roster['days'][0];
         $this->assertSame('ថ្ងៃសៅរ៍ ៧រោច ខែភទ្របទ ឆ្នាំមមី អដ្ឋស័ក ពុទ្ធសករាជ ២៥៧០', $day['lunar_text']);
         $this->assertSame('ត្រូវនឹងថ្ងៃទី៣ ខែតុលា ឆ្នាំ២០២៦', $day['solar_text']);
-        $this->assertSame(['Microeconomics', 'Principles of Accounting'], array_column($day['rows'], 'subject'), 'Sorted Subject A-Z.');
-        $this->assertSame('សុខ ដារា', $day['rows'][0]['lecturer']);
-        $this->assertSame('L-0012', $day['rows'][0]['lecturer_code']);
-        $this->assertNull($day['rows'][1]['sheets'], 'No number until attendance is saved.');
+        $this->assertSame(['Principles of Accounting', 'Microeconomics'], array_column($day['rows'], 'subject'), 'Sorted by lecturer name A-Z.');
+        $names = array_column($day['rows'], 'lecturer');
+        $sorted = $names;
+        sort($sorted);
+        $this->assertSame($sorted, $names);
+        $this->assertSame('សុខ ដារា', $day['rows'][1]['lecturer']);
+        $this->assertSame('L-0012', $day['rows'][1]['lecturer_code']);
+        $this->assertNull($day['rows'][0]['sheets'], 'No number until attendance is saved.');
 
-        $sectionId = $day['rows'][1]['section_id'];
+        $sectionId = $day['rows'][0]['section_id']; // Principles of Accounting
         $students = $this->getJson($this->url("/sections/{$sectionId}/attendance"))->assertOk()->json('data.students');
         $this->assertSame([1, 2], array_column($students, 'seat'));
         $this->putJson($this->url("/sections/{$sectionId}/attendance"), ['attendance' => [
@@ -377,7 +404,29 @@ class ExamWorkflowTest extends TestCase
         ]])->assertOk();
 
         $roster = $this->getJson($this->url('/roster'))->json('data');
-        $this->assertSame(1, $roster['days'][0]['rows'][1]['sheets'], 'Delay counts, Reject does not.');
+        $this->assertSame(1, $roster['days'][0]['rows'][0]['sheets'], 'Delay counts, Reject does not.');
+
+        // Signers: defaults first, then the saved ones, which a new period also starts from.
+        $this->assertSame('ថៃ ងួនឡេង', $roster['signers'][2]['name']);
+        $signers = $roster['signers'];
+        $signers[2]['name'] = 'សុខ ចាន់';
+        $this->putJson($this->url('/roster-signers'), ['signers' => $signers])->assertOk()->assertJsonPath('data.2.name', 'សុខ ចាន់');
+        $this->assertSame('សុខ ចាន់', $this->getJson($this->url('/roster'))->json('data.signers.2.name'));
+
+        // Everyone in a room absent -> sheets 0 -> the row is light red in Excel; the footer carries the signers.
+        $this->putJson($this->url("/sections/{$sectionId}/attendance"), ['attendance' => [
+            $students[0]['assignment_id'] => 'reject',
+            $students[1]['assignment_id'] => 'reject',
+        ]])->assertOk();
+        $this->assertSame(0, $this->getJson($this->url('/roster'))->json('data.days.0.rows.0.sheets'));
+        $zip = new \ZipArchive;
+        $this->assertTrue($zip->open($this->get($this->url('/export/roster'))->assertOk()->baseResponse->getFile()->getPathname()));
+        $this->assertStringContainsString('FFC7CE', $zip->getFromName('xl/styles.xml'));
+        $sheet = $zip->getFromName('xl/worksheets/sheet1.xml');
+        foreach (['សុខ ចាន់', 'បានឃើញ និង ឯកភាព', 'ទទួលវិញ្ញាសាដោយ', 'សាស្ត្រាចារ្យ'] as $text) {
+            $this->assertStringContainsString($text, $sheet);
+        }
+        $zip->close();
 
         // Corrected lunar text wins; clearing it goes back to the calculated one.
         $this->putJson($this->url("/days/{$this->day()}/lunar-date"), ['lunar_date_text' => 'ថ្ងៃសៅរ៍ ៨រោច'])->assertOk()
@@ -399,7 +448,16 @@ class ExamWorkflowTest extends TestCase
         $this->getJson($this->url('/rows?batch=99'))->assertOk()->assertJsonCount(0, 'data');
 
         $this->get($this->url('/export/schedule'))->assertOk();
-        $this->get($this->url('/export/roster'))->assertOk();
+        $roster = $this->get($this->url('/export/roster'))->assertOk();
+        $zip = new \ZipArchive;
+        $this->assertTrue($zip->open($roster->baseResponse->getFile()->getPathname()));
+        $this->assertNotFalse($zip->getFromName('xl/media/logo_wu.png'));
+        $sheet = $zip->getFromName('xl/worksheets/sheet1.xml');
+        $this->assertStringContainsString('<mergeCell ref="A5:M5"', $sheet);
+        $this->assertStringContainsString('orientation="landscape"', $sheet);
+        $this->assertMatchesRegularExpression('/<pageMargins[^>]*left="0.25"/', $sheet);
+        $this->assertStringContainsString('ចំនួនកិច្ចការប្រឡងទទួលបាន', $sheet);
+        $zip->close();
         $board = $this->getJson($this->url('/board'))->assertOk()->json('data');
         $this->assertSame(4, collect($board['cells'])->where('room_id', $room->id)->sum('used'));
         $this->assertSame(['Microeconomics'], array_column($board['waiting'], 'subject'));

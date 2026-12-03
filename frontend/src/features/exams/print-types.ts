@@ -1,6 +1,6 @@
 import type { RowFilters, ScheduleRow } from "./api";
 
-export type PrintType = "student" | "batch" | "subject" | "lecturer" | "room" | "day" | "attendance" | "all";
+export type PrintType = "student" | "batch" | "subject" | "lecturer" | "room" | "day" | "attendance" | "label" | "all";
 
 export type PrintTypeDef = {
   id: PrintType;
@@ -90,6 +90,16 @@ export const PRINT_TYPES: PrintTypeDef[] = [
     allLabel: "Every room",
     excel: true,
     group: (r) => ({ key: String(r.section_id), heading: `${r.subject} · ${r.lecturer ?? "No lecturer"} · Room ${r.room} · ${day(r.date)} · ${r.time}` }),
+  },
+  {
+    id: "label",
+    label: "Exam packet labels",
+    description: "One label per room and time: exam details and the score hand-in notice.",
+    filter: "room_id",
+    pick: "Room",
+    allLabel: "Every room",
+    excel: false,
+    group: (r) => ({ key: String(r.section_id), heading: `${r.subject} · Room ${r.room} · ${day(r.date)} · ${r.time}` }),
   },
   {
     id: "all",

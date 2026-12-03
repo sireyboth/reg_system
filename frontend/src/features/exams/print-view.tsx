@@ -20,7 +20,7 @@ export function PrintView({ id }: { id: number }) {
 
   return (
     <div className="min-h-dvh bg-[#e5e5e5] text-[#111] print:bg-white">
-      <style>{`@media print { @page { size: A4 ${type === "roster" || type === "attendance" ? "landscape" : "portrait"}; margin: 10mm; } * { -webkit-print-color-adjust: exact; print-color-adjust: exact; } .print-page { break-after: page; box-shadow: none !important; margin: 0 !important; } .print-page:last-child { break-after: auto; } }`}</style>
+      <style>{`@media print { @page { size: A4 ${type === "roster" || type === "attendance" ? "landscape" : "portrait"}; margin: 0.25in; background: #fff; } :root, html, body { background: #fff !important; color-scheme: light !important; } * { -webkit-print-color-adjust: exact; print-color-adjust: exact; } .print-page { break-after: page; box-shadow: none !important; margin: 0 !important; } .print-page:last-child { break-after: auto; } }`}</style>
       <div className="sticky top-0 z-10 flex items-center justify-between gap-3 bg-[#111] px-4 py-2 text-white print:hidden">
         <span className="text-sm">Use the print dialog&apos;s &ldquo;Save as PDF&rdquo; to get a PDF.</span>
         <Button size="sm" variant="secondary" leftIcon={Printer} onClick={() => window.print()}>
@@ -57,7 +57,7 @@ function SchedulePages({ id, type, value }: { id: number; type: PrintType; value
   const roster = useRequest((s) => examsApi.roster(id, null, s), id);
   const days = new Map((roster.data?.days ?? []).map((d) => [d.day_id, d]));
   usePrintTitle(data ? def.label : null);
-  if (!data || !period.data || (type === "room" && !roster.data && !roster.error)) return <Status error={error ?? period.error} onRetry={refetch} />;
+  if (!data || !period.data || ((type === "room" || type === "label") && !roster.data && !roster.error)) return <Status error={error ?? period.error} onRetry={refetch} />;
 
   // Split into pages; groups keep the server's Subject A-Z / Lecturer A-Z order.
   const groups: { key: string; heading: string; rows: ScheduleRow[] }[] = [];
@@ -79,8 +79,10 @@ function SchedulePages({ id, type, value }: { id: number; type: PrintType; value
       {groups.map((g) =>
         type === "room" ? (
           <RoomSheet key={g.key} title={period.data!.title} termTitle={period.data!.term_title} rows={g.rows} day={days.get(g.rows[0].day_id)} />
+        ) : type === "label" ? (
+          <LabelSheet key={g.key} title={period.data!.title} termTitle={period.data!.term_title} due={period.data!.score_due_text} rows={g.rows} day={days.get(g.rows[0].day_id)} />
         ) : (
-          <section key={g.key} className={`print-page box-border bg-white px-8 py-7 shadow-lg ${landscape ? "w-[1123px]" : "w-[794px]"}`}>
+          <section key={g.key} className={`print-page box-border bg-white px-8 py-7 shadow-lg print:w-auto print:p-0 ${landscape ? "w-[1123px]" : "w-[794px]"}`}>
             <SheetHeader title={period.data!.title} termTitle={period.data!.term_title} />
             <p className="mb-3 text-center text-[14px] font-semibold">
               {type === "student" ? "Exam slip" : type === "attendance" ? "Attendance sheet" : def.label}: {g.heading}
@@ -97,6 +99,7 @@ function SchedulePages({ id, type, value }: { id: number; type: PrintType; value
 
 const cell = "border border-[#333] px-1.5 py-1 align-top";
 const head = "border border-[#333] bg-[#c0efc9] px-1.5 py-1.5 text-left font-bold";
+const headCenter = "border border-[#333] bg-[#c0efc9] px-1.5 py-1.5 text-center align-middle font-bold";
 const moul = "font-[family-name:var(--font-moul)] font-normal leading-[1.9]";
 
 /** Logo, kingdom heading and the title block shared by every printed list. */
@@ -155,7 +158,7 @@ function RoomSheet({ title, termTitle, rows, day }: { title: string; termTitle: 
   const [from, to] = first.time.split(/\s*[-–]\s*/);
   const solar = day?.solar_text ?? "";
   return (
-    <section className="print-page box-border w-[794px] bg-white px-8 py-7 shadow-lg">
+    <section className="print-page box-border w-[794px] bg-white px-8 py-7 shadow-lg print:w-auto print:p-0">
       <SheetHeader title={title} termTitle={termTitle}>
         {day && <p>{day.lunar_text}</p>}
         {day && <p>{solar}</p>}
@@ -171,23 +174,25 @@ function RoomSheet({ title, termTitle, rows, day }: { title: string; termTitle: 
       {/* Fixed column widths: long names / subjects wrap onto the next line inside their cell. */}
       <table className="w-full table-fixed border-collapse text-[12px] [&_td]:break-words">
         <colgroup>
-          <col className="w-[64px]" />
-          <col className="w-[88px]" />
-          <col className="w-[150px]" />
-          <col className="w-[54px]" />
-          <col />
-          <col className="w-[130px]" />
+          <col className="w-[48px]" />
           <col className="w-[80px]" />
+          <col className="w-[150px]" />
+          <col className="w-[50px]" />
+          <col />
+          <col className="w-[120px]" />
+          <col className="w-[70px]" />
+          <col className="w-[60px]" />
         </colgroup>
         <thead>
           <tr>
-            <th className={`${head} text-center`}>លេខតុ</th>
-            <th className={`${head} text-center`}>អត្តលេខ</th>
-            <th className={`${head} text-center`}>ឈ្មោះ</th>
-            <th className={`${head} text-center`}>ជំនាន់</th>
-            <th className={`${head} text-center`}>មុខវិជ្ជាប្រឡង</th>
-            <th className={`${head} text-center`}>សាស្ត្រាចារ្យ</th>
-            <th className={`${head} text-center`}>ហត្ថលេខា</th>
+            <th className={headCenter}>លេខតុ</th>
+            <th className={headCenter}>អត្តលេខ</th>
+            <th className={headCenter}>នាម-គោត្តនាម</th>
+            <th className={headCenter}>ជំនាន់</th>
+            <th className={headCenter}>មុខវិជ្ជាប្រឡង</th>
+            <th className={headCenter}>សាស្ត្រាចារ្យ</th>
+            <th className={headCenter}>ហត្ថលេខា</th>
+            <th className={headCenter}>ផ្សេងៗ</th>
           </tr>
         </thead>
         <tbody>
@@ -200,13 +205,19 @@ function RoomSheet({ title, termTitle, rows, day }: { title: string; termTitle: 
               <td className={`${cell} align-middle`}><FitText>{r.subject}</FitText></td>
               <td className={`${cell} align-middle`}><FitText>{r.lecturer ?? ""}</FitText></td>
               <td className={cell} />
+              <td className={cell} />
             </tr>
           ))}
         </tbody>
       </table>
       <p className="mt-2 text-[12px]">ចំនួនសរុប៖ {khmerDigits(sorted.length)} នាក់ ក្នុងនោះស្រី {khmerDigits(sorted.filter((r) => r.gender === "F").length)} នាក់</p>
       <footer className="mt-4 flex justify-between break-inside-avoid text-[12px]">
-        <p className={`${moul} text-[12px]`}>ហត្ថលេខាអនុរក្ស</p>
+        {/* Same lines as the right block, hidden, so ហត្ថលេខាអនុរក្ស sits level with កិច្ចការប្រឡង. */}
+        <div className="w-fit text-center">
+          {day && <p className="invisible max-w-0 overflow-hidden whitespace-nowrap">{day.lunar_text}</p>}
+          {solar && <p className="invisible max-w-0 overflow-hidden whitespace-nowrap">រាជធានីភ្នំពេញ, {solar.replace("ត្រូវនឹង", "")}</p>}
+          <p className={`${moul} mt-1 text-[12px]`}>ហត្ថលេខាអនុរក្ស</p>
+        </div>
         <div className="w-fit text-center">
           {day && <p>{day.lunar_text}</p>}
           {solar && <p>រាជធានីភ្នំពេញ, {solar.replace("ត្រូវនឹង", "")}</p>}
@@ -215,6 +226,216 @@ function RoomSheet({ title, termTitle, rows, day }: { title: string; termTitle: 
           <img src="/stamp-exam.png" alt="" className="mx-auto mt-1 h-[84px] w-auto" />
         </div>
       </footer>
+    </section>
+  );
+}
+
+const KHMER_MONTHS = ["មករា", "កុម្ភៈ", "មីនា", "មេសា", "ឧសភា", "មិថុនា", "កក្កដា", "សីហា", "កញ្ញា", "តុលា", "វិច្ឆិកា", "ធ្នូ"];
+
+/** "2026-08-22" -> "២២ សីហា ២០២៦" */
+function khmerShortDate(date: string) {
+  const [y, m, d] = date.split("-").map(Number);
+  return khmerDigits(`${d} ${KHMER_MONTHS[m - 1]} ${y}`);
+}
+
+/** "13:00" -> "1:00" (12-hour, as written on the labels). */
+function clock12(t: string) {
+  const [h, m] = t.split(":").map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")}`;
+}
+
+function minutesBetween(from: string, to: string) {
+  const mins = (t: string) => t.split(":").map(Number).reduce((h, m) => h * 60 + m);
+  return mins(to) - mins(from);
+}
+
+/** Certificate-style corner: a square block over the outer rule with a diamond inside. */
+function CornerBlock({ className }: { className: string }) {
+  return (
+    <span className={`absolute flex size-[22px] items-center justify-center border-2 border-[#1f3864] bg-white ${className}`} aria-hidden="true">
+      <span className="size-[9px] rotate-45 bg-[#1f3864]" />
+    </span>
+  );
+}
+
+/** Inner L-bracket at a corner of the inner rule. */
+function Bracket({ className }: { className: string }) {
+  return <span className={`absolute size-4 border-[#1f3864] ${className}`} aria-hidden="true" />;
+}
+
+/**
+ * Formal frame: a 3 px outer rule, a white gap, a double inner rule, corner blocks over the outer
+ * rule and L-brackets inside the inner one.
+ */
+function Frame({ children, className = "" }: { children: React.ReactNode; className?: string }) {
+  return (
+    <div className={`relative break-inside-avoid border-[3px] border-[#1f3864] p-[6px] ${className}`}>
+      <CornerBlock className="-left-[12px] -top-[12px]" />
+      <CornerBlock className="-right-[12px] -top-[12px]" />
+      <CornerBlock className="-bottom-[12px] -left-[12px]" />
+      <CornerBlock className="-bottom-[12px] -right-[12px]" />
+      <div className="relative border-[3px] border-double border-[#1f3864] px-8 py-5">
+        <Bracket className="left-1.5 top-1.5 border-l-2 border-t-2" />
+        <Bracket className="right-1.5 top-1.5 border-r-2 border-t-2" />
+        <Bracket className="bottom-1.5 left-1.5 border-b-2 border-l-2" />
+        <Bracket className="bottom-1.5 right-1.5 border-b-2 border-r-2" />
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** Thin rule with a diamond in the middle, under headings. */
+function Ornament() {
+  return (
+    <div className="my-3 flex items-center justify-center gap-2" aria-hidden="true">
+      <span className="h-px w-28 bg-[#1f3864]" />
+      <span className="size-2 rotate-45 bg-[#1f3864]" />
+      <span className="h-px w-28 bg-[#1f3864]" />
+    </div>
+  );
+}
+
+/** One large tile in the key-facts strip (room, time, duration). */
+function Fact({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex flex-col items-center justify-center border border-[#1f3864] px-2 py-2 text-center">
+      <span className="text-[12px] font-semibold text-[#1f3864]">{label}</span>
+      <span className="text-[24px] font-bold leading-tight text-[#111]">{value}</span>
+    </div>
+  );
+}
+
+/** Label / value row with a dotted write-in line under the value. */
+function Field({ label, children }: { label: string; children?: React.ReactNode }) {
+  return (
+    <div className="grid grid-cols-[150px_1fr] items-end gap-2 py-[3px] text-[15px]">
+      <span className="font-bold text-[#1f3864]">{label}</span>
+      <span className="min-h-[28px] border-b border-dotted border-[#555] pb-0.5">{children}</span>
+    </div>
+  );
+}
+
+/** Short write-in field: label right next to a blank dotted line, the unit at the far end. */
+function WriteIn({ label, unit }: { label: string; unit: string }) {
+  return (
+    <div className="flex items-end gap-2 py-[3px] text-[15px]">
+      <span className="shrink-0 font-bold text-[#1f3864]">{label}៖</span>
+      <span className="min-h-[28px] flex-1 border-b border-dotted border-[#555]" />
+      <span className="shrink-0 text-[#555]">{unit}</span>
+    </div>
+  );
+}
+
+function Signature({ role }: { role: string }) {
+  return (
+    <div className="flex flex-col items-center text-[13px]">
+      <span>ថ្ងៃទី........ ខែ.............. ឆ្នាំ២០......</span>
+      <span className={`${moul} text-[13px] text-[#1f3864]`}>{role}</span>
+      <span className="mt-10 w-48 border-b border-dotted border-[#555]" />
+    </div>
+  );
+}
+
+/** Items 2-5 of the notice as [topic, detail]; item 1 is the deadline saved on the Print step. */
+const SCORE_NOTICE: [string, string][] = [
+  ["ការិយាល័យទទួលបន្ទុក", "ការិយាល័យសិក្សា (ទីតាំងគោលទួលគោក)"],
+  ["ការស្រង់ពិន្ទុ", "ពិន្ទុ/១០០ ដាក់ក្នុងតារាងពិន្ទុ (ភ្ជាប់ជាមួយបញ្ជីពិន្ទុ)"],
+  ["ការរៀបចំ", "វិញ្ញាសាតាមលំដាប់បញ្ជីឈ្មោះ (ភ្ជាប់ជូន)"],
+  ["បញ្ជាក់", "សូមចុះហត្ថលេខា និងឈ្មោះអ្នកកំណែវិញ្ញាសា (បញ្ជីពិន្ទុភ្ជាប់ជូន)"],
+];
+
+/**
+ * Exam packet label: one A4 page per room + time + subject.
+ * Top: the packet card (who, where, when, head count, handover signatures).
+ * Bottom: the score hand-in notice addressed to the lecturer, with the deadline in a red callout.
+ */
+function LabelSheet({ title, termTitle, due, rows, day }: { title: string; termTitle: string | null; due: string | null; rows: ScheduleRow[]; day?: RosterDay }) {
+  const first = rows[0];
+  const [from, to] = first.time.split(/\s*[-–]\s*/);
+  const minutes = to ? minutesBetween(from, to) : null;
+  const solar = (day?.solar_text ?? "").replace("ត្រូវនឹង", "");
+  const women = rows.filter((r) => r.gender === "F").length;
+  const title1 = `${moul} text-center text-[19px] text-[#1f3864]`;
+  return (
+    <section className="print-page box-border flex w-[794px] flex-col gap-7 bg-white px-10 py-9 text-[#111] shadow-lg print:w-auto print:p-3">
+      {/* ---- Packet card ---- */}
+      <Frame>
+        <header className="grid grid-cols-[80px_1fr_80px] items-center">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo_wu.webp" alt="" className="h-[74px] w-auto" />
+          <div>
+            <h2 className={title1}>ការ{title}</h2>
+            {termTitle && <p className={`${title1} text-[16px]`}>{termTitle}</p>}
+          </div>
+          <span />
+        </header>
+        <Ornament />
+        {solar && <p className="-mt-1 mb-3 text-center text-[15px] font-semibold">សម័យប្រឡង៖ {solar}</p>}
+
+        <div className="grid grid-cols-[1fr_1.4fr_1fr] gap-2">
+          <Fact label="បន្ទប់លេខ" value={first.room} />
+          <Fact label="ម៉ោងប្រឡង" value={to ? `${clock12(from)} – ${clock12(to)}` : first.time} />
+          <Fact label="រយៈពេល" value={minutes ? `${khmerDigits(minutes)} នាទី` : "—"} />
+        </div>
+
+        <div className="mt-3">
+          <Field label="វិញ្ញាសា">{first.subject}</Field>
+          <Field label="ឈ្មោះសាស្ត្រាចារ្យ">{first.lecturer ?? ""}</Field>
+          <Field label="ចំនួននិស្សិត">
+            {khmerDigits(rows.length)} នាក់ <span className="text-[#555]">(ស្រី {khmerDigits(women)} នាក់)</span>
+          </Field>
+          <div className="grid grid-cols-2 gap-10">
+            <WriteIn label="វត្តមាន" unit="នាក់" />
+            <WriteIn label="អវត្តមាន" unit="នាក់" />
+          </div>
+        </div>
+
+        <div className="mt-4 grid grid-cols-2">
+          <Signature role="អ្នកប្រគល់វិញ្ញាសា" />
+          <Signature role="អ្នកទទួលវិញ្ញាសា" />
+        </div>
+      </Frame>
+
+      {/* ---- Score hand-in notice ---- */}
+      <Frame>
+        <h2 className={`${title1} text-[21px]`}>សេចក្ដីជូនដំណឹង</h2>
+        <p className={`${title1} text-[16px]`}>ស្ដីពីការប្រគល់ពិន្ទុ{title}</p>
+        <Ornament />
+        <p className="text-center text-[14px]">
+          សម័យប្រឡង៖ <span className="font-semibold">{khmerShortDate(first.date)}</span>
+          {first.lecturer && (
+            <>
+              {"  ·  "}ជូនចំពោះ៖ <span className="font-semibold">សាស្ត្រាចារ្យ {first.lecturer}</span>
+            </>
+          )}
+        </p>
+
+        <div className="mt-4 flex items-center gap-4 border-2 border-[#c00000] border-l-[8px] bg-[#fff1f1] px-4 py-2.5">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[#c00000] text-[15px] font-bold text-white">១</span>
+          <div className="flex flex-col">
+            <span className="text-[13px] font-bold text-[#c00000]">កាលបរិច្ឆេទប្រគល់ពិន្ទុ</span>
+            <span className="text-[19px] font-bold leading-snug text-[#c00000]">{due || "............................................................"}</span>
+          </div>
+        </div>
+
+        <ol className="mt-3 flex flex-col gap-1.5">
+          {SCORE_NOTICE.map(([topic, detail], i) => (
+            <li key={topic} className="flex items-start gap-4 px-4 text-[15px] leading-[1.9]">
+              <span className="mt-1 flex size-7 shrink-0 items-center justify-center rounded-full border-2 border-[#1f3864] text-[13px] font-bold text-[#1f3864]">
+                {khmerDigits(i + 2)}
+              </span>
+              <span>
+                <span className="font-bold text-[#1f3864]">{topic}៖</span> {detail}
+              </span>
+            </li>
+          ))}
+        </ol>
+
+        <p className="mt-3 border-t border-[#1f3864]/40 pt-2 text-center text-[12px] italic text-[#555]">
+          សូមអរគុណចំពោះការសហការ · កិច្ចការប្រឡង
+        </p>
+      </Frame>
     </section>
   );
 }
