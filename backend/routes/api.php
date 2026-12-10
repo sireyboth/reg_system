@@ -78,6 +78,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
 
     // ---- ID cards ----------------------------------------------------------------------------
     Route::get('/id-cards', [IdCardController::class, 'index'])->middleware('permission:id-cards.view');
+    Route::get('/id-cards/export', [IdCardController::class, 'export'])->middleware('permission:id-cards.export');
+    Route::get('/id-cards/{student}/photo', [IdCardController::class, 'photo'])->whereNumber('student')->middleware('permission:id-cards.view');
     Route::get('/id-cards/{student}', [IdCardController::class, 'show'])->whereNumber('student')->middleware('permission:id-cards.view');
     Route::post('/id-cards/{student}/photo', [IdCardController::class, 'uploadPhoto'])->whereNumber('student')->middleware('permission:id-cards.update');
     Route::delete('/id-cards/{student}/photo', [IdCardController::class, 'deletePhoto'])->whereNumber('student')->middleware('permission:id-cards.update');

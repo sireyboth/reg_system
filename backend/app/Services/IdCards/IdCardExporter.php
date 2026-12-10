@@ -1,0 +1,48 @@
+<?php
+
+namespace App\Services\IdCards;
+
+use App\Models\Student;
+use Illuminate\Database\Eloquent\Builder;
+use OpenSpout\Common\Entity\Row;
+use OpenSpout\Common\Entity\Style\Style;
+use OpenSpout\Writer\XLSX\Writer;
+
+/** The ID card list as .xlsx: what each card prints, plus whether the student has a photo yet. */
+class IdCardExporter
+{
+    private const HEADERS = [
+        'No', 'Student ID', 'Name (English)', 'Name (Khmer)', 'Sex', 'Faculty', 'Major', 'Shift', 'Batch',
+        'Campus', 'Photo', 'Photo uploaded at',
+    ];
+
+    public function write(Builder $query, string $path): int
+    {
+        $writer = new Writer;
+        $writer->openToFile($path);
+        $writer->addRow(Row::fromValues(self::HEADERS, (new Style)->setFontBold()));
+
+        $count = 0;
+        // lazy() pages by offset, so the order the table is sorted in is kept.
+        foreach ($query->with([...Student::ID_CARD_RELATIONS, 'batch'])->lazy(500) as $s) {
+            $writer->addRow(Row::fromValues([
+                ++$count,
+                $s->student_code,
+                $s->name_en,
+                $s->name_kh,
+                $s->gender === 'F' ? 'Female' : ($s->gender === 'M' ? 'Male' : $s->gender),
+                $s->major?->faculty?->name_en,
+                $s->major?->name_en,
+                $s->shift?->name_en,
+                $s->batch?->code ?? $s->batch?->name_en,
+                $s->campus?->name_en,
+                $s->photo_path ? 'Uploaded' : 'Missing',
+                $s->photo_uploaded_at?->format('Y-m-d H:i'),
+            ]));
+        }
+
+        $writer->close();
+
+        return $count;
+    }
+}

@@ -24,6 +24,7 @@ class IdCardResource extends JsonResource
             'major' => StudentResource::lookup($this->major),
             'faculty' => StudentResource::lookup($this->major?->faculty),
             'shift' => StudentResource::lookup($this->shift),
+            'campus' => StudentResource::lookup($this->campus),
             'photo_url' => StudentPhotos::url($this->photo_path),
             // What the QR code contains: the ID number, so a scanner can look the student up.
             'qr_value' => $this->student_code,

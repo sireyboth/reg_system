@@ -47,6 +47,7 @@ export {
   Printer,
   EyeOff,
   FileSpreadsheet,
+  FileText,
   Gauge,
   Globe,
   GraduationCap,

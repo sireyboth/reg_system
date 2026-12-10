@@ -50,10 +50,11 @@ class IdCardTest extends TestCase
             ->assertOk()->json('data.0');
 
         $this->assertSame(
-            ['id', 'student_code', 'name_en', 'name_kh', 'major', 'faculty', 'shift', 'photo_url', 'qr_value', 'issue_date'],
+            ['id', 'student_code', 'name_en', 'name_kh', 'major', 'faculty', 'shift', 'campus', 'photo_url', 'qr_value', 'issue_date'],
             array_keys($card),
         );
         $this->assertSame('Science', $card['faculty']['name_en']);
+        $this->assertSame('Main', $card['campus']['name_en']);
         $this->assertSame(now()->toDateString(), $card['issue_date']);
     }
 
@@ -83,6 +84,7 @@ class IdCardTest extends TestCase
         $this->assertSame('សុខ ដារ៉ា', $card['name_kh']);
         $this->assertSame('Computer Science', $card['major']['name_en']);
         $this->assertSame('Science', $card['faculty']['name_en']);
+        $this->assertSame('Main', $card['campus']['name_en']);
         $this->assertNotNull($card['shift']);
         $this->assertSame('ST0001', $card['qr_value']);
         $this->assertSame(now()->toDateString(), $card['issue_date']);
@@ -100,5 +102,36 @@ class IdCardTest extends TestCase
             'student_code' => 'ST0001',
             'photo' => UploadedFile::fake()->create('x.pdf', 10, 'application/pdf'),
         ], ['Accept' => 'application/json'])->assertUnprocessable();
+    }
+
+    public function test_list_filters_by_ticked_ids_and_campus(): void
+    {
+        $admin = User::where('email', 'admin@example.com')->firstOrFail();
+        $other = $this->student->replicate()->fill(['student_code' => 'ST0002', 'name_en' => 'Chan Sreyneang']);
+        $other->campus_id = Campus::create(['code' => 'TK', 'name_en' => 'Toul Kork'])->id;
+        $other->save();
+
+        $this->actingAs($admin)->getJson('/api/id-cards?ids[]='.$other->id)
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.student_code', 'ST0002');
+        $this->actingAs($admin)->getJson('/api/id-cards?campus_id='.$this->student->campus_id)
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.student_code', 'ST0001');
+    }
+
+    public function test_excel_export_lists_the_cards(): void
+    {
+        $admin = User::where('email', 'admin@example.com')->firstOrFail();
+
+        $response = $this->actingAs($admin)->get('/api/id-cards/export?search=ST0001')->assertOk();
+        $this->assertStringContainsString('id-cards-', $response->headers->get('content-disposition'));
+        $this->assertGreaterThan(0, filesize($response->getFile()->getPathname()));
+    }
+
+    public function test_photo_is_served_through_the_api_for_pdf_export(): void
+    {
+        $admin = User::where('email', 'admin@example.com')->firstOrFail();
+        $this->actingAs($admin)->get("/api/id-cards/{$this->student->id}/photo")->assertNotFound();
+
+        $this->actingAs($admin)->post("/api/id-cards/{$this->student->id}/photo", ['photo' => $this->photo()], ['Accept' => 'application/json'])->assertOk();
+        $this->actingAs($admin)->get("/api/id-cards/{$this->student->id}/photo")->assertOk();
     }
 }

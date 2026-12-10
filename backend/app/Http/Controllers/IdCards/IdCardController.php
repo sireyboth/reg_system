@@ -6,16 +6,25 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Students\StudentController;
 use App\Http\Resources\IdCardResource;
 use App\Models\Student;
+use App\Services\IdCards\IdCardExporter;
 use App\Services\Students\StudentPhotos;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+use Illuminate\Validation\Rule;
 
 /** Staff side of ID cards. Routes are guarded by permission:id-cards.* in routes/api.php. */
 class IdCardController extends Controller
 {
     /** Most cards one print run may contain. */
     private const MAX_CARDS = 500;
+
+    /** Columns the table can sort by. */
+    private const SORTABLE = ['student_code', 'name_en', 'name_kh', 'photo_uploaded_at'];
 
     /**
      * Students matching the same filters as the student list (faculty, major, shift, batch, year,
@@ -24,21 +33,63 @@ class IdCardController extends Controller
     public function index(Request $request): AnonymousResourceCollection
     {
         $filters = $request->validate([
-            ...StudentController::filterRules(),
+            ...$this->filterRules(),
             'per_page' => ['nullable', 'integer', 'min:1', 'max:'.self::MAX_CARDS],
-            'has_photo' => ['nullable', 'boolean'],
         ]);
 
-        $students = Student::query()
+        $students = $this->query($request, $filters)
             ->with(Student::ID_CARD_RELATIONS)
-            ->filter($filters)
-            ->when($request->has('has_photo') && $request->filled('has_photo'), fn ($q) => $request->boolean('has_photo')
-                ? $q->whereNotNull('photo_path')
-                : $q->whereNull('photo_path'))
-            ->orderBy('student_code')->orderBy('id')
             ->paginate($filters['per_page'] ?? 20);
 
         return IdCardResource::collection($students);
+    }
+
+    /** The same students as the list (filters, or the ticked `ids`), as .xlsx. */
+    public function export(Request $request, IdCardExporter $exporter): BinaryFileResponse
+    {
+        $filters = $request->validate($this->filterRules());
+
+        $path = tempnam(sys_get_temp_dir(), 'id-cards').'.xlsx';
+        $exporter->write($this->query($request, $filters), $path);
+
+        return response()->download($path, 'id-cards-'.now()->format('Y-m-d-His').'.xlsx', [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ])->deleteFileAfterSend();
+    }
+
+    /**
+     * The photo file through the API, so the browser may read its pixels (CORS) when it builds a PDF.
+     * The public /storage URL has no CORS headers.
+     */
+    public function photo(Student $student): StreamedResponse
+    {
+        abort_unless($student->photo_path && Storage::disk(StudentPhotos::DISK)->exists($student->photo_path), 404, 'This student has no photo.');
+
+        return Storage::disk(StudentPhotos::DISK)->response($student->photo_path, null, ['Cache-Control' => 'private, max-age=300']);
+    }
+
+    private function filterRules(): array
+    {
+        return [
+            ...StudentController::filterRules(),
+            'has_photo' => ['nullable', 'boolean'],
+            'ids' => ['nullable', 'array', 'max:'.self::MAX_CARDS],
+            'ids.*' => ['integer'],
+            'sort' => ['nullable', Rule::in(self::SORTABLE)],
+            'direction' => ['nullable', Rule::in(['asc', 'desc'])],
+        ];
+    }
+
+    private function query(Request $request, array $filters): Builder
+    {
+        return Student::query()
+            ->filter($filters)
+            ->when($filters['ids'] ?? null, fn ($q, $ids) => $q->whereIn('id', $ids))
+            ->when($request->filled('has_photo'), fn ($q) => $request->boolean('has_photo')
+                ? $q->whereNotNull('photo_path')
+                : $q->whereNull('photo_path'))
+            ->when($filters['sort'] ?? null, fn ($q, $sort) => $q->orderBy($sort, $filters['direction'] ?? 'asc'))
+            ->orderBy('student_code')->orderBy('id');
     }
 
     public function show(Student $student): IdCardResource

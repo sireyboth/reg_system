@@ -160,7 +160,15 @@ export function IdCard({ card, scale = 1, className }: { card: IdCardData; scale
         className="absolute inset-x-0 flex items-end justify-between"
         style={{ bottom: mm(2.2), padding: `0 ${mm(3.5)}` }}
       >
-        <div style={{ lineHeight: 1.2 }}>
+        <div className="min-w-0" style={{ lineHeight: 1.2, maxWidth: mm(33) }}>
+          {card.campus && (
+            <div style={{ marginBottom: mm(1) }}>
+              <p style={{ fontSize: mm(1.7), color: C.muted }}>សាខា · Campus</p>
+              <p className="truncate font-semibold" style={{ fontSize: mm(2.3), color: C.navy }}>
+                {card.campus.name_en}
+              </p>
+            </div>
+          )}
           <p style={{ fontSize: mm(1.7), color: C.muted }}>ថ្ងៃចេញ · Issue date</p>
           <p className="font-semibold" style={{ fontSize: mm(2.5), color: C.navy }}>
             {formatCardDate(card.issue_date)}
