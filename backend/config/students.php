@@ -16,6 +16,13 @@
 
 return [
 
+    // Password every student uses on the ID card portal (/id-photo), together with their student ID.
+    'portal_password' => env('STUDENT_PORTAL_PASSWORD', '123'),
+
+    // Address the ID card QR code opens (followed by /{token}): the public page that shows the card.
+    // Defaults to the first frontend URL + /card. Changing it does not change cards already printed.
+    'card_scan_url' => env('ID_CARD_SCAN_URL', rtrim(trim(explode(',', env('FRONTEND_URLS', 'http://localhost:3000'))[0]), '/').'/card'),
+
     // Highest year level / semester a term record may have (Y1S1 ... Y6S2).
     'max_year_level' => 6,
     'semesters_per_year' => 2,

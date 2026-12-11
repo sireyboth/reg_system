@@ -12,6 +12,9 @@ export type IdCardData = {
   faculty: Lookup | null;
   shift: Lookup | null;
   campus: Lookup | null;
+  batch: Lookup | null;
+  year_level: number | null;
+  semester: number | null;
   photo_url: string | null;
   qr_value: string;
   /** YYYY-MM-DD, the day the card is generated. */
@@ -73,24 +76,56 @@ export const idCardsApi = {
     body.append("photo", file);
     return api.post<{ data: IdCardData }>(`/id-cards/${studentId}/photo`, body).then((r) => r.data);
   },
-  deletePhoto: (studentId: number) => api.delete(`/id-cards/${studentId}/photo`),
 };
 
-// ---- Public photo upload (no login) ----------------------------------------------------------
+// ---- Student ID card portal (student ID + shared password, no accounts) ----------------------
 
-/** The public page gets exactly the card fields, for the student to review. */
+/** The portal gets exactly the card fields, for the student to review. */
 export type PublicStudent = IdCardData;
 
-export const publicPhotoApi = {
-  lookup: (student_code: string) =>
-    api.post<{ data: PublicStudent }>("/public/id-photo/lookup", { student_code }, { skipAuthRedirect: true }).then((r) => r.data),
+/** Sent again with every portal request; the server keeps no session. */
+export type PortalCredentials = { student_code: string; password: string };
 
-  upload: (student_code: string, photo: File) => {
+const portal = { skipAuthRedirect: true } as const;
+
+export const publicPhotoApi = {
+  login: (credentials: PortalCredentials) =>
+    api.post<{ data: PublicStudent }>("/public/id-photo/login", credentials, portal).then((r) => r.data),
+
+  upload: (credentials: PortalCredentials, photo: File) => {
     const body = new FormData();
-    body.append("student_code", student_code);
+    body.append("student_code", credentials.student_code);
+    body.append("password", credentials.password);
     body.append("photo", photo);
-    return api.post<{ data: PublicStudent }>("/public/id-photo/upload", body, { skipAuthRedirect: true }).then((r) => r.data);
+    return api.post<{ data: PublicStudent }>("/public/id-photo/upload", body, portal).then((r) => r.data);
   },
+
+  /** The student's photo as a data URL, so the card can be saved as an image. */
+  photoDataUrl: (credentials: PortalCredentials) =>
+    api.post<{ data: string }>("/public/id-photo/photo", credentials, portal).then((r) => r.data),
+};
+
+/** What a scanned ID card QR code opens: the card, by the signed token in the link. */
+export const publicCardApi = {
+  get: (token: string) => api.get<{ data: PublicStudent }>(`/public/id-card/${encodeURIComponent(token)}`, portal).then((r) => r.data),
+};
+
+/**
+ * The portal sign-in, kept for this browser tab only, so a student who signs in on /login lands on
+ * /id-photo already signed in and stays signed in on refresh.
+ */
+const PORTAL_KEY = "id-portal";
+export const portalSession = {
+  save: (credentials: PortalCredentials) => sessionStorage.setItem(PORTAL_KEY, JSON.stringify(credentials)),
+  load: (): PortalCredentials | null => {
+    try {
+      const value = JSON.parse(sessionStorage.getItem(PORTAL_KEY) ?? "null");
+      return value && typeof value.student_code === "string" && typeof value.password === "string" ? value : null;
+    } catch {
+      return null;
+    }
+  },
+  clear: () => sessionStorage.removeItem(PORTAL_KEY),
 };
 
 /** Address of the public upload page, to share with students. */

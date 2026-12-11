@@ -2,6 +2,7 @@
 
 namespace App\Services\IdCards;
 
+use App\Http\Resources\IdCardResource;
 use App\Models\Student;
 use Illuminate\Database\Eloquent\Builder;
 use OpenSpout\Common\Entity\Row;
@@ -24,17 +25,17 @@ class IdCardExporter
 
         $count = 0;
         // lazy() pages by offset, so the order the table is sorted in is kept.
-        foreach ($query->with([...Student::ID_CARD_RELATIONS, 'batch'])->lazy(500) as $s) {
+        foreach ($query->with(Student::ID_CARD_RELATIONS)->lazy(500) as $s) {
             $writer->addRow(Row::fromValues([
                 ++$count,
                 $s->student_code,
-                $s->name_en,
+                mb_strtoupper((string) $s->name_en), // as printed on the card
                 $s->name_kh,
                 $s->gender === 'F' ? 'Female' : ($s->gender === 'M' ? 'Male' : $s->gender),
                 $s->major?->faculty?->name_en,
                 $s->major?->name_en,
                 $s->shift?->name_en,
-                $s->batch?->code ?? $s->batch?->name_en,
+                IdCardResource::batchNumber($s->batch?->code ?? $s->batch?->name_en), // number only, as on the card
                 $s->campus?->name_en,
                 $s->photo_path ? 'Uploaded' : 'Missing',
                 $s->photo_uploaded_at?->format('Y-m-d H:i'),

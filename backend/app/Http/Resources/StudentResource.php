@@ -5,6 +5,7 @@ namespace App\Http\Resources;
 use App\Models\Student;
 use App\Models\StudentPreviousEducation;
 use App\Models\StudentTransfer;
+use App\Services\Students\StudentPhotos;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -32,6 +33,8 @@ class StudentResource extends JsonResource
             'student_code' => $this->student_code,
             'name_kh' => $this->name_kh,
             'name_en' => $this->name_en,
+            // The ID card photo, so the edit form can show and replace it.
+            'photo_url' => StudentPhotos::url($this->photo_path),
             'gender' => $this->gender,
             'date_of_birth' => $date($this->date_of_birth),
             'age' => $this->age(),

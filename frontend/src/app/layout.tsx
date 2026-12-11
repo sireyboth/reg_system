@@ -4,6 +4,9 @@ import { appConfig } from "@/config/app";
 import { preferencesBootScript } from "@/lib/preferences";
 import { AppProviders } from "@/providers/app-providers";
 import "./globals.css";
+// Metropolis Regular: the ID card typeface. Only the regular face is loaded, on purpose: the cards the
+// university already prints use it with browser-made italic and bold, and this matches them exactly.
+import "@fontsource/metropolis/latin-400.css";
 
 /**
  * Kantumruy Pro is the only typeface in the product (Khmer + Latin, variable weight 100–700).
@@ -13,6 +16,7 @@ import "./globals.css";
  */
 const kantumruy = Kantumruy_Pro({
   subsets: ["khmer", "latin", "latin-ext"],
+  style: ["normal", "italic"], // italic is used on the ID card
   variable: "--font-kantumruy",
   display: "swap",
 });

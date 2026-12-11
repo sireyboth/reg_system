@@ -111,6 +111,8 @@ export type Transfer = {
 };
 
 export type StudentDetail = StudentListItem & {
+  /** ID card photo, or null. */
+  photo_url: string | null;
   nationality: string | null;
   father_phone: string | null;
   mother_phone: string | null;

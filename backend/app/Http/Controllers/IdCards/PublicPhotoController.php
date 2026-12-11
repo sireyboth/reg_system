@@ -8,31 +8,34 @@ use App\Models\Student;
 use App\Services\Students\StudentPhotos;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Public page where a student uploads their own ID card photo. No login, so:
- *  - the student searches by student ID only (by request). Anyone who knows or guesses an ID can
- *    see that card's fields and replace its photo, so staff should check photos before printing;
+ * Student ID card portal: the student signs in with their student ID and the shared portal password
+ * (config students.portal_password, "123" by default). There are no accounts: the ID is matched
+ * against the student list. Every request sends both again; nothing is kept on the server.
+ *
+ *  - The password is the same for everyone, so anyone who knows an ID can still open that card and
+ *    replace its photo. Staff should check photos before printing;
  *  - only what is printed on the card is returned (IdCardResource), never other personal data;
- *  - both endpoints are rate limited per IP (routes/api.php).
+ *  - every endpoint is rate limited per IP (routes/api.php).
  */
 class PublicPhotoController extends Controller
 {
-    public const PHOTO_RULES = ['required', 'file', 'mimes:jpg,jpeg,png', 'max:5120', 'dimensions:min_width=200,min_height=200'];
+    /** 2 MB, JPG or PNG. Also used by the staff upload on the ID cards screen. */
+    public const PHOTO_RULES = ['required', 'file', 'mimes:jpg,jpeg,png', 'max:2048', 'dimensions:min_width=200,min_height=200'];
 
-    /** Step 1: "is this me?" Searches by student ID. */
-    public function lookup(Request $request): JsonResponse
+    /** Sign in: returns the card so the student can check it. */
+    public function login(Request $request): JsonResponse
     {
-        $student = $this->verifiedStudent($request);
-
-        return response()->json(['data' => $this->summary($student)]);
+        return response()->json(['data' => $this->summary($this->signedInStudent($request))]);
     }
 
-    /** Step 2: store the photo. */
+    /** Store the photo. */
     public function upload(Request $request, StudentPhotos $photos): JsonResponse
     {
-        $student = $this->verifiedStudent($request);
+        $student = $this->signedInStudent($request);
         $request->validate(['photo' => self::PHOTO_RULES]);
 
         $photos->store($student, $request->file('photo'));
@@ -40,16 +43,32 @@ class PublicPhotoController extends Controller
         return response()->json(['message' => 'Your photo was uploaded.', 'data' => $this->summary($student->refresh())]);
     }
 
-    /** Only what is printed on the ID card, so the student can check it before it is printed. */
+    /**
+     * The photo as a data URL, so the browser may draw it when it saves the card as an image
+     * (/storage files carry no CORS headers). At most 2 MB, so JSON is fine.
+     */
+    public function photo(Request $request): JsonResponse
+    {
+        $student = $this->signedInStudent($request);
+        $disk = Storage::disk(StudentPhotos::DISK);
+        abort_unless($student->photo_path && $disk->exists($student->photo_path), 404, 'You have not uploaded a photo yet.');
+
+        $mime = str_ends_with($student->photo_path, '.png') ? 'image/png' : 'image/jpeg';
+
+        return response()->json(['data' => 'data:'.$mime.';base64,'.base64_encode($disk->get($student->photo_path))]);
+    }
+
+    /** Only what is printed on the ID card. */
     private function summary(Student $student): array
     {
         return (new IdCardResource($student->load(Student::ID_CARD_RELATIONS)))->resolve();
     }
 
-    private function verifiedStudent(Request $request): Student
+    private function signedInStudent(Request $request): Student
     {
         $data = $request->validate([
             'student_code' => ['required', 'string', 'max:30'],
+            'password' => ['required', 'string', 'max:100'],
         ]);
 
         // The most recent registration of this ID.
@@ -58,9 +77,10 @@ class PublicPhotoController extends Controller
             ->orderByDesc('id')
             ->first();
 
-        if (! $student) {
+        // One message for both cases, so the form does not tell which IDs exist.
+        if (! $student || ! hash_equals((string) config('students.portal_password'), $data['password'])) {
             throw ValidationException::withMessages([
-                'student_code' => 'We could not find a student with this ID. Check it and try again.',
+                'student_code' => 'Student ID or password is incorrect.',
             ]);
         }
 

@@ -1,12 +1,15 @@
 "use client";
 
-import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { CircleExclamationPoint } from "@/components/icons";
+import { Camera, CircleExclamationPoint, ImageOff } from "@/components/icons";
 import { Button, Card, ErrorState, Input, PageContainer, PageHeader, PageSkeleton, useToast } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
+import { useAuth } from "@/providers/auth-provider";
+import { idCardsApi } from "@/features/id-cards/api";
+import { PhotoError, shrinkPhoto } from "@/features/id-cards/shrink-photo";
 import { studentsApi, type Lookups, type StudentDetail } from "./api";
 import { ChoiceSelect, codeOptions, fixedOptions, Textarea, toOptions, useLookups } from "./shared";
 
@@ -104,7 +107,12 @@ function StudentForm({ lookups, student }: { lookups: Lookups; student: StudentD
   const router = useRouter();
   const toast = useToast();
   const isEdit = !!student;
+  const { can } = useAuth();
+  const canPhoto = can("id-cards.update");
   const [form, setForm] = useState<Form>(() => initialForm(student, lookups));
+  // New ID card photo, uploaded together with Save.
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [photoError, setPhotoError] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const set = (key: string) => (value: string) => {
@@ -140,7 +148,15 @@ function StudentForm({ lookups, student }: { lookups: Lookups; student: StudentD
   const { run, pending, error } = useAsyncAction(
     async () => {
       const payload = toPayload(form, isEdit, statusChanged);
-      return student ? studentsApi.update(student.id, payload) : studentsApi.create(payload);
+      const saved = student ? await studentsApi.update(student.id, payload) : await studentsApi.create(payload);
+      if (photo) {
+        try {
+          await idCardsApi.uploadPhoto(saved.id, photo);
+        } catch (err) {
+          throw new Error(`The student was saved, but the photo could not be uploaded: ${getErrorMessage(err)}`);
+        }
+      }
+      return saved;
     },
     {
       onSuccess: (saved) => {
@@ -191,6 +207,26 @@ function StudentForm({ lookups, student }: { lookups: Lookups; student: StudentD
             <p className="mt-0.5">{duplicate ?? formError}</p>
           </div>
         </div>
+      )}
+
+      {canPhoto && (
+        <PhotoSection
+          current={student?.photo_url ?? null}
+          file={photo}
+          error={photoError}
+          onPick={async (picked) => {
+            setPhotoError(null);
+            if (!picked) return;
+            try {
+              setPhoto(await shrinkPhoto(picked));
+            } catch (err) {
+              setPhoto(null);
+              setPhotoError(err instanceof PhotoError ? err.message : "This photo could not be opened. Please choose a JPG or PNG image.");
+            }
+          }}
+          onUndo={() => setPhoto(null)}
+          disabled={pending}
+        />
       )}
 
       <Section title="Student" description="Identity and registration.">
@@ -286,6 +322,71 @@ function StudentForm({ lookups, student }: { lookups: Lookups; student: StudentD
         </div>
       </div>
     </form>
+  );
+}
+
+/** ID card photo: the current one and a new one to upload with Save (large photos are shrunk). */
+function PhotoSection({
+  current,
+  file,
+  error,
+  onPick,
+  onUndo,
+  disabled,
+}: {
+  current: string | null;
+  file: File | null;
+  error: string | null;
+  onPick: (file: File | undefined) => void;
+  onUndo: () => void;
+  disabled: boolean;
+}) {
+  const preview = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+  const shown = preview ?? current;
+
+  return (
+    <Card title="ID card photo" description="Shown on the student's ID card. A new photo is uploaded when you save.">
+      <div className="flex flex-wrap items-center gap-4">
+        <div className="flex h-32 w-24 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-surface-muted">
+          {shown ? (
+            // eslint-disable-next-line @next/next/no-img-element -- stored photo or local preview
+            <img src={shown} alt="ID card photo" className="h-full w-full object-cover" />
+          ) : (
+            <ImageOff size={22} className="text-fg-subtle" aria-hidden="true" />
+          )}
+        </div>
+        <div className="space-y-2">
+          <label className="inline-flex">
+            <span className={`inline-flex cursor-pointer items-center gap-2 rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-surface-muted ${disabled ? "pointer-events-none opacity-50" : ""}`}>
+              <Camera size={16} aria-hidden="true" />
+              {current || file ? "Change photo" : "Choose photo"}
+            </span>
+            <input
+              type="file"
+              accept="image/*"
+              className="sr-only"
+              disabled={disabled}
+              onChange={(e) => {
+                onPick(e.target.files?.[0]);
+                e.target.value = "";
+              }}
+            />
+          </label>
+          {file ? (
+            <p className="text-xs text-fg-muted">
+              New photo ready, saved with the student.{" "}
+              <button type="button" className="font-medium text-primary hover:underline" onClick={onUndo}>
+                Keep the old one
+              </button>
+            </p>
+          ) : (
+            <p className="text-xs text-fg-muted">{current ? "Face the camera, plain light background." : "No photo yet: the card cannot be printed without one."}</p>
+          )}
+          {error && <p role="alert" className="text-xs text-danger">{error}</p>}
+        </div>
+      </div>
+    </Card>
   );
 }
 

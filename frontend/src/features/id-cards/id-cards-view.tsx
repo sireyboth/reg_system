@@ -1,9 +1,8 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
-  Camera,
   ChevronDown,
   Copy,
   Download,
@@ -12,11 +11,9 @@ import {
   FileSpreadsheet,
   FileText,
   IdCard as IdCardIcon,
-  ImageOff,
   Pencil,
   Printer,
   Search,
-  Trash,
   X,
 } from "@/components/icons";
 import {
@@ -24,7 +21,6 @@ import {
   Button,
   Card,
   Checkbox,
-  ConfirmationDialog,
   DataTable,
   Dropdown,
   EmptyState,
@@ -43,7 +39,6 @@ import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api/errors";
 import { useAuth } from "@/providers/auth-provider";
-import { studentsApi } from "@/features/students/api";
 import { ChoiceSelect, toOptions, useLookups } from "@/features/students/shared";
 import { idCardsApi, MAX_PRINT_CARDS, publicUploadUrl, type IdCardData, type IdCardFilters } from "./api";
 import { IdCard, PrintSheet } from "./id-card";
@@ -64,7 +59,7 @@ export function IdCardsView() {
   const pdfDone = useCallback(
     (count: number) => {
       setPdfCards(null);
-      toast.success("PDF downloaded", { description: `${count} card${count === 1 ? "" : "s"}` });
+      toast.success("Printing PDF downloaded", { description: `Student list and ${count} card${count === 1 ? "" : "s"} for the print house, 4 per page` });
     },
     [toast],
   );
@@ -77,7 +72,6 @@ export function IdCardsView() {
   );
 
   const canPrint = can("id-cards.export");
-  const canEdit = can("id-cards.update");
 
   /**
    * A card is only printed (or put in a PDF) once the student has a photo. Leaves out the others
@@ -143,13 +137,11 @@ export function IdCardsView() {
       />
 
       {mode === "individual" ? (
-        <Individual initialSearch={params.get("search") ?? ""} canPrint={canPrint} canEdit={canEdit} onPrint={print} onPdf={exportPdf} pdfBusy={!!pdfCards} />
+        <Individual initialSearch={params.get("search") ?? ""} canPrint={canPrint} canEditStudent={can("students.update")} onPrint={print} onPdf={exportPdf} pdfBusy={!!pdfCards} />
       ) : (
         <BySetup
           canPrint={canPrint}
-          canEdit={canEdit}
           canEditStudent={can("students.update")}
-          canDelete={can("students.delete")}
           onPrint={print}
           onPdf={exportPdf}
           pdfBusy={!!pdfCards}
@@ -158,7 +150,7 @@ export function IdCardsView() {
 
       {printCards && <PrintSheet cards={printCards} onDone={donePrinting} />}
       {pdfCards && (
-        <PdfExport cards={pdfCards} fileName={`id-cards-${new Date().toISOString().slice(0, 10)}.pdf`} onDone={pdfDone} onError={pdfFailed} />
+        <PdfExport cards={pdfCards} onDone={pdfDone} onError={pdfFailed} />
       )}
     </PageContainer>
   );
@@ -169,40 +161,23 @@ export function IdCardsView() {
 function Individual({
   initialSearch,
   canPrint,
-  canEdit,
+  canEditStudent,
   onPrint,
   onPdf,
   pdfBusy,
 }: {
   initialSearch: string;
   canPrint: boolean;
-  canEdit: boolean;
+  /** Edit the student, including the ID card photo (on the student form). */
+  canEditStudent: boolean;
   onPrint: (cards: IdCardData[]) => void;
   onPdf: (cards: IdCardData[]) => void;
   pdfBusy: boolean;
 }) {
-  const toast = useToast();
+  const router = useRouter();
   const [search, setSearch] = useState(initialSearch);
   const query = { search, per_page: 10 };
   const { data, loading, error, refetch } = useRequest((signal) => idCardsApi.list(query, signal), query, { enabled: search.length > 0 });
-
-  const fileInput = useRef<HTMLInputElement>(null);
-  const [uploadFor, setUploadFor] = useState<IdCardData | null>(null);
-
-  const upload = useAsyncAction((vars: { card: IdCardData; file: File }) => idCardsApi.uploadPhoto(vars.card.id, vars.file), {
-    onSuccess: (card) => {
-      toast.success("Photo saved", { description: `${card.student_code} · ${card.name_en}` });
-      refetch();
-    },
-    onError: (err) => toast.error("Upload failed", { description: getErrorMessage(err) }),
-  });
-  const remove = useAsyncAction((card: IdCardData) => idCardsApi.deletePhoto(card.id), {
-    onSuccess: () => {
-      toast.success("Photo removed");
-      refetch();
-    },
-    onError: (err) => toast.error("Could not remove photo", { description: getErrorMessage(err) }),
-  });
 
   const cards = search ? (data?.data ?? []) : [];
 
@@ -220,19 +195,6 @@ function Individual({
         />
         <p className="mt-2 text-xs text-fg-muted">Type a student ID (names also work). The card shows today&apos;s date as its issue date.</p>
       </Card>
-
-      <input
-        ref={fileInput}
-        type="file"
-        accept="image/png,image/jpeg"
-        className="sr-only"
-        tabIndex={-1}
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file && uploadFor) void upload.run({ card: uploadFor, file });
-          e.target.value = "";
-        }}
-      />
 
       {!search ? (
         <EmptyState icon={Search} title="Search for a student" description="Enter a student ID above to preview and print their ID card." />
@@ -258,26 +220,13 @@ function Individual({
                     </Button>
                   </>
                 )}
-                {canEdit && (
-                  <Button
-                    variant="outline"
-                    leftIcon={Camera}
-                    loading={upload.pending && uploadFor?.id === card.id}
-                    onClick={() => {
-                      setUploadFor(card);
-                      fileInput.current?.click();
-                    }}
-                  >
-                    {card.photo_url ? "Replace photo" : "Upload photo"}
-                  </Button>
-                )}
-                {canEdit && card.photo_url && (
-                  <Button variant="danger-soft" leftIcon={Trash} loading={remove.pending} onClick={() => void remove.run(card)}>
-                    Remove photo
+                {canEditStudent && (
+                  <Button variant="outline" leftIcon={Pencil} onClick={() => router.push(`/students/${card.id}/edit`)}>
+                    Edit student
                   </Button>
                 )}
               </div>
-              {!card.photo_url && <p className="text-xs text-warning">No photo yet: upload one before this card can be printed.</p>}
+              {!card.photo_url && <p className="text-xs text-warning">No photo yet: add one with Edit student before this card can be printed.</p>}
             </Card>
           ))}
         </div>
@@ -290,18 +239,14 @@ function Individual({
 
 function BySetup({
   canPrint,
-  canEdit,
   canEditStudent,
-  canDelete,
   onPrint,
   onPdf,
   pdfBusy,
 }: {
   canPrint: boolean;
-  /** Upload, replace or remove ID card photos. */
-  canEdit: boolean;
+  /** Edit the student, including the ID card photo (on the student form). */
   canEditStudent: boolean;
-  canDelete: boolean;
   onPrint: (cards: IdCardData[]) => void;
   onPdf: (cards: IdCardData[]) => void;
   pdfBusy: boolean;
@@ -327,27 +272,9 @@ function BySetup({
   const query = { ...filters, search: search || undefined, page, per_page: PAGE_SIZE, sort: sort?.key, direction: sort?.direction };
   const { data, loading, error, refetch } = useRequest((signal) => idCardsApi.list(query, signal), query);
 
-  // Row actions: review the card, change the photo, delete the student.
+  // Row actions: review, print, edit. The photo is changed on the student form (Edit student).
+  // Removing photos and deleting students are deliberately not offered here.
   const [reviewing, setReviewing] = useState<IdCardData | null>(null);
-  const [deleting, setDeleting] = useState<IdCardData | null>(null);
-  const [removingPhoto, setRemovingPhoto] = useState<IdCardData | null>(null);
-  const [uploadFor, setUploadFor] = useState<IdCardData | null>(null);
-  const fileInput = useRef<HTMLInputElement>(null);
-
-  const pickPhoto = (card: IdCardData) => {
-    setUploadFor(card);
-    fileInput.current?.click();
-  };
-
-  const upload = useAsyncAction((vars: { card: IdCardData; file: File }) => idCardsApi.uploadPhoto(vars.card.id, vars.file), {
-    onSuccess: (card) => {
-      toast.success("Photo saved", { description: `${card.student_code} · ${card.name_en}` });
-      // Keep the open preview in step with the new photo.
-      setReviewing((r) => (r?.id === card.id ? card : r));
-      refetch();
-    },
-    onError: (err) => toast.error("Upload failed", { description: getErrorMessage(err) }),
-  });
 
   // Ticked rows, kept across pages. Any row can be ticked (Excel lists everyone); print and PDF
   // leave out the ticked students who have no photo yet.
@@ -510,9 +437,6 @@ function BySetup({
                 disabled: !row.photo_url,
               },
               { id: "edit", label: "Edit student", icon: Pencil, onSelect: () => router.push(`/students/${row.id}/edit`), hidden: !canEditStudent },
-              { id: "photo", label: row.photo_url ? "Replace photo" : "Upload photo", icon: Camera, onSelect: () => pickPhoto(row), hidden: !canEdit },
-              { id: "remove-photo", label: "Remove photo", icon: ImageOff, onSelect: () => setRemovingPhoto(row), hidden: !canEdit || !row.photo_url, danger: true },
-              { id: "delete", label: "Delete student", icon: Trash, onSelect: () => setDeleting(row), hidden: !canDelete, danger: true },
             ]}
           />
         </div>
@@ -556,7 +480,7 @@ function BySetup({
                             id: "pdf",
                             label: "PDF (.pdf)",
                             icon: FileText,
-                            description: `Cards of the ${selectedWithPhoto} selected student${selectedWithPhoto === 1 ? "" : "s"} with a photo`,
+                            description: `Student list and cards of the ${selectedWithPhoto} selected student${selectedWithPhoto === 1 ? "" : "s"} with a photo`,
                             disabled: selectedWithPhoto === 0,
                             onSelect: () => onPdf(selectedCards),
                           },
@@ -569,7 +493,7 @@ function BySetup({
                           },
                         ]
                       : [
-                          { id: "pdf", label: "PDF (.pdf)", icon: FileText, description: "Cards of every matching student with a photo, 9 per A4 page", onSelect: () => void loadAll.run("pdf") },
+                          { id: "pdf", label: "PDF (.pdf)", icon: FileText, description: "For the print house: student list, then cards without background, 4 per page", onSelect: () => void loadAll.run("pdf") },
                           { id: "excel", label: "Excel (.xlsx)", icon: FileSpreadsheet, description: "List of every matching student, with photo status", onSelect: () => void excel.run(undefined) },
                         ]
                   }
@@ -657,19 +581,6 @@ function BySetup({
         <Pagination page={page} pageCount={data?.meta.last_page ?? 1} total={data?.meta.total} pageSize={PAGE_SIZE} onPageChange={setPage} disabled={loading} />
       </div>
 
-      <input
-        ref={fileInput}
-        type="file"
-        accept="image/png,image/jpeg"
-        className="sr-only"
-        tabIndex={-1}
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file && uploadFor) void upload.run({ card: uploadFor, file });
-          e.target.value = "";
-        }}
-      />
-
       <Modal
         open={!!reviewing}
         onClose={() => setReviewing(null)}
@@ -682,11 +593,6 @@ function BySetup({
               {canEditStudent && (
                 <Button variant="outline" leftIcon={Pencil} onClick={() => router.push(`/students/${reviewing.id}/edit`)}>
                   Edit student
-                </Button>
-              )}
-              {canEdit && (
-                <Button variant="outline" leftIcon={Camera} loading={upload.pending} onClick={() => pickPhoto(reviewing)}>
-                  {reviewing.photo_url ? "Replace photo" : "Upload photo"}
                 </Button>
               )}
               {canPrint && (
@@ -708,48 +614,11 @@ function BySetup({
             <div className="max-w-full overflow-x-auto">
               <IdCard card={reviewing} scale={1.15} />
             </div>
-            {!reviewing.photo_url && <p className="text-xs text-warning">No photo yet: upload one before this card can be printed.</p>}
+            {!reviewing.photo_url && <p className="text-xs text-warning">No photo yet: add one with Edit student before this card can be printed.</p>}
           </div>
         )}
       </Modal>
 
-      <ConfirmationDialog
-        open={!!removingPhoto}
-        onClose={() => setRemovingPhoto(null)}
-        tone="danger"
-        title="Remove this photo?"
-        description={removingPhoto ? `${removingPhoto.student_code} · ${removingPhoto.name_en} will have no photo on their card until a new one is uploaded.` : undefined}
-        confirmLabel="Remove photo"
-        pendingLabel="Removing…"
-        onConfirm={async () => {
-          if (!removingPhoto) return;
-          await idCardsApi.deletePhoto(removingPhoto.id);
-          toggle(removingPhoto, false);
-          toast.success("Photo removed", { description: `${removingPhoto.student_code} · ${removingPhoto.name_en}` });
-          refetch();
-        }}
-      />
-
-      <ConfirmationDialog
-        open={!!deleting}
-        onClose={() => setDeleting(null)}
-        tone="danger"
-        title="Delete this student?"
-        description={
-          deleting
-            ? `${deleting.student_code} · ${deleting.name_en} will be removed from the student list and ID cards. You can restore them from Students → Deleted.`
-            : undefined
-        }
-        confirmLabel="Delete student"
-        pendingLabel="Deleting…"
-        onConfirm={async () => {
-          if (!deleting) return;
-          await studentsApi.remove(deleting.id);
-          toggle(deleting, false);
-          toast.success("Student deleted", { description: `${deleting.student_code} · ${deleting.name_en}` });
-          refetch();
-        }}
-      />
     </Card>
   );
 }

@@ -50,7 +50,7 @@ class IdCardTest extends TestCase
             ->assertOk()->json('data.0');
 
         $this->assertSame(
-            ['id', 'student_code', 'name_en', 'name_kh', 'major', 'faculty', 'shift', 'campus', 'photo_url', 'qr_value', 'issue_date'],
+            ['id', 'student_code', 'name_en', 'name_kh', 'major', 'faculty', 'shift', 'campus', 'batch', 'year_level', 'semester', 'photo_url', 'qr_value', 'issue_date'],
             array_keys($card),
         );
         $this->assertSame('Science', $card['faculty']['name_en']);
@@ -67,7 +67,7 @@ class IdCardTest extends TestCase
     public function test_student_uploads_photo_with_student_id(): void
     {
         $this->post('/api/public/id-photo/upload', [
-            'student_code' => 'ST0001', 'photo' => $this->photo(),
+            'student_code' => 'ST0001', 'password' => '123', 'photo' => $this->photo(),
         ], ['Accept' => 'application/json'])->assertOk();
 
         $path = $this->student->refresh()->photo_path;
@@ -75,31 +75,82 @@ class IdCardTest extends TestCase
         Storage::disk('public')->assertExists($path);
     }
 
-    public function test_lookup_shows_the_card_fields_for_review(): void
+    public function test_login_shows_the_card_fields_for_review(): void
     {
-        $card = $this->postJson('/api/public/id-photo/lookup', ['student_code' => 'st0001'])
+        $card = $this->postJson('/api/public/id-photo/login', ['student_code' => 'st0001', 'password' => '123'])
             ->assertOk()->json('data');
 
-        $this->assertSame('Sok Dara', $card['name_en']);
+        $this->assertSame('SOK DARA', $card['name_en']); // stored as "Sok Dara", printed in capitals
+        $this->assertSame('12', $card['batch']['code']); // batch "G12" prints as its number
         $this->assertSame('សុខ ដារ៉ា', $card['name_kh']);
         $this->assertSame('Computer Science', $card['major']['name_en']);
         $this->assertSame('Science', $card['faculty']['name_en']);
         $this->assertSame('Main', $card['campus']['name_en']);
         $this->assertNotNull($card['shift']);
-        $this->assertSame('ST0001', $card['qr_value']);
+        $this->assertStringContainsString('/card/', $card['qr_value']);
         $this->assertSame(now()->toDateString(), $card['issue_date']);
         $this->assertArrayNotHasKey('date_of_birth', $card);
     }
 
+    public function test_qr_code_link_shows_the_card_and_cannot_be_guessed(): void
+    {
+        $url = $this->postJson('/api/public/id-photo/login', ['student_code' => 'ST0001', 'password' => '123'])->json('data.qr_value');
+        $token = basename(parse_url($url, PHP_URL_PATH));
+
+        $card = $this->getJson('/api/public/id-card/'.$token)->assertOk()->json('data');
+        $this->assertSame('ST0001', $card['student_code']);
+        $this->assertSame('SOK DARA', $card['name_en']); // stored as "Sok Dara", printed in capitals
+        $this->assertArrayNotHasKey('date_of_birth', $card);
+
+        // Right id with a forged signature, or a bare id, finds nothing.
+        $this->getJson('/api/public/id-card/'.$this->student->id.'-0000000000000000')->assertNotFound();
+        $this->getJson('/api/public/id-card/'.$this->student->id)->assertNotFound();
+    }
+
     public function test_unknown_id_is_refused(): void
     {
-        $this->postJson('/api/public/id-photo/lookup', ['student_code' => 'NOPE'])->assertUnprocessable();
+        $this->postJson('/api/public/id-photo/login', ['student_code' => 'NOPE', 'password' => '123'])->assertUnprocessable();
+    }
+
+    public function test_wrong_or_missing_password_is_refused(): void
+    {
+        $this->postJson('/api/public/id-photo/login', ['student_code' => 'ST0001', 'password' => 'wrong'])
+            ->assertUnprocessable()->assertJsonPath('errors.student_code.0', 'Student ID or password is incorrect.');
+        $this->postJson('/api/public/id-photo/login', ['student_code' => 'ST0001'])->assertUnprocessable();
+        $this->post('/api/public/id-photo/upload', ['student_code' => 'ST0001', 'password' => 'wrong', 'photo' => $this->photo()], ['Accept' => 'application/json'])
+            ->assertUnprocessable();
+        $this->assertNull($this->student->refresh()->photo_path);
+    }
+
+    public function test_password_comes_from_config(): void
+    {
+        config(['students.portal_password' => 'secret']);
+        $this->postJson('/api/public/id-photo/login', ['student_code' => 'ST0001', 'password' => '123'])->assertUnprocessable();
+        $this->postJson('/api/public/id-photo/login', ['student_code' => 'ST0001', 'password' => 'secret'])->assertOk();
+    }
+
+    public function test_photo_over_2mb_is_refused(): void
+    {
+        $this->post('/api/public/id-photo/upload', [
+            'student_code' => 'ST0001', 'password' => '123',
+            'photo' => UploadedFile::fake()->image('big.jpg', 400, 500)->size(2049),
+        ], ['Accept' => 'application/json'])->assertUnprocessable()->assertJsonValidationErrors('photo');
+    }
+
+    public function test_student_downloads_own_photo_for_the_card_image(): void
+    {
+        $credentials = ['student_code' => 'ST0001', 'password' => '123'];
+        $this->postJson('/api/public/id-photo/photo', $credentials)->assertNotFound();
+
+        $this->post('/api/public/id-photo/upload', [...$credentials, 'photo' => $this->photo()], ['Accept' => 'application/json'])->assertOk();
+        $this->assertStringStartsWith('data:image/jpeg;base64,', $this->postJson('/api/public/id-photo/photo', $credentials)->assertOk()->json('data'));
+        $this->postJson('/api/public/id-photo/photo', [...$credentials, 'password' => 'wrong'])->assertUnprocessable();
     }
 
     public function test_photo_must_be_an_image(): void
     {
         $this->post('/api/public/id-photo/upload', [
-            'student_code' => 'ST0001',
+            'student_code' => 'ST0001', 'password' => '123',
             'photo' => UploadedFile::fake()->create('x.pdf', 10, 'application/pdf'),
         ], ['Accept' => 'application/json'])->assertUnprocessable();
     }

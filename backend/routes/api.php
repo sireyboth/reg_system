@@ -8,6 +8,7 @@ use App\Http\Controllers\Exams\ExamPeriodController;
 use App\Http\Controllers\Exams\ExamScheduleController;
 use App\Http\Controllers\Exams\ExamSetupController;
 use App\Http\Controllers\IdCards\IdCardController;
+use App\Http\Controllers\IdCards\PublicCardController;
 use App\Http\Controllers\IdCards\PublicPhotoController;
 use App\Http\Controllers\Setup\LookupController;
 use App\Http\Controllers\Setup\SetupController;
@@ -28,11 +29,16 @@ Route::get('/health', function () {
     ]);
 });
 
-// Public page where students upload their own ID card photo (no login). Rate limited per IP.
+// Student ID card portal: students sign in with their student ID and the shared portal password,
+// check their card, upload a photo and download the card. No accounts. Rate limited per IP.
 Route::prefix('public/id-photo')->middleware('throttle:20,1')->group(function () {
-    Route::post('/lookup', [PublicPhotoController::class, 'lookup']);
+    Route::post('/login', [PublicPhotoController::class, 'login']);
     Route::post('/upload', [PublicPhotoController::class, 'upload']);
+    Route::post('/photo', [PublicPhotoController::class, 'photo']);
 });
+
+// What an ID card's QR code opens: the card's details, by signed token. No sign-in. Rate limited per IP.
+Route::get('/public/id-card/{token}', [PublicCardController::class, 'show'])->middleware('throttle:60,1');
 
 /*
 | Every route below requires a signed-in, active user. Each menu's endpoints additionally require

@@ -10,16 +10,20 @@ import { ApiError, getErrorMessage } from "@/lib/api/errors";
 import { safeRedirectPath } from "@/lib/auth/redirect";
 import { useIsClient } from "@/hooks/use-is-client";
 import { useAuth } from "@/providers/auth-provider";
+import { portalSession, publicPhotoApi } from "@/features/id-cards/api";
 
 type FieldErrors = { email?: string; password?: string };
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/** Staff sign in with an email address; anything without "@" is a student ID. */
+const isStudentId = (value: string) => value !== "" && !value.includes("@");
+
 /** Client checks are for fast feedback only; the backend validates the same rules authoritatively. */
 function validate(email: string, password: string): FieldErrors {
   const errors: FieldErrors = {};
-  if (!email) errors.email = "Enter your email address.";
-  else if (!EMAIL_PATTERN.test(email)) errors.email = "Enter a valid email address.";
+  if (!email) errors.email = "Enter your email or student ID.";
+  else if (!isStudentId(email) && !EMAIL_PATTERN.test(email)) errors.email = "Enter a valid email address.";
   if (!password) errors.password = "Enter your password.";
   return errors;
 }
@@ -37,6 +41,14 @@ export function LoginForm() {
 
   const { run, pending, error } = useAsyncAction(
     async () => {
+      // Students: no account, just their ID and the portal password. They go to their ID card page.
+      if (isStudentId(email.trim())) {
+        const credentials = { student_code: email.trim(), password };
+        await publicPhotoApi.login(credentials);
+        portalSession.save(credentials);
+        router.push("/id-photo");
+        return;
+      }
       await login({ email: email.trim(), password, remember });
       const next = new URLSearchParams(window.location.search).get("next");
       router.replace(safeRedirectPath(next));
@@ -44,7 +56,10 @@ export function LoginForm() {
     {
       onError: (err) => {
         if (err instanceof ApiError && err.isValidation) {
-          setFieldErrors({ email: err.fieldError("email"), password: err.fieldError("password") });
+          setFieldErrors({
+            email: err.fieldError("email") ?? err.fieldError("student_code"),
+            password: err.fieldError("password"),
+          });
         }
         // Never keep a rejected password in memory longer than needed.
         setPassword("");
@@ -80,7 +95,8 @@ export function LoginForm() {
 
       <div className="rounded-xl border border-border border-t-[3px] border-t-primary bg-surface p-6 shadow-md sm:p-8">
         <h1 className="text-xl font-semibold">Sign in</h1>
-        <p className="mb-6 mt-1 text-sm text-fg-muted">Use your work account to continue.</p>        {reason === "expired" && (
+        <p className="mb-6 mt-1 text-sm text-fg-muted">Staff: use your work email. Students: use your student ID.</p>
+        {reason === "expired" && (
           <Notice tone="warning">Your session expired. Please sign in again.</Notice>
         )}
         {reason === "logged-out" && <Notice tone="info">You have been signed out.</Notice>}
@@ -97,11 +113,12 @@ export function LoginForm() {
 
         <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
           <Input
-            label="Email"
-            type="email"
+            label="Email or student ID"
+            type="text"
             name="email"
             autoComplete="username"
-            inputMode="email"
+            autoCapitalize="none"
+            spellCheck={false}
             autoFocus
             required
             value={email}
@@ -129,7 +146,7 @@ export function LoginForm() {
           </Button>
         </form>
       </div>
-      <p className="mt-6 text-center text-xs text-fg-subtle">For authorized users only. Contact your administrator for access.</p>
+      <p className="mt-6 text-center text-xs text-fg-subtle">For staff and students of {appConfig.name}.</p>
     </div>
   );
 }

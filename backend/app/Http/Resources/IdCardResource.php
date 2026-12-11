@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Models\Student;
+use App\Services\IdCards\CardLinks;
 use App\Services\Students\StudentPhotos;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -19,16 +20,32 @@ class IdCardResource extends JsonResource
         return [
             'id' => $this->id,
             'student_code' => $this->student_code,
-            'name_en' => $this->name_en,
+            // Cards always print the English name in capitals, however it was typed in the student list.
+            'name_en' => mb_strtoupper((string) $this->name_en),
             'name_kh' => $this->name_kh,
             'major' => StudentResource::lookup($this->major),
             'faculty' => StudentResource::lookup($this->major?->faculty),
             'shift' => StudentResource::lookup($this->shift),
             'campus' => StudentResource::lookup($this->campus),
+            'batch' => ($batch = StudentResource::lookup($this->batch))
+                ? ['code' => self::batchNumber($this->batch->code ?? $this->batch->name_en), 'name_en' => self::batchNumber($this->batch->name_en)] + $batch
+                : null,
+            // For the heading of the printing list ("Batch 21, Year 4, Semester 1").
+            'year_level' => $this->current_year_level,
+            'semester' => $this->current_semester,
             'photo_url' => StudentPhotos::url($this->photo_path),
-            // What the QR code contains: the ID number, so a scanner can look the student up.
-            'qr_value' => $this->student_code,
+            // What the QR code contains: a signed link to the public page that shows this card.
+            'qr_value' => CardLinks::url($this->resource),
             'issue_date' => now()->toDateString(),
         ];
+    }
+
+    /**
+     * Batches print as their number only: "G12" -> "12", "Batch 21" -> "21". A batch without any
+     * digit keeps its name.
+     */
+    public static function batchNumber(?string $value): ?string
+    {
+        return preg_match('/\d+/', (string) $value, $m) ? $m[0] : $value;
     }
 }
