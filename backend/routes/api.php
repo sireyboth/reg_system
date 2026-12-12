@@ -10,6 +10,7 @@ use App\Http\Controllers\Exams\ExamSetupController;
 use App\Http\Controllers\IdCards\IdCardController;
 use App\Http\Controllers\IdCards\PublicCardController;
 use App\Http\Controllers\IdCards\PublicPhotoController;
+use App\Http\Controllers\Reports\MonthlyReportController;
 use App\Http\Controllers\Setup\LookupController;
 use App\Http\Controllers\Setup\SetupController;
 use App\Http\Controllers\Setup\SetupTransferController;
@@ -89,6 +90,17 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/id-cards/{student}', [IdCardController::class, 'show'])->whereNumber('student')->middleware('permission:id-cards.view');
     Route::post('/id-cards/{student}/photo', [IdCardController::class, 'uploadPhoto'])->whereNumber('student')->middleware('permission:id-cards.update');
     Route::delete('/id-cards/{student}/photo', [IdCardController::class, 'deletePhoto'])->whereNumber('student')->middleware('permission:id-cards.update');
+
+    // ---- Monthly report ------------------------------------------------------------------------
+    // Built from monthly snapshots of the student list; POST saves the list as it is now as a month.
+    Route::get('/monthly-report', [MonthlyReportController::class, 'show'])->middleware('permission:monthly-report.view');
+    Route::get('/monthly-report/export', [MonthlyReportController::class, 'export'])->middleware('permission:monthly-report.export');
+    Route::get('/monthly-report/detail', [MonthlyReportController::class, 'detail'])->middleware('permission:monthly-report.view');
+    Route::get('/monthly-report/trends', [MonthlyReportController::class, 'trends'])->middleware('permission:monthly-report.view');
+    Route::put('/monthly-report/colors', [MonthlyReportController::class, 'saveColors'])->middleware('permission:monthly-report.update');
+    Route::post('/monthly-report/snapshots', [MonthlyReportController::class, 'store'])->middleware('permission:monthly-report.create');
+    Route::delete('/monthly-report/snapshots/{month}', [MonthlyReportController::class, 'destroy'])
+        ->where('month', '\\d{4}-\\d{2}')->middleware('permission:monthly-report.delete');
 
     // Academic Setup lists: campuses, faculties, majors, degree-types, shifts, batches, intakes,
     // academic-years, class-groups, options (Absent / PAID From ACC).

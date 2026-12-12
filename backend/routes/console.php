@@ -86,3 +86,15 @@ Artisan::command('setup:import {--path= : JSON file to load (default: database/d
     $this->table(['List', 'Created', 'Updated', 'Unchanged / skipped'],
         collect($stats)->map(fn ($s, $list) => [$list, $s['created'], $s['updated'], $s['skipped']])->values()->all());
 })->purpose('Load Academic Setup lists from the JSON written by setup:export');
+
+Artisan::command('reports:snapshot {month? : Month to save, as YYYY-MM (default: this month)}', function () {
+    $month = $this->argument('month') ?: now()->format('Y-m');
+    if (! preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $month)) {
+        $this->error('Month must look like 2026-12.');
+
+        return 1;
+    }
+
+    $snapshot = (new \App\Services\Reports\MonthlySnapshotTaker)->take($month);
+    $this->info("Saved {$snapshot->row_count} registrations as {$month} for the monthly report.");
+})->purpose('Save the student list as it is now as one month of the monthly report');

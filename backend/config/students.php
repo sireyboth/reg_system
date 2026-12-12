@@ -67,6 +67,29 @@ return [
         'other' => ['en' => 'Other', 'kh' => 'ផ្សេងៗ', 'aliases' => []],
     ],
 
+    // Monthly report. A student is counted by the status of their current semester (term_status).
+    // Codes are read when the report is shown, so a change here also applies to months already saved.
+    'monthly_report' => [
+        // Degree types (by code) the reports include, in column order. Empty = every degree.
+        'degree_codes' => ['BACH', 'ASSOC'],
+
+        // Active (accumulated): studying this month. Its parts are shown too: re-enrolled, campus move in,
+        // and, of the active students, those transferred in and those unpaid.
+        'active' => ['active', 're_enrolled', 'campus_move_in'],
+
+        // Drop (accumulated): not studying any more this month.
+        'drop' => ['campus_move_out', 'deferred', 'dropout'],
+
+        // Each part counted on its own.
+        'term_statuses' => [
+            're_enrolled' => ['re_enrolled'],
+            'campus_move_in' => ['campus_move_in'],
+            'campus_move_out' => ['campus_move_out'],
+            'deferred' => ['deferred'],
+            'dropout' => ['dropout'],
+        ],
+    ],
+
     // Editable select lists stored in the lookup_options table, keyed by type.
     // `defaults` are seeded once; staff can rename, add or deactivate them afterwards.
     'option_types' => [
@@ -86,6 +109,7 @@ return [
                 ['code' => 're_enrolled', 'name_en' => 'Re-enrolled', 'name_kh' => 'ចុះឈ្មោះឡើងវិញ'],
                 ['code' => 'campus_move_in', 'name_en' => 'Campus Move In', 'name_kh' => 'ផ្ទេរចូលសាខា'],
                 ['code' => 'campus_move_out', 'name_en' => 'Campus Move Out', 'name_kh' => 'ផ្ទេរចេញសាខា'],
+                ['code' => 'deferred', 'name_en' => 'Deferred', 'name_kh' => 'ពន្យារការសិក្សា'],
                 ['code' => 'dropout', 'name_en' => 'Dropout', 'name_kh' => 'បោះបង់ការសិក្សា'],
                 ['code' => 'graduated', 'name_en' => 'Graduated', 'name_kh' => 'បញ្ចប់ការសិក្សា'],
                 ['code' => 'other', 'name_en' => 'Other', 'name_kh' => 'ផ្សេងៗ'],

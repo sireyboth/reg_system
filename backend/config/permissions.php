@@ -40,6 +40,13 @@ return [
             // view: open the page and preview cards, update: upload/remove a photo, export: print cards
             'actions' => ['view', 'update', 'export'],
         ],
+        'monthly-report' => [
+            'label' => 'Monthly Report',
+            'group' => 'Reports',
+            // view: open the reports, create: save (or re-save) a month, update: change chart colours,
+            // delete: remove a saved month, export: Excel
+            'actions' => ['view', 'create', 'update', 'delete', 'export'],
+        ],
         'exam-periods' => [
             'label' => 'Exam Periods',
             'group' => 'Examinations',
