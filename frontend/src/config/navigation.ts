@@ -74,8 +74,10 @@ export const navigation: NavSection[] = [
     label: "Reports",
     items: [
       { type: "link", id: "monthly-report", label: "Monthly Report", href: "/monthly-report", icon: ChartColumn, match: "exact", permission: "monthly-report.view" },
+      { type: "link", id: "monthly-statistics", label: "Monthly Statistics", href: "/monthly-report/statistics", icon: Table, permission: "monthly-report.view" },
       { type: "link", id: "enrollment-trends", label: "Enrollment Trends", href: "/monthly-report/trends", icon: TrendingUp, permission: "monthly-report.view" },
       { type: "link", id: "major-detail", label: "Detail by Major", href: "/monthly-report/detail", icon: Table, permission: "monthly-report.view" },
+      { type: "link", id: "students-by-class", label: "Students by Class", href: "/monthly-report/classes", icon: Building, permission: "monthly-report.view" },
     ],
   },
   {

@@ -8,6 +8,7 @@ import { cn } from "@/lib/cn";
 import { ChoiceSelect } from "@/features/students/shared";
 import { trendsApi, type EnrollmentTrends, type MetricKey, type MetricValues, type TrendFilters } from "./api";
 import { BarChart } from "./bar-chart";
+import { ComparisonCard } from "./comparison-card";
 import { ReportExportMenu } from "./export-menu";
 import { percentChange, verdict } from "./metrics";
 import { DivergingBars, LineChart } from "./trend-charts";
@@ -90,6 +91,7 @@ export function TrendsView() {
           </div>
         ) : (
           <div className={cn("flex flex-col gap-5 transition-opacity", loading && "opacity-60")}>
+            <ComparisonCard data={data} />
             {data.snapshots.length === 0 ? (
               <Card>
                 <EmptyState icon={ChartColumn} title="No months saved yet" description="Save a month on the Monthly Report page to compare figures. New registrations are shown below either way." />

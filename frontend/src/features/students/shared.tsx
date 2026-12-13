@@ -60,7 +60,8 @@ export function StatusBadge({ code, label }: { code: string | null | undefined; 
   if (!code) return <span className="text-xs text-fg-subtle">—</span>;
   return (
     <Badge tone={TONES[code] ?? "neutral"} dot>
-      {label}
+      {/* Lookup names can be stored lowercase ("active"); show them as a label. */}
+      {label ? label.charAt(0).toUpperCase() + label.slice(1) : label}
     </Badge>
   );
 }

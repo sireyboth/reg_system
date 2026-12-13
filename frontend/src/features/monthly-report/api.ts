@@ -117,6 +117,9 @@ export const monthlyReportApi = {
 
 export type ChartColor = { subject_type: "faculty" | "major" | "shift"; subject_id: number; shift_id: number | null; color: string };
 
+/** Bars with at least `min_students` (and fewer than the next band's) take this colour. */
+export type CountBand = { min_students: number; color: string; label: string | null };
+
 export type DetailFilters = { month?: string; campus_id?: string; batch_id?: string; year_level?: string; semester?: string };
 
 /** GET /monthly-report/detail: one saved month by major, degree type and shift. */
@@ -128,6 +131,8 @@ export type MajorDetail = {
   shifts: { id: number; label: string; short: string }[];
   metrics: MonthlyReport["metrics"];
   colors: ChartColor[];
+  /** Sorted by min_students. Empty until an admin saves some; the app then uses its defaults. */
+  count_bands: CountBand[];
   faculties?: { id: number; label: string; code: string }[];
   majors?: { id: number; label: string; code: string; faculty_id: number | null }[];
   degrees?: { id: number; label: string }[];
@@ -144,7 +149,9 @@ export type MajorDetail = {
 
 export const majorDetailApi = {
   get: (filters: DetailFilters, signal?: AbortSignal) => api.get<MajorDetail>("/monthly-report/detail", { query: filters, signal }),
-  saveColors: (colors: ChartColor[]) => api.put<{ colors: ChartColor[] }>("/monthly-report/colors", { colors }),
+  /** Leave out `countBands` to keep the saved ranges as they are. */
+  saveColors: (colors: ChartColor[], countBands?: CountBand[]) =>
+    api.put<{ colors: ChartColor[]; count_bands: CountBand[] }>("/monthly-report/colors", countBands ? { colors, count_bands: countBands } : { colors }),
 };
 
 /* Enrollment trends ----------------------------------------------------------------------------- */
@@ -176,6 +183,8 @@ export type EnrollmentTrends = {
     /** This year and the two before; months[0] = January. */
     years: { year: number; months: number[] }[];
   };
+  /** Per batch: Active and Drop in the latest saved month (null month when none is saved), and every registration. */
+  by_batch: { month: string | null; month_label: string | null; rows: { id: number; label: string; active: number; drop: number; new: number }[] };
   filters: MonthlyReport["filters"];
 };
 

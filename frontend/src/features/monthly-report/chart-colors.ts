@@ -1,9 +1,11 @@
-import type { ChartColor } from "./api";
+import { createPersistedStore } from "@/lib/persisted-store";
+import type { ChartColor, CountBand } from "./api";
 
 /** Defaults used where an admin has not picked a colour. */
 export const SHIFT_DEFAULTS = ["#24438f", "#b5651d", "#3f7d3a", "#3b2a85", "#0e7490", "#9a3412"];
 export const FACULTY_DEFAULTS = ["#c0392b", "#c9a227", "#2f5d1f", "#2b5ed7", "#7a2e52", "#0e7490", "#9a3412", "#4b5563"];
-export const MAJOR_DEFAULT = "#4a1530";
+// Mid-tone so the bars stay visible on both the light and the dark card.
+export const MAJOR_DEFAULT = "#a8336a";
 
 export const colorKey = (type: ChartColor["subject_type"], id: number, shiftId: number | null = null) => `${type}|${id}|${shiftId ?? ""}`;
 
@@ -35,3 +37,35 @@ export function fromColorMap(map: Map<string, string>): ChartColor[] {
 
 /** A light tint of a colour, for table rows (works on any background). */
 export const tint = (hex: string, alpha = "26") => `linear-gradient(${hex}${alpha}, ${hex}${alpha}), #ffffff`;
+
+/* Colour by student count ------------------------------------------------------------------------ */
+
+/** Used until an admin saves their own ranges in Chart colours. */
+export const DEFAULT_COUNT_BANDS: CountBand[] = [
+  { min_students: 0, color: "#dc2626", label: "Too few: consider combining" },
+  { min_students: 10, color: "#ea8a00", label: "Small class" },
+  { min_students: 20, color: "#059669", label: "Good size" },
+];
+
+export const bandsOrDefault = (bands: CountBand[] | undefined) => (bands && bands.length > 0 ? sortBands(bands) : DEFAULT_COUNT_BANDS);
+
+export const sortBands = (bands: CountBand[]) => [...bands].sort((a, b) => a.min_students - b.min_students);
+
+/** The band a count falls in: the one with the highest minimum not above it (the lowest band if none). */
+export function bandFor(bands: CountBand[], value: number): CountBand {
+  let match = bands[0];
+  for (const band of bands) if (value >= band.min_students) match = band;
+  return match;
+}
+
+/** "0–9 students", "10–19 students", "20+ students". `bands` must be sorted. */
+export function bandRange(bands: CountBand[], index: number) {
+  const from = bands[index].min_students;
+  const next = bands[index + 1]?.min_students;
+  if (next === undefined) return `${from}+ students`;
+  return next - 1 === from ? `${from} ${from === 1 ? "student" : "students"}` : `${from}–${next - 1} students`;
+}
+
+/** How the major charts colour their bars, remembered per browser. */
+export type ChartColorMode = "group" | "count";
+export const chartColorModeStore = createPersistedStore<ChartColorMode>("reg.chart-color-mode", "group", ["group", "count"]);

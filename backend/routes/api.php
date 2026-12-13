@@ -97,6 +97,9 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/monthly-report/export', [MonthlyReportController::class, 'export'])->middleware('permission:monthly-report.export');
     Route::get('/monthly-report/detail', [MonthlyReportController::class, 'detail'])->middleware('permission:monthly-report.view');
     Route::get('/monthly-report/trends', [MonthlyReportController::class, 'trends'])->middleware('permission:monthly-report.view');
+    Route::get('/reports/monthly-statistics', [\App\Http\Controllers\Reports\MonthlyStatisticsController::class, 'show'])->middleware('permission:monthly-report.view');
+    Route::get('/reports/students-by-class', [\App\Http\Controllers\Reports\StudentsByClassController::class, 'show'])->middleware('permission:monthly-report.view');
+    Route::put('/reports/students-by-class/rooms', [\App\Http\Controllers\Reports\StudentsByClassController::class, 'saveRoom'])->middleware('permission:monthly-report.update');
     Route::put('/monthly-report/colors', [MonthlyReportController::class, 'saveColors'])->middleware('permission:monthly-report.update');
     Route::post('/monthly-report/snapshots', [MonthlyReportController::class, 'store'])->middleware('permission:monthly-report.create');
     Route::delete('/monthly-report/snapshots/{month}', [MonthlyReportController::class, 'destroy'])

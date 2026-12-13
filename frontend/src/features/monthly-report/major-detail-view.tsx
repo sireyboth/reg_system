@@ -1,15 +1,28 @@
 "use client";
 
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Palette as PaletteIcon, RefreshCw, Table } from "@/components/icons";
-import { Button, Card, EmptyState, ErrorState, IconButton, PageContainer, PageHeader, Skeleton, Switch } from "@/components/ui";
+import { Button, Card, EmptyState, ErrorState, IconButton, PageContainer, PageHeader, Skeleton, Switch, Tabs, useToast } from "@/components/ui";
+import { getErrorMessage } from "@/lib/api";
 import { useRequest } from "@/hooks/use-request";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
 import { ChoiceSelect } from "@/features/students/shared";
 import { majorDetailApi, type DetailFilters, type MajorDetail, type MetricKey, type MetricValues } from "./api";
 import { BarChart } from "./bar-chart";
-import { makePalette, tint, toColorMap, type Palette } from "./chart-colors";
+import {
+  bandFor,
+  bandRange,
+  bandsOrDefault,
+  chartColorModeStore,
+  colorKey,
+  fromColorMap,
+  makePalette,
+  tint,
+  toColorMap,
+  type ChartColorMode,
+  type Palette,
+} from "./chart-colors";
 import { ColorsModal } from "./colors-modal";
 import { ReportExportMenu } from "./export-menu";
 
@@ -47,11 +60,32 @@ export function MajorDetailView() {
   const [colorsOpen, setColorsOpen] = useState(false);
   const { data, loading, error, refetch } = useRequest((signal) => majorDetailApi.get(filters, signal), filters);
   const { can } = useAuth();
+  const toast = useToast();
+
+  // Colours picked by clicking a bar show at once; they are saved shortly after the last click so
+  // dragging through the colour picker does not send a request per step.
+  const [localColors, setLocalColors] = useState<Map<string, string> | null>(null);
+  const colorMap = useMemo(() => localColors ?? (data ? toColorMap(data.colors) : new Map<string, string>()), [localColors, data]);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(saveTimer.current), []);
+  const changeColor = (key: string, color: string | null) => {
+    const next = new Map(colorMap);
+    if (color === null) next.delete(key);
+    else next.set(key, color);
+    setLocalColors(next);
+    clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => {
+      majorDetailApi.saveColors(fromColorMap(next)).then(
+        () => toast.success("Colour saved"),
+        (err) => toast.error("Could not save the colour", { description: getErrorMessage(err) }),
+      );
+    }, 700);
+  };
 
   const set = (key: keyof DetailFilters) => (value: string) => setFilters((f) => ({ ...f, [key]: value || undefined }));
   const palette = useMemo(
-    () => (data ? makePalette(toColorMap(data.colors), data.shifts.map((s) => s.id), (data.faculties ?? []).map((f) => f.id)) : null),
-    [data],
+    () => (data ? makePalette(colorMap, data.shifts.map((s) => s.id), (data.faculties ?? []).map((f) => f.id)) : null),
+    [data, colorMap],
   );
   const termValue = filters.year_level ? (filters.semester ? `${filters.year_level}-${filters.semester}` : filters.year_level) : "";
   const setTerm = (value: string) => {
@@ -130,7 +164,15 @@ export function MajorDetailView() {
             <TermOverview data={data} palette={palette} selected={termValue} onSelect={setTerm} />
             <BatchOverview data={data} palette={palette} selected={filters.batch_id} />
             <MajorTable data={data} palette={palette} />
-            <Charts data={data} palette={palette} metric={chartMetric} />
+            <Charts
+              data={data}
+              palette={palette}
+              metric={chartMetric}
+              canEditColors={can("monthly-report.update")}
+              onEditColors={() => setColorsOpen(true)}
+              isSet={(key) => colorMap.has(key)}
+              onColorChange={changeColor}
+            />
           </div>
         )}
       </div>
@@ -139,9 +181,10 @@ export function MajorDetailView() {
         <ColorsModal
           open={colorsOpen}
           onClose={() => setColorsOpen(false)}
-          data={data}
+          data={{ ...data, colors: fromColorMap(colorMap) }}
           onSaved={() => {
             setColorsOpen(false);
+            setLocalColors(null);
             refetch();
           }}
         />
@@ -279,7 +322,7 @@ function TermOverview({ data, palette, selected, onSelect }: Props & { selected:
 
 function TermNum({ value, dark, className }: { value: number; dark?: boolean; className?: string }) {
   return (
-    <td className={cn("border px-2 py-1.5 tabular-nums", dark ? "border-white/40" : "border-white", value === 0 ? (dark ? "text-white/50" : "text-[#b8b8b8]") : "font-semibold", className)}>
+    <td className={cn("border px-2 py-1.5 tabular-nums", dark ? "border-white/40" : "border-white", value === 0 ? (dark ? "text-white/70" : "text-[#4b5563]") : "font-semibold", className)}>
       {nf.format(value)}
     </td>
   );
@@ -402,7 +445,7 @@ function BigRow({ label, cols, value, className }: { label: string; cols: (numbe
 /** A number cell: zeros are faded so the real figures stand out. */
 function Num({ value, className, style }: { value: number; className?: string; style?: React.CSSProperties }) {
   return (
-    <td className={cn("border border-white px-1.5 py-1.5 tabular-nums", value === 0 ? "text-[#b8b8b8]" : "font-semibold", className)} style={style}>
+    <td className={cn("border border-white px-1.5 py-1.5 tabular-nums", value === 0 ? "text-[#7b8190]" : "font-semibold", className)} style={style}>
       {nf.format(value)}
     </td>
   );
@@ -433,12 +476,12 @@ function MajorTable({ data, palette }: Props) {
       <Fragment key={g}>
         {split &&
           degrees.map((d) =>
-            shifts.map((s) => <Num key={`${d.id}-${s.id}`} value={v(major, d.id, s.id, g)} />),
+            shifts.map((s) => <Num key={`${d.id}-${s.id}`} value={v(major, d.id, s.id, g)} className="bg-white" />),
           )}
         {shifts.map((s) => (
-          <Num key={`t-${s.id}`} value={v(major, null, s.id, g)} style={{ background: `${GROUPS[g]!.head}1a` }} />
+          <Num key={`t-${s.id}`} value={v(major, null, s.id, g)} style={{ background: tint(GROUPS[g]!.head, "1a") }} />
         ))}
-        <Num value={v(major, null, null, g)} className="font-bold" style={{ background: `${GROUPS[g]!.head}33` }} />
+        <Num value={v(major, null, null, g)} className="font-bold" style={{ background: tint(GROUPS[g]!.head, "33") }} />
       </Fragment>
     ));
 
@@ -591,7 +634,26 @@ function FacultyLegend({ data, palette }: Props) {
 
 /* Charts --------------------------------------------------------------------------------------- */
 
-function Charts({ data, palette, metric }: Props & { metric: MetricKey }) {
+function Charts({
+  data,
+  palette,
+  metric,
+  canEditColors,
+  onEditColors,
+  isSet,
+  onColorChange,
+}: Props & {
+  metric: MetricKey;
+  canEditColors: boolean;
+  onEditColors: () => void;
+  isSet: (key: string) => boolean;
+  onColorChange: (key: string, color: string | null) => void;
+}) {
+  const mode = useSyncExternalStore(chartColorModeStore.subscribe, chartColorModeStore.get, chartColorModeStore.getServerSnapshot);
+  const bands = bandsOrDefault(data.count_bands);
+  const usingDefaults = !data.count_bands?.length;
+  // Per-bar colours show only with group colours; in student-count mode the ranges decide.
+  const pickMajors = canEditColors && mode === "group";
   const cells = data.cells ?? [];
   const majors = data.majors ?? [];
   const label = data.metrics.find((m) => m.key === metric)?.label ?? metric;
@@ -606,6 +668,7 @@ function Charts({ data, palette, metric }: Props & { metric: MetricKey }) {
       title: f.label,
       value: sum(cells, (c) => c.major_id !== null && majorOf.get(c.major_id)?.faculty_id === f.id, metric),
       color: palette.faculty(f.id),
+      custom: isSet(colorKey("faculty", f.id)),
     }));
 
   const byMajor = (shiftId: number | null) =>
@@ -615,15 +678,89 @@ function Charts({ data, palette, metric }: Props & { metric: MetricKey }) {
       title: m.label,
       value: sum(cells, (c) => c.major_id === m.id && (shiftId === null || c.shift_id === shiftId), metric),
       color: shiftId === null ? palette.major(m.id) : palette.majorInShift(m.id, shiftId),
-    }));
+      custom: isSet(colorKey("major", m.id, shiftId)),
+    }))
+    // In student-count mode each bar takes the colour of the range its count falls in.
+    .map((bar) => {
+      if (mode !== "count") return bar;
+      const band = bandFor(bands, bar.value);
+      return { ...bar, color: band.color, custom: false, title: `${bar.title}: ${nf.format(bar.value)}${band.label ? ` · ${band.label}` : ""}` };
+    });
 
   return (
-    <div className="grid gap-5 lg:grid-cols-2 2xl:grid-cols-3">
-      <BarChart title={`${label} by faculty`} color={palette.faculty(byFaculty[0]?.key ?? null)} bars={byFaculty} />
-      <BarChart title={`${label} by major`} color={palette.major(majors[0]?.id ?? 0)} bars={byMajor(null)} />
+    <div className="flex flex-col gap-4">
+      <Card>
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-sm font-semibold">Bar colours</span>
+            <Tabs<ChartColorMode>
+              variant="segmented"
+              label="Bar colours"
+              value={mode}
+              onChange={chartColorModeStore.set}
+              items={[
+                { value: "group", label: "Group colours" },
+                { value: "count", label: "By student count" },
+              ]}
+            />
+          </div>
+          {mode === "count" && (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+              <ul aria-label="Student count ranges" className="flex flex-wrap gap-x-4 gap-y-1.5 text-sm">
+                {bands.map((b, i) => (
+                  <li key={b.min_students} className="inline-flex items-center gap-2">
+                    <span className="size-3 shrink-0 rounded-sm" style={{ background: b.color }} aria-hidden="true" />
+                    <span className="font-medium tabular-nums">{bandRange(bands, i)}</span>
+                    {b.label && <span className="text-fg-muted">{b.label}</span>}
+                  </li>
+                ))}
+              </ul>
+              {canEditColors && (
+                <Button variant="ghost" size="sm" leftIcon={PaletteIcon} onClick={onEditColors}>
+                  {usingDefaults ? "Set your ranges" : "Edit ranges"}
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
+        {pickMajors && (
+          <p className="mt-2 text-xs text-fg-muted">
+            <span className="font-medium text-fg">Click any bar to change its colour.</span> Each shift chart has its own colours, so ACC can be one colour in the morning and
+            another in the afternoon. To show classes that are combined (for example ACC and BF for an exam), give their bars the same colour with “Same colour as”.
+            Changes save automatically.
+          </p>
+        )}
+        {mode === "count" && (
+          <p className="mt-2 text-xs text-fg-muted">
+            Applies to the major charts: each bar is one major (in one shift, on the shift charts) coloured by its number of students. The faculty chart keeps its group colours.
+            {usingDefaults && " These are the starting ranges; an admin can change them in Chart colours."}
+            {canEditColors && " To pick a colour per bar, switch to Group colours."}
+          </p>
+        )}
+      </Card>
+      <div className="grid gap-5 lg:grid-cols-2 2xl:grid-cols-3">
+      <BarChart
+        title={`${label} by faculty`}
+        color={palette.faculty(byFaculty[0]?.key ?? null)}
+        bars={byFaculty}
+        onColorChange={canEditColors ? (bar, c) => onColorChange(colorKey("faculty", Number(bar.key)), c) : undefined}
+      />
+      <BarChart
+        title={`${label} by major`}
+        color={palette.major(majors[0]?.id ?? 0)}
+        bars={byMajor(null)}
+        onColorChange={pickMajors ? (bar, c) => onColorChange(colorKey("major", Number(bar.key)), c) : undefined}
+      />
       {data.shifts.map((s) => (
-        <BarChart key={s.id} title={`${label} · ${s.label}`} color={palette.shift(s.id)} bars={byMajor(s.id)} />
+        <BarChart
+          key={s.id}
+          title={`${label} · ${s.label}`}
+          color={palette.shift(s.id)}
+          bars={byMajor(s.id)}
+          onColorChange={pickMajors ? (bar, c) => onColorChange(colorKey("major", Number(bar.key), s.id), c) : undefined}
+        />
       ))}
+      </div>
     </div>
   );
 }

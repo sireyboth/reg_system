@@ -1,15 +1,10 @@
 import { cn } from "@/lib/cn";
+import { niceMax } from "./axis";
 
 const nf = new Intl.NumberFormat("en-US");
 
 export type LineSeries = { key: string; label: string; color: string; values: (number | null)[]; dashed?: boolean };
 
-function niceMax(max: number) {
-  if (max <= 5) return 5;
-  const pow = 10 ** Math.floor(Math.log10(max));
-  const step = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].find((s) => s * pow >= max) ?? 10;
-  return step * pow;
-}
 
 /**
  * Line chart for a few series over the same labels (months, days...). Each point shows its value on

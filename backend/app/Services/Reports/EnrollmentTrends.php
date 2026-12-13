@@ -2,6 +2,7 @@
 
 namespace App\Services\Reports;
 
+use App\Models\Batch;
 use App\Models\Student;
 use App\Models\StudentSnapshot;
 use Carbon\CarbonImmutable;
@@ -14,7 +15,10 @@ use Carbon\CarbonImmutable;
  * - registrations: new registrations from the students' "Date Register", per day of one month (with the
  *   month before for comparison) and per month for this year and the two before.
  *
- * Both follow the same filters (campus, batch, faculty, major, shift, degree) and the user's campuses.
+ * - by_batch: Active and Drop per batch in the latest saved month, next to how many students each batch
+ *   registered (its intake), for the Active / Drop / New comparison chart.
+ *
+ * All follow the same filters (campus, batch, faculty, major, shift, degree) and the user's campuses.
  * Registrations are read live from the student list; the figures come from the saved months.
  */
 class EnrollmentTrends
@@ -34,6 +38,7 @@ class EnrollmentTrends
             'metrics' => collect(MonthlyReport::METRICS)->map(fn ($m, $key) => ['key' => $key, 'label' => $m[0], 'label_kh' => $m[1], 'description' => $m[2]])->values()->all(),
             'snapshots' => $this->snapshots(),
             'registrations' => $this->registrations(),
+            'by_batch' => $this->byBatch(),
             'filters' => (new MonthlyReport([], $this->campusIds))->filterOptions(),
         ];
     }
@@ -87,6 +92,33 @@ class EnrollmentTrends
                 'year' => $year,
                 'months' => array_map(fn ($m) => (int) ($perMonth[sprintf('%d-%02d', $year, $m)] ?? 0), range(1, 12)),
             ])->all(),
+        ];
+    }
+
+    /** Per batch: Active and Drop in the latest saved month, and registrations (the batch's intake). */
+    private function byBatch(): array
+    {
+        $snapshot = StudentSnapshot::query()->orderByDesc('month')->first(['id', 'month']);
+        $report = new MonthlyReport(array_intersect_key($this->filters, array_flip(MonthlyReport::FILTERS)), $this->campusIds);
+        $counts = $snapshot ? collect($report->countRows([$snapshot->id], ['batch_id']))->keyBy(fn ($r) => $r['batch_id'] ?? 0) : collect();
+        $intake = $this->students()->toBase()->selectRaw('batch_id, count(*) as n')->groupBy('batch_id')->pluck('n', 'batch_id');
+
+        $rows = Batch::query()->ordered()->get()
+            ->map(fn (Batch $b) => [
+                'id' => $b->id,
+                'label' => $b->code ?: $b->name_en,
+                'active' => (int) ($counts[$b->id]['values']['active'] ?? 0),
+                'drop' => (int) ($counts[$b->id]['values']['drop'] ?? 0),
+                'new' => (int) ($intake[$b->id] ?? 0),
+            ])
+            // Only batches with something to show.
+            ->filter(fn ($r) => $r['active'] + $r['drop'] + $r['new'] > 0)
+            ->values()->all();
+
+        return [
+            'month' => $snapshot?->month,
+            'month_label' => $snapshot ? MonthlyReport::label($snapshot->month) : null,
+            'rows' => $rows,
         ];
     }
 

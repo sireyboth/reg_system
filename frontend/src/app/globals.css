@@ -95,8 +95,9 @@
   --border-strong: #333333;
 
   --fg: #f5f5f5;
-  --fg-muted: #a3a3a3;
-  --fg-subtle: #767676;
+  /* Muted text needs more lift on dark surfaces than on white: both stay above 4.5:1 on --surface-raised. */
+  --fg-muted: #b8b8b8;
+  --fg-subtle: #909090;
 
   --primary: #f5f5f5;
   --primary-hover: #dcdcdc;
@@ -120,13 +121,14 @@
   --info-soft: #141d33;
   --info-soft-fg: #7ea2fa;
 
-  --chart-blue: #3b6ff5;
-  --chart-green: #10b981;
-  --chart-green-dim: #0f4a37;
-  --chart-orange: #f59e0b;
-  --chart-orange-dim: #4a3510;
-  --chart-purple: #a855f7;
-  --chart-rose: #f43f5e;
+  /* Lighter than the light theme's: these are also used for figures on the dark tinted tiles. */
+  --chart-blue: #7aa0fa;
+  --chart-green: #34d399;
+  --chart-green-dim: #1f7a5a;
+  --chart-orange: #fbbf24;
+  --chart-orange-dim: #6b4d12;
+  --chart-purple: #c084fc;
+  --chart-rose: #fb7185;
   --chart-grey: #e5e5e5;
   --tile-blue: #141d33;
   --tile-green: #11291f;

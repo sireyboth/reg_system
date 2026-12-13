@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Reports;
 
 use App\Http\Controllers\Controller;
 use App\Models\ChartColor;
+use App\Models\ChartCountBand;
 use App\Models\StudentSnapshot;
 use App\Services\Reports\EnrollmentTrends;
 use App\Services\Reports\MajorDetailReport;
@@ -98,6 +99,11 @@ class MonthlyReportController extends Controller
             'colors.*.subject_id' => ['required', 'integer'],
             'colors.*.shift_id' => ['nullable', 'integer'],
             'colors.*.color' => ['required', 'regex:/^#[0-9a-fA-F]{6}$/'],
+            // Optional, so older clients that only send colours leave the bands alone.
+            'count_bands' => ['sometimes', 'array', 'max:20'],
+            'count_bands.*.min_students' => ['required', 'integer', 'min:0', 'max:100000', 'distinct'],
+            'count_bands.*.color' => ['required', 'regex:/^#[0-9a-fA-F]{6}$/'],
+            'count_bands.*.label' => ['nullable', 'string', 'max:60'],
         ]);
 
         // One colour per faculty / major / shift / major-in-a-shift: the last one sent wins.
@@ -113,14 +119,31 @@ class MonthlyReportController extends Controller
             ->keyBy(fn ($c) => "{$c['subject_type']}|{$c['subject_id']}|{$c['shift_id']}")
             ->values()->all();
 
-        DB::transaction(function () use ($colors) {
+        $bands = array_key_exists('count_bands', $data)
+            ? collect($data['count_bands'])->map(fn ($b) => [
+                'min_students' => $b['min_students'],
+                'color' => strtolower($b['color']),
+                'label' => filled($b['label'] ?? null) ? trim($b['label']) : null,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ])->all()
+            : null;
+
+        DB::transaction(function () use ($colors, $bands) {
             ChartColor::query()->delete();
             foreach (array_chunk($colors, 500) as $chunk) {
                 ChartColor::query()->insert($chunk);
             }
+            if ($bands !== null) {
+                ChartCountBand::query()->delete();
+                ChartCountBand::query()->insert($bands);
+            }
         });
 
-        return response()->json(['colors' => ChartColor::query()->get(['subject_type', 'subject_id', 'shift_id', 'color'])]);
+        return response()->json([
+            'colors' => ChartColor::query()->get(['subject_type', 'subject_id', 'shift_id', 'color']),
+            'count_bands' => ChartCountBand::listed(),
+        ]);
     }
 
     private function report(Request $request): MonthlyReport

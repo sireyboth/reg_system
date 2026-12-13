@@ -228,7 +228,9 @@ function Cell({
   const style = cn("border px-2 py-2 tabular-nums", footer ? "border-white/30" : "border-white", total && (footer ? "text-[#fde047]" : GROUPS[metric].total + " font-bold"));
 
   if (block.kind === "month") {
-    return <td className={style}>{nf.format(get(block.month))}</td>;
+    const value = get(block.month);
+    // Most of the sheet is zeros; grey them so the real figures stand out (totals and footer keep their colours).
+    return <td className={cn(style, value === 0 && !total && !footer && "text-[#4b5563]")}>{nf.format(value)}</td>;
   }
 
   const change = now - before;
@@ -237,7 +239,7 @@ function Cell({
   const dark = footer || total;
   return (
     <td
-      className={cn(style, change !== 0 && "font-bold", change === 0 ? (dark ? "" : "text-[#9ca3af]") : good ? (dark ? "text-[#86efac]" : "text-[#15803d]") : dark ? "text-[#fca5a5]" : "text-[#b91c1c]")}
+      className={cn(style, change !== 0 && "font-bold", change === 0 ? (dark ? "" : "text-[#4b5563]") : good ? (dark ? "text-[#86efac]" : "text-[#15803d]") : dark ? "text-[#fca5a5]" : "text-[#b91c1c]")}
       title={`${nf.format(before)} → ${nf.format(now)}`}
     >
       {change === 0 ? "0" : `${change > 0 ? "▲ +" : "▼ −"}${nf.format(Math.abs(change))}`}

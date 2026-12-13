@@ -489,7 +489,7 @@ function FigureCards({ metrics, now, before, beforeLabel }: { metrics: Metric[];
               {a !== undefined && <ChangePill metric={m.key} change={b - a} />}
             </div>
             <div className="min-w-0">
-              <p className="text-2xl font-bold leading-tight tabular-nums">{nf.format(b)}</p>
+              <p className={cn("text-2xl font-bold leading-tight tabular-nums", b === 0 && "text-fg-subtle")}>{nf.format(b)}</p>
               <p className="truncate text-[13px] font-medium">{m.label}</p>
               <p className="truncate text-[11.5px] text-fg-muted">{m.label_kh}</p>
             </div>
@@ -656,7 +656,7 @@ function MonthByMonthCard({ data }: { data: MonthlyReport }) {
                   </td>
                   {months.map((m) => (
                     <td key={m.month} className="px-4 py-2 text-right align-middle">
-                      <div className={cn("tabular-nums", metric.key === "total" ? "text-base font-bold" : "font-semibold")}>{nf.format(m.values[metric.key])}</div>
+                      <div className={cn("tabular-nums", metric.key === "total" ? "text-base font-bold" : "font-semibold", m.values[metric.key] === 0 && "font-normal text-fg-subtle")}>{nf.format(m.values[metric.key])}</div>
                       {m.prev && <ChangePill metric={metric.key} change={m.values[metric.key] - m.prev[metric.key]} className="mt-0.5" />}
                     </td>
                   ))}

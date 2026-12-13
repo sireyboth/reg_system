@@ -219,11 +219,11 @@ function Change({ up, children, className }: { up: boolean; children: ReactNode;
 function StatHead({ value, change, label }: { value: string; change?: ReactNode; label: string }) {
   return (
     <div>
-      <p className="flex items-baseline gap-1.5">
-        <span className="text-[17px] font-bold">{value}</span>
-        {change && <span className="text-[13px] font-semibold">{change}</span>}
+      <p className="text-sm font-medium text-fg-muted">{label}</p>
+      <p className="mt-1 flex flex-wrap items-baseline gap-x-2">
+        <span className="text-3xl font-semibold tracking-tight tabular-nums">{value}</span>
+        {change && <span className="text-[13px] font-medium text-fg-muted tabular-nums">{change}</span>}
       </p>
-      <p className="mt-1 text-sm text-fg-muted">{label}</p>
     </div>
   );
 }
@@ -290,9 +290,9 @@ function GenderCard({ data, listHref }: SectionProps) {
     <Card>
       <div className="flex min-h-[188px] flex-col gap-3">
         <StatHead
-          value={`${share(totals.female, totals.registrations)}% Female`}
-          change={`${nf.format(totals.female)} F · ${nf.format(totals.male)} M`}
-          label="Female and male by faculty"
+          value={`${share(totals.female, totals.registrations)}%`}
+          change={`${nf.format(totals.female)} female · ${nf.format(totals.male)} male`}
+          label="Female students · by faculty"
         />
         <div role="img" aria-label={`Female and male per faculty: ${faculties.map((f) => `${f.label} ${f.female} female, ${f.male} male`).join("; ")}`} className="mt-auto flex h-[120px] items-end justify-around">
           {faculties.map((f) => (
@@ -320,7 +320,7 @@ function RegistrationTrendCard({ data }: { data: StudentDashboard }) {
   return (
     <Card className="md:col-span-2 xl:col-span-1">
       <div className="flex min-h-[188px] flex-col gap-3">
-        <StatHead value="Registrations" label={`Last 12 months · busiest ${peak?.label ?? "—"}`} />
+        <StatHead value={nf.format(yearTotal)} change={peak ? `busiest ${peak.label}` : undefined} label="Registrations · last 12 months" />
         <svg
           role="img"
           aria-label={`Registrations per month: ${monthly.map((m) => `${m.label} ${m.total}`).join(", ")}`}
@@ -334,15 +334,12 @@ function RegistrationTrendCard({ data }: { data: StudentDashboard }) {
           <span>{monthly[0]?.label}</span>
           <span>{monthly.at(-1)?.label}</span>
         </div>
-        <p className="flex items-center justify-between text-[15px] font-bold">
-          <span>{nf.format(yearTotal)}</span>
-          {change !== null && (
-            <span className="inline-flex items-center gap-1.5 font-semibold" title="Last 30 days compared with the 30 days before">
-              <Change up={change >= 0}>{Math.abs(change)}%</Change>
-              <span className="text-xs font-normal text-fg-muted">vs prior 30 days</span>
-            </span>
-          )}
-        </p>
+        {change !== null && (
+          <p className="flex items-center gap-1.5 text-[13px] font-semibold" title="Last 30 days compared with the 30 days before">
+            <Change up={change >= 0} className={change >= 0 ? "text-success-soft-fg" : "text-danger-soft-fg"}>{Math.abs(change)}%</Change>
+            <span className="text-xs font-normal text-fg-muted">new registrations vs prior 30 days</span>
+          </p>
+        )}
       </div>
     </Card>
   );
@@ -360,7 +357,12 @@ function MiniStats({ data }: { data: StudentDashboard }) {
       value: t.new_last_30,
       label: "New registrations",
       period: "Last 30 days",
-      aside: delta !== null ? <Change up={delta >= 0} className="flex-row-reverse text-[13.5px] font-semibold">{`${Math.abs(delta)}%`}</Change> : null,
+      aside:
+        delta !== null ? (
+          <span title="Compared with the 30 days before">
+            <Change up={delta >= 0} className={cn("flex-row-reverse text-[13.5px] font-semibold", delta >= 0 ? "text-success-soft-fg" : "text-danger-soft-fg")}>{`${Math.abs(delta)}%`}</Change>
+          </span>
+        ) : null,
     },
     {
       icon: Bookmark,
@@ -396,8 +398,8 @@ function MiniStats({ data }: { data: StudentDashboard }) {
           {s.aside}
         </div>
         <div>
-          <p className="text-[17px] font-bold">{nf.format(s.value)}</p>
-          <p className="mt-0.5 text-[13.5px] text-fg-muted">{s.label}</p>
+          <p className="text-sm font-medium text-fg-muted">{s.label}</p>
+          <p className={cn("mt-1 text-3xl font-semibold tracking-tight tabular-nums", s.value === 0 && "text-fg-subtle")}>{nf.format(s.value)}</p>
         </div>
         <Badge className="mt-auto self-start">{s.period}</Badge>
       </div>
@@ -411,59 +413,35 @@ function TopMajorsCard({ data, listHref }: SectionProps) {
   const top = data.majors.slice(0, 6);
   const total = data.totals.registrations;
   const max = Math.max(1, ...top.map((m) => m.total));
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => Math.round(max * t));
   const others = data.majors.length - top.length;
 
+  // One colour: the bars compare one measure, so colour would only add noise. Name, bar and figures
+  // sit on one line so each major reads left to right without a separate legend.
   return (
     <Card title="Top Majors by Registration" description={others > 0 ? `Top 6 of ${data.majors.length} majors` : undefined}>
-      <div className="grid items-center gap-8 pb-3 pt-2 lg:grid-cols-[1.1fr_1fr]">
-        <figure role="img" aria-label={`Registrations by major: ${top.map((m) => `${m.label} ${m.total}`).join(", ")}`}>
-          <div className="relative flex flex-col gap-3.5 pl-5">
-            <div aria-hidden="true" className="absolute -inset-y-2 left-5 right-0 flex justify-between">
-              {ticks.map((t, i) => (
-                <span key={i} className="border-l border-dashed border-border" />
-              ))}
-            </div>
-            {top.map((m, i) => (
-              <div key={m.id} className="relative flex h-[22px] items-center">
-                <span aria-hidden="true" className="absolute -left-5 text-[11.5px] text-fg-muted">
-                  {i + 1}
-                </span>
-                <MaybeLink
-                  href={listHref({ major_id: m.id })}
-                  label={`${m.label}: ${m.total}`}
-                  className={cn(
-                    "flex h-5 min-w-5 items-center justify-center truncate rounded-full px-2 text-xs font-medium transition-opacity hover:opacity-85",
-                    PALETTE[i].dark ? "text-[#0a0a0a]" : "text-white",
-                  )}
-                  style={{ width: `${(m.total / max) * 100}%`, background: PALETTE[i].color }}
-                >
-                  <span className="truncate">{m.label}</span>
-                </MaybeLink>
-              </div>
-            ))}
-          </div>
-          <div aria-hidden="true" className="flex justify-between pl-5 pt-3.5 text-[11.5px] text-fg-muted">
-            {ticks.map((t, i) => (
-              <span key={i}>{nf.format(t)}</span>
-            ))}
-          </div>
-        </figure>
-        <dl className="grid grid-cols-2 gap-x-6 gap-y-6">
-          {top.map((m, i) => (
-            <div key={m.id} className="min-w-0">
-              <dt className="flex items-center gap-2.5 text-[13px] text-fg-muted">
-                <span className="size-[7px] shrink-0 rounded-full" style={{ background: PALETTE[i].color }} aria-hidden="true" />
-                <span className="truncate" title={m.label}>{m.label}</span>
-              </dt>
-              <dd className="ml-[17px] mt-1.5 flex items-baseline gap-2">
-                <span className="text-base font-bold">{nf.format(m.total)}</span>
-                <span className="text-xs text-fg-muted">{share(m.total, total)}%</span>
-              </dd>
-            </div>
-          ))}
-        </dl>
-      </div>
+      <ol aria-label="Registrations by major" className="flex flex-col gap-1 pb-1 pt-1">
+        {top.map((m, i) => (
+          <li key={m.id}>
+            <MaybeLink
+              href={listHref({ major_id: m.id })}
+              label={`${m.label}: ${nf.format(m.total)} registrations, ${share(m.total, total)}%`}
+              className="grid grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 rounded-lg px-2 py-2 transition-colors hover:bg-surface-hover sm:grid-cols-[1.25rem_minmax(0,16rem)_minmax(0,1fr)_auto]"
+            >
+              <span className="text-xs text-fg-subtle tabular-nums">{i + 1}</span>
+              <span className="truncate text-sm font-medium" title={m.label}>
+                {m.label}
+              </span>
+              <span className="col-span-3 col-start-2 row-start-2 h-2 overflow-hidden rounded-full bg-surface-active sm:col-span-1 sm:col-start-3 sm:row-start-1">
+                <span className="block h-full rounded-full bg-chart-blue" style={{ width: `${Math.max(2, (m.total / max) * 100)}%` }} />
+              </span>
+              <span className="col-start-3 row-start-1 flex items-baseline justify-end gap-2 tabular-nums sm:col-start-4">
+                <span className="text-sm font-semibold">{nf.format(m.total)}</span>
+                <span className="w-12 text-right text-xs text-fg-muted">{share(m.total, total)}%</span>
+              </span>
+            </MaybeLink>
+          </li>
+        ))}
+      </ol>
     </Card>
   );
 }

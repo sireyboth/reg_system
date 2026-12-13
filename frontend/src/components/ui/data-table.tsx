@@ -107,7 +107,8 @@ export function DataTable<T>({
                       type="button"
                       onClick={() => toggleSort(column.key)}
                       className={cn(
-                        "motion-host -mx-1.5 inline-flex items-center gap-1 rounded px-1.5 py-1 transition-colors hover:bg-surface-hover hover:text-fg",
+                        // Buttons reset text-transform, so restate the header style or sortable columns look different.
+                        "motion-host -mx-1.5 inline-flex items-center gap-1 rounded px-1.5 py-1 font-[inherit] tracking-[inherit] uppercase transition-colors hover:bg-surface-hover hover:text-fg",
                         sorted && "text-fg",
                       )}
                     >

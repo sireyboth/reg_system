@@ -1,0 +1,379 @@
+"use client";
+
+import { Fragment, useMemo, useState, type CSSProperties } from "react";
+import { Building, Check, Pencil, RefreshCw } from "@/components/icons";
+import { Button, Card, EmptyState, ErrorState, IconButton, PageContainer, PageHeader, Skeleton, useToast } from "@/components/ui";
+import { useRequest } from "@/hooks/use-request";
+import { getErrorMessage } from "@/lib/api";
+import { cn } from "@/lib/cn";
+import { useAuth } from "@/providers/auth-provider";
+import { ChoiceSelect } from "@/features/students/shared";
+import { classReportApi, slotKey, type ClassReport, type ClassReportFilters, type ClassRoomSlot } from "./api";
+
+const nf = new Intl.NumberFormat("en-US");
+
+/** Shift header colours, in the registration office's sheet order: Morning, Afternoon, Evening, Weekend. */
+const SHIFT_HEAD = ["#1e3a8a", "#a0561c", "#3f6212", "#991b1b", "#0e7490", "#6b21a8"];
+/** Light tints that mark which rows share a class (the sheet's coloured merged blocks). */
+const CLASS_TINTS = ["#dbe4f3", "#fdf0d0", "#e3eedb", "#efe1ee", "#fde4dc", "#d9eef0", "#ece9f8", "#f3ead8"];
+const HEAD = "#7f1d1d";
+
+type Row = { majorId: number; groupId: number | null; facultyId: number | null };
+type Cell = { active: number; unpaid: number };
+/** One class in one shift: its rows (indexes into the block's rows), room and total. */
+type ClassInfo = { room: string | null; rows: number[]; total: number; tint: string | null; contiguous: boolean };
+
+/**
+ * Students by class (for APDO and the registrar): each major's Active and Unpaid students per shift from
+ * the live main list, the room of each class (CL), and the class total (TO). Majors given the same room in
+ * a shift are one combined class.
+ */
+export function StudentsByClassView() {
+  const [filters, setFilters] = useState<ClassReportFilters>({});
+  const [editing, setEditing] = useState(false);
+  const { data, loading, error, refetch } = useRequest((signal) => classReportApi.get(filters, signal), filters);
+  const { can } = useAuth();
+  const canEdit = can("monthly-report.update");
+  const set = (key: keyof ClassReportFilters) => (value: string) => setFilters((f) => ({ ...f, [key]: value || undefined }));
+
+  return (
+    <PageContainer width="full">
+      <PageHeader
+        title="Students by Class"
+        description="Active and unpaid students of each major in each shift, live from the main list, with the room of each class. Majors given the same room in a shift are one combined class."
+        actions={
+          canEdit && data && data.blocks.length > 0 ? (
+            <Button variant={editing ? "primary" : "outline"} leftIcon={editing ? Check : Pencil} onClick={() => setEditing((e) => !e)}>
+              {editing ? "Done" : "Edit rooms"}
+            </Button>
+          ) : undefined
+        }
+      />
+
+      <div className="flex flex-col gap-5">
+        <Card>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            <ChoiceSelect id="sbc-campus" label="Campus" emptyLabel="All campuses" value={filters.campus_id ?? ""} onChange={set("campus_id")} options={(data?.filters.campuses ?? []).map((c) => ({ value: String(c.id), label: c.label }))} />
+            <ChoiceSelect id="sbc-batch" label="Batch" emptyLabel="All batches" value={filters.batch_id ?? ""} onChange={set("batch_id")} options={(data?.filters.batches ?? []).map((b) => ({ value: String(b.id), label: b.label }))} />
+            <ChoiceSelect
+              id="sbc-year"
+              label="Year"
+              emptyLabel="Year I–V (all)"
+              value={filters.year_level ?? ""}
+              onChange={set("year_level")}
+              options={Array.from({ length: data?.filters.year_levels ?? 5 }, (_, i) => ({ value: String(i + 1), label: `Year ${i + 1}` }))}
+            />
+            <ChoiceSelect
+              id="sbc-semester"
+              label="Semester"
+              emptyLabel="Any semester"
+              value={filters.semester ?? ""}
+              onChange={set("semester")}
+              options={Array.from({ length: data?.filters.semesters_per_year ?? 2 }, (_, i) => ({ value: String(i + 1), label: `Semester ${i + 1}` }))}
+            />
+            <div className="flex items-end">
+              <IconButton icon={RefreshCw} label="Refresh" variant="outline" onClick={refetch} disabled={loading} />
+            </div>
+          </div>
+        </Card>
+
+        {editing && (
+          <div className="rounded-xl border border-info/30 bg-info-soft px-4 py-3 text-sm text-info-soft-fg">
+            <p className="font-semibold">Type the room number in each CL box. It saves when you press Enter or leave the box.</p>
+            <p className="mt-0.5">
+              To combine majors into one class, give them the same room in the same shift (for example 602 for Accounting and Banking and Finance in the morning).
+              Clear a box to remove the room.
+            </p>
+          </div>
+        )}
+
+        {error && !data ? (
+          <Card>
+            <ErrorState error={error} onRetry={refetch} />
+          </Card>
+        ) : !data ? (
+          <Skeleton className="h-[520px] rounded-xl" />
+        ) : data.blocks.length === 0 ? (
+          <Card>
+            <EmptyState icon={Building} title="No students for these filters" description="Students with a batch, major and shift in the main list appear here." />
+          </Card>
+        ) : (
+          <div className={cn("flex flex-col gap-6 transition-opacity", loading && "opacity-60")}>
+            {data.blocks.map((b) => (
+              <BlockTable key={`${b.campus_id}-${b.batch_id}`} data={data} campusId={b.campus_id} batchId={b.batch_id} editing={editing} />
+            ))}
+            <p className="text-xs text-fg-muted">
+              Counted live from the main list on {new Date(data.generated_at).toLocaleString()}. Active and Unpaid follow the Monthly Report: Bachelor and Associate only, Active = current semester
+              Active, Re-enrolled or Campus move in; Unpaid = active without “PAID From ACC”. TO = students in the class; CL = its room.
+            </p>
+          </div>
+        )}
+      </div>
+    </PageContainer>
+  );
+}
+
+/* One campus and batch ------------------------------------------------------------------------- */
+
+function BlockTable({ data, campusId, batchId, editing }: { data: ClassReport; campusId: number | null; batchId: number | null; editing: boolean }) {
+  const toast = useToast();
+  // Rooms saved from this page, layered over what the server sent, so a change shows at once.
+  const [roomEdits, setRoomEdits] = useState<Map<string, string>>(new Map());
+
+  const { rows, cells } = useMemo(() => {
+    const cellMap = new Map<string, Cell>();
+    const present = new Set<string>();
+    for (const c of data.cells) {
+      if (c.campus_id !== campusId || c.batch_id !== batchId || c.major_id === null) continue;
+      present.add(`${c.major_id}|${c.class_group_id ?? ""}`);
+      if (c.shift_id === null) continue;
+      cellMap.set(`${c.major_id}|${c.class_group_id ?? ""}|${c.shift_id}`, { active: c.active, unpaid: c.unpaid });
+    }
+    // Faculties in their order, majors in theirs, then student group.
+    const facultyRank = new Map(data.faculties.map((f, i) => [f.id, i]));
+    const majorRank = new Map(data.majors.map((m, i) => [m.id, i]));
+    const majorOf = new Map(data.majors.map((m) => [m.id, m]));
+    const list: Row[] = [...present].map((key) => {
+      const [m, g] = key.split("|");
+      return { majorId: Number(m), groupId: g ? Number(g) : null, facultyId: majorOf.get(Number(m))?.faculty_id ?? null };
+    });
+    list.sort(
+      (a, b) =>
+        (facultyRank.get(a.facultyId ?? -1) ?? 999) - (facultyRank.get(b.facultyId ?? -1) ?? 999) ||
+        (majorRank.get(a.majorId) ?? 999) - (majorRank.get(b.majorId) ?? 999) ||
+        (data.class_groups[String(a.groupId)] ?? "").localeCompare(data.class_groups[String(b.groupId)] ?? ""),
+    );
+    return { rows: list, cells: cellMap };
+  }, [data, campusId, batchId]);
+
+  const slotOf = (row: Row, shiftId: number): ClassRoomSlot => ({ campus_id: campusId, batch_id: batchId, shift_id: shiftId, major_id: row.majorId, class_group_id: row.groupId });
+  const serverRooms = useMemo(() => new Map(data.rooms.map((r) => [slotKey(r), r.room])), [data.rooms]);
+  const roomOf = (row: Row, shiftId: number) => {
+    const key = slotKey(slotOf(row, shiftId));
+    return (roomEdits.has(key) ? roomEdits.get(key) : serverRooms.get(key)) || null;
+  };
+  const cellOf = (row: Row, shiftId: number): Cell => cells.get(`${row.majorId}|${row.groupId ?? ""}|${shiftId}`) ?? { active: 0, unpaid: 0 };
+
+  // Classes per shift: rows with the same room form one class; a row without a room is its own class.
+  const classes = new Map<number, ClassInfo[]>();
+  const classOfRow = new Map<string, ClassInfo>();
+  for (const s of data.shifts) {
+    const byRoom = new Map<string, ClassInfo>();
+    const list: ClassInfo[] = [];
+    rows.forEach((row, i) => {
+      const room = roomOf(row, s.id);
+      const active = cellOf(row, s.id).active;
+      if (room) {
+        const k = room.toLowerCase();
+        let info = byRoom.get(k);
+        if (!info) {
+          info = { room, rows: [], total: 0, tint: null, contiguous: true };
+          byRoom.set(k, info);
+          list.push(info);
+        }
+        info.rows.push(i);
+        info.total += active;
+      } else {
+        list.push({ room: null, rows: [i], total: active, tint: null, contiguous: true });
+      }
+    });
+    let tintIndex = 0;
+    for (const info of list) {
+      info.contiguous = info.rows.every((r, j) => j === 0 || r === info.rows[j - 1] + 1);
+      if (info.room) info.tint = CLASS_TINTS[tintIndex++ % CLASS_TINTS.length];
+      for (const r of info.rows) classOfRow.set(`${r}|${s.id}`, info);
+    }
+    classes.set(s.id, list);
+  }
+
+  const saveRoom = async (row: Row, shiftId: number, value: string) => {
+    const slot = slotOf(row, shiftId);
+    const key = slotKey(slot);
+    const before = roomOf(row, shiftId) ?? "";
+    const next = value.trim();
+    if (next === before) return;
+    setRoomEdits((m) => new Map(m).set(key, next));
+    try {
+      await classReportApi.saveRoom(slot, next);
+    } catch (err) {
+      setRoomEdits((m) => new Map(m).set(key, before));
+      toast.error("Could not save the room", { description: getErrorMessage(err) });
+    }
+  };
+
+  // Faculty column: one merged cell per run of rows in the same faculty.
+  const facultySpan = rows.map((row, i) => {
+    if (i > 0 && rows[i - 1].facultyId === row.facultyId) return 0;
+    let n = 1;
+    while (rows[i + n]?.facultyId === row.facultyId) n++;
+    return n;
+  });
+
+  const facultyOf = new Map(data.faculties.map((f) => [f.id, f]));
+  const majorOf = new Map(data.majors.map((m) => [m.id, m]));
+  const campusLabel = campusId === null ? "No campus" : (data.campuses[String(campusId)] ?? "—");
+  const batchLabel = batchId === null ? "No batch" : (data.batches[String(batchId)] ?? "—");
+
+  const totals = data.shifts.map((s) => {
+    const list = classes.get(s.id) ?? [];
+    const active = rows.reduce((sum, r) => sum + cellOf(r, s.id).active, 0);
+    const unpaid = rows.reduce((sum, r) => sum + cellOf(r, s.id).unpaid, 0);
+    return { active, unpaid, rooms: list.filter((c) => c.room).length };
+  });
+  const grandActive = totals.reduce((sum, t) => sum + t.active, 0);
+
+  const td = "border border-[#c9c9c9] px-2 py-1.5 tabular-nums";
+  const zero = (n: number) => (n === 0 ? "text-[#7b8190]" : "font-semibold");
+
+  return (
+    <section aria-label={`${campusLabel}, ${batchLabel}`} className="overflow-hidden rounded-xl border border-border bg-white shadow-xs">
+      <header className="border-b border-[#c9c9c9] px-4 py-3 text-center text-[#111]">
+        <p className="text-lg font-bold uppercase tracking-wide">Students by class</p>
+        <p className="text-sm text-[#444]">
+          {campusLabel} · {batchLabel} · {grandActive} active students
+        </p>
+      </header>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-max border-collapse text-center text-[13px] text-[#111]">
+          <thead className="text-white">
+            <tr>
+              {["Campus", "Batch", "Faculty", "Majors", "Group"].map((h) => (
+                <th key={h} rowSpan={2} className="border border-white/40 px-3 py-2 font-bold uppercase" style={{ background: HEAD }}>
+                  {h}
+                </th>
+              ))}
+              {data.shifts.map((s, i) => (
+                <th key={s.id} colSpan={4} className="border border-white/40 px-2 py-2 text-[14px] font-bold uppercase" style={{ background: SHIFT_HEAD[i % SHIFT_HEAD.length] }}>
+                  {s.label}
+                </th>
+              ))}
+            </tr>
+            <tr className="text-[12px]">
+              {data.shifts.map((s, i) =>
+                ["Active", "Unpaid", "TO", "CL"].map((h) => (
+                  <th key={`${s.id}-${h}`} className="border border-white/40 px-2 py-1.5 font-semibold" style={{ background: SHIFT_HEAD[i % SHIFT_HEAD.length] }} title={h === "TO" ? "Total students in the class" : h === "CL" ? "Classroom" : undefined}>
+                    {h.toUpperCase()}
+                  </th>
+                )),
+              )}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, i) => {
+              const major = majorOf.get(row.majorId);
+              const faculty = row.facultyId === null ? undefined : facultyOf.get(row.facultyId);
+              return (
+                <tr key={`${row.majorId}-${row.groupId}`}>
+                  {i === 0 && (
+                    <>
+                      <td rowSpan={rows.length} className={cn(td, "bg-[#f1d0d0] font-bold uppercase")}>
+                        <span className="inline-block [writing-mode:vertical-rl] rotate-180 text-[15px]">{campusLabel}</span>
+                      </td>
+                      <td rowSpan={rows.length} className={cn(td, "bg-[#f1d0d0] text-[28px] font-black")}>
+                        <span className="inline-block [writing-mode:vertical-rl] rotate-180">{batchLabel}</span>
+                      </td>
+                    </>
+                  )}
+                  {facultySpan[i] > 0 && (
+                    <td rowSpan={facultySpan[i]} className={cn(td, "bg-white text-[15px] font-bold")} title={faculty?.label}>
+                      {faculty?.code ?? "—"}
+                    </td>
+                  )}
+                  <td className={cn(td, "max-w-72 truncate bg-white text-left")} title={major?.label}>
+                    {major?.label ?? "—"}
+                  </td>
+                  <td className={cn(td, "bg-white font-medium text-[#b91c1c]")}>{row.groupId === null ? "" : (data.class_groups[String(row.groupId)] ?? "")}</td>
+                  {data.shifts.map((s) => {
+                    const cell = cellOf(row, s.id);
+                    const info = classOfRow.get(`${i}|${s.id}`)!;
+                    const tint: CSSProperties = { background: info.tint ?? "#ffffff" };
+                    // Combined classes whose rows sit together are merged like the sheet; otherwise (and while
+                    // editing) every row repeats its class's total and room, in the class's tint.
+                    const merged = !editing && info.contiguous && info.rows.length > 1;
+                    const first = info.rows[0] === i;
+                    return (
+                      <Fragment key={s.id}>
+                        <td className={cn(td, zero(cell.active))} style={tint}>
+                          {nf.format(cell.active)}
+                        </td>
+                        <td className={cn(td, cell.unpaid > 0 ? "font-semibold text-[#b91c1c]" : "text-[#7b8190]")} style={tint}>
+                          {nf.format(cell.unpaid)}
+                        </td>
+                        {(!merged || first) && (
+                          <>
+                            <td rowSpan={merged ? info.rows.length : undefined} className={cn(td, "text-[15px]", zero(info.total))} style={tint} title={info.rows.length > 1 ? `${info.rows.length} majors in this class` : undefined}>
+                              {nf.format(info.total)}
+                            </td>
+                            <td rowSpan={merged ? info.rows.length : undefined} className={cn(td, "min-w-16 font-bold")} style={tint}>
+                              {editing ? (
+                                <RoomInput
+                                  label={`Room: ${major?.label ?? ""}, ${s.label}`}
+                                  value={roomOf(row, s.id) ?? ""}
+                                  onCommit={(v) => void saveRoom(row, s.id, v)}
+                                />
+                              ) : (
+                                (info.room ?? "")
+                              )}
+                            </td>
+                          </>
+                        )}
+                      </Fragment>
+                    );
+                  })}
+                </tr>
+              );
+            })}
+          </tbody>
+          <tfoot>
+            <tr className="font-bold text-white">
+              <td colSpan={3} className="border border-white/30 px-3 py-2 text-[15px]" style={{ background: "#5c0f0f" }}>
+                {batchLabel}
+              </td>
+              <td colSpan={2} className="border border-white/30 px-3 py-2 text-[15px] tabular-nums" style={{ background: "#5c0f0f" }} title="Active students in all shifts">
+                {nf.format(grandActive)}
+              </td>
+              {totals.map((t, i) => (
+                <Fragment key={data.shifts[i].id}>
+                  {[t.active, t.unpaid, t.active].map((n, j) => (
+                    <td key={j} className="border border-white/30 px-2 py-2 text-[15px] tabular-nums" style={{ background: SHIFT_HEAD[i % SHIFT_HEAD.length] }}>
+                      {nf.format(n)}
+                    </td>
+                  ))}
+                  <td className="border border-white/30 px-2 py-2 text-[15px] tabular-nums" style={{ background: SHIFT_HEAD[i % SHIFT_HEAD.length] }} title="Rooms in use">
+                    {nf.format(t.rooms)}
+                  </td>
+                </Fragment>
+              ))}
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+/** Room box: saves on Enter or when focus leaves; Escape puts the saved value back. */
+function RoomInput({ label, value, onCommit }: { label: string; value: string; onCommit: (value: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  const [synced, setSynced] = useState(value);
+  // Follow the saved value when it changes from outside (a failed save puts the old room back).
+  if (synced !== value) {
+    setSynced(value);
+    setDraft(value);
+  }
+  return (
+    <input
+      type="text"
+      aria-label={label}
+      maxLength={20}
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => onCommit(draft)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.currentTarget.blur();
+        if (e.key === "Escape") setDraft(value);
+      }}
+      className="h-7 w-16 rounded border border-[#9ca3af] bg-white px-1 text-center font-bold text-[#111] outline-none focus:border-[#1e3a8a] focus:ring-2 focus:ring-[#1e3a8a]/30"
+    />
+  );
+}

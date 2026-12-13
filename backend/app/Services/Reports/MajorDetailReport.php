@@ -5,6 +5,7 @@ namespace App\Services\Reports;
 use App\Models\Batch;
 use App\Models\Campus;
 use App\Models\ChartColor;
+use App\Models\ChartCountBand;
 use App\Models\DegreeType;
 use App\Models\Faculty;
 use App\Models\Major;
@@ -42,6 +43,7 @@ class MajorDetailReport
             ])->all(),
             'metrics' => collect(MonthlyReport::METRICS)->map(fn ($m, $key) => ['key' => $key, 'label' => $m[0], 'label_kh' => $m[1], 'description' => $m[2]])->values()->all(),
             'colors' => ChartColor::query()->get(['subject_type', 'subject_id', 'shift_id', 'color'])->all(),
+            'count_bands' => ChartCountBand::listed(),
         ];
 
         if (! $snapshot) {
@@ -72,10 +74,10 @@ class MajorDetailReport
             'month' => $snapshot->month,
             'month_label' => MonthlyReport::label($snapshot->month),
             'faculties' => Faculty::query()->ordered()->get()->map(fn (Faculty $f) => [
-                'id' => $f->id, 'label' => $f->name_en, 'code' => $f->code ?? $this->initials($f->name_en),
+                'id' => $f->id, 'label' => $f->name_en, 'code' => $f->code ?? self::initials($f->name_en),
             ])->all(),
             'majors' => $majors->map(fn (Major $m) => [
-                'id' => $m->id, 'label' => $m->name_en, 'code' => $m->code ?? $this->initials($m->name_en), 'faculty_id' => $m->faculty_id,
+                'id' => $m->id, 'label' => $m->name_en, 'code' => $m->code ?? self::initials($m->name_en), 'faculty_id' => $m->faculty_id,
             ])->all(),
             // Bachelor first, then Associate (the order in config), only those with students.
             'degrees' => DegreeType::query()->whereIn('id', array_filter($usedDegrees))->get()
@@ -97,7 +99,7 @@ class MajorDetailReport
     }
 
     /** "Computer Science" => "CS", "Accounting" => "ACC" (for majors and faculties without a code). */
-    private function initials(string $name): string
+    public static function initials(string $name): string
     {
         $words = array_filter(preg_split('/[\s,&\-]+/u', $name), fn ($w) => $w !== '' && ! in_array(Str::lower($w), ['and', 'of', 'the', 'for', 'to'], true));
 
