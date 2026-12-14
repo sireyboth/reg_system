@@ -30,11 +30,11 @@ class MonthlyReport
     /** Report figures, in display order: key => [English, Khmer, how it is counted]. */
     public const METRICS = [
         'total' => ['Total students', 'និស្សិតសរុប', 'Every Bachelor and Associate registration in the main list that month.'],
-        'active' => ['Active', 'និស្សិតកំពុងសិក្សា', 'Studying: semester status Active, Re-enrolled or Campus Move In (includes the transferred and unpaid students below).'],
+        'active' => ['Active', 'និស្សិតកំពុងសិក្សា', 'Studying: semester status Active, Re-enrolled, Campus Move In or Unpaid (includes the transferred and unpaid students below). A blank "PAID From ACC" is still Active.'],
         're_enrolled' => ['Re-enrolled', 'ចុះឈ្មោះឡើងវិញ', 'Semester status Re-enrolled (part of Active).'],
         'transfer' => ['Transferred in', 'ផ្ទេរចូលពីសាលាផ្សេង', 'Active students with transfer details, i.e. came from another school (part of Active).'],
-        'unpaid' => ['Unpaid', 'មិនទាន់បង់ប្រាក់', 'Active students with "PAID From ACC" blank (part of Active).'],
-        'paid' => ['Paid', 'បានបង់ប្រាក់', 'Active students with "PAID From ACC" filled in.'],
+        'unpaid' => ['Unpaid', 'មិនទាន់បង់ប្រាក់', 'Semester status Unpaid (part of Active).'],
+        'paid' => ['Paid', 'បានបង់ប្រាក់', 'Active students whose semester status is not Unpaid.'],
         'campus_move_in' => ['Campus move in', 'ផ្ទេរចូលសាខា', 'Semester status Campus Move In (part of Active).'],
         'drop' => ['Drop', 'និស្សិតបោះបង់ការសិក្សា', 'Not studying: semester status Campus Move Out, Deferred or Dropout.'],
         'campus_move_out' => ['Campus move out', 'ផ្ទេរចេញសាខា', 'Semester status Campus Move Out (part of Drop).'],
@@ -222,13 +222,15 @@ class MonthlyReport
             return ['term_status in ('.implode(',', array_fill(0, count($codes), '?')).')', $codes];
         };
         [$isActive, $activeCodes] = $in((array) $config['active']);
+        [$isUnpaid, $unpaidCodes] = $in((array) ($config['unpaid'] ?? []));
 
         $query = $this->rows($snapshotIds)
             ->select('student_snapshot_id', ...$groupBy)
             ->selectRaw('count(*) as total')
             ->selectRaw("sum(case when {$isActive} then 1 else 0 end) as active", $activeCodes)
-            ->selectRaw("sum(case when {$isActive} and is_paid = 1 then 1 else 0 end) as paid", $activeCodes)
-            ->selectRaw("sum(case when {$isActive} and is_paid = 0 then 1 else 0 end) as unpaid", $activeCodes)
+            // Unpaid / Paid split Active by the "Unpaid" semester status, not by "PAID From ACC".
+            ->selectRaw("sum(case when {$isActive} and not ({$isUnpaid}) then 1 else 0 end) as paid", [...$activeCodes, ...$unpaidCodes])
+            ->selectRaw("sum(case when {$isActive} and {$isUnpaid} then 1 else 0 end) as unpaid", [...$activeCodes, ...$unpaidCodes])
             ->selectRaw("sum(case when {$isActive} and is_transfer = 1 then 1 else 0 end) as transfer", $activeCodes)
             ->selectRaw('sum(case when is_absent = 1 then 1 else 0 end) as absent');
 

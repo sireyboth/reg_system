@@ -163,6 +163,52 @@ Artisan::command('students:clear
     return 0;
 })->purpose('Delete every student (soft by default; --permanent removes them and their records for good)');
 
+/*
+| students:photos-check
+| Shows which disk ID photos use, tests that a file can be written there, and counts students whose
+| photo file is missing (a broken image on the site). --clear-missing empties those paths so the
+| student shows "No photo" again and the photo can be uploaded again.
+*/
+Artisan::command('students:photos-check {--clear-missing : Clear photo_path for students whose file is missing}', function () {
+    $name = StudentPhotos::diskName();
+    $config = config("filesystems.disks.{$name}");
+    if (! $config) {
+        $this->error("Disk \"{$name}\" (STUDENT_PHOTO_DISK) is not configured. Disks: ".implode(', ', array_keys(config('filesystems.disks'))));
+
+        return 1;
+    }
+
+    $this->line("Photo disk: {$name} (driver {$config['driver']})");
+    if ($config['driver'] === 'local') {
+        $this->warn('This is the server\'s own disk: on Laravel Cloud it is wiped on every deploy. Set STUDENT_PHOTO_DISK to the attached bucket\'s disk name.');
+    }
+
+    $disk = StudentPhotos::disk();
+    $probe = 'student-photos/.write-test-'.Illuminate\Support\Str::random(8);
+    try {
+        $ok = $disk->put($probe, 'ok') && $disk->get($probe) === 'ok';
+        $disk->delete($probe);
+        $ok ? $this->info('Write test: OK') : $this->error('Write test: FAILED (the disk returned false; check its keys, bucket and endpoint).');
+    } catch (Throwable $e) {
+        $this->error('Write test: FAILED - '.$e->getMessage());
+    }
+
+    $paths = Student::withoutGlobalScopes()->withTrashed()->whereNotNull('photo_path')->where('photo_path', '!=', '')
+        ->distinct()->pluck('photo_path');
+    $missing = $paths->reject(fn ($p) => rescue(fn () => $disk->exists($p), false, false))->values();
+    $this->line("Students' photos: {$paths->count()} files, {$missing->count()} missing.");
+
+    if ($missing->isNotEmpty() && $this->option('clear-missing')) {
+        $cleared = Student::withoutGlobalScopes()->withTrashed()->whereIn('photo_path', $missing)
+            ->update(['photo_path' => null, 'photo_uploaded_at' => null]);
+        $this->info("Cleared {$cleared} registrations: they show \"No photo\" and can be uploaded again.");
+    } elseif ($missing->isNotEmpty()) {
+        $this->line('Run again with --clear-missing to mark them as "No photo".');
+    }
+
+    return 0;
+})->purpose('Check the ID photo disk and find students whose photo file is missing');
+
 Artisan::command('setup:export {--path= : Where to write the JSON (default: database/data/academic-setup.json)}', function () {
     $path = $this->option('path') ?: AcademicSetupTransfer::defaultPath();
     if (! is_dir(dirname($path))) {

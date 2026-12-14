@@ -82,7 +82,12 @@ return [
 
         // Active (accumulated): studying this month. Its parts are shown too: re-enrolled, campus move in,
         // and, of the active students, those transferred in and those unpaid.
-        'active' => ['active', 're_enrolled', 'campus_move_in'],
+        'active' => ['active', 're_enrolled', 'campus_move_in', 'unpaid'],
+
+        // Unpaid = semester status "Unpaid" (part of Active), as in the registrar's Excel sheet.
+        // "PAID From ACC" (the payment plan) does NOT decide this: a blank one is still a normal Active student.
+        // Paid = the other Active students.
+        'unpaid' => ['unpaid'],
 
         // Drop (accumulated): not studying any more this month.
         'drop' => ['campus_move_out', 'deferred', 'dropout'],
@@ -117,6 +122,7 @@ return [
                 ['code' => 'retake_subject', 'name_en' => 'Retake Subject', 'name_kh' => 'រៀនសងមុខវិជ្ជា'],
                 ['code' => 'add_subject', 'name_en' => 'Add Subject', 'name_kh' => 'បន្ថែមមុខវិជ្ជា'],
                 ['code' => 're_enrolled', 'name_en' => 'Re-enrolled', 'name_kh' => 'ចុះឈ្មោះឡើងវិញ'],
+                ['code' => 'unpaid', 'name_en' => 'Unpaid', 'name_kh' => 'មិនទាន់បង់ប្រាក់'],
                 ['code' => 'campus_move_in', 'name_en' => 'Campus Move In', 'name_kh' => 'ផ្ទេរចូលសាខា'],
                 ['code' => 'campus_move_out', 'name_en' => 'Campus Move Out', 'name_kh' => 'ផ្ទេរចេញសាខា'],
                 ['code' => 'deferred', 'name_en' => 'Deferred', 'name_kh' => 'ពន្យារការសិក្សា'],

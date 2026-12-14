@@ -24,7 +24,8 @@ use Illuminate\Support\Facades\DB;
  *
  * Definitions follow the Monthly Report (Bachelor and Associate only):
  *  - status: the student's current semester status (newest term record of their current year/semester);
- *  - Current = active statuses; Drop = drop statuses (move out, deferred, dropout);
+ *  - Current = active statuses (Active, Re-enrolled, Campus Move In, Unpaid); Drop = drop statuses (move out, deferred, dropout);
+ *  - Unpaid = semester status Unpaid; Paid = the other current students ("PAID From ACC" is not used);
  *  - In = re-enrolled, campus move in or transferred from another school;
  *  - New = registered (Date Register) in the month;
  *  - dropped this month = dropped now but active in the last saved month before this one.
@@ -43,6 +44,7 @@ class MonthlyStatistics
         $config = config('students.monthly_report');
         $activeCodes = (array) $config['active'];
         $dropCodes = (array) $config['drop'];
+        $unpaidCodes = (array) ($config['unpaid'] ?? []);
         $inCodes = ['re_enrolled', 'campus_move_in'];
 
         $students = $this->students();
@@ -56,7 +58,7 @@ class MonthlyStatistics
         $previousActive = $previous ? $this->activeInSnapshot($previous->id, $activeCodes) : null;
 
         // One flat row per student with everything the tables count.
-        $rows = $students->map(function ($s) use ($records, $transfers, $facultyOf, $activeCodes, $dropCodes, $inCodes, $month, $previousActive) {
+        $rows = $students->map(function ($s) use ($records, $transfers, $facultyOf, $activeCodes, $dropCodes, $unpaidCodes, $inCodes, $month, $previousActive) {
             $own = $records[$s->id] ?? collect();
             $current = $own->where('year_level', $s->current_year_level)->where('semester', $s->current_semester)->sortByDesc('id')->first();
             $status = $current->status ?? null;
@@ -74,7 +76,8 @@ class MonthlyStatistics
                 'active' => $isActive,
                 'drop' => $isDrop,
                 'in' => in_array($status, $inCodes, true) || isset($transfers[$s->id]),
-                'paid' => $s->paid_option_id !== null,
+                // Unpaid = semester status "Unpaid"; a blank "PAID From ACC" does not make a student unpaid.
+                'paid' => ! in_array($status, $unpaidCodes, true),
                 'absent' => $s->absent_option_id !== null,
                 'new' => $registered !== null && $registered->format('Y-m') === $month->format('Y-m'),
                 'drop_year' => $firstDrop->year_level ?? $s->current_year_level,

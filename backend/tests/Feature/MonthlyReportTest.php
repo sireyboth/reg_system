@@ -45,6 +45,23 @@ class MonthlyReportTest extends TestCase
         $this->actingAs($this->admin)->postJson('/api/monthly-report/snapshots', ['month' => $month])->assertCreated();
     }
 
+    public function test_unpaid_is_the_unpaid_semester_status_not_a_blank_paid_from_acc(): void
+    {
+        $paid = LookupOption::where('type', 'paid_from_acc')->value('id');
+
+        $this->student($this->main, 'active', ['paid_option_id' => $paid]);
+        $this->student($this->main, 'active');  // PAID From ACC blank: still Active and not Unpaid
+        $this->student($this->main, 'unpaid');  // Unpaid status: Active and Unpaid
+        $this->saveMonth('2026-11');
+
+        $this->actingAs($this->admin)->getJson('/api/monthly-report')->assertOk()
+            ->assertJsonPath('months.0.values.total', 3)
+            ->assertJsonPath('months.0.values.active', 3)
+            ->assertJsonPath('months.0.values.paid', 2)
+            ->assertJsonPath('months.0.values.unpaid', 1)
+            ->assertJsonPath('months.0.values.other', 0);
+    }
+
     public function test_saved_months_are_counted_and_compared(): void
     {
         $paid = LookupOption::where('type', 'paid_from_acc')->value('id');
@@ -68,8 +85,9 @@ class MonthlyReportTest extends TestCase
             ->assertJsonPath('months.0.month', '2026-11')
             ->assertJsonPath('months.0.values.total', 3)
             ->assertJsonPath('months.0.values.active', 2)
-            ->assertJsonPath('months.0.values.paid', 1)
-            ->assertJsonPath('months.0.values.unpaid', 1)
+            // A blank "PAID From ACC" ($moving) is still a paid Active student: only the Unpaid status is unpaid.
+            ->assertJsonPath('months.0.values.paid', 2)
+            ->assertJsonPath('months.0.values.unpaid', 0)
             ->assertJsonPath('months.0.values.drop', 1)
             ->assertJsonPath('months.0.values.dropout', 1)
             ->assertJsonPath('months.0.values.absent', 1)

@@ -392,7 +392,9 @@ function PhotoSection({
 }) {
   const preview = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
-  const shown = preview ?? current;
+  // The saved photo's link can fail (file lost from storage): show the empty box and say so.
+  const [broken, setBroken] = useState(false);
+  const shown = preview ?? (broken ? null : current);
 
   return (
     <Card title="ID card photo" description="Shown on the student's ID card. A new photo is uploaded when you save.">
@@ -400,7 +402,7 @@ function PhotoSection({
         <div className="flex h-32 w-24 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-surface-muted">
           {shown ? (
             // eslint-disable-next-line @next/next/no-img-element -- stored photo or local preview
-            <img src={shown} alt="ID card photo" className="h-full w-full object-cover" />
+            <img src={shown} alt="ID card photo" className="h-full w-full object-cover" onError={() => !preview && setBroken(true)} />
           ) : (
             <ImageOff size={22} className="text-fg-subtle" aria-hidden="true" />
           )}
@@ -430,7 +432,13 @@ function PhotoSection({
               </button>
             </p>
           ) : (
-            <p className="text-xs text-fg-muted">{current ? "Face the camera, plain light background." : "No photo yet: the card cannot be printed without one."}</p>
+            <p className={`text-xs ${broken ? "text-warning" : "text-fg-muted"}`}>
+              {broken
+                ? "The saved photo could not be loaded (the file is missing). Please upload it again."
+                : current
+                  ? "Face the camera, plain light background."
+                  : "No photo yet: the card cannot be printed without one."}
+            </p>
           )}
           {error && <p role="alert" className="text-xs text-danger">{error}</p>}
         </div>
