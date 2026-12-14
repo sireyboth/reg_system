@@ -35,9 +35,20 @@ use Throwable;
  *   $createMissing is false, then the row is rejected).
  * - A dry run does the whole import inside a transaction and rolls it back, so the preview
  *   shows exactly what a real import would do.
+ * - Speed: on a hosted database every query is a network round trip, so new students are not
+ *   saved one by one: they are collected and written CHUNK at a time, one INSERT per table.
+ *   If the database refuses a chunk, that chunk is saved row by row to report the bad row.
  */
 class StudentImporter
 {
+    private const CHUNK = 200;
+
+    /** @var array<string, int>|null "ID|status|major" => student id, every registration already saved (deleted ones too) */
+    private ?array $registered = null;
+
+    /** @var list<array> new students checked and waiting to be written by flush() */
+    private array $pending = [];
+
     /** @var array<string, array<string, LookupModel>> per list: normalized name/code => model */
     private array $index = [];
 
@@ -73,6 +84,9 @@ class StudentImporter
             foreach ($reader->getSheetIterator() as $sheet) {
                 $this->importSheet($sheet->getRowIterator());
                 break; // first sheet only
+            }
+            if (! $this->report->fatal) {
+                $this->flush();
             }
             $dryRun || $this->report->fatal ? DB::rollBack() : DB::commit();
         } catch (Throwable $e) {
@@ -185,7 +199,7 @@ class StudentImporter
 
         $existing = null;
         if ($errors === []) {
-            $existing = StudentDuplicates::find($code, $status?->code, $major->id);
+            $existing = $this->registration($code, $status?->code, $major->id);
             if ($existing && ($this->mode === 'create' || $existing->trashed())) {
                 $errors[] = StudentDuplicates::message($existing);
             }
@@ -249,8 +263,26 @@ class StudentImporter
         }
 
         // ---- Save ----
-        // Each row is saved inside its own savepoint: if the database refuses it, only this row is
-        // undone and reported, and the rest of the file still imports.
+        if (! $existing) {
+            // Current year / semester = the latest semester in the file, as syncCurrentPlacement() would set.
+            $latest = collect($terms)->sortBy([['year_level', 'desc'], ['semester', 'desc']])->first();
+            $attributes['current_year_level'] = $latest['year_level'] ?? null;
+            $attributes['current_semester'] = $latest['semester'] ?? null;
+
+            $this->pending[] = [
+                'row' => $rowNumber, 'code' => $code, 'label' => $label, 'values' => $this->rowValues, 'warnings' => $warnings,
+                'attributes' => $attributes, 'terms' => $terms, 'group_id' => $group?->id,
+                'education' => $education, 'transfer' => $transfer, 'scholarship' => $scholarship,
+            ];
+            if (count($this->pending) >= self::CHUNK) {
+                $this->flush();
+            }
+
+            return;
+        }
+
+        // An existing registration (update mode) is saved inside its own savepoint: if the database
+        // refuses it, only this row is undone and reported, and the rest of the file still imports.
         try {
             DB::transaction(function () use ($existing, $attributes, $terms, $group, $education, $transfer, $scholarship) {
                 if ($existing) {
@@ -295,9 +327,132 @@ class StudentImporter
             return;
         }
 
-        $existing ? $this->report->updated++ : $this->report->created++;
+        $this->report->updated++;
 
         $this->report->addWarnings($rowNumber, $code, $label, $warnings);
+    }
+
+    // ---- Saving new students in chunks ------------------------------------------------------
+
+    /**
+     * The registration with this ID + Status + Major (same rule as StudentDuplicates::find), from
+     * one query made at the start instead of one query per row.
+     */
+    private function registration(string $code, ?string $status, int $majorId): ?Student
+    {
+        if ($this->registered === null) {
+            $this->registered = [];
+            $rows = Student::withTrashed()->withoutGlobalScopes()->toBase()->get(['id', 'student_code', 'status', 'major_id']);
+            foreach ($rows as $row) {
+                $this->registered[$this->registrationKey($row->student_code, $row->status, $row->major_id)] = $row->id;
+            }
+        }
+
+        $id = $this->registered[$this->registrationKey($code, $status, $majorId)] ?? null;
+
+        return $id ? Student::withTrashed()->withoutGlobalScopes()->find($id) : null;
+    }
+
+    private function registrationKey(string $code, ?string $status, int|string $majorId): string
+    {
+        return $code.'|'.($status ?? '').'|'.$majorId;
+    }
+
+    /** Writes the waiting new students. A refused chunk is retried row by row so only the bad row fails. */
+    private function flush(): void
+    {
+        if ($this->pending === []) {
+            return;
+        }
+        $pending = $this->pending;
+        $this->pending = [];
+
+        try {
+            DB::transaction(fn () => $this->insertStudents($pending));
+            $saved = $pending;
+        } catch (Throwable) {
+            $saved = [];
+            foreach ($pending as $item) {
+                try {
+                    DB::transaction(fn () => $this->insertStudents([$item]));
+                    $saved[] = $item;
+                } catch (Throwable $e) {
+                    Log::warning('Student import: row could not be saved.', ['row' => $item['row'], 'student_code' => $item['code'], 'error' => $e->getMessage()]);
+                    $this->report->addError($item['row'], $item['code'], $item['label'], [$this->saveFailure($e)], $item['values']);
+                }
+            }
+        }
+
+        foreach ($saved as $item) {
+            $this->report->created++;
+            $this->report->addWarnings($item['row'], $item['code'], $item['label'], $item['warnings']);
+        }
+    }
+
+    /**
+     * One INSERT per table for the whole chunk. Same rows as Student::create() + logStatusChange()
+     * + the related records would write; the only difference is the activity log, which gets the
+     * student's "created" entry (with every value) but not a separate entry per semester/scholarship.
+     */
+    private function insertStudents(array $items): void
+    {
+        $now = now()->toDateTimeString();
+        $stamps = ['created_at' => $now, 'updated_at' => $now];
+        // Dates written the way Eloquent's date casts write them, so the rows match Student::create().
+        $model = new Student;
+        $date = fn (?string $value) => $value === null ? null : $model->fromDateTime($value);
+
+        DB::table('students')->insert(array_map(function ($item) use ($stamps, $date) {
+            $row = [...$item['attributes'], 'created_by' => $this->userId, 'updated_by' => $this->userId, ...$stamps];
+            foreach (['date_of_birth', 'registered_at', 'account_approved_at'] as $column) {
+                $row[$column] = $date($row[$column]);
+            }
+
+            return $row;
+        }, $items));
+
+        // The new ids, matched back by the registration key (unique, checked above).
+        $ids = [];
+        $rows = DB::table('students')->whereIn('student_code', array_unique(array_column($items, 'code')))
+            ->get(['id', 'student_code', 'status', 'major_id']);
+        foreach ($rows as $row) {
+            $ids[$this->registrationKey($row->student_code, $row->status, $row->major_id)] = $row->id;
+        }
+
+        $morph = (new Student)->getMorphClass();
+        $tables = [];
+        foreach ($items as $item) {
+            $a = $item['attributes'];
+            $id = $ids[$this->registrationKey($a['student_code'], $a['status'], $a['major_id'])];
+
+            $tables['activity_logs'][] = [
+                'subject_type' => $morph, 'subject_id' => $id, 'record_type' => 'Student', 'record_id' => $id,
+                'event' => 'created', 'properties' => json_encode(['new' => ['id' => $id, ...$a]]),
+                'causer_id' => auth()->id(), 'created_at' => $now,
+            ];
+            $tables['student_status_histories'][] = [
+                'student_id' => $id, 'from_status' => null, 'to_status' => $a['status'], 'reason' => 'Imported from Excel',
+                'effective_date' => $date($a['registered_at'] ?? now()->toDateString()), 'changed_by' => $this->userId, ...$stamps,
+            ];
+            foreach ($item['terms'] as $term) {
+                $tables['student_term_records'][] = [
+                    'student_id' => $id, 'academic_year_id' => null, 'year_level' => $term['year_level'], 'semester' => $term['semester'],
+                    'class_group_id' => $item['group_id'], 'status' => $term['status'],
+                    'registered_at' => $term['registered_at']?->toDateTimeString(), 'created_by' => $this->userId, ...$stamps,
+                ];
+            }
+            foreach (['student_previous_educations' => 'education', 'student_transfers' => 'transfer', 'student_scholarships' => 'scholarship'] as $table => $key) {
+                if ($item[$key]) {
+                    $tables[$table][] = ['student_id' => $id, ...$item[$key], ...$stamps];
+                }
+            }
+        }
+
+        foreach ($tables as $table => $records) {
+            foreach (array_chunk($records, 500) as $chunk) {
+                DB::table($table)->insert($chunk);
+            }
+        }
     }
 
     // ---- Sections -------------------------------------------------------------------------

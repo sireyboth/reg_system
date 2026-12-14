@@ -16,6 +16,11 @@ const nextConfig: NextConfig = {
   // Keep the dev-only Next.js indicator away from the sidebar's bottom-left actions.
   devIndicators: { position: "bottom-right" },
   experimental: {
+    /**
+     * How long the /backend proxy waits for Laravel. Next's default is 30 s, which cut off the
+     * student Excel import with a 504 while Laravel was still working.
+     */
+    proxyTimeout: 5 * 60_000,
     instantInsights: {
       /**
        * Authenticated pages are gated on a session that only the browser knows (Laravel's HttpOnly

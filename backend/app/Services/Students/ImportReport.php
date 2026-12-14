@@ -65,6 +65,10 @@ class ImportReport
 
     public function toArray(): array
     {
+        // Rows are saved in chunks, so a refused row can be reported after later rows: list them in file order.
+        usort($this->errors, fn ($a, $b) => $a['row'] <=> $b['row']);
+        usort($this->warnings, fn ($a, $b) => $a['row'] <=> $b['row']);
+
         return [
             'dry_run' => $this->dryRun,
             'mode' => $this->mode,
