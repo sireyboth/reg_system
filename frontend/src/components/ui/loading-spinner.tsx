@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { Icon, LoaderCircle } from "@/components/icons";
 import { cn } from "@/lib/cn";
 
@@ -17,19 +18,60 @@ export function LoadingSpinner({ size = 18, label = "Loading", className }: Load
   );
 }
 
-/** Centered loader for whole-page states (session check, route bootstrapping). */
+/** Small (18 KB) copy of /Logo-registrar.png made for the loader, so it paints at once. */
+export const LOADER_LOGO_SRC = "/logo-registrar-loader.webp";
+
+type LogoLoaderProps = {
+  /** Diameter of the seal in px. */
+  size?: number;
+  className?: string;
+};
+
+/**
+ * The Registrar Office seal with a breathing scale, a spinning arc and a soft halo. Decorative only:
+ * pair it with visible or screen-reader text. Motion stops under prefers-reduced-motion (globals.css).
+ */
+export function LogoLoader({ size = 72, className }: LogoLoaderProps) {
+  return (
+    <span aria-hidden="true" className={cn("logo-loader", className)} style={{ "--logo-loader-size": `${size}px` } as CSSProperties}>
+      <span className="logo-loader-halo" />
+      <span className="logo-loader-ring" />
+      {/* Plain <img>: a tiny static asset that must show before any JS-driven image pipeline. */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={LOADER_LOGO_SRC} alt="" width={size} height={size} decoding="async" fetchPriority="high" className="logo-loader-img" />
+    </span>
+  );
+}
+
+/** "Checking your session…" → "Checking your session" + three animated dots. */
+function LoaderLabel({ label }: { label: string }) {
+  const text = label.replace(/(\.{3}|…)\s*$/, "");
+  return (
+    <p role="status" className="text-sm font-medium text-fg-muted">
+      {text}
+      <span className="loader-dots" aria-hidden="true">
+        <span>.</span>
+        <span>.</span>
+        <span>.</span>
+      </span>
+    </p>
+  );
+}
+
+/**
+ * Centered Registrar-logo loader for whole-page states (session check, route loading, redirects).
+ * Fades in after a short delay, so fast loads never flash it.
+ */
 export function PageLoader({ label = "Loading", fullScreen = false }: { label?: string; fullScreen?: boolean }) {
   return (
     <div
       className={cn(
-        "flex flex-col items-center justify-center gap-3 text-fg-muted animate-[fade-in_var(--duration-slow)_var(--ease-out)_120ms_both]",
+        "flex flex-col items-center justify-center gap-5 px-6 text-center animate-[fade-in_var(--duration-slow)_var(--ease-out)_150ms_both]",
         fullScreen ? "min-h-dvh" : "min-h-[50vh]",
       )}
     >
-      <LoadingSpinner size={24} label={null} className="text-primary" />
-      <p role="status" className="text-sm">
-        {label}
-      </p>
+      <LogoLoader size={fullScreen ? 88 : 72} />
+      <LoaderLabel label={label} />
     </div>
   );
 }

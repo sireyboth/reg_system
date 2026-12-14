@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Camera, CircleExclamationPoint, ImageOff } from "@/components/icons";
-import { Button, Card, ErrorState, Input, PageContainer, PageHeader, PageSkeleton, useToast } from "@/components/ui";
+import { Button, Card, Checkbox, ErrorState, Input, PageContainer, PageHeader, PageSkeleton, useToast } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
@@ -34,6 +34,18 @@ const REQUIRED: Record<string, string> = {
 
 const EDUCATION = ["high_school", "track", "exam_result", "exam_year", "certificate_no", "grade", "overall_score"];
 const TRANSFER = ["from_school", "old_major", "new_major_id", "entry_year_level", "entry_semester", "note"];
+
+/** Optional first scholarship on Add student (more are added on the profile's Scholarships tab). */
+type ScholarshipForm = {
+  source: string;
+  discount: string;
+  scholarship_type: string;
+  year_level: string;
+  semester: string;
+  approved_at: string;
+  note: string;
+};
+const EMPTY_SCHOLARSHIP: ScholarshipForm = { source: "", discount: "", scholarship_type: "", year_level: "", semester: "", approved_at: "", note: "" };
 
 const str = (v: unknown) => (v === null || v === undefined ? "" : String(v));
 const today = () => new Date().toISOString().slice(0, 10);
@@ -114,6 +126,9 @@ function StudentForm({ lookups, student }: { lookups: Lookups; student: StudentD
   const [photo, setPhoto] = useState<File | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [scholarship, setScholarship] = useState<ScholarshipForm>(EMPTY_SCHOLARSHIP);
+  const [scholarshipApproved, setScholarshipApproved] = useState(false);
+  const setSch = (key: keyof ScholarshipForm) => (value: string) => setScholarship((s) => ({ ...s, [key]: value }));
 
   const set = (key: string) => (value: string) => {
     setForm((f) => {
@@ -149,6 +164,19 @@ function StudentForm({ lookups, student }: { lookups: Lookups; student: StudentD
     async () => {
       const payload = toPayload(form, isEdit, statusChanged);
       const saved = student ? await studentsApi.update(student.id, payload) : await studentsApi.create(payload);
+      if (!isEdit && scholarship.source) {
+        try {
+          await studentsApi.saveScholarship(saved.id, {
+            ...Object.fromEntries(Object.entries(scholarship).map(([k, v]) => [k, v.trim() || null])),
+            is_approved: scholarshipApproved,
+          });
+        } catch (err) {
+          // The student exists now: say so (saving again would hit the duplicate rule) and let staff add it on the profile.
+          toast.error("Student added, but the scholarship could not be saved", {
+            description: `${getErrorMessage(err)} Add it on the Scholarships tab.`,
+          });
+        }
+      }
       if (photo) {
         try {
           await idCardsApi.uploadPhoto(saved.id, photo);
@@ -278,6 +306,27 @@ function StudentForm({ lookups, student }: { lookups: Lookups; student: StudentD
         <ChoiceSelect id="f-account_approval_option_id" label="Account Approved · Dro/Deff/Move/Out/Graduate" options={toOptions(lookups.options.account_approval)} {...select("account_approval_option_id")} />
         <Input id="f-account_approved_at" label="Account approved date" type="date" {...input("account_approved_at")} />
       </Section>
+
+      {isEdit ? (
+        <Card title="Scholarships · អាហារូបករណ៍" description="A student can have several scholarships: add, edit or remove them on the profile's Scholarships tab." />
+      ) : (
+        <Section title="Scholarship · អាហារូបករណ៍" description="Optional. Choose where it comes from to add one; more can be added later on the profile.">
+          <ChoiceSelect id="f-sch-source" label="From" emptyLabel="— No scholarship —" options={fixedOptions(lookups.scholarship_sources)} value={scholarship.source} onChange={setSch("source")} />
+          {scholarship.source && (
+            <>
+              <Input id="f-sch-discount" label="Discount" hint="e.g. 15%, 720$, SHIFT" value={scholarship.discount} onChange={(e) => setSch("discount")(e.target.value)} />
+              <Input id="f-sch-type" label="Type" hint="Grade, Chairman, GOV…" value={scholarship.scholarship_type} onChange={(e) => setSch("scholarship_type")(e.target.value)} />
+              <ChoiceSelect id="f-sch-year" label="Year" options={years} value={scholarship.year_level} onChange={setSch("year_level")} />
+              <ChoiceSelect id="f-sch-sem" label="Semester" options={semesters} value={scholarship.semester} onChange={setSch("semester")} />
+              <Input id="f-sch-approved-at" label="Approved date" type="date" value={scholarship.approved_at} onChange={(e) => setSch("approved_at")(e.target.value)} />
+              <div className="flex items-end pb-2">
+                <Checkbox label="Approved" checked={scholarshipApproved} onCheckedChange={setScholarshipApproved} />
+              </div>
+              <Input id="f-sch-note" label="Scholarship note" containerClassName="sm:col-span-2" value={scholarship.note} onChange={(e) => setSch("note")(e.target.value)} />
+            </>
+          )}
+        </Section>
+      )}
 
       <Section title="High school · មកពីវិទ្យាល័យ">
         <Input id="f-pe-school" label="High school" containerClassName="sm:col-span-2" {...input("previous_education.high_school")} />

@@ -19,6 +19,12 @@ export type RequestOptions = Omit<RequestInit, "body" | "method"> & {
   idempotencyKey?: string | true;
   /** Skip the global "session expired" handling, e.g. for the initial session probe. */
   skipAuthRedirect?: boolean;
+  /**
+   * POST/PUT/PATCH/DELETE only. While a request is in flight, an identical one (same method, URL
+   * and body) gets the first one's result instead of hitting the server again. Default true; pass
+   * false for the rare call that really must be sent twice at once.
+   */
+  dedupe?: boolean;
 };
 
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -147,12 +153,53 @@ function toApiError(res: Response, data: unknown): ApiError {
   });
 }
 
+/** Mutations currently in flight, by fingerprint (see mutationKey). */
+const inFlight = new Map<string, Promise<unknown>>();
+
+/** Fingerprint of a mutation: method + URL + body. Files count by name, size and date, not content. */
+function mutationKey(path: string, options: RequestOptions): string | null {
+  const { method = "GET", body, query, base = "api" } = options;
+  let payload: string;
+  if (body === undefined || body === null) payload = "";
+  else if (typeof body === "string") payload = body;
+  else if (body instanceof FormData) {
+    payload = JSON.stringify(
+      [...body.entries()].map(([k, v]) => [k, typeof v === "string" ? v : `file:${v.name}:${v.size}:${v.lastModified}`]),
+    );
+  } else if (body instanceof URLSearchParams) payload = body.toString();
+  else if (body instanceof Blob) return null; // no cheap way to tell two blobs apart
+  else {
+    try {
+      payload = JSON.stringify(body);
+    } catch {
+      return null;
+    }
+  }
+  return `${method} ${buildUrl(path, base, query)} ${payload}`;
+}
+
 /**
  * Single entry point for HTTP calls to the Laravel backend.
  * Handles: JSON encoding, cookies + CSRF header, timeouts, caller cancellation (AbortSignal),
- * error normalisation and global session-expiry handling.
+ * error normalisation, global session-expiry handling, and double-submit protection: an identical
+ * mutation sent while the first is still running (double click, Enter + click, two tabs of code
+ * reacting to the same event) shares the first request instead of creating a duplicate record.
  */
-export async function apiRequest<T = unknown>(path: string, options: RequestOptions = {}): Promise<T> {
+export function apiRequest<T = unknown>(path: string, options: RequestOptions = {}): Promise<T> {
+  const method = options.method ?? "GET";
+  if (!MUTATING.has(method) || options.dedupe === false) return send<T>(path, options);
+
+  const key = mutationKey(path, options);
+  if (key === null) return send<T>(path, options);
+  const running = inFlight.get(key);
+  if (running) return running as Promise<T>;
+
+  const request = send<T>(path, options).finally(() => inFlight.delete(key));
+  inFlight.set(key, request);
+  return request;
+}
+
+async function send<T>(path: string, options: RequestOptions): Promise<T> {
   const {
     method = "GET",
     body,
@@ -161,6 +208,8 @@ export async function apiRequest<T = unknown>(path: string, options: RequestOpti
     timeoutMs = appConfig.requestTimeoutMs,
     idempotencyKey,
     skipAuthRedirect,
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- taken out so it is not passed to fetch()
+    dedupe,
     headers: extraHeaders,
     signal: callerSignal,
     ...init
@@ -221,7 +270,8 @@ export async function apiRequest<T = unknown>(path: string, options: RequestOpti
     await ensureCsrfCookie(true);
     const retry = { ...options };
     csrfRetried.add(retry);
-    return apiRequest<T>(path, retry);
+    // send(), not apiRequest(): the original request still holds the in-flight slot for this key.
+    return send<T>(path, retry);
   }
 
   const data = await parseBody(res);

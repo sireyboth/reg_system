@@ -19,7 +19,7 @@ export { Field } from "./field";
 export { IconButton } from "./icon-button";
 export { IconTile, iconTileToneClass, type IconTileTone } from "./icon-tile";
 export { Input } from "./input";
-export { LoadingSpinner, PageLoader, ProgressBar } from "./loading-spinner";
+export { LoadingSpinner, LogoLoader, PageLoader, ProgressBar } from "./loading-spinner";
 export { Modal } from "./modal";
 export { PageContainer } from "./page-container";
 export { PageHeader } from "./page-header";

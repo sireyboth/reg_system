@@ -53,6 +53,13 @@ class StudentPhotos
         $extension = $file->guessExtension() === 'png' ? 'png' : 'jpg';
         $path = $file->storeAs('student-photos', Str::random(40).'.'.$extension, self::diskName());
 
+        // The disks do not throw ('throw' => false): a failed write returns false. Stop here rather than
+        // save a broken path and delete the student's old photo.
+        if (! $path) {
+            report(new \RuntimeException('Student photo could not be written to disk "'.self::diskName().'".'));
+            abort(503, 'The photo could not be saved. Please try again later.');
+        }
+
         Student::withTrashed()->where('student_code', $student->student_code)
             ->update(['photo_path' => $path, 'photo_uploaded_at' => now()]);
 

@@ -408,6 +408,38 @@
     transform: translateX(250%);
   }
 }
+/* Registrar logo loader (components/ui/loading-spinner.tsx → LogoLoader). */
+@keyframes logo-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(0.94);
+  }
+}
+@keyframes logo-halo {
+  from {
+    transform: scale(0.92);
+    opacity: 0.35;
+  }
+  to {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+@keyframes loader-dot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
 
 @layer components {
   /* ---- Icon interaction motion (see components/icons.tsx) ---- */
@@ -462,6 +494,53 @@
     background: var(--primary);
     border-radius: inherit;
     animation: progress-indeterminate 1.1s var(--ease-standard) infinite;
+  }
+
+  /* ---- Registrar logo loader: breathing seal, spinning arc, soft halo ---- */
+  .logo-loader {
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    width: var(--logo-loader-size);
+    height: var(--logo-loader-size);
+  }
+  .logo-loader > * {
+    grid-area: 1 / 1;
+  }
+  .logo-loader-halo {
+    width: 100%;
+    height: 100%;
+    border-radius: 9999px;
+    background: var(--primary);
+    animation: logo-halo 1.8s var(--ease-out) infinite;
+  }
+  .logo-loader-ring {
+    width: calc(100% + 12px);
+    height: calc(100% + 12px);
+    border-radius: 9999px;
+    background: conic-gradient(from 0deg, transparent 0 55%, var(--primary) 100%);
+    -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
+    mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
+    animation: spin 1s linear infinite;
+  }
+  .logo-loader-img {
+    width: 100%;
+    height: 100%;
+    border-radius: 9999px;
+    box-shadow: 0 10px 28px -12px rgb(23 37 84 / 0.55);
+    animation: logo-breathe 1.8s var(--ease-standard) infinite;
+    user-select: none;
+    -webkit-user-drag: none;
+  }
+  .loader-dots > span {
+    display: inline-block;
+    animation: loader-dot 1.2s var(--ease-standard) infinite;
+  }
+  .loader-dots > span:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+  .loader-dots > span:nth-child(3) {
+    animation-delay: 0.3s;
   }
 }
 

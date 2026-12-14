@@ -11,6 +11,8 @@ type ToastOptions = {
   /** ms; 0 keeps the toast until dismissed. Errors default to longer than other tones. */
   duration?: number;
   action?: { label: string; onClick: () => void };
+  /** Reusing an id replaces that toast instead of stacking another one (repeated errors). */
+  id?: ToastId;
 };
 
 type ToastId = string | number;
@@ -25,9 +27,10 @@ type ToastApi = {
 
 const DEFAULT_DURATION: Record<ToastTone, number> = { success: 4000, info: 5000, warning: 6000, error: 7000 };
 
-function show(tone: ToastTone, title: ReactNode, { description, duration, action }: ToastOptions = {}) {
+function show(tone: ToastTone, title: ReactNode, { description, duration, action, id }: ToastOptions = {}) {
   const ms = duration ?? DEFAULT_DURATION[tone];
   return sonner[tone](title, {
+    id,
     description,
     duration: ms === 0 ? Infinity : ms,
     action: action ? { label: action.label, onClick: action.onClick } : undefined,
