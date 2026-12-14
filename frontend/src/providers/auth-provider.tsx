@@ -3,6 +3,7 @@
 import { createContext, use, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { authConfig } from "@/config/app";
 import { setForbiddenHandler, setUnauthorizedHandler } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/errors";
 import { authService } from "@/lib/auth/auth-service";
 import { hasPermission } from "@/lib/auth/permissions";
 import { buildLoginUrl } from "@/lib/auth/redirect";
@@ -112,11 +113,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     try {
       await authService.logout();
-    } finally {
-      // A full page load clears every piece of client state, including pages preserved by
-      // Next.js' <Activity> route cache, so the next user cannot see the previous user's data.
-      window.location.assign(buildLoginUrl(undefined, "logged-out"));
+    } catch (error) {
+      // 401: the session had already ended, so the user is logged out anyway. Anything else means the
+      // server still has the session: going to /login would only bounce back to the dashboard, so the
+      // dialog shows the error instead and the user can try again.
+      if (!(error instanceof ApiError && error.isUnauthenticated)) throw error;
     }
+    // A full page load clears every piece of client state, including pages preserved by
+    // Next.js' <Activity> route cache, so the next user cannot see the previous user's data.
+    window.location.assign(buildLoginUrl(undefined, "logged-out"));
   }, []);
 
   const refresh = useCallback(() => {

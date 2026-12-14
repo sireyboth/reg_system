@@ -50,6 +50,9 @@ function readCookie(name: string): string | undefined {
 
 let csrfRequest: Promise<void> | null = null;
 
+/** Requests already re-sent once after a 419, so a token that keeps failing cannot loop. */
+const csrfRetried = new WeakSet<RequestOptions>();
+
 /**
  * Laravel Sanctum SPA auth: GET /sanctum/csrf-cookie sets the XSRF-TOKEN cookie, which is echoed
  * back in the X-XSRF-TOKEN header on state-changing requests. Concurrent callers share one request.
@@ -210,6 +213,15 @@ export async function apiRequest<T = unknown>(path: string, options: RequestOpti
   } finally {
     clearTimeout(timer);
     callerSignal?.removeEventListener("abort", forwardAbort);
+  }
+
+  // 419: the XSRF-TOKEN cookie is stale (the session behind it expired or was replaced). Laravel
+  // rejected the request before doing anything, so it is safe to fetch a fresh token and send it once more.
+  if (res.status === 419 && MUTATING.has(method) && !csrfRetried.has(options)) {
+    await ensureCsrfCookie(true);
+    const retry = { ...options };
+    csrfRetried.add(retry);
+    return apiRequest<T>(path, retry);
   }
 
   const data = await parseBody(res);
