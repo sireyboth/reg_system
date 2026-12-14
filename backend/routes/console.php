@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Permission;
+use App\Models\Role;
 use App\Models\User;
 use App\Services\Setup\AcademicSetupTransfer;
 use App\Services\Students\StudentImporter;
@@ -15,6 +16,47 @@ Artisan::command('permissions:sync', function () {
     Permission::syncCatalog();
     $this->info('Permissions synced: '.Permission::count().' keys from config/permissions.php.');
 })->purpose('Create/remove permission rows to match config/permissions.php');
+
+Artisan::command('admin:create {email : Login email of the super admin}
+    {--name=Super Admin : Name shown in the app}
+    {--password= : Password (min 8 characters). Left out: asked for, or generated and printed when there is no terminal}', function () {
+    $email = strtolower(trim($this->argument('email')));
+    if (! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        $this->error("Not a valid email: {$email}");
+
+        return 1;
+    }
+
+    $password = $this->option('password');
+    $generated = false;
+    if (! $password && $this->input->isInteractive()) {
+        $password = $this->secret('Password (min 8 characters, leave empty to generate one)');
+    }
+    if (! $password) {
+        $password = Illuminate\Support\Str::password(16, symbols: false);
+        $generated = true;
+    }
+    if (strlen($password) < 8) {
+        $this->error('Password must be at least 8 characters.');
+
+        return 1;
+    }
+
+    // Same super role the DatabaseSeeder makes: it passes every permission check.
+    Permission::syncCatalog();
+    $role = Role::firstOrCreate(['name' => 'Administrator'], ['description' => 'Full access to every menu.']);
+    $role->forceFill(['is_super' => true])->save();
+
+    // Run again for the same email to reset the password or re-activate the account.
+    $user = User::updateOrCreate(['email' => $email], ['name' => $this->option('name'), 'password' => $password, 'is_active' => true]);
+    $user->roles()->syncWithoutDetaching([$role->id]);
+
+    $this->info(($user->wasRecentlyCreated ? 'Super admin created: ' : 'Super admin updated: ').$email);
+    if ($generated) {
+        $this->warn("Generated password: {$password}");
+        $this->line('Copy it now: it is not shown again. Change it after logging in.');
+    }
+})->purpose('Create a super admin, or reset an existing one\'s password and make them super admin');
 
 Artisan::command('students:import {file : Path to the .xlsx or .csv student sheet}
     {--update : Update registrations that already exist (same ID + Status + Major) instead of rejecting them}
