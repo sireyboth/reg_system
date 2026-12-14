@@ -2,6 +2,14 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
+    async rewrites() {
+    return [
+      {
+        source: "/backend/:path*",
+        destination: "https://reg-system-backend-production-mcurli.laravel.cloud/:path*",
+      },
+    ];
+  },
   partialPrefetching: true,
   // Keep the dev-only Next.js indicator away from the sidebar's bottom-left actions.
   devIndicators: { position: "bottom-right" },
