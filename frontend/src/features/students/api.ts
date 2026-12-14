@@ -176,6 +176,17 @@ export type StudentFilters = {
   year_level?: string;
   semester?: string;
   trashed?: string;
+  /** Only these students, as a comma list: used to export the ticked rows. */
+  ids?: string;
+};
+
+/** What a bulk action did. `skipped` rows were refused (e.g. would duplicate ID + status + major). */
+export type BulkResult = {
+  requested: number;
+  done: number;
+  unchanged: number;
+  not_found: number;
+  skipped: { id: number; student_code: string; message: string }[];
 };
 
 export type StudentQuery = StudentFilters & {
@@ -234,6 +245,10 @@ export const studentsApi = {
   update: (id: number, input: StudentInput) => api.put<{ data: StudentDetail }>(`/students/${id}`, input).then((r) => r.data),
   remove: (id: number) => api.delete(`/students/${id}`),
   restore: (id: number) => api.post<{ data: StudentDetail }>(`/students/${id}/restore`),
+  bulkStatus: (ids: number[], input: { status: string; reason?: string; effective_date?: string }) =>
+    api.post<BulkResult>("/students/bulk/status", { ids, ...input }),
+  bulkDelete: (ids: number[]) => api.post<BulkResult>("/students/bulk/delete", { ids }),
+  bulkRestore: (ids: number[]) => api.post<BulkResult>("/students/bulk/restore", { ids }),
   activity: (id: number, page: number, signal?: AbortSignal) =>
     api.get<Paginated<ActivityEntry> & { last_page: number; total: number }>(`/students/${id}/activity`, { query: { page }, signal }),
 

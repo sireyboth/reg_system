@@ -67,6 +67,8 @@ class StudentController extends Controller
             'registered_from' => ['nullable', 'date'],
             'registered_to' => ['nullable', 'date'],
             'trashed' => ['nullable', 'boolean'],
+            // Only these students, as a comma list ("12,40,41"): export of the ticked rows.
+            'ids' => ['nullable', 'string', 'max:12000', 'regex:/^\d+(,\d+)*$/'],
         ];
     }
 

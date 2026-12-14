@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown, Icon, SearchX } from "@/components/icons";
+import { Checkbox } from "@/components/shadcn/checkbox";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/shadcn/table";
 import { cn } from "@/lib/cn";
 import { EmptyState } from "./empty-state";
@@ -42,10 +43,24 @@ export type DataTableProps<T> = {
   /** Alternate row shading. On by default. */
   striped?: boolean;
   className?: string;
+  /**
+   * Adds a leading checkbox column. `selected` holds row ids; the header box ticks or clears
+   * every row on screen. Ticking never triggers `onRowClick`.
+   */
+  selection?: {
+    selected: ReadonlySet<string | number>;
+    /** Gets an updater (prev → next), so quick ticks never overwrite each other: pass it to setState. */
+    onChange: (update: (prev: ReadonlySet<string | number>) => Set<string | number>) => void;
+    /** Accessible name of one row's checkbox, e.g. the student's name. */
+    rowLabel?: (row: T) => string;
+  };
 };
 
 const alignClass = { left: "text-left", right: "text-right", center: "text-center" };
 const hideClass = { sm: "hidden sm:table-cell", md: "hidden md:table-cell", lg: "hidden lg:table-cell" };
+/** Accent bar on the leading edge of a hovered, clickable row. */
+const accentBar =
+  "relative before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:origin-center before:scale-y-0 before:rounded-r-full before:bg-primary before:transition-transform before:duration-[var(--duration-base)] group-hover/row:before:scale-y-100";
 
 /**
  * shadcn/ui Table with sorting and request states:
@@ -69,6 +84,7 @@ export function DataTable<T>({
   caption,
   striped = true,
   className,
+  selection,
 }: DataTableProps<T>) {
   const hasRows = !!rows && rows.length > 0;
   const firstLoad = loading && !hasRows;
@@ -76,7 +92,29 @@ export function DataTable<T>({
 
   // Clickable rows get a trailing chevron column that slides in on hover.
   const clickable = !!onRowClick;
-  const colCount = columns.length + (clickable ? 1 : 0);
+  const selectable = !!selection;
+  const colCount = columns.length + (clickable ? 1 : 0) + (selectable ? 1 : 0);
+
+  const pageIds = rows?.map(getRowId) ?? [];
+  const pageTicked = selection ? pageIds.filter((id) => selection.selected.has(id)).length : 0;
+  const allTicked = pageIds.length > 0 && pageTicked === pageIds.length;
+  const toggleAll = () => {
+    selection?.onChange((prev) => {
+      const next = new Set(prev);
+      for (const id of pageIds) {
+        if (allTicked) next.delete(id);
+        else next.add(id);
+      }
+      return next;
+    });
+  };
+  const toggleRow = (id: string | number) => {
+    selection?.onChange((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  };
   const skeletonWidths = ["w-3/5", "w-4/5", "w-2/5", "w-3/4", "w-1/2"];
 
   const toggleSort = (key: string) => {
@@ -93,6 +131,17 @@ export function DataTable<T>({
         {caption && <TableCaption className="sr-only">{caption}</TableCaption>}
         <TableHeader>
           <TableRow>
+            {selectable && (
+              <TableHead scope="col" className="w-10 pr-0">
+                <Checkbox
+                  aria-label={allTicked ? "Untick all rows on this page" : "Tick all rows on this page"}
+                  checked={allTicked ? true : pageTicked > 0 ? "indeterminate" : false}
+                  onCheckedChange={toggleAll}
+                  disabled={!hasRows}
+                  className="align-middle"
+                />
+              </TableHead>
+            )}
             {columns.map((column) => {
               const sorted = sort?.key === column.key ? sort.direction : undefined;
               return (
@@ -133,6 +182,7 @@ export function DataTable<T>({
           {firstLoad &&
             Array.from({ length: skeletonRows }, (_, i) => (
               <TableRow key={`s${i}`} className="hover:bg-transparent">
+                {selectable && <TableCell className="w-10 pr-0" />}
                 {columns.map((column, c) => (
                   <TableCell key={column.key} className={cn(column.hideBelow && hideClass[column.hideBelow])}>
                     <Skeleton className={cn("h-3.5 rounded-full", skeletonWidths[(i + c) % skeletonWidths.length])} />
@@ -157,12 +207,32 @@ export function DataTable<T>({
           )}
           {hasRows &&
             !(error && !loading) &&
-            rows.map((row) => (
+            rows.map((row) => {
+              const id = getRowId(row);
+              const ticked = !!selection?.selected.has(id);
+              return (
               <TableRow
-                key={getRowId(row)}
+                key={id}
                 onClick={onRowClick ? () => onRowClick(row) : undefined}
-                className={cn("group/row", striped && "even:bg-surface-muted/50", clickable && "cursor-pointer")}
+                data-state={ticked ? "selected" : undefined}
+                className={cn(
+                  "group/row",
+                  striped && "even:bg-surface-muted/50",
+                  clickable && "cursor-pointer",
+                  ticked && "bg-primary/[0.06] even:bg-primary/[0.06] hover:bg-primary/10",
+                )}
               >
+                {selectable && (
+                  // The cell swallows the click so ticking a box does not open the row.
+                  <TableCell className={cn("w-10 pr-0", clickable && accentBar, ticked && "before:scale-y-100")} onClick={(e) => e.stopPropagation()}>
+                    <Checkbox
+                      aria-label={`Tick ${selection.rowLabel?.(row) ?? `row ${id}`}`}
+                      checked={ticked}
+                      onCheckedChange={() => toggleRow(id)}
+                      className="align-middle"
+                    />
+                  </TableCell>
+                )}
                 {columns.map((column, c) => (
                   <TableCell
                     key={column.key}
@@ -170,9 +240,7 @@ export function DataTable<T>({
                       alignClass[column.align ?? "left"],
                       column.hideBelow && hideClass[column.hideBelow],
                       // Accent bar on the leading edge of a hovered, clickable row.
-                      clickable &&
-                        c === 0 &&
-                        "relative before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:origin-center before:scale-y-0 before:rounded-r-full before:bg-primary before:transition-transform before:duration-[var(--duration-base)] group-hover/row:before:scale-y-100",
+                      clickable && c === 0 && !selectable && accentBar,
                       column.className,
                     )}
                   >
@@ -188,7 +256,8 @@ export function DataTable<T>({
                   </TableCell>
                 )}
               </TableRow>
-            ))}
+              );
+            })}
         </TableBody>
       </Table>
     </div>

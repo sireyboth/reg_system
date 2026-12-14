@@ -196,6 +196,11 @@ class Student extends Model
             }
         }
 
+        // Ticked rows: an array (ID cards) or a comma list in a query string (Excel export).
+        if (! empty($filters['ids'])) {
+            $ids = is_array($filters['ids']) ? $filters['ids'] : explode(',', $filters['ids']);
+            $query->whereIn('id', array_map('intval', $ids));
+        }
         if (! empty($filters['year_level'])) {
             $query->where('current_year_level', $filters['year_level']);
         }

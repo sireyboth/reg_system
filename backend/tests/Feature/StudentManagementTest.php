@@ -290,6 +290,48 @@ class StudentManagementTest extends TestCase
             ->assertJsonPath('majors.0.faculty_id', $this->major->faculty_id);
     }
 
+    public function test_bulk_status_change_logs_history_and_skips_duplicates(): void
+    {
+        $a = $this->actingAs($this->admin)->postJson('/api/students', $this->payload(['student_code' => 'A1']))->json('data.id');
+        $b = $this->postJson('/api/students', $this->payload(['student_code' => 'B1']))->json('data.id');
+        // B1 is already registered as "old" in this major, so moving the "new" one to "old" would clash.
+        $this->postJson('/api/students', $this->payload(['student_code' => 'B1', 'status' => 'old']))->assertCreated();
+
+        $this->postJson('/api/students/bulk/status', ['ids' => [$a, $b, 999999], 'status' => 'old', 'reason' => 'Year end'])
+            ->assertOk()
+            ->assertJsonPath('requested', 3)
+            ->assertJsonPath('done', 1)
+            ->assertJsonPath('not_found', 1)
+            ->assertJsonPath('skipped.0.student_code', 'B1');
+
+        $this->getJson("/api/students/{$a}")
+            ->assertJsonPath('data.status', 'old')
+            ->assertJsonPath('data.status_histories.0.reason', 'Year end');
+        $this->assertSame('new', Student::find($b)->status);
+
+        $this->postJson('/api/students/bulk/status', ['ids' => [$a], 'status' => 'nope'])
+            ->assertUnprocessable()->assertJsonValidationErrors('status');
+    }
+
+    public function test_bulk_delete_and_restore(): void
+    {
+        $ids = collect(['A1', 'B1', 'C1'])
+            ->map(fn ($code) => $this->actingAs($this->admin)->postJson('/api/students', $this->payload(['student_code' => $code]))->json('data.id'))
+            ->all();
+
+        $this->postJson('/api/students/bulk/delete', ['ids' => [$ids[0], $ids[1]]])->assertOk()->assertJsonPath('done', 2);
+        $this->getJson('/api/students')->assertJsonPath('meta.total', 1);
+
+        $this->postJson('/api/students/bulk/restore', ['ids' => [$ids[0], $ids[1]]])->assertOk()->assertJsonPath('done', 2);
+        $this->getJson('/api/students')->assertJsonPath('meta.total', 3);
+
+        // Export of only the ticked rows uses the same filter as the list.
+        $this->getJson('/api/students?ids='.$ids[0].','.$ids[2])->assertJsonPath('meta.total', 2);
+        $this->getJson('/api/students?ids=1;drop')->assertUnprocessable();
+
+        $this->postJson('/api/students/bulk/delete', ['ids' => []])->assertUnprocessable();
+    }
+
     public function test_campus_user_only_sees_and_edits_students_of_their_campus(): void
     {
         $main = Campus::first();

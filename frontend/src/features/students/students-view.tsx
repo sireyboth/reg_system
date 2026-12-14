@@ -26,6 +26,7 @@ import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api/errors";
 import { useAuth } from "@/providers/auth-provider";
 import { downloadFile, studentsApi, type StudentFilters, type StudentListItem } from "./api";
+import { BulkActionBar } from "./bulk-actions";
 import { ImportModal } from "./import-modal";
 import { ChoiceSelect, codeOptions, lookupLabel, optionName, StatusBadge, toOptions, useLookups } from "./shared";
 
@@ -71,7 +72,13 @@ export function StudentsView() {
   };
   const { data, loading, error, refetch } = useRequest((signal) => studentsApi.list(query, signal), query);
 
+  // Ticked rows (ids) for bulk actions. Kept across pages; cleared when the filters change,
+  // so the selection never holds students the list no longer shows.
+  const [selected, setSelected] = useState<Set<number>>(() => new Set());
+  const canBulk = can("students.update") || can("students.delete") || can("students.export");
+
   const setFilter = (key: keyof StudentFilters, value: string) => {
+    setSelected(new Set());
     setFilters((f) => {
       const next = { ...f, [key]: value || undefined };
       // A major from another faculty would match nothing.
@@ -203,7 +210,8 @@ export function StudentsView() {
   ];
 
   return (
-    <PageContainer>
+    // Room under the table so the floating bulk bar never hides the pagination.
+    <PageContainer className={selected.size > 0 ? "pb-24" : undefined}>
       <PageHeader
         title="Students"
         description="Every registration: one row per student ID, status and major."
@@ -260,6 +268,7 @@ export function StudentsView() {
                   size="sm"
                   leftIcon={X}
                   onClick={() => {
+                    setSelected(new Set());
                     setFilters((f) => ({ search: f.search }));
                     setPage(1);
                   }}
@@ -324,6 +333,15 @@ export function StudentsView() {
           columns={columns}
           rows={data?.data}
           getRowId={(row) => row.id}
+          selection={
+            canBulk
+              ? {
+                  selected,
+                  onChange: (update) => setSelected((prev) => update(prev) as Set<number>),
+                  rowLabel: (row) => `${row.student_code} ${row.name_en}`,
+                }
+              : undefined
+          }
           loading={loading}
           error={error}
           onRetry={refetch}
@@ -353,6 +371,20 @@ export function StudentsView() {
           />
         </div>
       </Card>
+
+      {selected.size > 0 && (
+        <BulkActionBar
+          ids={[...selected]}
+          deletedView={showingDeleted}
+          can={can}
+          lookups={L}
+          onClear={() => setSelected(new Set())}
+          onDone={() => {
+            setSelected(new Set());
+            refetch();
+          }}
+        />
+      )}
 
       {importing && (
         <ImportModal

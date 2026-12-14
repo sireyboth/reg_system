@@ -15,6 +15,7 @@ use App\Http\Controllers\Reports\MonthlyReportController;
 use App\Http\Controllers\Setup\LookupController;
 use App\Http\Controllers\Setup\SetupController;
 use App\Http\Controllers\Setup\SetupTransferController;
+use App\Http\Controllers\Students\StudentBulkController;
 use App\Http\Controllers\Students\StudentController;
 use App\Http\Controllers\Students\StudentImportExportController;
 use App\Http\Controllers\Students\StudentScholarshipController;
@@ -71,6 +72,12 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/students/export', [StudentImportExportController::class, 'export'])->middleware('permission:students.export');
     Route::get('/students/import/template', [StudentImportExportController::class, 'template'])->middleware('permission:students.import|students.export');
     Route::post('/students/import', [StudentImportExportController::class, 'import'])->middleware('permission:students.import');
+
+    // Bulk actions on the ticked rows of the list. Declared before /students/{student}/... so
+    // "bulk" is never read as a student id (POST /students/bulk/restore would match it otherwise).
+    Route::post('/students/bulk/status', [StudentBulkController::class, 'status'])->middleware('permission:students.update');
+    Route::post('/students/bulk/delete', [StudentBulkController::class, 'destroy'])->middleware('permission:students.delete');
+    Route::post('/students/bulk/restore', [StudentBulkController::class, 'restore'])->middleware('permission:students.delete');
 
     Route::get('/students', [StudentController::class, 'index'])->middleware('permission:students.view');
     Route::post('/students', [StudentController::class, 'store'])->middleware('permission:students.create');
