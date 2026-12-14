@@ -193,7 +193,7 @@ class ExamWorkflowTest extends TestCase
     {
         $this->import(self::FILE);
         $accounting = ExamSubject::where('name_en', 'Principles of Accounting')->first();
-        $room = ExamRoom::create(['code' => 'A101', 'capacity' => 40]);
+        $room = ExamRoom::create(['campus_id' => $this->period['campus_id'], 'code' => 'A101', 'capacity' => 40]);
 
         $result = $this->place('Principles of Accounting', 0, [$room->id]);
         $this->assertSame(0, $result['placed'], 'Unpaid subjects are not placed.');
@@ -211,8 +211,8 @@ class ExamWorkflowTest extends TestCase
     public function test_seats_are_numbered_and_rooms_never_overfill(): void
     {
         $this->importPaid();
-        $small = ExamRoom::create(['code' => 'S1', 'capacity' => 1]);
-        $big = ExamRoom::create(['code' => 'B1', 'capacity' => 30]);
+        $small = ExamRoom::create(['campus_id' => $this->period['campus_id'], 'code' => 'S1', 'capacity' => 1]);
+        $big = ExamRoom::create(['campus_id' => $this->period['campus_id'], 'code' => 'B1', 'capacity' => 30]);
 
         // Two students for Accounting, one seat in S1: the second goes to B1.
         $result = $this->place('Principles of Accounting', 0, [$small->id, $big->id]);
@@ -229,8 +229,8 @@ class ExamWorkflowTest extends TestCase
     public function test_a_student_cannot_sit_two_exams_at_the_same_time(): void
     {
         $this->importPaid();
-        $room = ExamRoom::create(['code' => 'A101', 'capacity' => 40]);
-        $other = ExamRoom::create(['code' => 'B201', 'capacity' => 40]);
+        $room = ExamRoom::create(['campus_id' => $this->period['campus_id'], 'code' => 'A101', 'capacity' => 40]);
+        $other = ExamRoom::create(['campus_id' => $this->period['campus_id'], 'code' => 'B201', 'capacity' => 40]);
 
         $this->assertSame(2, $this->place('Principles of Accounting', 0, [$room->id])['placed']);
 
@@ -244,11 +244,30 @@ class ExamWorkflowTest extends TestCase
         $this->assertSame(2, $this->place('Business English II', 1, [$other->id])['placed']);
     }
 
+    public function test_rooms_of_another_campus_are_never_offered_or_filled(): void
+    {
+        $this->importPaid();
+        $mine = ExamRoom::create(['campus_id' => $this->period['campus_id'], 'code' => 'A101', 'capacity' => 40]);
+        $otherCampus = Campus::firstOrCreate(['code' => 'OTHER'], ['name_en' => 'Other', 'name_kh' => 'Other']);
+        // Same room number at the other campus is allowed.
+        $theirs = ExamRoom::create(['campus_id' => $otherCampus->id, 'code' => 'A101', 'capacity' => 40]);
+
+        // The board lists only this campus's rooms.
+        $rooms = $this->getJson($this->url('/board'))->assertOk()->json('data.rooms');
+        $this->assertSame([$mine->id], array_column($rooms, 'id'));
+
+        // Asking for the other campus's room places nobody; auto-schedule only uses this campus's rooms.
+        $this->assertSame(0, $this->place('Principles of Accounting', 0, [$theirs->id])['placed']);
+        $this->postJson($this->url('/auto-schedule'))->assertOk();
+        $this->assertSame(0, ExamAssignment::where('exam_room_id', $theirs->id)->count());
+        $this->assertGreaterThan(0, ExamAssignment::where('exam_room_id', $mine->id)->count());
+    }
+
     public function test_auto_schedule_places_everyone_without_clashes_and_can_be_locked(): void
     {
         $this->importPaid();
-        ExamRoom::create(['code' => 'A101', 'capacity' => 2]);
-        ExamRoom::create(['code' => 'B201', 'capacity' => 2]);
+        ExamRoom::create(['campus_id' => $this->period['campus_id'], 'code' => 'A101', 'capacity' => 2]);
+        ExamRoom::create(['campus_id' => $this->period['campus_id'], 'code' => 'B201', 'capacity' => 2]);
 
         $result = $this->postJson($this->url('/auto-schedule'))->assertOk()->json();
 
@@ -267,7 +286,7 @@ class ExamWorkflowTest extends TestCase
     public function test_attendance_excel_has_the_form_layout_and_the_logo(): void
     {
         $this->importPaid();
-        $room = ExamRoom::create(['code' => '104', 'capacity' => 40]);
+        $room = ExamRoom::create(['campus_id' => $this->period['campus_id'], 'code' => '104', 'capacity' => 40]);
         $this->place('Principles of Accounting', 0, [$room->id]);
 
         $response = $this->get($this->url('/export/attendance'))->assertOk();
@@ -287,7 +306,7 @@ class ExamWorkflowTest extends TestCase
     public function test_room_excel_matches_the_printed_door_list(): void
     {
         $this->importPaid();
-        $room = ExamRoom::create(['code' => '104', 'capacity' => 40]);
+        $room = ExamRoom::create(['campus_id' => $this->period['campus_id'], 'code' => '104', 'capacity' => 40]);
         $this->place('Principles of Accounting', 0, [$room->id]);
 
         $response = $this->get($this->url('/export/room?room_id='.$room->id))->assertOk();
@@ -310,7 +329,7 @@ class ExamWorkflowTest extends TestCase
     public function test_lock_requires_no_problems_and_blocks_board_changes(): void
     {
         $this->importPaid();
-        $room = ExamRoom::create(['code' => 'A101', 'capacity' => 40]);
+        $room = ExamRoom::create(['campus_id' => $this->period['campus_id'], 'code' => 'A101', 'capacity' => 40]);
         $this->place('Principles of Accounting', 0, [$room->id]);
 
         // A seat above the room's capacity (e.g. from a damaged import) is a problem.
@@ -339,8 +358,8 @@ class ExamWorkflowTest extends TestCase
     {
         $this->import(self::FILE);
         $accounting = ExamSubject::where('name_en', 'Principles of Accounting')->first();
-        $room = ExamRoom::create(['code' => 'A101', 'capacity' => 1]);
-        $second = ExamRoom::create(['code' => 'A102', 'capacity' => 5]);
+        $room = ExamRoom::create(['campus_id' => $this->period['campus_id'], 'code' => 'A101', 'capacity' => 1]);
+        $second = ExamRoom::create(['campus_id' => $this->period['campus_id'], 'code' => 'A102', 'capacity' => 5]);
 
         // One student paid before the lock and placed at slot 3.
         $first = ExamRegistration::where('exam_subject_id', $accounting->id)->orderBy('id')->first();
@@ -376,7 +395,7 @@ class ExamWorkflowTest extends TestCase
     public function test_roster_counts_present_and_delay_after_attendance_is_saved(): void
     {
         $this->importPaid();
-        $room = ExamRoom::create(['code' => 'A101', 'capacity' => 40]);
+        $room = ExamRoom::create(['campus_id' => $this->period['campus_id'], 'code' => 'A101', 'capacity' => 40]);
         $sokDara = Lecturer::where('name_en', 'Dr. Sok Dara')->first();
         $sokDara->update(['code' => 'L-0012', 'name_kh' => 'សុខ ដារា']);
         $this->place('Principles of Accounting', 0, [$room->id]);
@@ -436,7 +455,7 @@ class ExamWorkflowTest extends TestCase
     public function test_print_rows_are_sorted_and_filterable_and_exports_download(): void
     {
         $this->importPaid();
-        $room = ExamRoom::create(['code' => 'A101', 'capacity' => 40]);
+        $room = ExamRoom::create(['campus_id' => $this->period['campus_id'], 'code' => 'A101', 'capacity' => 40]);
         $this->place('Principles of Accounting', 0, [$room->id]);
         $this->place('Business English II', 1, [$room->id]);
 

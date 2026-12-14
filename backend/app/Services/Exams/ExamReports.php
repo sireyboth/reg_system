@@ -44,7 +44,10 @@ class ExamReports
             ? ExamSection::where('exam_day_id', $day->id)->with(['subject', 'lecturer'])->withCount('assignments')->get()
             : collect();
         $usedRoomIds = $sections->pluck('exam_room_id')->unique()->all();
-        $rooms = ExamRoom::query()->where(fn ($q) => $q->where('is_active', true)->orWhereIn('id', $usedRoomIds))->ordered()->get();
+        // This campus's active rooms, plus any room that already holds an exam of this period on that day.
+        $rooms = ExamRoom::query()
+            ->where(fn ($q) => $q->where(fn ($q) => $q->forPeriod($period)->where('is_active', true))->orWhereIn('id', $usedRoomIds))
+            ->ordered()->get();
 
         $cells = [];
         foreach ($slots as $slot) {

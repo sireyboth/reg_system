@@ -9,6 +9,7 @@ use App\Models\Exam\ExamSubject;
 use App\Models\Exam\Lecturer;
 use App\Services\Exams\ExamSetupExporter;
 use App\Services\Exams\LecturerImporter;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
@@ -30,9 +31,16 @@ class ExamSetupController extends Controller
     public function index(Request $request, string $type): JsonResponse
     {
         $model = $this->model($type);
-        $search = $request->validate(['search' => ['nullable', 'string', 'max:100']])['search'] ?? null;
+        $filters = $request->validate([
+            'search' => ['nullable', 'string', 'max:100'],
+            'campus_id' => ['nullable', 'integer'],
+        ]);
+        $search = $filters['search'] ?? null;
 
         $items = $model::query()
+            ->when($type === 'rooms', fn ($q) => $this->limitRoomsToUser($q, $request)
+                ->when($filters['campus_id'] ?? null, fn ($q, $c) => $q->where('campus_id', $c))
+                ->with('campus:id,name_en,name_kh'))
             ->when($search, fn ($q, $s) => $q->where(fn ($q) => $type === 'rooms'
                 ? $q->where('code', 'like', "%{$s}%")->orWhere('building', 'like', "%{$s}%")
                 : $q->where('name_en', 'like', "%{$s}%")->orWhere('name_kh', 'like', "%{$s}%")->orWhere('code', 'like', "%{$s}%")))
@@ -45,15 +53,15 @@ class ExamSetupController extends Controller
     public function store(Request $request, string $type): JsonResponse
     {
         $model = $this->model($type);
-        $item = $model::create($request->validate($this->rules($type)));
+        $item = $model::create($request->validate($this->rules($type, $request), $this->messages($type)));
 
-        return response()->json(['data' => $item->fresh()], 201);
+        return response()->json(['data' => $this->fresh($item)], 201);
     }
 
     public function update(Request $request, string $type, int $id): JsonResponse
     {
-        $item = $this->model($type)::findOrFail($id);
-        $data = $request->validate($this->rules($type, $item));
+        $item = $this->find($type, $id, $request);
+        $data = $request->validate($this->rules($type, $request, $item), $this->messages($type));
 
         // A room's seat limit can never drop below the highest seat already given out in it.
         if ($item instanceof ExamRoom && isset($data['capacity'])) {
@@ -68,12 +76,12 @@ class ExamSetupController extends Controller
 
         $item->update($data);
 
-        return response()->json(['data' => $item->fresh()]);
+        return response()->json(['data' => $this->fresh($item)]);
     }
 
-    public function destroy(string $type, int $id): JsonResponse
+    public function destroy(Request $request, string $type, int $id): JsonResponse
     {
-        $item = $this->model($type)::findOrFail($id);
+        $item = $this->find($type, $id, $request);
 
         try {
             $item->delete();
@@ -130,8 +138,45 @@ class ExamSetupController extends Controller
         return self::TYPES[$type];
     }
 
-    private function rules(string $type, ?Model $item = null): array
+    /** The item, or 404. A campus user cannot reach another campus's rooms. */
+    private function find(string $type, int $id, Request $request): Model
     {
+        $query = $this->model($type)::query();
+        if ($type === 'rooms') {
+            $this->limitRoomsToUser($query, $request);
+        }
+
+        return $query->findOrFail($id);
+    }
+
+    /** Rooms of the user's campuses only (rooms without a campus are left to users who see every campus). */
+    private function limitRoomsToUser(Builder $query, Request $request): Builder
+    {
+        $ids = $request->user()->campusIds();
+
+        return $ids === null ? $query : $query->whereIn('campus_id', $ids);
+    }
+
+    private function fresh(Model $item): Model
+    {
+        $item = $item->fresh();
+
+        return $item instanceof ExamRoom ? $item->load('campus:id,name_en,name_kh') : $item;
+    }
+
+    private function messages(string $type): array
+    {
+        return $type !== 'rooms' ? [] : [
+            'campus_id.required' => 'Choose the campus this room belongs to.',
+            'campus_id.in' => 'Choose one of your own campuses.',
+            'code.unique' => 'This campus already has a room with this number.',
+        ];
+    }
+
+    private function rules(string $type, Request $request, ?Model $item = null): array
+    {
+        $campusIds = $request->user()->campusIds();
+
         $common = [
             'is_active' => ['sometimes', 'boolean'],
             'sort_order' => ['sometimes', 'integer', 'min:0', 'max:65000'],
@@ -151,7 +196,11 @@ class ExamSetupController extends Controller
                 'name_kh' => ['nullable', 'string', 'max:255'],
             ],
             'rooms' => [
-                'code' => ['required', 'string', 'max:30', Rule::unique('exam_rooms', 'code')->ignore($item?->id)],
+                // A campus user can only add or move a room within their own campuses.
+                'campus_id' => ['required', 'integer', 'exists:campuses,id', ...($campusIds === null ? [] : [Rule::in($campusIds)])],
+                // Room numbers repeat across campuses; inside one campus they are unique.
+                'code' => ['required', 'string', 'max:30', Rule::unique('exam_rooms', 'code')
+                    ->where('campus_id', $request->integer('campus_id'))->ignore($item?->id)],
                 'building' => ['nullable', 'string', 'max:255'],
                 'capacity' => ['required', 'integer', 'between:1,500'],
             ],

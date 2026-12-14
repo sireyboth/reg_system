@@ -82,9 +82,9 @@ class ExamScheduler
         $this->ensureDraft($period);
         $days = ExamDay::where('exam_period_id', $period->id)->orderBy('exam_date')->get();
         $slots = ExamTimeSlot::where('exam_period_id', $period->id)->orderBy('start_time')->get();
-        $activeRooms = ExamRoom::active()->get();
+        $activeRooms = ExamRoom::forPeriod($period)->active()->get();
         abort_if($days->isEmpty() || $slots->isEmpty(), 422, 'Add exam days and time slots in the Setup step first.');
-        abort_if($activeRooms->isEmpty(), 422, 'Add at least one room in Rooms & time slots first.');
+        abort_if($activeRooms->isEmpty(), 422, 'This campus has no active rooms. Add rooms for this campus in Exam Setup first.');
         $capacity = (int) $activeRooms->sum('capacity');
         $roomIds = $activeRooms->pluck('id')->all();
 
@@ -423,7 +423,8 @@ class ExamScheduler
     private function roomOrder(ExamPeriod $period, int $dayId, int $slotId, int $subjectId, ?int $lecturerId, array $roomIds): Collection
     {
         if ($roomIds) {
-            $rooms = ExamRoom::whereIn('id', $roomIds)->get()->keyBy('id');
+            // Rooms of another campus are ignored even if their IDs are sent.
+            $rooms = ExamRoom::forPeriod($period)->whereIn('id', $roomIds)->get()->keyBy('id');
 
             return collect($roomIds)->map(fn ($id) => $rooms[$id] ?? null)->filter()->values();
         }
@@ -434,7 +435,7 @@ class ExamScheduler
             ->sortBy(fn ($s) => $s->lecturer_id === $lecturerId ? 0 : 1)
             ->pluck('exam_room_id')->unique()->values()->all();
 
-        return ExamRoom::active()->ordered()->get()
+        return ExamRoom::forPeriod($period)->active()->ordered()->get()
             ->sortBy(fn (ExamRoom $r) => [in_array($r->id, $already, true) ? 0 : 1, array_search($r->id, $already, true) ?: 0])
             ->values();
     }
@@ -471,7 +472,7 @@ class ExamScheduler
             $preferred = $sections->filter(fn ($s) => "{$s->exam_day_id}|{$s->exam_time_slot_id}" === $key)
                 ->sortBy(fn ($s) => $s->lecturer_id === $r->lecturer_id ? 0 : 1)->pluck('exam_room_id')->all();
             $rooms = ExamRoom::whereIn('id', $preferred)->get()->sortBy(fn ($room) => array_search($room->id, $preferred, true))
-                ->concat(ExamRoom::active()->ordered()->whereNotIn('id', $preferred)->get());
+                ->concat(ExamRoom::forPeriod($period)->active()->ordered()->whereNotIn('id', $preferred)->get());
 
             foreach ($rooms as $room) {
                 $seat = $this->freeSeat($room, $time->exam_day_id, $time->exam_time_slot_id, $reserved["{$room->id}|{$key}"] ?? []);

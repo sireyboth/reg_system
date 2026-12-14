@@ -52,7 +52,7 @@ class ExamSetupAndPeriodTest extends TestCase
     /** Places one student in a room so the period has a scheduled exam. */
     private function scheduleOne(array $period, int $seat = 5): ExamSection
     {
-        $room = ExamRoom::create(['code' => 'A101', 'capacity' => 40]);
+        $room = ExamRoom::create(['campus_id' => $this->campus()->id, 'code' => 'A101', 'capacity' => 40]);
         $subject = ExamSubject::create(['name_en' => 'Microeconomics']);
         $candidate = ExamCandidate::create(['exam_period_id' => $period['id'], 'student_code' => 'WU23-0001', 'full_name' => 'Test']);
         $registration = ExamRegistration::create(['exam_period_id' => $period['id'], 'exam_candidate_id' => $candidate->id,
@@ -111,7 +111,7 @@ class ExamSetupAndPeriodTest extends TestCase
     public function test_export_xlsx_and_csv_and_lecturer_round_trip(): void
     {
         Lecturer::create(['code' => 'L-0012', 'name_en' => 'Sok Dara', 'name_kh' => 'សុខ ដារា', 'phone' => '012345678']);
-        ExamRoom::create(['code' => 'A101', 'building' => 'Building A', 'capacity' => 40]);
+        ExamRoom::create(['campus_id' => $this->campus()->id, 'code' => 'A101', 'building' => 'Building A', 'capacity' => 40]);
         $this->actingAs($this->admin());
 
         $this->get('/api/exam-setup-export?format=xlsx')->assertOk()
@@ -139,9 +139,9 @@ class ExamSetupAndPeriodTest extends TestCase
         $section = $this->scheduleOne($period, seat: 30);
 
         $this->actingAs($this->admin())
-            ->putJson("/api/exam-setup/rooms/{$section->exam_room_id}", ['code' => 'A101', 'capacity' => 25])
+            ->putJson("/api/exam-setup/rooms/{$section->exam_room_id}", ['campus_id' => $section->room->campus_id, 'code' => 'A101', 'capacity' => 25])
             ->assertUnprocessable()->assertJsonValidationErrors('capacity');
-        $this->putJson("/api/exam-setup/rooms/{$section->exam_room_id}", ['code' => 'A101', 'capacity' => 30])->assertOk();
+        $this->putJson("/api/exam-setup/rooms/{$section->exam_room_id}", ['campus_id' => $section->room->campus_id, 'code' => 'A101', 'capacity' => 30])->assertOk();
         $this->deleteJson("/api/exam-setup/rooms/{$section->exam_room_id}")->assertUnprocessable();
     }
 

@@ -435,8 +435,16 @@ function RoomsAndSlotsModal({
 }) {
   const { can } = useAuth();
   const toast = useToast();
-  const rooms = useRequest((signal) => examsApi.setupList<ExamRoom>("rooms", signal), "rooms");
-  const [capacity, setCapacity] = useState<Record<number, string>>({});
+  const allRooms = useRequest((signal) => examsApi.setupList<ExamRoom>("rooms", signal), "rooms");
+  // Only this period's campus rooms, plus rooms nobody has given a campus yet (they can be added to this campus).
+  const rooms = {
+    ...allRooms,
+    data: allRooms.data?.filter((r) => r.campus_id === period.campus_id || r.campus_id === null),
+  };
+  const [edits, setEdits] = useState<Record<number, Partial<Record<"code" | "building" | "capacity", string>>>>({});
+  const [claimed, setClaimed] = useState<number[]>([]);
+  const editRoom = (id: number, patch: Partial<Record<"code" | "building" | "capacity", string>>) =>
+    setEdits((e) => ({ ...e, [id]: { ...e[id], ...patch } }));
   const [newRooms, setNewRooms] = useState<{ key: string; code: string; building: string; capacity: string }[]>([]);
   const [slots, setSlots] = useState<SlotDraft[]>(() =>
     period.time_slots.map((s) => ({ key: String(s.id), id: s.id, start_time: s.start_time, end_time: s.end_time, in_use: s.in_use })),
@@ -454,14 +462,28 @@ function RoomsAndSlotsModal({
     async () => {
       const list = rooms.data ?? [];
       for (const room of list) {
-        const value = capacity[room.id];
-        if (value !== undefined && Number(value) !== room.capacity) {
-          await examsApi.setupSave("rooms", { code: room.code, building: room.building, capacity: Number(value), is_active: room.is_active }, room.id);
+        const e = edits[room.id] ?? {};
+        const code = (e.code ?? room.code).trim();
+        const building = (e.building ?? room.building ?? "").trim() || null;
+        const cap = Number(e.capacity ?? room.capacity);
+        const changed = code !== room.code || building !== room.building || cap !== room.capacity;
+        if (changed || claimed.includes(room.id)) {
+          await examsApi.setupSave(
+            "rooms",
+            // Rooms without a campus that are kept unclaimed stay without one.
+            { campus_id: room.campus_id ?? (claimed.includes(room.id) ? period.campus_id : null), code, building, capacity: cap, is_active: room.is_active },
+            room.id,
+          );
         }
       }
       for (const room of newRooms) {
         if (room.code.trim()) {
-          await examsApi.setupSave("rooms", { code: room.code.trim(), building: room.building.trim() || null, capacity: Number(room.capacity) || 0 });
+          await examsApi.setupSave("rooms", {
+            campus_id: period.campus_id,
+            code: room.code.trim(),
+            building: room.building.trim() || null,
+            capacity: Number(room.capacity) || 0,
+          });
         }
       }
       if (slotsChanged) {
@@ -482,7 +504,7 @@ function RoomsAndSlotsModal({
   const slotError = (i: number, field: string) => (error instanceof ApiError ? error.fieldError(`slots.${i}.${field}`) : undefined);
   const generalError =
     error instanceof ApiError && error.isValidation
-      ? (error.fieldError("slots") ?? error.fieldError("capacity") ?? error.fieldError("code") ?? (slots.some((_, i) => slotError(i, "start_time") || slotError(i, "end_time")) ? null : error.message))
+      ? (error.fieldError("slots") ?? error.fieldError("campus_id") ?? error.fieldError("capacity") ?? error.fieldError("code") ?? (slots.some((_, i) => slotError(i, "start_time") || slotError(i, "end_time")) ? null : error.message))
       : error
         ? getErrorMessage(error)
         : null;
@@ -524,13 +546,13 @@ function RoomsAndSlotsModal({
               )}
             </div>
             <div className="overflow-x-auto rounded-lg border border-border">
-              <table className="w-full min-w-[420px] text-sm">
+              <table className="w-full min-w-[400px] text-sm">
                 <thead className="text-left text-xs text-fg-muted">
                   <tr className="border-b border-border">
-                    <th className="px-3 py-2 font-medium">Room</th>
-                    <th className="px-3 py-2 font-medium">Building</th>
-                    <th className="px-3 py-2 font-medium">Seat limit</th>
-                    <th className="px-3 py-2 font-medium">Status</th>
+                    <th className="px-2 py-2 font-medium">Room</th>
+                    <th className="px-2 py-2 font-medium">Building</th>
+                    <th className="px-2 py-2 font-medium">Seat limit</th>
+                    <th className="px-2 py-2 font-medium">Status</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -544,40 +566,68 @@ function RoomsAndSlotsModal({
                       <td colSpan={4} className="px-3 py-6 text-center text-fg-muted">No rooms yet. Add the rooms used for exams.</td>
                     </tr>
                   )}
-                  {rooms.data?.map((room) => (
-                    <tr key={room.id} className="border-b border-border last:border-0">
-                      <td className="px-3 py-2 font-semibold">{room.code}</td>
-                      <td className="px-3 py-2 text-fg-muted">{room.building ?? "—"}</td>
-                      <td className="px-3 py-2">
-                        <Input
-                          aria-label={`Seat limit for ${room.code}`}
-                          type="number"
-                          min={1}
-                          inputMode="numeric"
-                          disabled={!canEditRooms}
-                          value={capacity[room.id] ?? String(room.capacity)}
-                          onChange={(e) => setCapacity((c) => ({ ...c, [room.id]: e.target.value }))}
-                          containerClassName="w-24"
-                        />
-                      </td>
-                      <td className="px-3 py-2">{room.is_active ? <Badge tone="success">Active</Badge> : <Badge>Not used</Badge>}</td>
-                    </tr>
-                  ))}
+                  {rooms.data?.map((room) => {
+                    const e = edits[room.id] ?? {};
+                    const unassigned = room.campus_id === null && !claimed.includes(room.id);
+                    // A room without a campus is only edited once it is added to this campus.
+                    const locked = !canEditRooms || unassigned;
+                    return (
+                      <tr key={room.id} className="border-b border-border last:border-0">
+                        <td className="px-2 py-2">
+                          <Input aria-label={`Room number for ${room.code}`} disabled={locked} value={e.code ?? room.code} title="Room number"
+                            onChange={(ev) => editRoom(room.id, { code: ev.target.value })} containerClassName="w-[4.5rem]" />
+                        </td>
+                        <td className="px-2 py-2">
+                          <Input aria-label={`Building for ${room.code}`} disabled={locked} placeholder="—" value={e.building ?? room.building ?? ""}
+                            onChange={(ev) => editRoom(room.id, { building: ev.target.value })} containerClassName="min-w-24" />
+                        </td>
+                        <td className="px-2 py-2">
+                          <Input
+                            aria-label={`Seat limit for ${room.code}`}
+                            type="number"
+                            min={1}
+                            inputMode="numeric"
+                            disabled={locked}
+                            value={e.capacity ?? String(room.capacity)}
+                            onChange={(ev) => editRoom(room.id, { capacity: ev.target.value })}
+                            containerClassName="w-[4.5rem]"
+                          />
+                        </td>
+                        <td className="px-2 py-2">
+                          {unassigned ? (
+                            canEditRooms ? (
+                              <Button size="sm" variant="outline" className="whitespace-nowrap" onClick={() => setClaimed((c) => [...c, room.id])}>
+                                Use here
+                              </Button>
+                            ) : (
+                              <Badge tone="warning">No campus</Badge>
+                            )
+                          ) : room.campus_id === null ? (
+                            <Badge tone="info">Joins on save</Badge>
+                          ) : room.is_active ? (
+                            <Badge tone="success">Active</Badge>
+                          ) : (
+                            <Badge>Not used</Badge>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                   {newRooms.map((room) => (
                     <tr key={room.key} className="border-b border-border last:border-0">
-                      <td className="px-3 py-2">
+                      <td className="px-2 py-2">
                         <Input aria-label="New room number" placeholder="A101" value={room.code}
-                          onChange={(e) => setNewRooms((r) => r.map((x) => (x.key === room.key ? { ...x, code: e.target.value } : x)))} containerClassName="w-24" />
+                          onChange={(e) => setNewRooms((r) => r.map((x) => (x.key === room.key ? { ...x, code: e.target.value } : x)))} containerClassName="w-[4.5rem]" />
                       </td>
-                      <td className="px-3 py-2">
+                      <td className="px-2 py-2">
                         <Input aria-label="Building" placeholder="Building A" value={room.building}
                           onChange={(e) => setNewRooms((r) => r.map((x) => (x.key === room.key ? { ...x, building: e.target.value } : x)))} />
                       </td>
-                      <td className="px-3 py-2">
+                      <td className="px-2 py-2">
                         <Input aria-label="Seat limit" type="number" min={1} inputMode="numeric" value={room.capacity}
-                          onChange={(e) => setNewRooms((r) => r.map((x) => (x.key === room.key ? { ...x, capacity: e.target.value } : x)))} containerClassName="w-24" />
+                          onChange={(e) => setNewRooms((r) => r.map((x) => (x.key === room.key ? { ...x, capacity: e.target.value } : x)))} containerClassName="w-[4.5rem]" />
                       </td>
-                      <td className="px-3 py-2">
+                      <td className="px-2 py-2">
                         <IconButton icon={Trash} label="Remove new room" variant="ghost" size="sm" onClick={() => setNewRooms((r) => r.filter((x) => x.key !== room.key))} />
                       </td>
                     </tr>
@@ -586,7 +636,8 @@ function RoomsAndSlotsModal({
               </table>
             </div>
             <p className="text-xs text-fg-muted">
-              A seat limit cannot go below a seat already given to a student. Rename or retire rooms in Exam Setup.
+              {period.campus ? `Only ${period.campus.name_en}'s rooms are shown. ` : ""}A seat limit cannot go below a seat already given to a
+              student. Retire a room (Not used) in Exam Setup.
             </p>
           </section>
 

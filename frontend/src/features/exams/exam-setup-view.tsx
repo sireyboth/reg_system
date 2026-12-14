@@ -38,6 +38,7 @@ import { ApiError, getErrorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
 import { downloadFile } from "@/features/students/api";
+import { ChoiceSelect, toOptions, useLookups } from "@/features/students/shared";
 import { examsApi, type ExamRoom, type ExamSetupItem, type ExamSetupType, type ExamSubject, type Lecturer, type LecturerImportReport } from "./api";
 
 type FieldDef = { key: string; label: string; type?: "text" | "number"; required?: boolean; hint?: string; wide?: boolean };
@@ -78,7 +79,7 @@ const LISTS: ListDef[] = [
     type: "rooms",
     label: "Rooms",
     singular: "room",
-    description: "Seats are numbered 1 to the seat limit. The limit cannot go below a seat already given to a student.",
+    description: "Each room belongs to one campus and is only offered to that campus's exam periods. Seats are numbered 1 to the seat limit.",
     fields: [
       { key: "code", label: "Room number", required: true },
       { key: "capacity", label: "Seat limit", type: "number", required: true },
@@ -102,7 +103,7 @@ export function ExamSetupView() {
     <PageContainer>
       <PageHeader
         title="Exam Setup"
-        description="Lecturers, subjects and rooms used by every exam period."
+        description="Lecturers and subjects shared by every exam period, and each campus's rooms."
         actions={
           can("exam-setup.export") && (
             <Dropdown
@@ -150,17 +151,28 @@ function SetupList({ list }: { list: ListDef }) {
   const [editing, setEditing] = useState<ExamSetupItem | "new" | null>(null);
   const [deleting, setDeleting] = useState<ExamSetupItem | null>(null);
   const [importing, setImporting] = useState(false);
+  const [campus, setCampus] = useState("");
   const { data, loading, error, refetch } = useRequest((signal) => examsApi.setupList(list.type, signal), list.type);
+  const isRooms = list.type === "rooms";
+  const lookups = useLookups();
+  const campusOptions = toOptions(lookups.data?.campuses);
+  // Rooms of several campuses only need a Campus column and filter when the user sees more than one.
+  const showCampus = isRooms && campusOptions.length > 1;
 
   const name = (i: ExamSetupItem) => ("name_en" in i ? i.name_en : `Room ${i.code}`);
 
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return data ?? [];
-    return (data ?? []).filter((i) =>
+    let items = data ?? [];
+    if (isRooms && campus) {
+      items = items.filter((i) => (campus === "none" ? (i as ExamRoom).campus_id === null : String((i as ExamRoom).campus_id) === campus));
+    }
+    if (!q) return items;
+    return items.filter((i) =>
       Object.values(i).some((v) => typeof v === "string" && v.toLowerCase().includes(q)),
     );
-  }, [data, search]);
+  }, [data, search, campus, isRooms]);
+  const noCampusCount = isRooms ? (data ?? []).filter((i) => (i as ExamRoom).campus_id === null).length : 0;
 
   const columns: DataTableColumn<ExamSetupItem>[] = [
     ...(list.type === "lecturers"
@@ -176,6 +188,18 @@ function SetupList({ list }: { list: ListDef }) {
           ]
         : [
             { key: "code", header: "Room", cell: (i: ExamSetupItem) => <span className="font-semibold">{(i as ExamRoom).code}</span> },
+            ...(showCampus || noCampusCount > 0
+              ? [
+                  {
+                    key: "campus",
+                    header: "Campus",
+                    cell: (i: ExamSetupItem) => {
+                      const c = (i as ExamRoom).campus;
+                      return c ? c.name_en : <Badge tone="warning" dot>No campus</Badge>;
+                    },
+                  },
+                ]
+              : []),
             { key: "building", header: "Building", hideBelow: "md" as const, cell: (i: ExamSetupItem) => (i as ExamRoom).building ?? <span className="text-fg-subtle">—</span> },
             { key: "capacity", header: "Seat limit", cell: (i: ExamSetupItem) => <span className="tabular-nums">{(i as ExamRoom).capacity}</span> },
           ]),
@@ -224,8 +248,27 @@ function SetupList({ list }: { list: ListDef }) {
         </div>
       }
     >
-      <div className="border-b border-border p-4">
+      {noCampusCount > 0 && (
+        <div role="status" className="flex items-start gap-2 border-b border-border bg-warning-soft px-4 py-3 text-sm text-warning-soft-fg">
+          <TriangleExclamationPoint className="mt-0.5 size-4 shrink-0" />
+          <p>
+            {noCampusCount} room{noCampusCount === 1 ? " has" : "s have"} no campus yet and {noCampusCount === 1 ? "is" : "are"} not offered to any
+            exam schedule. Edit {noCampusCount === 1 ? "it" : "them"} and choose a campus.
+          </p>
+        </div>
+      )}
+      <div className="flex flex-col gap-3 border-b border-border p-4 sm:flex-row sm:items-center">
         <SearchInput className="sm:max-w-xs" placeholder={`Search ${list.label.toLowerCase()}…`} onSearch={setSearch} debounceMs={100} />
+        {showCampus && (
+          <ChoiceSelect
+            aria-label="Filter by campus"
+            value={campus}
+            onChange={setCampus}
+            options={[...campusOptions, ...(noCampusCount > 0 ? [{ value: "none", label: "No campus" }] : [])]}
+            emptyLabel="All campuses"
+            containerClassName="sm:w-56"
+          />
+        )}
       </div>
       <DataTable
         caption={list.label}
@@ -290,10 +333,20 @@ function ItemModal({ list, item, onClose, onSaved }: { list: ListDef; item: Exam
     })),
   );
   const [active, setActive] = useState(item?.is_active ?? true);
+  const isRooms = list.type === "rooms";
+  const lookups = useLookups();
+  const campusOptions = toOptions(lookups.data?.campuses);
+  const [campusPick, setCampusPick] = useState(() => {
+    const id = item && "campus_id" in item ? item.campus_id : null;
+    return id ? String(id) : "";
+  });
+  // A user with a single campus does not need to pick: it is chosen for them.
+  const campusId = campusPick || (campusOptions.length === 1 ? campusOptions[0].value : "");
 
   const { run, pending, error } = useAsyncAction(
     () => {
       const payload: Record<string, unknown> = { is_active: active };
+      if (isRooms) payload.campus_id = campusId ? Number(campusId) : null;
       for (const f of list.fields) {
         const v = form[f.key].trim();
         payload[f.key] = v === "" ? null : f.type === "number" ? Number(v) : v;
@@ -332,6 +385,20 @@ function ItemModal({ list, item, onClose, onSaved }: { list: ListDef; item: Exam
           <p role="alert" className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger-soft-fg sm:col-span-2">
             {generalError}
           </p>
+        )}
+        {isRooms && (
+          <ChoiceSelect
+            label="Campus"
+            required
+            value={campusId}
+            onChange={setCampusPick}
+            options={campusOptions}
+            placeholder={lookups.loading ? "Loading…" : "Choose a campus"}
+            hint="Only this campus's exam periods can put students in this room."
+            error={fieldError("campus_id")}
+            disabled={pending}
+            containerClassName="sm:col-span-2"
+          />
         )}
         {list.fields.map((f) => (
           <Input

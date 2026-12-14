@@ -75,9 +75,12 @@ class ExamSetupExporter
                     ->map(fn (ExamSubject $s) => [$s->code, $s->name_en, $s->name_kh, $active($s->is_active)]),
             ],
             'rooms' => [
-                ['Room', 'Building', 'Seat Limit', 'Active'],
-                ExamRoom::query()->ordered()->get()
-                    ->map(fn (ExamRoom $r) => [$r->code, $r->building, $r->capacity, $active($r->is_active)]),
+                ['Campus', 'Room', 'Building', 'Seat Limit', 'Active'],
+                // A campus user only exports their own campuses' rooms.
+                ExamRoom::query()->with('campus')
+                    ->when(request()->user()?->campusIds(), fn ($q, $ids) => $q->whereIn('campus_id', $ids))
+                    ->ordered()->get()
+                    ->map(fn (ExamRoom $r) => [$r->campus?->name_en, $r->code, $r->building, $r->capacity, $active($r->is_active)]),
             ],
         };
     }

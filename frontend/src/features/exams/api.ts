@@ -24,6 +24,9 @@ export type ExamSubject = {
 
 export type ExamRoom = {
   id: number;
+  /** Rooms are only offered to exam periods of this campus. Null for old rooms not yet given one. */
+  campus_id: number | null;
+  campus: { id: number; name_en: string; name_kh: string | null } | null;
   code: string;
   building: string | null;
   capacity: number;

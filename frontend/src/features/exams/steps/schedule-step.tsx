@@ -184,7 +184,7 @@ export function ScheduleStep({ period, onChanged }: { period: ExamPeriodDetail; 
             <DayTabs days={board.days} value={board.day_id} onChange={setDayId} />
           </div>
           {board.rooms.length === 0 ? (
-            <EmptyState compact icon={Users} title="No rooms yet" description="Add rooms in Rooms & time slots (Setup step) first." />
+            <EmptyState compact icon={Users} title="This campus has no rooms yet" description="Add rooms for this period's campus in Exam Setup → Rooms first." />
           ) : (
             <div className="overflow-x-auto">
               <div className="grid min-w-[760px]" style={{ gridTemplateColumns: `112px repeat(${board.rooms.length}, minmax(190px, 1fr))` }}>
