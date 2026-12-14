@@ -1306,6 +1306,11 @@ html[data-theme-transition]::view-transition-new(root) {
   body:has(.public-bottombar) .public-footer {
     padding-bottom: calc(6rem + env(safe-area-inset-bottom));
   }
+  @media (min-width: 64rem) {
+    body:has(.public-bottombar[data-phone-only]) .public-footer {
+      padding-bottom: 1.5rem;
+    }
+  }
 
   /* Room / building / seat tile inside an exam card. */
   .public-tile {

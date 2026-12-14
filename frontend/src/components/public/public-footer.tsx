@@ -72,14 +72,14 @@ export function PublicFooter() {
           <i className="h-px flex-1 bg-linear-to-l from-transparent to-current opacity-60" />
         </div>
 
-        <p className="text-base font-semibold">Western University · {t("Registration Office", "ការិយាល័យចុះឈ្មោះ")}</p>
+        <p className="text-base font-semibold">Western University · {t("Registration Office", "ការិយាល័យសិក្សា")}</p>
         <p className="mt-1 text-sm text-fg-muted">
-          {t("Need help? Visit or call the registration office.", "ត្រូវការជំនួយ? សូមអញ្ជើញមក ឬទូរស័ព្ទទៅការិយាល័យចុះឈ្មោះ។")}
+          {t("Need help? Visit or call the registration office.", "ត្រូវការជំនួយ? សូមអញ្ជើញមក ឬទូរស័ព្ទទៅការិយាល័យសិក្សា។")}
         </p>
 
         {/* «Created with love by» + the ROUMDOUL block */}
         <p className="mt-8 text-xs font-semibold tracking-[0.24em] text-fg-subtle uppercase">
-          Created with love by <span className="text-(--wu-gold)" aria-hidden="true">♥</span>
+          Created by <span className="text-(--wu-gold)" aria-hidden="true">♥</span>
         </p>
 
         <div className="public-card mt-4 grid gap-6 p-5 text-left">
@@ -90,10 +90,7 @@ export function PublicFooter() {
               <span className="text-lg font-extrabold tracking-wide">{brand}</span>
             </a>
             <p className="text-sm leading-relaxed text-fg-muted">
-              {t(
-                "Roumdoul — a premium digital services shop, plus many other popular apps, safe and affordable.",
-                "រំដួល — ជាហាងផ្ដល់សេវាកម្មឌីជីថលកម្រិតខ្ពស់ ព្រមទាំងកម្មវិធីពេញនិយមជាច្រើនទៀត ប្រកបដោយសុវត្ថិភាព និងតម្លៃសមរម្យ។",
-              )}
+              {t("Roumdoul — premium digital services.", "រំដួល — សេវាកម្មឌីជីថលកម្រិតខ្ពស់។")}
             </p>
             {networks.length > 0 && (
               <div className="flex flex-wrap gap-2.5">

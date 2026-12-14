@@ -11,13 +11,15 @@ import { PublicLanguageToggle, T } from "./public-language";
  */
 export function PublicShell({ children }: { children: ReactNode }) {
   return (
-    <div data-accent="wu" className="relative isolate flex min-h-dvh flex-col">
+    // group/shell: a page that renders a `.public-wide` block widens the app bar and column on a
+    // computer (lg+), so it can use two columns instead of a narrow strip in the middle of the screen.
+    <div data-accent="wu" className="group/shell relative isolate flex min-h-dvh flex-col">
       <div className="public-backdrop" aria-hidden="true" />
 
       {/* App bar: sticks to the top like a phone app's title bar. */}
       <header className="public-appbar sticky top-0 z-30 print:hidden">
         <div className="public-gold-line" aria-hidden="true" />
-        <div className="mx-auto flex h-14 w-full max-w-lg items-center gap-3 px-4">
+        <div className="mx-auto flex h-14 w-full max-w-lg items-center gap-3 px-4 lg:group-has-[.public-wide]/shell:max-w-6xl lg:group-has-[.public-wide]/shell:px-8">
           {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
           <img src="/logo_wu.webp" alt="Western University logo" className="h-9 w-auto" />
           <div className="min-w-0 leading-tight">
@@ -37,8 +39,11 @@ export function PublicShell({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      {/* Phone-width column, also on a computer, so every public page feels like the same app. */}
-      <main className="mx-auto w-full max-w-lg flex-1 px-4 pt-6 pb-10">{children}</main>
+      {/* Phone-width column, so every public page feels like the same app; a `.public-wide` page gets
+          a wide column on a computer (lg+). */}
+      <main className="mx-auto w-full max-w-lg flex-1 px-4 pt-6 pb-10 lg:has-[.public-wide]:max-w-6xl lg:has-[.public-wide]:px-8 lg:has-[.public-wide]:pt-12">
+        {children}
+      </main>
 
       <PublicFooter />
     </div>

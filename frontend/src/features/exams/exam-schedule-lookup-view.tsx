@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Building, CalendarCheck, CalendarDays, Clock, GraduationCap, Printer, RefreshCw, Search, Unlink } from "@/components/icons";
+import { Building, CalendarCheck, CalendarDays, Clock, GraduationCap, Icon, IdCard, MapPin, Printer, RefreshCw, Search, Unlink } from "@/components/icons";
 import { PublicBottomBar, PublicCard, PublicChip, PublicPageHeader, PublicStatus, StudentIdSearchForm, usePublicLang } from "@/components/public";
 import { Button, Skeleton } from "@/components/ui";
 import { useRequest } from "@/hooks/use-request";
@@ -51,7 +51,7 @@ function PeriodLookup({ code }: { code: string }) {
           title={t("This link is not valid", "តំណនេះមិនត្រឹមត្រូវទេ")}
           description={t(
             "Check that you opened the whole link, or ask the registration office for the right one.",
-            "សូមពិនិត្យថាអ្នកបានបើកតំណពេញលេញ ឬសុំតំណត្រឹមត្រូវពីការិយាល័យចុះឈ្មោះ។",
+            "សូមពិនិត្យថាអ្នកបានបើកតំណពេញលេញ ឬសុំតំណត្រឹមត្រូវពីការិយាល័យសិក្សា។",
           )}
         />
       </>
@@ -85,7 +85,7 @@ function PeriodLookup({ code }: { code: string }) {
           title={t("Schedule coming soon", "កាលវិភាគនឹងចេញឆាប់ៗនេះ")}
           description={t(
             "Your room and seat will appear here once the registration office publishes the schedule. Please check back later.",
-            "បន្ទប់ និងលេខតុរបស់អ្នកនឹងបង្ហាញនៅទីនេះ នៅពេលការិយាល័យចុះឈ្មោះផ្សព្វផ្សាយកាលវិភាគ។ សូមពិនិត្យម្តងទៀតនៅពេលក្រោយ។",
+            "បន្ទប់ និងលេខតុរបស់អ្នកនឹងបង្ហាញនៅទីនេះ នៅពេលការិយាល័យសិក្សាជូនដំណឹងកាលវិភាគ។ សូមពិនិត្យម្តងទៀតនៅពេលក្រោយ។",
           )}
         />
       </>
@@ -135,14 +135,18 @@ function Lookup({ header, periodCode }: { header: React.ReactNode; periodCode?: 
   const [searchedOnce, setSearchedOnce] = useState(false);
 
   if (!schedule) {
+    // Phone: one column (hero, then the form). Computer: hero + steps on the left, form on the right.
     return (
-      <>
-        {header}
-        <PublicCard className="exam-rise">
+      <div className="public-wide lg:grid lg:min-h-[calc(100dvh-16rem)] lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:items-center lg:gap-16">
+        <div>
+          {header}
+          <LookupSteps />
+        </div>
+        <PublicCard className="exam-rise lg:p-8">
           <StudentIdSearchForm
             defaultValue={searchedOnce ? "" : (params.get("id") ?? "")}
             autoSubmit={!searchedOnce}
-            submitLabel={t("Show my exam", "បង្ហាញការប្រឡងរបស់ខ្ញុំ")}
+            submitLabel={t("Show my exam", "បង្ហាញការប្រឡងរបស់និស្សិត")}
             onSearch={async (code) => {
               setSearchedOnce(true);
               setSchedule(await publicExamApi.lookup(code, periodCode));
@@ -150,40 +154,69 @@ function Lookup({ header, periodCode }: { header: React.ReactNode; periodCode?: 
             hint={t("Your student ID is printed on your student ID card.", "អត្តលេខនិស្សិតមាននៅលើកាតសម្គាល់ខ្លួននិស្សិតរបស់អ្នក។")}
           />
         </PublicCard>
-      </>
+      </div>
     );
   }
 
+  const searchAgain = () => {
+    setSchedule(null);
+    window.scrollTo({ top: 0 });
+  };
+  const actions = (
+    <>
+      <Button variant="outline" size="lg" leftIcon={Search} onClick={searchAgain} className="h-12 flex-1 rounded-2xl text-base">
+        {t("Search another ID", "ស្វែងរកអត្តលេខផ្សេង")}
+      </Button>
+      <Button
+        size="lg"
+        leftIcon={Printer}
+        onClick={() => window.print()}
+        className="exam-active h-12 flex-1 rounded-2xl border-0 text-base hover:opacity-95"
+      >
+        {t("Save / print", "រក្សាទុក / បោះពុម្ព")}
+      </Button>
+    </>
+  );
+
+  // Phone: pass, schedule, tips in one column, actions in the bottom bar.
+  // Computer: the pass and the actions stay in a sticky side column; schedule and tips fill the rest.
   return (
-    <div className="space-y-6">
-      <StudentPass schedule={schedule} />
-      {/* A per-term link already names its period in the page; the general page names each one. */}
-      <StudentExamSchedule schedule={schedule} showPeriodHeading={!periodCode || schedule.periods.length > 1} />
-      <ExamDayTips />
+    <div className="public-wide flex flex-col gap-6 lg:grid lg:grid-cols-[minmax(0,400px)_minmax(0,1fr)] lg:items-start lg:gap-10">
+      <aside className="lg:sticky lg:top-20 lg:space-y-4">
+        <StudentPass schedule={schedule} />
+        <div className="hidden gap-3 lg:flex print:hidden">{actions}</div>
+      </aside>
+      <div className="min-w-0 space-y-8">
+        {/* A per-term link already names its period in the page; the general page names each one. */}
+        <StudentExamSchedule schedule={schedule} showPeriodHeading={!periodCode || schedule.periods.length > 1} />
+        <ExamDayTips />
+      </div>
 
       {/* Main actions under the thumb, like a phone app. */}
-      <PublicBottomBar>
-        <Button
-          variant="outline"
-          size="lg"
-          leftIcon={Search}
-          onClick={() => {
-            setSchedule(null);
-            window.scrollTo({ top: 0 });
-          }}
-          className="h-12 flex-1 rounded-2xl text-base"
-        >
-          {t("Search another ID", "ស្វែងរកអត្តលេខផ្សេង")}
-        </Button>
-        <Button
-          size="lg"
-          leftIcon={Printer}
-          onClick={() => window.print()}
-          className="exam-active h-12 flex-1 rounded-2xl border-0 text-base hover:opacity-95"
-        >
-          {t("Save / print", "រក្សាទុក / បោះពុម្ព")}
-        </Button>
-      </PublicBottomBar>
+      <PublicBottomBar phoneOnly>{actions}</PublicBottomBar>
     </div>
+  );
+}
+
+/** "How it works" under the hero: only on a computer, where the hero has a column of its own. */
+function LookupSteps() {
+  const { t } = usePublicLang();
+  const steps = [
+    { icon: IdCard, text: t("Type your student ID", "វាយអត្តលេខនិស្សិតរបស់អ្នក") },
+    { icon: MapPin, text: t("See your day, time, room and seat", "មើលថ្ងៃ ម៉ោង បន្ទប់ និងលេខតុ") },
+    { icon: Printer, text: t("Save or print your timetable", "រក្សាទុក ឬបោះពុម្ពកាលវិភាគ") },
+  ];
+  return (
+    <ol className="exam-rise mt-10 hidden max-w-md gap-3 lg:grid" style={{ animationDelay: "120ms" }}>
+      {steps.map((step, i) => (
+        <li key={step.text} className="flex items-center gap-4 rounded-2xl border border-border/70 bg-surface/50 px-4 py-3">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary-soft-fg">
+            <Icon icon={step.icon} size={20} />
+          </span>
+          <span className="text-base font-medium">{step.text}</span>
+          <span className="ml-auto text-sm font-semibold text-fg-subtle tabular-nums">0{i + 1}</span>
+        </li>
+      ))}
+    </ol>
   );
 }

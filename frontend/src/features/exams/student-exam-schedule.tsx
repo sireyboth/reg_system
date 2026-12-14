@@ -7,12 +7,14 @@ import {
   CalendarDays,
   CircleExclamationPoint,
   Clock,
+  FileText,
   GraduationCap,
   IdCard,
   Icon,
   MapPin,
   Sun,
   Timer,
+  User,
   type IconComponent,
 } from "@/components/icons";
 import { usePublicLang, type PublicLang } from "@/components/public";
@@ -124,17 +126,8 @@ export function StudentPass({ schedule }: { schedule: Schedule }) {
   const first = exams[0];
 
   return (
-    <section aria-label={t("Student", "និស្សិត")} className="public-pass exam-active exam-rise relative overflow-hidden rounded-[28px] p-5">
-      {/* Fine concentric gold lines, like the engraving on a premium card. */}
-      <span aria-hidden="true" className="pointer-events-none absolute -top-24 -right-20 print:hidden">
-        {[0, 1, 2, 3].map((i) => (
-          <span
-            key={i}
-            className="absolute rounded-full border border-(--wu-gold-bright)"
-            style={{ width: 160 + i * 44, height: 160 + i * 44, top: -i * 22, right: -i * 22, opacity: 0.22 - i * 0.045 }}
-          />
-        ))}
-      </span>
+    <section aria-label={t("Student", "និស្សិត")} className="public-pass exam-active exam-rise relative isolate overflow-hidden rounded-[28px] p-5">
+      <KbachMark className="-top-20 -right-16 size-64 rotate-12 opacity-25" />
       {/* gold hairline across the top edge */}
       <span aria-hidden="true" className="public-gold-line absolute inset-x-8 top-0 opacity-80 print:hidden" />
 
@@ -179,6 +172,29 @@ export function StudentPass({ schedule }: { schedule: Schedule }) {
         />
       </dl>
     </section>
+  );
+}
+
+const KBACH_MASK = {
+  maskImage: "url(/roumdolkbach.png)",
+  WebkitMaskImage: "url(/roumdolkbach.png)",
+  maskSize: "contain",
+  WebkitMaskSize: "contain",
+  maskRepeat: "no-repeat",
+  WebkitMaskRepeat: "no-repeat",
+  maskPosition: "center",
+  WebkitMaskPosition: "center",
+} as const;
+
+/**
+ * Khmer kbach flower (public/roumdolkbach.png) as a faint gold engraving. The PNG is a transparent
+ * line drawing, used as a mask so it takes the gold instead of its own gray. Give it position, size,
+ * rotation and opacity; the card needs `relative isolate overflow-hidden` (the mark sits at -z-10,
+ * behind the card's text but above its background). Each card puts it somewhere different.
+ */
+function KbachMark({ className }: { className: string }) {
+  return (
+    <span aria-hidden="true" className={cn("pointer-events-none absolute -z-10 bg-(--wu-gold-bright) print:hidden", className)} style={KBACH_MASK} />
   );
 }
 
@@ -255,7 +271,9 @@ function PeriodSchedule({ period, showHeading }: { period: StudentExamPeriod; sh
             style={{ animationDelay: `${dayIndex * 60}ms` }}
           >
             <DayHeading date={date} index={dayIndex} total={byDay.length} count={exams.length} />
-            <ul className="space-y-3">
+            {/* Two cards across on a wide screen when the day has several exams; one exam keeps the full
+                width (the ticket then lays out side by side, see ExamTicket). */}
+            <ul className={cn("space-y-3", exams.length > 1 && "xl:grid xl:grid-cols-2 xl:gap-3 xl:space-y-0")}>
               {exams.map((exam, i) => (
                 <ExamTicket key={`${exam.start_time}-${i}`} exam={exam} />
               ))}
@@ -345,25 +363,34 @@ export function ExamTicket({ exam }: { exam: StudentExam }) {
   const morning = Number(exam.start_time.slice(0, 2)) < 12;
 
   return (
-    <li className="public-ticket overflow-hidden rounded-3xl p-4">
-      <p className="flex items-center gap-2 text-xl font-bold tabular-nums">
-        <Icon icon={Clock} size={20} className="text-primary" />
-        {dates.clock(exam.start_time)} – {dates.clock(exam.end_time)}
-      </p>
-      <p className="mt-1 flex items-center gap-1.5 text-sm text-fg-muted">
-        <Icon icon={morning ? Sun : Timer} size={15} />
-        {dates.dayPart(exam.start_time)} · {dates.duration(exam.start_time, exam.end_time)}
-      </p>
+    // @container: a wide ticket (one exam on a computer) puts time and subject on the left and the
+    // room / building / seat tiles on the right; a narrow one (phone, two across) stacks them.
+    <li className="public-ticket @container isolate overflow-hidden rounded-3xl p-4 @xl:p-6">
+      {/* The flower sits behind the time and subject: on the right edge when stacked, in the middle
+          (between text and tiles) when side by side. */}
+      <KbachMark className="top-1/2 -right-24 size-52 -translate-y-1/2 -rotate-12 opacity-20 @xl:right-[42%] @xl:size-64" />
+      <div className="@xl:flex @xl:items-center @xl:gap-8">
+        <div className="min-w-0 @xl:flex-1">
+          <p className="flex items-center gap-2 text-xl font-bold tabular-nums @xl:text-2xl">
+            <Icon icon={Clock} size={20} className="text-primary" />
+            {dates.clock(exam.start_time)} – {dates.clock(exam.end_time)}
+          </p>
+          <p className="mt-1 flex items-center gap-1.5 text-sm text-fg-muted">
+            <Icon icon={morning ? Sun : Timer} size={15} />
+            {dates.dayPart(exam.start_time)} · {dates.duration(exam.start_time, exam.end_time)}
+          </p>
 
-      <p className="mt-3 text-lg leading-snug font-bold">{name}</p>
-      {otherName && <p className="mt-0.5 text-base text-fg-muted">{otherName}</p>}
+          <p className="mt-3 text-lg leading-snug font-bold @xl:text-xl">{name}</p>
+          {otherName && <p className="mt-0.5 text-base text-fg-muted">{otherName}</p>}
+        </div>
 
-      <div className="mt-4 grid grid-cols-3 gap-2">
+        <div className="mt-4 grid grid-cols-3 gap-2 @xl:mt-0 @xl:w-80 @xl:shrink-0">
         <Tile icon={MapPin} label={t("Room", "បន្ទប់")} value={exam.room} />
         <Tile icon={Building} label={t("Building", "អគារ")} value={exam.building ?? "—"} />
         <div className="public-seat flex flex-col items-center justify-center rounded-2xl px-2 py-3 text-center">
           <span className="text-sm font-medium text-white/70">{t("Seat no.", "លេខតុ")}</span>
           <span className="public-gold text-3xl leading-tight font-extrabold tabular-nums">{exam.seat_no}</span>
+        </div>
         </div>
       </div>
     </li>
@@ -434,32 +461,47 @@ export function ExamDayTips() {
       text: t("Doors close when the exam starts.", "ទ្វារបិទនៅពេលការប្រឡងចាប់ផ្តើម។"),
     },
     {
-      icon: IdCard,
-      title: t("Bring your student ID card", "យកកាតសម្គាល់ខ្លួននិស្សិតមកជាមួយ"),
-      text: t("You may be asked to show it at the door.", "អ្នកអាចត្រូវបានស្នើឱ្យបង្ហាញកាតនៅមាត់ទ្វារ។"),
+      icon: FileText,
+      title: t("Bring your resit exam fee receipt", "យកវិក័យប័ត្របង់លុយប្រឡងសងមកជាមួយ"),
+      text: t("You will be asked to show it at the door before entering the exam.", "និស្សិតត្រូវបានស្នើឱ្យបង្ហាញវិក័យបត្រនៅមាត់ទ្វារមុនចូលការប្រឡង។"),
     },
     {
       icon: MapPin,
-      title: t("Sit at your seat number", "អង្គុយតាមលេខតុរបស់អ្នក"),
-      text: t("Find your room, then the desk with your seat number.", "រកបន្ទប់របស់អ្នក រួចរកតុដែលមានលេខរបស់អ្នក។"),
+      title: t("Take Your Assigned Seat", "សូមអង្គុយតាមលេខតុដែលបានកំណត់ជូន"),
+      text: t(
+        "Please locate your assigned examination room and sit at your designated desk number.",
+        "សូមស្វែងរកបន្ទប់ប្រឡងរបស់និស្សិត រួចអង្គុយតាមលេខតុដែលប្រព័ន្ធបានផ្ដល់ជូនឱ្យបានត្រឹមត្រូវ។",
+      ),
+    },
+    {
+      icon: User,
+      title: t("Observe the University Dress Code", "សូមពាក់ឯកសណ្ឋាននិស្សិតឱ្យបានត្រឹមត្រូវ"),
+      text: t(
+        "Students are required to wear the official university uniform (White or Blue).",
+        "និស្សិតតម្រូវឱ្យស្លៀកពាក់ឯកសណ្ឋានផ្លូវការរបស់សាកលវិទ្យាល័យ (ពណ៌ស ឬពណ៌ខៀវ)។",
+      ),
     },
   ];
   return (
     <section aria-label={t("Before your exam", "មុនពេលប្រឡង")} className="exam-rise print:hidden">
       <h2 className="mb-2 px-1 text-lg font-bold">{t("Before your exam", "មុនពេលប្រឡង")}</h2>
-      <ul className="public-card divide-y divide-border overflow-hidden">
-        {tips.map((tip) => (
-          <li key={tip.title} className="flex min-h-16 items-center gap-3 px-4 py-3">
-            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary-soft-fg">
-              <Icon icon={tip.icon} size={18} />
-            </span>
-            <div className="min-w-0">
-              <p className="text-base font-semibold">{tip.title}</p>
-              <p className="text-sm text-fg-muted">{tip.text}</p>
-            </div>
-          </li>
-        ))}
-      </ul>
+      <div className="public-card relative isolate overflow-hidden">
+        {/* A quarter of the flower peeking from the bottom-right corner. */}
+        <KbachMark className="-right-20 -bottom-20 size-60 rotate-45 opacity-20" />
+        <ul className="divide-y divide-border">
+          {tips.map((tip) => (
+            <li key={tip.title} className="flex min-h-16 items-center gap-3 px-4 py-3">
+              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary-soft-fg">
+                <Icon icon={tip.icon} size={18} />
+              </span>
+              <div className="min-w-0">
+                <p className="text-base font-semibold">{tip.title}</p>
+                <p className="text-sm text-fg-muted">{tip.text}</p>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </div>
     </section>
   );
 }
