@@ -18,6 +18,65 @@ export type PrintTypeDef = {
   group?: (r: ScheduleRow) => { key: string; heading: string };
 };
 
+// ---- Columns the user can show or hide when printing ---------------------------------------------
+
+export type PrintColumn = "student_code" | "full_name" | "batch" | "subject" | "lecturer" | "date" | "time" | "room" | "seat" | "signature" | "note";
+
+export const COLUMN_LABELS: Record<PrintColumn, string> = {
+  student_code: "Student ID",
+  full_name: "Full name",
+  batch: "Batch",
+  subject: "Subject",
+  lecturer: "Lecturer",
+  date: "Date",
+  time: "Time",
+  room: "Room",
+  seat: "Seat",
+  signature: "Signature",
+  note: "Note",
+};
+
+/** Columns each print type has, in printed order. Seat on the door list and attendance sheet always prints. */
+export function printColumns(type: PrintType): PrintColumn[] {
+  switch (type) {
+    case "room":
+      return ["student_code", "full_name", "batch", "subject", "lecturer", "signature", "note"];
+    case "attendance":
+      return ["student_code", "full_name", "batch", "signature", "note"];
+    case "label":
+      return [];
+    default: {
+      const cols: PrintColumn[] = type === "student" ? [] : ["student_code", "full_name"];
+      // On a student slip, Batch is the one in the slip heading.
+      if (type !== "batch") cols.push("batch");
+      cols.push("subject", "lecturer");
+      if (type !== "day") cols.push("date");
+      cols.push("time", "room", "seat");
+      return cols;
+    }
+  }
+}
+
+/** Hidden until the user ticks them. */
+export const DEFAULT_HIDDEN: PrintColumn[] = ["batch"];
+
+const hiddenKey = (type: PrintType) => `exam-print-hidden:${type}`;
+
+/** The columns this browser last chose to hide for a print type. */
+export function loadHidden(type: PrintType): PrintColumn[] {
+  if (typeof window === "undefined") return DEFAULT_HIDDEN;
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(hiddenKey(type)) ?? "null");
+    return Array.isArray(saved) ? saved : DEFAULT_HIDDEN;
+  } catch {
+    return DEFAULT_HIDDEN;
+  }
+}
+
+export function saveHidden(type: PrintType, hidden: PrintColumn[]) {
+  window.localStorage.setItem(hiddenKey(type), JSON.stringify(hidden));
+}
+
 const day = (date: string) => new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" }).format(new Date(`${date}T00:00:00`));
 
 export const PRINT_TYPES: PrintTypeDef[] = [

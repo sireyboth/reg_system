@@ -263,6 +263,18 @@ class ExamWorkflowTest extends TestCase
         $this->assertGreaterThan(0, ExamAssignment::where('exam_room_id', $mine->id)->count());
     }
 
+    public function test_a_room_saved_without_a_campus_keeps_its_campus(): void
+    {
+        $room = ExamRoom::create(['campus_id' => $this->period['campus_id'], 'code' => '104', 'capacity' => 20]);
+
+        $this->putJson("/api/exam-setup/rooms/{$room->id}", ['code' => '104', 'building' => 'TK', 'capacity' => 25])
+            ->assertOk()->assertJsonPath('data.campus_id', $this->period['campus_id'])->assertJsonPath('data.capacity', 25);
+
+        // A new room with no campus, from a user who sees every campus, still has to name one.
+        $this->postJson('/api/exam-setup/rooms', ['code' => '200', 'capacity' => 20])
+            ->assertUnprocessable()->assertJsonValidationErrors('campus_id');
+    }
+
     public function test_auto_schedule_places_everyone_without_clashes_and_can_be_locked(): void
     {
         $this->importPaid();

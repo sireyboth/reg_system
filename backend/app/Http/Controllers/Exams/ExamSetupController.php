@@ -53,6 +53,7 @@ class ExamSetupController extends Controller
     public function store(Request $request, string $type): JsonResponse
     {
         $model = $this->model($type);
+        $this->defaultCampus($type, $request);
         $item = $model::create($request->validate($this->rules($type, $request), $this->messages($type)));
 
         return response()->json(['data' => $this->fresh($item)], 201);
@@ -61,6 +62,7 @@ class ExamSetupController extends Controller
     public function update(Request $request, string $type, int $id): JsonResponse
     {
         $item = $this->find($type, $id, $request);
+        $this->defaultCampus($type, $request, $item);
         $data = $request->validate($this->rules($type, $request, $item), $this->messages($type));
 
         // A room's seat limit can never drop below the highest seat already given out in it.
@@ -162,6 +164,22 @@ class ExamSetupController extends Controller
         $item = $item->fresh();
 
         return $item instanceof ExamRoom ? $item->load('campus:id,name_en,name_kh') : $item;
+    }
+
+    /**
+     * A room saved without a campus (older pages, quick seat-limit edits) keeps the campus it has, or,
+     * when new, gets the user's campus if they have exactly one. Only then is a campus still required.
+     */
+    private function defaultCampus(string $type, Request $request, ?Model $item = null): void
+    {
+        if ($type !== 'rooms' || $request->filled('campus_id')) {
+            return;
+        }
+        $ids = $request->user()->campusIds();
+        $campusId = $item?->campus_id ?? ($ids !== null && count($ids) === 1 ? $ids[0] : null);
+        if ($campusId) {
+            $request->merge(['campus_id' => $campusId]);
+        }
     }
 
     private function messages(string $type): array

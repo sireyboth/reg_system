@@ -7,7 +7,7 @@ import { Button, ErrorState, LoadingSpinner } from "@/components/ui";
 import { useRequest } from "@/hooks/use-request";
 import { examsApi, type RosterDay, type ScheduleRow } from "./api";
 import { khmerDigits } from "./roster-sheet";
-import { PRINT_TYPES, type PrintType } from "./print-types";
+import { PRINT_TYPES, printColumns, type PrintColumn, type PrintType } from "./print-types";
 import { RosterSheet } from "./roster-sheet";
 
 /**
@@ -27,7 +27,11 @@ export function PrintView({ id }: { id: number }) {
           Print / PDF
         </Button>
       </div>
-      {type === "roster" ? <RosterPages id={id} dayId={params.get("day_id")} /> : <SchedulePages id={id} type={type} value={params.get("value")} />}
+      {type === "roster" ? (
+        <RosterPages id={id} dayId={params.get("day_id")} />
+      ) : (
+        <SchedulePages id={id} type={type} value={params.get("value")} hide={params.get("hide")} />
+      )}
     </div>
   );
 }
@@ -48,8 +52,16 @@ function RosterPages({ id, dayId }: { id: number; dayId: string | null }) {
   );
 }
 
-function SchedulePages({ id, type, value }: { id: number; type: PrintType; value: string | null }) {
+/** Is this column printed? Columns named in ?hide=batch,lecturer are left off. */
+type Show = (column: PrintColumn) => boolean;
+
+/** One column of a printed table. `width` "" = takes the width left over. */
+type SheetColumn = { key: PrintColumn; head: string; width: string; className?: string; render: (r: ScheduleRow) => React.ReactNode };
+
+function SchedulePages({ id, type, value, hide }: { id: number; type: PrintType; value: string | null; hide: string | null }) {
   const def = PRINT_TYPES.find((t) => t.id === type) ?? PRINT_TYPES[PRINT_TYPES.length - 1];
+  const hidden = new Set((hide ?? "").split(",").filter(Boolean));
+  const show: Show = (column) => !hidden.has(column);
   const filter = def.filter && value ? { [def.filter]: value } : {};
   const period = useRequest((s) => examsApi.period(id, s), id);
   const { data, error, refetch } = useRequest((s) => examsApi.rows(id, filter, s), [id, filter]);
@@ -70,7 +82,10 @@ function SchedulePages({ id, type, value }: { id: number; type: PrintType; value
   // Student slips: one per student in ID order, each student's exams in date and time order.
   if (type === "student") {
     groups.sort((a, b) => a.heading.localeCompare(b.heading));
-    for (const g of groups) g.rows.sort((a, b) => `${a.date} ${a.start_time}`.localeCompare(`${b.date} ${b.start_time}`));
+    for (const g of groups) {
+      g.rows.sort((a, b) => `${a.date} ${a.start_time}`.localeCompare(`${b.date} ${b.start_time}`));
+      if (!show("batch")) g.heading = `${g.rows[0].student_code} · ${g.rows[0].full_name}`;
+    }
   }
 
   const landscape = type === "attendance";
@@ -78,7 +93,7 @@ function SchedulePages({ id, type, value }: { id: number; type: PrintType; value
     <div className="flex flex-col items-center gap-6 py-6 print:block print:p-0">
       {groups.map((g) =>
         type === "room" ? (
-          <RoomSheet key={g.key} title={period.data!.title} termTitle={period.data!.term_title} rows={g.rows} day={days.get(g.rows[0].day_id)} />
+          <RoomSheet key={g.key} title={period.data!.title} termTitle={period.data!.term_title} rows={g.rows} day={days.get(g.rows[0].day_id)} show={show} />
         ) : type === "label" ? (
           <LabelSheet key={g.key} title={period.data!.title} termTitle={period.data!.term_title} due={period.data!.score_due_text} rows={g.rows} day={days.get(g.rows[0].day_id)} />
         ) : (
@@ -87,7 +102,7 @@ function SchedulePages({ id, type, value }: { id: number; type: PrintType; value
             <p className="mb-3 text-center text-[14px] font-semibold">
               {type === "student" ? "Exam slip" : type === "attendance" ? "Attendance sheet" : def.label}: {g.heading}
             </p>
-            {type === "attendance" ? <AttendanceTable rows={g.rows} /> : <ScheduleTable rows={g.rows} type={type} />}
+            {type === "attendance" ? <AttendanceTable rows={g.rows} show={show} /> : <ScheduleTable rows={g.rows} type={type} show={show} />}
             {type === "student" && <p className="mt-6 text-[11px]">Bring your student card. Arrive 15 minutes before the exam starts.</p>}
           </section>
         ),
@@ -152,8 +167,23 @@ function FitText({ children, size = 12, min = 8 }: { children: React.ReactNode; 
 }
 
 /** Room door list: one page per room, time and subject set, ordered by seat number. */
-function RoomSheet({ title, termTitle, rows, day }: { title: string; termTitle: string | null; rows: ScheduleRow[]; day?: RosterDay }) {
+function RoomSheet({ title, termTitle, rows, day, show }: { title: string; termTitle: string | null; rows: ScheduleRow[]; day?: RosterDay; show: Show }) {
   const sorted = [...rows].sort((a, b) => a.seat - b.seat);
+  const fit = "align-middle";
+  // Seat always prints; the rest follow the Print step's column ticks. Width "" takes what is left.
+  const all: SheetColumn[] = [
+    { key: "seat", head: "លេខតុ", width: "w-[48px]", className: "text-center font-semibold", render: (r) => r.seat },
+    { key: "student_code", head: "អត្តលេខ", width: "w-[80px]", className: "text-center", render: (r) => r.student_code },
+    { key: "full_name", head: "នាម-គោត្តនាម", width: "w-[150px]", className: fit, render: (r) => <FitText>{r.full_name}</FitText> },
+    { key: "batch", head: "ជំនាន់", width: "w-[50px]", className: "text-center", render: (r) => r.batch ?? "" },
+    { key: "subject", head: "មុខវិជ្ជាប្រឡង", width: "", className: fit, render: (r) => <FitText>{r.subject}</FitText> },
+    { key: "lecturer", head: "សាស្ត្រាចារ្យ", width: "w-[120px]", className: fit, render: (r) => <FitText>{r.lecturer ?? ""}</FitText> },
+    { key: "signature", head: "ហត្ថលេខា", width: "w-[70px]", render: () => null },
+    { key: "note", head: "ផ្សេងៗ", width: "w-[60px]", render: () => null },
+  ];
+  const columns = all.filter((c) => c.key === "seat" || show(c.key));
+  // If the flexible Subject column is hidden, let Full name take the spare width instead.
+  const flexible = columns.some((c) => c.width === "") ? null : columns.find((c) => c.key === "full_name");
   const first = sorted[0];
   const [from, to] = first.time.split(/\s*[-–]\s*/);
   const solar = day?.solar_text ?? "";
@@ -174,38 +204,23 @@ function RoomSheet({ title, termTitle, rows, day }: { title: string; termTitle: 
       {/* Fixed column widths: long names / subjects wrap onto the next line inside their cell. */}
       <table className="w-full table-fixed border-collapse text-[12px] [&_td]:break-words">
         <colgroup>
-          <col className="w-[48px]" />
-          <col className="w-[80px]" />
-          <col className="w-[150px]" />
-          <col className="w-[50px]" />
-          <col />
-          <col className="w-[120px]" />
-          <col className="w-[70px]" />
-          <col className="w-[60px]" />
+          {columns.map((c) => (
+            <col key={c.key} className={c === flexible ? undefined : c.width || undefined} />
+          ))}
         </colgroup>
         <thead>
           <tr>
-            <th className={headCenter}>លេខតុ</th>
-            <th className={headCenter}>អត្តលេខ</th>
-            <th className={headCenter}>នាម-គោត្តនាម</th>
-            <th className={headCenter}>ជំនាន់</th>
-            <th className={headCenter}>មុខវិជ្ជាប្រឡង</th>
-            <th className={headCenter}>សាស្ត្រាចារ្យ</th>
-            <th className={headCenter}>ហត្ថលេខា</th>
-            <th className={headCenter}>ផ្សេងៗ</th>
+            {columns.map((c) => (
+              <th key={c.key} className={headCenter}>{c.head}</th>
+            ))}
           </tr>
         </thead>
         <tbody>
           {sorted.map((r) => (
             <tr key={r.assignment_id} className="h-8">
-              <td className={`${cell} text-center font-semibold`}>{r.seat}</td>
-              <td className={`${cell} text-center`}>{r.student_code}</td>
-              <td className={`${cell} align-middle`}><FitText>{r.full_name}</FitText></td>
-              <td className={`${cell} text-center`}>{r.batch ?? ""}</td>
-              <td className={`${cell} align-middle`}><FitText>{r.subject}</FitText></td>
-              <td className={`${cell} align-middle`}><FitText>{r.lecturer ?? ""}</FitText></td>
-              <td className={cell} />
-              <td className={cell} />
+              {columns.map((c) => (
+                <td key={c.key} className={`${cell} ${c.className ?? ""}`}>{c.render(r)}</td>
+              ))}
             </tr>
           ))}
         </tbody>
@@ -440,42 +455,48 @@ function LabelSheet({ title, termTitle, due, rows, day }: { title: string; termT
   );
 }
 
-function ScheduleTable({ rows, type }: { rows: ScheduleRow[]; type: PrintType }) {
-  const showStudent = type !== "student";
+function ScheduleTable({ rows, type, show }: { rows: ScheduleRow[]; type: PrintType; show: Show }) {
+  // Only the columns this print type has (see printColumns), minus the ones unticked on the Print step.
+  const has = (c: PrintColumn) => printColumns(type).includes(c) && show(c) && !(type === "student" && c === "batch");
+  const all: SheetColumn[] = [
+    { key: "student_code", head: "Student ID", width: "", className: "whitespace-nowrap", render: (r) => r.student_code },
+    {
+      key: "full_name",
+      head: "Full name",
+      width: "",
+      render: (r) => (
+        <>
+          {r.full_name}
+          {r.added_after_lock && <span className="ml-1 text-[9px]">(added after lock)</span>}
+        </>
+      ),
+    },
+    { key: "batch", head: "Batch", width: "", render: (r) => r.batch ?? "" },
+    { key: "subject", head: "Subject", width: "", render: (r) => r.subject },
+    { key: "lecturer", head: "Lecturer", width: "", render: (r) => r.lecturer ?? "" },
+    { key: "date", head: "Date", width: "", className: "whitespace-nowrap", render: (r) => shortDate(r.date) },
+    { key: "time", head: "Time", width: "", className: "whitespace-nowrap", render: (r) => r.time },
+    { key: "room", head: "Room", width: "", render: (r) => r.room },
+    { key: "seat", head: "Seat", width: "", className: "text-center font-semibold", render: (r) => r.seat },
+  ];
+  const columns = all.filter((c) => has(c.key));
   return (
     <table className="w-full border-collapse text-[11px]">
       <thead>
         <tr>
           <th className={head}>No</th>
-          {showStudent && <th className={head}>Student ID</th>}
-          {showStudent && <th className={head}>Full name</th>}
-          {showStudent && type !== "batch" && <th className={head}>Batch</th>}
-          <th className={head}>Subject</th>
-          <th className={head}>Lecturer</th>
-          {type !== "day" && <th className={head}>Date</th>}
-          <th className={head}>Time</th>
-          {type !== "room" && <th className={head}>Room</th>}
-          <th className={head}>Seat</th>
+          {columns.map((c) => (
+            <th key={c.key} className={head}>{c.head}</th>
+          ))}
         </tr>
       </thead>
       <tbody>
         {rows.map((r, i) => (
           <tr key={r.assignment_id}>
             <td className={cell}>{i + 1}</td>
-            {showStudent && <td className={`${cell} whitespace-nowrap`}>{r.student_code}</td>}
-            {showStudent && (
-              <td className={cell}>
-                {r.full_name}
-                {r.added_after_lock && <span className="ml-1 text-[9px]">(added after lock)</span>}
-              </td>
-            )}
-            {showStudent && type !== "batch" && <td className={cell}>{r.batch ?? ""}</td>}
-            <td className={cell}>{r.subject}</td>
-            <td className={cell}>{r.lecturer ?? ""}</td>
-            {type !== "day" && <td className={`${cell} whitespace-nowrap`}>{shortDate(r.date)}</td>}
-            <td className={`${cell} whitespace-nowrap`}>{r.time}</td>
-            {type !== "room" && <td className={cell}>{r.room}</td>}
-            <td className={`${cell} text-center font-semibold`}>{r.seat}</td>
+            {columns.map((c) => (
+              <td key={c.key} className={`${cell} ${c.className ?? ""}`}>{c.render(r)}</td>
+            ))}
           </tr>
         ))}
       </tbody>
@@ -483,30 +504,34 @@ function ScheduleTable({ rows, type }: { rows: ScheduleRow[]; type: PrintType })
   );
 }
 
-function AttendanceTable({ rows }: { rows: ScheduleRow[] }) {
+function AttendanceTable({ rows, show }: { rows: ScheduleRow[]; show: Show }) {
   const sorted = [...rows].sort((a, b) => a.seat - b.seat);
+  const all: SheetColumn[] = [
+    { key: "student_code", head: "Student ID", width: "w-28", render: (r) => r.student_code },
+    { key: "full_name", head: "Full name", width: "", render: (r) => r.full_name },
+    { key: "batch", head: "Batch", width: "w-20", render: (r) => r.batch ?? "" },
+    { key: "signature", head: "Signature", width: "w-40", render: () => null },
+    { key: "note", head: "Note (Reject / Delay)", width: "w-32", render: () => null },
+  ];
+  const columns = all.filter((c) => show(c.key));
   return (
     <>
       <table className="w-full border-collapse text-[11px]">
         <thead>
           <tr>
             <th className={`${head} w-12`}>Seat</th>
-            <th className={`${head} w-28`}>Student ID</th>
-            <th className={head}>Full name</th>
-            <th className={`${head} w-20`}>Batch</th>
-            <th className={`${head} w-40`}>Signature</th>
-            <th className={`${head} w-32`}>Note (Reject / Delay)</th>
+            {columns.map((c) => (
+              <th key={c.key} className={`${head} ${c.width}`}>{c.head}</th>
+            ))}
           </tr>
         </thead>
         <tbody>
           {sorted.map((r) => (
             <tr key={r.assignment_id} className="h-7">
               <td className={`${cell} text-center font-semibold`}>{r.seat}</td>
-              <td className={cell}>{r.student_code}</td>
-              <td className={cell}>{r.full_name}</td>
-              <td className={cell}>{r.batch ?? ""}</td>
-              <td className={cell} />
-              <td className={cell} />
+              {columns.map((c) => (
+                <td key={c.key} className={cell}>{c.render(r)}</td>
+              ))}
             </tr>
           ))}
         </tbody>

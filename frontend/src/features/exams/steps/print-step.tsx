@@ -17,7 +17,7 @@ import {
   Users,
   type IconComponent,
 } from "@/components/icons";
-import { Button, Card, ErrorState, Input, LoadingSpinner, SearchInput, useToast } from "@/components/ui";
+import { Button, Card, Checkbox, ErrorState, Input, LoadingSpinner, SearchInput, useToast } from "@/components/ui";
 import { downloadFile } from "@/features/students/api";
 import { ChoiceSelect } from "@/features/students/shared";
 import { useAsyncAction } from "@/hooks/use-async-action";
@@ -25,7 +25,7 @@ import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api/errors";
 import { useAuth } from "@/providers/auth-provider";
 import { examDownloads, examsApi, type ExamPeriodDetail, type ScheduleRow } from "../api";
-import { PRINT_TYPES, type PrintType } from "../print-types";
+import { COLUMN_LABELS, loadHidden, PRINT_TYPES, printColumns, saveHidden, type PrintColumn, type PrintType } from "../print-types";
 import { formatDay, matches } from "../shared";
 import { CardHeading, ToneIcon, toneStyle, type Tone } from "../ui";
 
@@ -66,9 +66,20 @@ export function PrintStep({ period }: { period: ExamPeriodDetail }) {
     },
   );
 
+  // Columns to leave off the printed table, remembered per print type in this browser.
+  const [hiddenByType, setHiddenByType] = useState<Partial<Record<PrintType, PrintColumn[]>>>({});
+  const columns = printColumns(type);
+  const hidden = (hiddenByType[type] ?? loadHidden(type)).filter((c) => columns.includes(c));
+  const toggleColumn = (col: PrintColumn, show: boolean) => {
+    const next = show ? hidden.filter((c) => c !== col) : [...hidden, col];
+    setHiddenByType((h) => ({ ...h, [type]: next }));
+    saveHidden(type, next);
+  };
+
   const openPrint = () => {
     const params = new URLSearchParams({ type });
     if (value) params.set("value", value);
+    if (hidden.length) params.set("hide", hidden.join(","));
     window.open(`/exams/${period.id}/print?${params}`, "_blank");
   };
 
@@ -129,6 +140,22 @@ export function PrintStep({ period }: { period: ExamPeriodDetail }) {
               onChange={setValue}
               options={options}
             />
+          )}
+          {columns.length > 0 && (
+            <fieldset className="flex flex-col gap-2 rounded-lg border border-border p-3">
+              <legend className="px-1 text-[13px] font-semibold">Columns to print</legend>
+              <div className="grid grid-cols-2 gap-x-3 gap-y-2">
+                {columns.map((col) => (
+                  <Checkbox
+                    key={col}
+                    label={COLUMN_LABELS[col]}
+                    checked={!hidden.includes(col)}
+                    onCheckedChange={(on) => toggleColumn(col, on)}
+                  />
+                ))}
+              </div>
+              <p className="text-xs text-fg-muted">Remembered on this computer for {def.label.toLowerCase()}. Applies to Print / PDF.</p>
+            </fieldset>
           )}
           {type === "label" && <ScoreDueInput periodId={period.id} initial={period.score_due_text ?? ""} editable={can("exam-periods.update")} />}
           <div className="flex flex-wrap gap-2">
