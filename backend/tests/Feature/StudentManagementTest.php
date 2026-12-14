@@ -332,6 +332,26 @@ class StudentManagementTest extends TestCase
         $this->postJson('/api/students/bulk/delete', ['ids' => []])->assertUnprocessable();
     }
 
+    public function test_students_clear_command_soft_then_permanent(): void
+    {
+        foreach (['A1', 'B1'] as $code) {
+            $this->actingAs($this->admin)->postJson('/api/students', $this->payload(['student_code' => $code, 'year_level' => 1, 'semester' => 1]))->assertCreated();
+        }
+
+        // Wrong confirmation word: nothing happens.
+        $this->artisan('students:clear')->expectsQuestion('Type DELETE to continue', 'no')->assertExitCode(1);
+        $this->assertSame(2, Student::count());
+
+        $this->artisan('students:clear')->expectsQuestion('Type DELETE to continue', 'DELETE')->assertExitCode(0);
+        $this->assertSame(0, Student::count());
+        $this->assertSame(2, Student::onlyTrashed()->count());
+
+        $this->artisan('students:clear --permanent --yes')->assertExitCode(0);
+        $this->assertSame(0, Student::withTrashed()->count());
+        $this->assertDatabaseCount('student_term_records', 0);
+        $this->assertDatabaseCount('student_status_histories', 0);
+    }
+
     public function test_campus_user_only_sees_and_edits_students_of_their_campus(): void
     {
         $main = Campus::first();

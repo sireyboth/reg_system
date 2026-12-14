@@ -1,12 +1,16 @@
 <?php
 
+use App\Models\ActivityLog;
 use App\Models\Permission;
 use App\Models\Role;
+use App\Models\Student;
 use App\Models\User;
 use App\Services\Setup\AcademicSetupTransfer;
 use App\Services\Students\StudentImporter;
+use App\Services\Students\StudentPhotos;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
@@ -95,6 +99,69 @@ Artisan::command('students:import {file : Path to the .xlsx or .csv student shee
 
     return $report->failed > 0 ? 2 : 0;
 })->purpose('Import students from the registration Excel sheet');
+
+/*
+| Empties the student list, e.g. before importing the real sheet again.
+| Default: soft delete, the same as the Delete button (restorable from "Deleted").
+| --permanent: also removes already-deleted students, their semesters, scholarships, status history,
+| activity log and ID photos for good. Exams and monthly report snapshots keep their own copies and stay.
+*/
+Artisan::command('students:clear
+    {--permanent : Delete for good (cannot be undone) instead of moving to Deleted}
+    {--yes : Skip the confirmation (for scripts)}', function () {
+    $permanent = (bool) $this->option('permanent');
+    // Console has no signed-in user, but say it plainly: every campus.
+    $query = fn () => Student::withoutGlobalScopes()->when($permanent, fn ($q) => $q->withTrashed());
+
+    $count = $query()->count();
+    if ($count === 0) {
+        $this->info($permanent ? 'No students, nothing to delete.' : 'No students in the list (deleted ones are kept; use --permanent to remove them).');
+
+        return 0;
+    }
+
+    $this->warn($permanent
+        ? "This PERMANENTLY deletes {$count} students (including ones already in Deleted), with their semesters, scholarships, history and photos. It cannot be undone."
+        : "This moves all {$count} students to Deleted. They can be restored from the Students page (switch on \"Deleted\").");
+
+    if (! $this->option('yes')) {
+        if (! $this->input->isInteractive()) {
+            $this->error('Add --yes to run without a terminal.');
+
+            return 1;
+        }
+        if ($this->ask('Type DELETE to continue') !== 'DELETE') {
+            $this->line('Cancelled. Nothing was deleted.');
+
+            return 1;
+        }
+    }
+
+    if (! $permanent) {
+        // One UPDATE that sets deleted_at; fine for thousands of rows.
+        $deleted = $query()->delete();
+        $this->info("Moved {$deleted} students to Deleted.");
+
+        return 0;
+    }
+
+    $photos = $query()->whereNotNull('photo_path')->pluck('photo_path')->unique()->all();
+
+    DB::transaction(function () use ($query) {
+        // Semesters, scholarships, high school, transfer and status history go with the student (ON DELETE CASCADE).
+        ActivityLog::where('subject_type', (new Student)->getMorphClass())->delete();
+        $query()->forceDelete();
+    });
+
+    // Files last: if the database step failed, the photos are still there.
+    if ($photos) {
+        StudentPhotos::disk()->delete($photos);
+    }
+
+    $this->info("Permanently deleted {$count} students and ".count($photos).' ID photos.');
+
+    return 0;
+})->purpose('Delete every student (soft by default; --permanent removes them and their records for good)');
 
 Artisan::command('setup:export {--path= : Where to write the JSON (default: database/data/academic-setup.json)}', function () {
     $path = $this->option('path') ?: AcademicSetupTransfer::defaultPath();
