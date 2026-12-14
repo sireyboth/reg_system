@@ -27,6 +27,7 @@ class DashboardController extends Controller
             'batch_id' => ['nullable', 'integer'],
             'campus_id' => ['nullable', 'integer'],
             'faculty_id' => ['nullable', 'integer'],
+            'major_id' => ['nullable', 'integer'],
             'shift_id' => ['nullable', 'integer'],
         ]);
 

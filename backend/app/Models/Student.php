@@ -205,7 +205,8 @@ class Student extends Model
         // Status of the student's current semester (Active, Dropout, Retake Subject...).
         if (! empty($filters['term_status'])) {
             $query->whereHas('termRecords', fn (Builder $q) => $q
-                ->where('status', $filters['term_status'])
+                // "active_group" = every status that counts as ACTIVE on the dashboard.
+                ->whereIn('status', $filters['term_status'] === 'active_group' ? config('students.active_term_statuses') : [$filters['term_status']])
                 ->whereColumn('student_term_records.year_level', 'students.current_year_level')
                 ->whereColumn('student_term_records.semester', 'students.current_semester'));
         }

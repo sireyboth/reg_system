@@ -45,8 +45,8 @@ export function RosterSheet({ roster, day }: { roster: Roster; day: RosterDay })
       <div className="-mt-3 flex flex-col items-center gap-0.5 text-center">
         <span className={`${moul} text-[16px]`}>{roster.title}</span>
         {roster.term_title && <span className={`${moul} text-[15px]`}>{roster.term_title}</span>}
-        <span className="text-[14px] font-semibold">{day.lunar_text}</span>
-        <span className="text-[14px] font-semibold">{day.solar_text}</span>
+        <span className={`${moul} text-[14px]`}>{day.lunar_text}</span>
+        <span className={`${moul} text-[14px]`}>{day.solar_text}</span>
       </div>
       <table className="w-full table-fixed border-collapse text-[11px]">
         <colgroup>

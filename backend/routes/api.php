@@ -7,6 +7,7 @@ use App\Http\Controllers\Exams\ExamPaymentController;
 use App\Http\Controllers\Exams\ExamPeriodController;
 use App\Http\Controllers\Exams\ExamScheduleController;
 use App\Http\Controllers\Exams\ExamSetupController;
+use App\Http\Controllers\Exams\PublicExamScheduleController;
 use App\Http\Controllers\IdCards\IdCardController;
 use App\Http\Controllers\IdCards\PublicCardController;
 use App\Http\Controllers\IdCards\PublicPhotoController;
@@ -40,6 +41,14 @@ Route::prefix('public/id-photo')->middleware('throttle:20,1')->group(function ()
 
 // What an ID card's QR code opens: the card's details, by signed token. No sign-in. Rate limited per IP.
 Route::get('/public/id-card/{token}', [PublicCardController::class, 'show'])->middleware('throttle:60,1');
+
+// Public page where students find their own exam day, time, room and seat by student ID (no login).
+// Only published (locked / closed) periods are shown. Rate limited per IP.
+// /exam-schedule/{code} is one term's own link; /exam-schedule (no code) shows every recent published period.
+Route::prefix('public/exam-schedule')->middleware('throttle:30,1')->group(function () {
+    Route::post('/lookup', [PublicExamScheduleController::class, 'lookup']);
+    Route::get('/periods/{code}', [PublicExamScheduleController::class, 'period'])->where('code', '[A-Za-z0-9]{1,16}');
+});
 
 /*
 | Every route below requires a signed-in, active user. Each menu's endpoints additionally require

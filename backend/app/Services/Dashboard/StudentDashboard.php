@@ -53,6 +53,7 @@ class StudentDashboard
             'weekly' => $this->weekly(),
             'majors' => $this->majors(),
             'term_status' => $this->termStatus(),
+            'active_groups' => $this->activeGroups(),
             'breakdowns' => [
                 'shift' => $this->countBy('shift_id', Shift::class),
                 'degree' => $this->countBy('degree_type_id', DegreeType::class),
@@ -202,6 +203,62 @@ class StudentDashboard
         ];
     }
 
+    /**
+     * ACTIVE students per batch, major, shift and degree. A registration is ACTIVE when its current
+     * semester status is one of `students.active_term_statuses` (Active, Campus Move In, Re-enrolled,
+     * Unpaid); each status is also counted on its own.
+     */
+    private function activeGroups(): array
+    {
+        $codes = config('students.active_term_statuses');
+        $keys = ['batch_id', 'major_id', 'shift_id', 'degree_type_id'];
+
+        $query = DB::table('student_term_records as t')
+            ->joinSub($this->base()->select('students.id', 'students.current_year_level', 'students.current_semester', ...array_map(fn ($k) => "students.$k", $keys)), 's', 's.id', '=', 't.student_id')
+            ->whereColumn('t.year_level', 's.current_year_level')
+            ->whereColumn('t.semester', 's.current_semester')
+            ->whereIn('t.status', $codes)
+            ->select(...array_map(fn ($k) => "s.$k", $keys))
+            ->addSelect(DB::raw('count(distinct t.student_id) as total'))
+            ->groupBy(...array_map(fn ($k) => "s.$k", $keys));
+        foreach ($codes as $i => $code) {
+            $query->addSelect(DB::raw("count(distinct case when t.status = ? then t.student_id end) as c{$i}"))->addBinding($code, 'select');
+        }
+        $rows = $query->get();
+
+        $batches = Batch::query()->whereIn('id', $rows->pluck('batch_id')->filter()->unique())->get()->keyBy('id');
+        $majors = Major::query()->whereIn('id', $rows->pluck('major_id')->filter()->unique())->get()->keyBy('id');
+        $shifts = Shift::query()->whereIn('id', $rows->pluck('shift_id')->filter()->unique())->get()->keyBy('id');
+        $degrees = DegreeType::query()->whereIn('id', $rows->pluck('degree_type_id')->filter()->unique())->get()->keyBy('id');
+
+        $items = $rows->map(fn ($r) => [
+            'batch_id' => $r->batch_id,
+            'batch' => ($b = $batches[$r->batch_id] ?? null) ? ($b->code ?? $b->name_en) : null,
+            'major_id' => $r->major_id,
+            'major' => $majors[$r->major_id]?->name_en ?? null,
+            'shift_id' => $r->shift_id,
+            'shift' => $shifts[$r->shift_id]?->name_en ?? null,
+            'degree_type_id' => $r->degree_type_id,
+            'degree' => $degrees[$r->degree_type_id]?->name_en ?? null,
+            'counts' => collect($codes)->mapWithKeys(fn ($code, $i) => [$code => (int) $r->{"c{$i}"}])->all(),
+            'total' => (int) $r->total,
+        ])
+            // Newest batch first (B25 before B24, B9 after B10), then major, shift and degree in setup order.
+            ->sortBy([
+                fn ($a, $b) => [strlen((string) $b['batch']), (string) $b['batch']] <=> [strlen((string) $a['batch']), (string) $a['batch']],
+                fn ($a, $b) => strcmp((string) $a['major'], (string) $b['major']),
+                fn ($a, $b) => ($shifts[$a['shift_id']]->sort_order ?? PHP_INT_MAX) <=> ($shifts[$b['shift_id']]->sort_order ?? PHP_INT_MAX),
+                fn ($a, $b) => ($degrees[$a['degree_type_id']]->sort_order ?? PHP_INT_MAX) <=> ($degrees[$b['degree_type_id']]->sort_order ?? PHP_INT_MAX),
+            ])->values();
+
+        return [
+            'statuses' => collect($codes)->map(fn ($code) => ['code' => $code, 'label' => $this->optionNames['term_status'][$code] ?? $code])->all(),
+            'totals' => collect($codes)->mapWithKeys(fn ($code) => [$code => $items->sum(fn ($i) => $i['counts'][$code])])->all(),
+            'total' => $items->sum('total'),
+            'rows' => $items->all(),
+        ];
+    }
+
     /** @param class-string<LookupModel> $model */
     private function countBy(string $column, string $model): array
     {
@@ -329,6 +386,9 @@ class StudentDashboard
             // Users limited to some campuses only get those campuses as a filter.
             'campuses' => array_values(array_filter($list(Campus::class), fn ($c) => request()->user()?->canAccessCampus($c['id']) ?? true)),
             'faculties' => $list(Faculty::class),
+            // faculty_id lets the page narrow the list to the chosen faculty.
+            'majors' => Major::query()->ordered()->get()
+                ->map(fn (Major $m) => ['id' => $m->id, 'label' => $m->name_en, 'faculty_id' => $m->faculty_id])->all(),
             'shifts' => $list(Shift::class),
         ];
     }

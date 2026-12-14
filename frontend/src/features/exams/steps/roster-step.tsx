@@ -1,17 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import { Download, Printer, TriangleExclamationPoint } from "@/components/icons";
+import { CalendarDays, ClipboardList, Download, Info, Moon, PenLine, Printer, TriangleExclamationPoint } from "@/components/icons";
 import { Button, Card, ErrorState, Input, LoadingSpinner, SearchInput, useToast } from "@/components/ui";
 import { downloadFile } from "@/features/students/api";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api/errors";
-import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
 import { examDownloads, examsApi, type ExamPeriodDetail, type RosterDay, type RosterSigner } from "../api";
 import { RosterSheet } from "../roster-sheet";
-import { formatDay, matches } from "../shared";
+import { matches } from "../shared";
+import { Callout, CardHeading, DayTabs, ToneIcon, type Tone } from "../ui";
 
 /** Roster of Examination Graders: one page per exam day. */
 export function RosterStep({ period }: { period: ExamPeriodDetail }) {
@@ -29,7 +29,8 @@ export function RosterStep({ period }: { period: ExamPeriodDetail }) {
   return (
     <div className="flex flex-col gap-5">
       <Card
-        title="Roster of Examination Graders"
+        className="exam-accent-top"
+        title={<CardHeading icon={ClipboardList} tone="cyan">Roster of Examination Graders</CardHeading>}
         description="Filled from the schedule. Sheets = students marked Present or Delay. Signature and handover columns stay blank for handwriting."
         actions={
           <div className="flex flex-wrap gap-2">
@@ -49,29 +50,12 @@ export function RosterStep({ period }: { period: ExamPeriodDetail }) {
         }
       >
         <SearchInput className="mb-3 sm:max-w-xs" placeholder="Search subject, lecturer or room…" onSearch={setQ} />
-        <div className="flex flex-wrap gap-1" role="tablist" aria-label="Exam day">
-          {period.days.map((d) => (
-            <button
-              key={d.id}
-              type="button"
-              role="tab"
-              aria-selected={d.id === dayId}
-              onClick={() => setDayId(d.id)}
-              className={cn("min-h-9 rounded-lg px-3 text-sm", d.id === dayId ? "bg-surface-active font-semibold" : "text-fg-muted hover:bg-surface-hover")}
-            >
-              {formatDay(d.date)}
-            </button>
-          ))}
-          <button
-            type="button"
-            role="tab"
-            aria-selected={dayId === null}
-            onClick={() => setDayId(null)}
-            className={cn("min-h-9 rounded-lg px-3 text-sm", dayId === null ? "bg-surface-active font-semibold" : "text-fg-muted hover:bg-surface-hover")}
-          >
-            All days (for printing)
-          </button>
-        </div>
+        <DayTabs
+          days={period.days}
+          value={dayId}
+          onChange={setDayId}
+          extra={{ label: "All days (for printing)", selected: dayId === null, onSelect: () => setDayId(null) }}
+        />
       </Card>
 
       {!!error && <ErrorState error={error} onRetry={refetch} />}
@@ -80,25 +64,28 @@ export function RosterStep({ period }: { period: ExamPeriodDetail }) {
       {data && <SignersEditor periodId={period.id} signers={data.signers} editable={can("exam-periods.update")} onSaved={refetch} />}
 
       {data && dayId === null && (
-        <p className="text-sm text-fg-muted">
-          {data.days.length} day{data.days.length === 1 ? "" : "s"} with exams. Print / PDF puts each day on its own page; Excel puts each day on its own sheet.
-        </p>
+        <Callout tone="info" icon={CalendarDays} title={`${data.days.length} day${data.days.length === 1 ? "" : "s"} with exams`}>
+          Print / PDF puts each day on its own page; Excel puts each day on its own sheet.
+        </Callout>
       )}
 
       {data && dayId !== null && day && (
         <>
           <LunarDateEditor periodId={period.id} day={day} editable={can("exam-periods.update")} onSaved={refetch} />
           {day.rows.some((r) => r.sheets === null) && (
-            <p className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning-soft p-3 text-sm text-warning-soft-fg">
-              <TriangleExclamationPoint className="mt-0.5 size-4 shrink-0" />
+            <Callout tone="warning" icon={TriangleExclamationPoint}>
               {day.rows.filter((r) => r.sheets === null).length} room(s) have no saved attendance yet, so their sheet count is blank. Record it on the
               Attendance step.
-            </p>
+            </Callout>
           )}
-          <div className="overflow-x-auto rounded-xl border border-border bg-white p-2">
+          <div className="overflow-x-auto rounded-2xl border border-border bg-white p-3 shadow-md">
             <RosterSheet roster={data} day={{ ...day, rows: day.rows.filter((r) => matches(q, r.subject, r.lecturer, r.lecturer_code, r.room, r.time)) }} />
           </div>
-          {q && <p className="text-xs text-fg-muted">The search only narrows this view. Print / PDF and Excel still include every row.</p>}
+          {q && (
+            <p className="flex items-center gap-1.5 text-xs text-fg-muted">
+              <Info className="size-3.5" aria-hidden="true" /> The search only narrows this view. Print / PDF and Excel still include every row.
+            </p>
+          )}
         </>
       )}
     </div>
@@ -106,6 +93,7 @@ export function RosterStep({ period }: { period: ExamPeriodDetail }) {
 }
 
 const SIGNER_LABELS = ["Left: approved by", "Middle: received by", "Right: prepared by"];
+const SIGNER_TONES: Tone[] = ["indigo", "purple", "cyan"];
 
 /** The three signature blocks under the roster. Saved per exam period; a new period starts from the last saved ones. */
 function SignersEditor({ periodId, signers, editable, onSaved }: { periodId: number; signers: RosterSigner[]; editable: boolean; onSaved: () => void }) {
@@ -128,7 +116,7 @@ function SignersEditor({ periodId, signers, editable, onSaved }: { periodId: num
 
   return (
     <Card
-      title="Signature blocks"
+      title={<CardHeading icon={PenLine} tone="purple">Signature blocks</CardHeading>}
       description="Printed under the roster on every page and in Excel. The right block also gets the day's lunar and solar date."
       actions={
         editable && (
@@ -140,8 +128,12 @@ function SignersEditor({ periodId, signers, editable, onSaved }: { periodId: num
     >
       <div className="grid gap-4 md:grid-cols-3">
         {draft.map((s, i) => (
-          <fieldset key={i} className="flex flex-col gap-2">
-            <legend className="mb-1 text-sm font-medium">{SIGNER_LABELS[i]}</legend>
+          <fieldset key={i} className="flex flex-col gap-2 rounded-2xl border border-border bg-surface-muted p-3">
+            <legend className="sr-only">{SIGNER_LABELS[i]}</legend>
+            <p aria-hidden="true" className="mb-1 flex items-center gap-2 text-sm font-semibold">
+              <ToneIcon icon={PenLine} tone={SIGNER_TONES[i]} size="sm" />
+              {SIGNER_LABELS[i]}
+            </p>
             <Input label="Heading" value={s.heading} disabled={!editable} onChange={(e) => set(i, "heading", e.target.value)} />
             <Input label="Office / position" value={s.position} disabled={!editable} onChange={(e) => set(i, "position", e.target.value)} />
             <Input label="Name" value={s.name} disabled={!editable} onChange={(e) => set(i, "name", e.target.value)} />
@@ -171,7 +163,7 @@ function LunarDateEditor({ periodId, day, editable, onSaved }: { periodId: numbe
 
   return (
     <Card
-      title="Khmer lunar date"
+      title={<CardHeading icon={Moon} tone="orange">Khmer lunar date</CardHeading>}
       description={day.lunar_text_overridden ? "Corrected by hand. The calculated date is shown below." : "Calculated automatically. Correct it here if the official calendar differs."}
     >
       <div className="flex flex-wrap items-end gap-2">

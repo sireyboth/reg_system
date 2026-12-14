@@ -1,14 +1,16 @@
 import type { NextConfig } from "next";
 
+/**
+ * Laravel origin that /backend/* is proxied to (server-side only, read when Next starts/builds).
+ * With it set, point NEXT_PUBLIC_API_URL at https://<this-site>/backend/api so the session cookie
+ * stays first-party. Unset (local dev): no proxy, the browser talks to NEXT_PUBLIC_API_URL directly.
+ */
+const backendProxyUrl = process.env.BACKEND_PROXY_URL?.trim().replace(/\/+$/, "");
+
 const nextConfig: NextConfig = {
   cacheComponents: true,
-    async rewrites() {
-    return [
-      {
-        source: "/backend/:path*",
-        destination: "https://reg-system-backend-production-mcurli.laravel.cloud/:path*",
-      },
-    ];
+  async rewrites() {
+    return backendProxyUrl ? [{ source: "/backend/:path*", destination: `${backendProxyUrl}/:path*` }] : [];
   },
   partialPrefetching: true,
   // Keep the dev-only Next.js indicator away from the sidebar's bottom-left actions.

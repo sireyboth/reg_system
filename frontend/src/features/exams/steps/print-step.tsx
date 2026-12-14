@@ -1,18 +1,45 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Download, Printer } from "@/components/icons";
+import {
+  Armchair,
+  BookOpen,
+  Building,
+  CalendarDays,
+  Download,
+  IdCard,
+  Info,
+  Layers,
+  Printer,
+  Tag,
+  User,
+  UserCheck,
+  Users,
+  type IconComponent,
+} from "@/components/icons";
 import { Button, Card, ErrorState, Input, LoadingSpinner, SearchInput, useToast } from "@/components/ui";
 import { downloadFile } from "@/features/students/api";
 import { ChoiceSelect } from "@/features/students/shared";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api/errors";
-import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
 import { examDownloads, examsApi, type ExamPeriodDetail, type ScheduleRow } from "../api";
 import { PRINT_TYPES, type PrintType } from "../print-types";
 import { formatDay, matches } from "../shared";
+import { CardHeading, ToneIcon, toneStyle, type Tone } from "../ui";
+
+const LOOK: Record<PrintType, { icon: IconComponent; tone: Tone }> = {
+  student: { icon: User, tone: "blue" },
+  batch: { icon: Users, tone: "purple" },
+  subject: { icon: BookOpen, tone: "green" },
+  lecturer: { icon: IdCard, tone: "orange" },
+  room: { icon: Building, tone: "cyan" },
+  day: { icon: CalendarDays, tone: "indigo" },
+  attendance: { icon: UserCheck, tone: "rose" },
+  label: { icon: Tag, tone: "orange" },
+  all: { icon: Layers, tone: "purple" },
+};
 
 /** Choose what to print; Print opens a clean page (the browser's Print dialog also saves it as PDF). */
 export function PrintStep({ period }: { period: ExamPeriodDetail }) {
@@ -51,8 +78,8 @@ export function PrintStep({ period }: { period: ExamPeriodDetail }) {
 
   return (
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
-      <Card title="What to print" description="Lists are sorted Subject A–Z, then Lecturer A–Z.">
-        <div className="grid gap-2 sm:grid-cols-2">
+      <Card title={<CardHeading icon={Printer} tone="purple">What to print</CardHeading>} description="Lists are sorted Subject A–Z, then Lecturer A–Z.">
+        <div className="grid gap-2.5 sm:grid-cols-2 2xl:grid-cols-3">
           {PRINT_TYPES.map((t) => (
             <button
               key={t.id}
@@ -63,19 +90,33 @@ export function PrintStep({ period }: { period: ExamPeriodDetail }) {
                 setValue("");
                 setFind("");
               }}
-              className={cn(
-                "flex min-h-16 flex-col gap-0.5 rounded-lg border px-3 py-2.5 text-left transition-colors",
-                t.id === type ? "border-transparent bg-surface-active" : "border-border hover:bg-surface-hover",
-              )}
+              style={toneStyle(LOOK[t.id].tone)}
+              className="exam-tile flex min-h-16 items-start gap-3 rounded-xl px-3 py-3 text-left"
             >
-              <span className="text-sm font-medium">{t.label}</span>
-              <span className="text-xs text-fg-muted">{t.description}</span>
+              <ToneIcon icon={LOOK[t.id].icon} tone={LOOK[t.id].tone} size="sm" />
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <span className="text-sm font-semibold">{t.label}</span>
+                <span className="text-xs text-fg-muted">{t.description}</span>
+              </span>
             </button>
           ))}
         </div>
       </Card>
 
-      <Card title={def.label} description={rows.length === 0 ? "Nothing is scheduled yet." : `${rows.length} seats in the schedule.`}>
+      <Card
+        className="exam-accent-top lg:sticky lg:top-4 lg:self-start"
+        title={<CardHeading icon={LOOK[type].icon} tone={LOOK[type].tone}>{def.label}</CardHeading>}
+        description={
+          rows.length === 0 ? (
+            "Nothing is scheduled yet."
+          ) : (
+            <span className="inline-flex items-center gap-1.5">
+              <Armchair className="size-3.5" aria-hidden="true" />
+              {rows.length} seats in the schedule.
+            </span>
+          )
+        }
+      >
         <div className="flex flex-col gap-4">
           {def.filter && (
             <SearchInput key={type} label={`Find ${def.pick?.toLowerCase()}`} placeholder={`Find ${def.pick?.toLowerCase()}…`} onSearch={setFind} />
@@ -100,7 +141,10 @@ export function PrintStep({ period }: { period: ExamPeriodDetail }) {
               </Button>
             )}
           </div>
-          <p className="text-xs text-fg-muted">To save a PDF, choose &ldquo;Save as PDF&rdquo; as the printer in the print dialog.</p>
+          <p className="flex items-start gap-1.5 text-xs text-fg-muted">
+            <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+            To save a PDF, choose &ldquo;Save as PDF&rdquo; as the printer in the print dialog.
+          </p>
         </div>
       </Card>
     </div>

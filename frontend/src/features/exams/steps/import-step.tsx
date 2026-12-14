@@ -1,7 +1,20 @@
 "use client";
 
 import { useState } from "react";
-import { CircleCheck, CircleExclamationPoint, Download, Upload } from "@/components/icons";
+import {
+  ArrowRight,
+  CircleCheck,
+  CircleExclamationPoint,
+  CircleX,
+  Download,
+  FileSpreadsheet,
+  FileUp,
+  Info,
+  Sparkles,
+  TriangleExclamationPoint,
+  Upload,
+  type IconComponent,
+} from "@/components/icons";
 import { Badge, Button, Card, SearchInput, Select, useToast } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
@@ -9,6 +22,7 @@ import { ApiError, getErrorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
 import { matches } from "../shared";
+import { Callout, CardHeading, SegmentedTabs, ToneIcon, toneStyle, type Tone } from "../ui";
 import { examsApi, type ExamImportReport, type ExamPeriodDetail, type ExamSubject, type ImportProblem, type Lecturer } from "../api";
 
 const TEMPLATE_HEADER = "N.O,Full Name,Student ID,Phone Number,Major,Subject,Lecturer,Batch\n";
@@ -25,6 +39,12 @@ export function ImportStep({ period, onImported, onNext }: { period: ExamPeriodD
   const [result, setResult] = useState<ExamImportReport | null>(null);
   const [mappings, setMappings] = useState<Record<string, number | string>>({});
   const [tab, setTab] = useState<"problems" | "all">("problems");
+  const [dragging, setDragging] = useState(false);
+  const pick = (next: File | null) => {
+    setFile(next);
+    setPreview(null);
+    setResult(null);
+  };
   const lecturers = useRequest((s) => examsApi.setupList<Lecturer>("lecturers", s), "lecturers");
   const subjects = useRequest((s) => examsApi.setupList<ExamSubject>("subjects", s), "subjects");
 
@@ -78,7 +98,8 @@ export function ImportStep({ period, onImported, onNext }: { period: ExamPeriodD
   return (
     <div className="flex flex-col gap-5">
       <Card
-        title="Import student file"
+        className="exam-accent-top"
+        title={<CardHeading icon={FileUp} tone="blue">Import student file</CardHeading>}
         description="Excel or CSV exported from the other system: one row per student and subject. Nothing is saved until you click Save import."
         actions={
           <Button size="sm" variant="outline" leftIcon={Download} onClick={downloadTemplate}>
@@ -86,30 +107,69 @@ export function ImportStep({ period, onImported, onNext }: { period: ExamPeriodD
           </Button>
         }
       >
-        <div className="flex flex-col gap-3">
-          <input
-            aria-label="Student file"
-            type="file"
-            accept=".xlsx,.csv"
-            disabled={busy}
-            onChange={(e) => {
-              setFile(e.target.files?.[0] ?? null);
-              setPreview(null);
-              setResult(null);
+        <div className="flex flex-col gap-4">
+          <label
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragging(true);
             }}
-            className="block w-full rounded-lg border border-dashed border-border-strong bg-surface-muted p-3 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-primary file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-primary-foreground"
-          />
-          <p className="text-xs text-fg-muted">
-            Columns (any order, English or Khmer headers): N.O, Full Name, Student ID, Phone Number, Major, Subject, Lecturer, Batch. Rows already
-            imported into this exam are skipped, so the same file can be imported again safely.
+            onDragLeave={() => setDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragging(false);
+              const dropped = e.dataTransfer.files?.[0];
+              if (dropped && !busy) pick(dropped);
+            }}
+            className={cn(
+              "group relative flex cursor-pointer flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed px-6 py-8 text-center transition-all",
+              dragging
+                ? "border-primary bg-primary-soft"
+                : file
+                  ? "border-success/50 bg-success-soft/40"
+                  : "border-border-strong bg-surface-muted hover:border-primary hover:bg-primary-soft/50",
+              busy && "pointer-events-none opacity-60",
+            )}
+          >
+            <input
+              aria-label="Student file"
+              type="file"
+              accept=".xlsx,.csv"
+              disabled={busy}
+              onChange={(e) => pick(e.target.files?.[0] ?? null)}
+              className="sr-only"
+            />
+            {file ? (
+              <>
+                <ToneIcon icon={FileSpreadsheet} tone="green" size="lg" />
+                <div>
+                  <p className="font-semibold">{file.name}</p>
+                  <p className="text-xs text-fg-muted">{(file.size / 1024).toFixed(1)} KB · click or drop to choose another file</p>
+                </div>
+              </>
+            ) : (
+              <>
+                <span className="exam-active grid size-12 place-items-center rounded-2xl transition-transform group-hover:-translate-y-0.5">
+                  <Upload className="size-5" aria-hidden="true" />
+                </span>
+                <div>
+                  <p className="font-semibold">
+                    Drop the file here or <span className="text-primary underline underline-offset-2">browse</span>
+                  </p>
+                  <p className="text-xs text-fg-muted">.xlsx or .csv</p>
+                </div>
+              </>
+            )}
+          </label>
+          <p className="flex items-start gap-2 text-xs text-fg-muted">
+            <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+            <span>
+              Columns (any order, English or Khmer headers): N.O, Full Name, Student ID, Phone Number, Major, Subject, Lecturer, Batch. Rows already
+              imported into this exam are skipped, so the same file can be imported again safely.
+            </span>
           </p>
-          {!!error && (
-            <p role="alert" className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger-soft-fg">
-              {getErrorMessage(error)}
-            </p>
-          )}
+          {!!error && <Callout tone="danger" icon={CircleExclamationPoint}>{getErrorMessage(error)}</Callout>}
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" leftIcon={Upload} onClick={() => void check.run()} loading={check.pending} loadingText="Checking…" disabled={!file || busy}>
+            <Button variant={preview ? "outline" : "primary"} leftIcon={Sparkles} onClick={() => void check.run()} loading={check.pending} loadingText="Checking…" disabled={!file || busy}>
               Check file
             </Button>
             {preview && !preview.fatal && (
@@ -117,34 +177,40 @@ export function ImportStep({ period, onImported, onNext }: { period: ExamPeriodD
                 {preview.ready === 0 ? "Nothing new to import" : `Save import (${preview.ready} rows)`}
               </Button>
             )}
-            {result && <Button onClick={onNext}>Go to payment</Button>}
+            {result && (
+              <Button rightIcon={ArrowRight} onClick={onNext}>
+                Go to payment
+              </Button>
+            )}
           </div>
         </div>
       </Card>
 
-      {report?.fatal && (
-        <div className="flex items-start gap-3 rounded-lg border border-danger/30 bg-danger-soft p-4 text-sm text-danger-soft-fg">
-          <CircleExclamationPoint className="mt-0.5 size-5 shrink-0" />
-          <p>{report.fatal}</p>
-        </div>
-      )}
+      {report?.fatal && <Callout tone="danger" icon={CircleExclamationPoint} title="This file cannot be imported">{report.fatal}</Callout>}
 
       {report && !report.fatal && (
         <>
-          <div className={cn("rounded-lg px-4 py-2.5 text-sm font-medium", report.dry_run ? "bg-info-soft text-info-soft-fg" : "bg-success-soft text-success-soft-fg")}>
+          <Callout
+            tone={report.dry_run ? "info" : "success"}
+            icon={report.dry_run ? Info : CircleCheck}
+            title={report.dry_run ? `Check of ${report.file_name}` : `Saved ${report.file_name}`}
+          >
             {report.dry_run
-              ? `Check of ${report.file_name}: nothing has been saved yet.`
-              : `Saved ${report.file_name}. ${report.new_students} new students, ${report.new_subjects} new subjects, ${report.new_lecturers} new lecturers.`}
-          </div>
+              ? "Nothing has been saved yet. Review the results below, then click Save import."
+              : `${report.new_students} new students, ${report.new_subjects} new subjects, ${report.new_lecturers} new lecturers.`}
+          </Callout>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Tile label={report.dry_run ? "Ready" : "Imported"} value={report.ready} tone="text-success" />
-            <Tile label="Names to confirm" value={report.unknown.length} tone="text-info" />
-            <Tile label="Already imported, skipped" value={report.already_imported} />
-            <Tile label="Errors, skipped" value={report.errors} tone="text-danger" />
+            <Tile icon={CircleCheck} label={report.dry_run ? "Ready" : "Imported"} value={report.ready} tone="green" />
+            <Tile icon={Info} label="Names to confirm" value={report.unknown.length} tone="blue" />
+            <Tile icon={TriangleExclamationPoint} label="Already imported, skipped" value={report.already_imported} tone="orange" />
+            <Tile icon={CircleX} label="Errors, skipped" value={report.errors} tone="rose" />
           </div>
 
           {report.dry_run && report.unknown.length > 0 && (
-            <Card title="Names the system does not know yet" description="Link each to an existing record or create a new one. The choice is remembered for the next import.">
+            <Card
+              title={<CardHeading icon={Sparkles} tone="purple">Names the system does not know yet</CardHeading>}
+              description="Link each to an existing record or create a new one. The choice is remembered for the next import."
+            >
               <div className="flex flex-col gap-2">
                 {report.unknown.map((u) => {
                   const list = u.kind === "lecturer" ? lecturers.data ?? [] : subjects.data ?? [];
@@ -157,8 +223,8 @@ export function ImportStep({ period, onImported, onNext }: { period: ExamPeriodD
                     ...list.map((x) => ({ value: String(x.id), label: x.name_en + (x.id === u.suggestion?.id ? " (suggested)" : "") })),
                   ];
                   return (
-                    <div key={u.key} className="flex flex-wrap items-center gap-3 rounded-lg border border-border p-3">
-                      <Badge tone="info">{u.kind === "lecturer" ? "Lecturer" : "Subject"}</Badge>
+                    <div key={u.key} className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-surface-muted p-3">
+                      <Badge tone={u.kind === "lecturer" ? "info" : "primary"}>{u.kind === "lecturer" ? "Lecturer" : "Subject"}</Badge>
                       <span className="min-w-48 text-sm">
                         &ldquo;{u.text}&rdquo; <span className="text-fg-muted">in {u.rows} rows</span>
                       </span>
@@ -184,11 +250,14 @@ export function ImportStep({ period, onImported, onNext }: { period: ExamPeriodD
   );
 }
 
-function Tile({ label, value, tone }: { label: string; value: number; tone?: string }) {
+function Tile({ icon, label, value, tone }: { icon: IconComponent; label: string; value: number; tone: Tone }) {
   return (
-    <div className="rounded-xl border border-border bg-surface p-4">
-      <p className="text-[13px] text-fg-muted">{label}</p>
-      <p className={cn("text-2xl font-bold tabular-nums", value > 0 && tone)}>{value}</p>
+    <div className="exam-stat flex items-center gap-3 p-4" style={toneStyle(tone)}>
+      <ToneIcon icon={icon} tone={tone} />
+      <div className="min-w-0">
+        <p className="text-[13px] text-fg-muted">{label}</p>
+        <p className={cn("text-2xl font-bold tabular-nums", value === 0 && "text-fg-subtle")}>{value}</p>
+      </div>
     </div>
   );
 }
@@ -199,31 +268,24 @@ function ProblemTable({ problems, tab, onTab, limit }: { problems: ImportProblem
     matches(q, p.row, p.student_code, p.full_name, p.major, p.subject, p.lecturer, p.batch, p.message),
   );
   if (problems.length === 0) {
-    return (
-      <p className="flex items-center gap-2 text-sm text-success">
-        <CircleCheck className="size-4" /> Every row is valid.
-      </p>
-    );
+    return <Callout tone="success" icon={CircleCheck} title="Every row is valid." />;
   }
   return (
     <Card flush>
-      <div className="flex flex-wrap gap-1 border-b border-border p-3">
-        {(["problems", "all"] as const).map((t) => (
-          <button
-            key={t}
-            type="button"
-            onClick={() => onTab(t)}
-            aria-pressed={tab === t}
-            className={cn("min-h-9 rounded-lg px-3 text-sm", tab === t ? "bg-surface-active font-semibold" : "text-fg-muted hover:bg-surface-hover")}
-          >
-            {t === "problems" ? `Skipped rows (${problems.filter((p) => p.kind !== "warning").length})` : `All notes (${problems.length})`}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
+        <SegmentedTabs
+          value={tab}
+          onChange={onTab}
+          items={[
+            { id: "problems", label: `Skipped rows (${problems.filter((p) => p.kind !== "warning").length})` },
+            { id: "all", label: `All notes (${problems.length})` },
+          ]}
+        />
         <SearchInput className="ml-auto sm:max-w-xs" placeholder="Search ID, name, subject…" onSearch={setQ} />
       </div>
       <div className="max-h-[480px] overflow-auto">
         <table className="w-full min-w-[960px] text-sm">
-          <thead className="sticky top-0 bg-surface text-left text-xs text-fg-muted">
+          <thead className="sticky top-0 bg-surface-muted text-left text-xs text-fg-muted">
             <tr className="border-b border-border">
               {["Row", "Student ID", "Full name", "Major", "Subject", "Lecturer", "Batch", "Result"].map((h) => (
                 <th key={h} className="px-3 py-2 font-medium">{h}</th>
@@ -232,7 +294,7 @@ function ProblemTable({ problems, tab, onTab, limit }: { problems: ImportProblem
           </thead>
           <tbody>
             {shown.map((p, i) => (
-              <tr key={i} className="border-b border-border last:border-0">
+              <tr key={i} className="border-b border-border transition-colors last:border-0 hover:bg-surface-hover">
                 <td className="px-3 py-2 tabular-nums text-fg-muted">{p.row}</td>
                 <td className="px-3 py-2 tabular-nums">{p.student_code ?? "—"}</td>
                 <td className="px-3 py-2">{p.full_name ?? "—"}</td>

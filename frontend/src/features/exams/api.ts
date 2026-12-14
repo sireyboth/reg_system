@@ -1,3 +1,4 @@
+import { publicLangHeaders } from "@/components/public/public-language";
 import { api } from "@/lib/api";
 
 // ---- Exam Setup: lecturers, subjects, rooms ---------------------------------------------------
@@ -50,6 +51,8 @@ export type ExamPeriodStatus = "draft" | "locked" | "closed";
 
 export type ExamPeriodSummary = {
   id: number;
+  /** Random code in this period's own student link: /exam-schedule/{public_code}. */
+  public_code: string;
   /** Null only for periods made before campuses existed. */
   campus_id: number | null;
   campus: { id: number; name_en: string; name_kh: string | null } | null;
@@ -371,3 +374,68 @@ export const examDownloads = {
   attendance: (id: number) => `${p(id)}/export/attendance`,
   room: (id: number) => `${p(id)}/export/room`,
 };
+
+// ---- Public "find my exam" page (no login) ---------------------------------------------------
+
+/** One scheduled subject of a student (backend StudentExamSchedule). */
+export type StudentExam = {
+  subject: { name_en: string | null; name_kh: string | null };
+  /** YYYY-MM-DD */
+  date: string;
+  /** "08:00" */
+  start_time: string;
+  end_time: string;
+  room: string;
+  building: string | null;
+  /** Seat / table number in the room. */
+  seat_no: number;
+};
+
+export type StudentExamPeriod = {
+  id: number;
+  title: string;
+  term_title: string | null;
+  campus: string | null;
+  start_date: string;
+  end_date: string;
+  exams: StudentExam[];
+  /** unpaid: must pay first; pending: paid but not given a seat yet. */
+  unscheduled: { subject: StudentExam["subject"]; reason: "unpaid" | "pending" }[];
+};
+
+export type StudentExamSchedule = {
+  student_code: string;
+  full_name: string;
+  major: string | null;
+  batch: string | null;
+  periods: StudentExamPeriod[];
+};
+
+/** Header of a per-term link: which exam it is and whether students can see it yet. */
+export type PublicExamPeriod = {
+  title: string;
+  term_title: string | null;
+  campus: string | null;
+  start_date: string;
+  end_date: string;
+  published: boolean;
+};
+
+export const publicExamApi = {
+  /** `period` = the public code of a per-term link; omit it to search every recent published period. */
+  lookup: (student_code: string, period?: string) =>
+    api
+      .post<{ data: StudentExamSchedule }>("/public/exam-schedule/lookup", { student_code, period }, { skipAuthRedirect: true, headers: publicLangHeaders() })
+      .then((r) => r.data),
+
+  period: (code: string, signal?: AbortSignal) =>
+    api
+      .get<{ data: PublicExamPeriod }>(`/public/exam-schedule/periods/${encodeURIComponent(code)}`, { signal, skipAuthRedirect: true, headers: publicLangHeaders() })
+      .then((r) => r.data),
+};
+
+/** General public page (every recent published period). */
+export const PUBLIC_EXAM_SCHEDULE_PATH = "/exam-schedule";
+
+/** One period's own student link; share it with SharePublicLink. */
+export const publicExamSchedulePath = (publicCode: string) => `${PUBLIC_EXAM_SCHEDULE_PATH}/${publicCode}`;

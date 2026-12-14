@@ -64,10 +64,10 @@ class IdCardDemoSeeder extends Seeder
     private function replacePhoto(Student $student, string $jpeg): void
     {
         if ($student->photo_path) {
-            Storage::disk(StudentPhotos::DISK)->delete($student->photo_path);
+            StudentPhotos::disk()->delete($student->photo_path);
         }
         $path = 'student-photos/'.Str::random(40).'.jpg';
-        Storage::disk(StudentPhotos::DISK)->put($path, $jpeg);
+        StudentPhotos::disk()->put($path, $jpeg);
         $student->forceFill(['photo_path' => $path, 'photo_uploaded_at' => now()])->save();
     }
 

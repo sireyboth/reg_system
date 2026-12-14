@@ -256,6 +256,7 @@ class ExamPeriodController extends Controller
     {
         return [
             'id' => $p->id,
+            'public_code' => $p->public_code,
             'campus_id' => $p->campus_id,
             'campus' => $p->campus ? ['id' => $p->campus->id, 'name_en' => $p->campus->name_en, 'name_kh' => $p->campus->name_kh] : null,
             'title' => $p->title,

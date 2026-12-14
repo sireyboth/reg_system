@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { CircleCheck } from "@/components/icons";
-import { Badge, Button, Card, EmptyState, ErrorState, LoadingSpinner, SearchInput, useToast } from "@/components/ui";
+import { Building, Clock, UserCheck } from "@/components/icons";
+import { Avatar, Badge, Button, Card, EmptyState, ErrorState, LoadingSpinner, SearchInput, useToast } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api/errors";
@@ -10,11 +10,12 @@ import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
 import { examsApi, type Attendance, type ExamPeriodDetail } from "../api";
 import { formatDay, matches } from "../shared";
+import { CardHeading, DayTabs, ProgressBar, ProgressRing, subjectTone, toneStyle } from "../ui";
 
 const OPTIONS: { value: Attendance; label: string; on: string }[] = [
-  { value: "present", label: "Present", on: "bg-success-soft text-success-soft-fg" },
-  { value: "reject", label: "Reject", on: "bg-danger-soft text-danger-soft-fg" },
-  { value: "delay", label: "Delay", on: "bg-info-soft text-info-soft-fg" },
+  { value: "present", label: "Present", on: "bg-success text-white shadow-[0_4px_12px_-4px_var(--success)]" },
+  { value: "reject", label: "Reject", on: "bg-danger text-white shadow-[0_4px_12px_-4px_var(--danger)]" },
+  { value: "delay", label: "Delay", on: "bg-info text-white shadow-[0_4px_12px_-4px_var(--info)]" },
 ];
 
 /** Pick a room + time, then mark each student Present (default), Reject or Delay. */
@@ -41,30 +42,30 @@ export function AttendanceStep({ period }: { period: ExamPeriodDetail }) {
   return (
     <div className="grid items-start gap-5 xl:grid-cols-[320px_minmax(0,1fr)]">
       <Card
-        title="Rooms"
+        title={<CardHeading icon={Building} tone="rose">Rooms</CardHeading>}
         description="Choose the exam day, then a room and time."
         className="xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:self-start xl:overflow-y-auto"
       >
-        <div className="mb-3 flex flex-wrap gap-1" role="tablist" aria-label="Exam day">
-          {period.days.map((d) => (
-            <button
-              key={d.id}
-              type="button"
-              role="tab"
-              aria-selected={d.id === dayId}
-              onClick={() => {
-                setDayId(d.id);
-                setSectionId(null);
-              }}
-              className={cn("min-h-9 rounded-lg px-3 text-sm", d.id === dayId ? "bg-surface-active font-semibold" : "text-fg-muted hover:bg-surface-hover")}
-            >
-              {formatDay(d.date)}
-            </button>
-          ))}
-        </div>
+        <DayTabs
+          className="mb-3"
+          days={period.days}
+          value={dayId}
+          onChange={(id) => {
+            setDayId(id);
+            setSectionId(null);
+          }}
+        />
         {total > 0 && (
-          <div className="mb-3 rounded-lg border border-border p-3">
-            <p className="text-sm font-medium tabular-nums">{total - pending} of {total} rooms saved</p>
+          <div className="mb-3 rounded-2xl border border-border bg-surface-muted p-3">
+            <p className="flex items-center justify-between text-sm font-medium tabular-nums">
+              <span>Rooms saved</span>
+              <span>
+                {total - pending} <span className="text-fg-muted">/ {total}</span>
+              </span>
+            </p>
+            <div className="my-2">
+              <ProgressBar value={total - pending} max={total} tone="green" label="Rooms saved" />
+            </div>
             <p className="mb-2 text-xs text-fg-muted">Save the rooms with Reject or Delay first. Finalize then saves every remaining room with everyone Present.</p>
             {can("exam-periods.update") && (
               <Button className="w-full" disabled={pending === 0} onClick={() => void finalize.run()} loading={finalize.pending} loadingText="Finalizing…">
@@ -85,17 +86,21 @@ export function AttendanceStep({ period }: { period: ExamPeriodDetail }) {
                 type="button"
                 onClick={() => setSectionId(s.id)}
                 aria-current={s.id === sectionId}
-                className={cn(
-                  "flex w-full flex-col gap-1 rounded-lg border px-3 py-2.5 text-left transition-colors",
-                  s.id === sectionId ? "border-transparent bg-surface-active" : "border-border hover:bg-surface-hover",
-                )}
+                style={toneStyle(subjectTone(s.subject))}
+                className="exam-tile flex w-full flex-col gap-1 rounded-xl border-l-4 border-l-(--tone) px-3 py-2.5 text-left"
               >
-                <span className="flex items-center justify-between gap-2 text-sm font-medium">
+                <span className="flex items-center justify-between gap-2 text-sm font-semibold">
                   {s.subject}
-                  {s.attendance_saved_at ? <Badge tone="success">Saved</Badge> : <Badge>Not recorded</Badge>}
+                  {s.attendance_saved_at ? <Badge tone="success" dot>Saved</Badge> : <Badge tone="warning" dot>Not recorded</Badge>}
                 </span>
-                <span className="text-xs text-fg-muted">
-                  {s.time} · Room {s.room} · {s.lecturer ?? "No lecturer"} · {s.students} students
+                <span className="flex flex-wrap items-center gap-x-2 text-xs text-fg-muted">
+                  <span className="inline-flex items-center gap-1">
+                    <Clock className="size-3" aria-hidden="true" />
+                    {s.time}
+                  </span>
+                  <span className="font-medium text-fg">Room {s.room}</span>
+                  <span>{s.lecturer ?? "No lecturer"}</span>
+                  <span>· {s.students} students</span>
                 </span>
               </button>
             </li>
@@ -106,8 +111,8 @@ export function AttendanceStep({ period }: { period: ExamPeriodDetail }) {
       {sectionId ? (
         <AttendanceSheet key={`${sectionId}-${version}`}periodId={period.id} sectionId={sectionId} onSaved={sections.refetch} />
       ) : (
-        <Card>
-          <EmptyState icon={CircleCheck} title="Choose a room" description="Everyone starts as Present. Change only the students marked Reject or Delay." />
+        <Card className="border-dashed">
+          <EmptyState icon={UserCheck} title="Choose a room" description="Everyone starts as Present. Change only the students marked Reject or Delay." />
         </Card>
       )}
     </div>
@@ -145,7 +150,12 @@ function AttendanceSheet({ periodId, sectionId, onSaved }: { periodId: number; s
 
   return (
     <div className="grid gap-5 2xl:grid-cols-[minmax(0,1fr)_240px]">
-      <Card flush className="order-2 2xl:order-1" title={data.section.subject} description={`${data.section.lecturer ?? "No lecturer"} · Room ${data.section.room} · ${data.section.time} · ${formatDay(data.section.date)}`}>
+      <Card
+        flush
+        className="exam-accent-top order-2 2xl:order-1"
+        title={<CardHeading icon={UserCheck} tone={subjectTone(data.section.subject)}>{data.section.subject}</CardHeading>}
+        description={`${data.section.lecturer ?? "No lecturer"} · Room ${data.section.room} · ${data.section.time} · ${formatDay(data.section.date)}`}
+      >
         <div className="border-b border-border p-3">
           <SearchInput className="sm:max-w-xs" placeholder="Search student ID or name…" onSearch={setQ} />
         </div>
@@ -162,15 +172,29 @@ function AttendanceSheet({ periodId, sectionId, onSaved }: { periodId: number; s
               {data.students.filter((s) => matches(q, s.student_code, s.full_name, s.batch, s.seat)).map((s) => {
                 const current = value(s.assignment_id, s.attendance);
                 return (
-                  <tr key={s.assignment_id} className="border-b border-border last:border-0">
-                    <td className="px-4 py-2 font-semibold tabular-nums">{s.seat}</td>
+                  <tr
+                    key={s.assignment_id}
+                    className={cn(
+                      "border-b border-border transition-colors last:border-0 hover:bg-surface-hover",
+                      current === "reject" && "bg-danger-soft/40",
+                      current === "delay" && "bg-info-soft/40",
+                    )}
+                  >
                     <td className="px-4 py-2">
-                      <p>{s.full_name}</p>
-                      <p className="text-xs text-fg-muted">
-                        {s.student_code}
-                        {s.batch && ` · Batch ${s.batch}`}
-                        {s.added_after_lock && " · added after lock"}
-                      </p>
+                      <span className="grid size-8 place-items-center rounded-lg bg-surface-active text-sm font-bold tabular-nums">{s.seat}</span>
+                    </td>
+                    <td className="px-4 py-2">
+                      <div className="flex items-center gap-2.5">
+                        <Avatar name={s.full_name} size="sm" colorful />
+                        <div className="min-w-0">
+                          <p className="font-medium">{s.full_name}</p>
+                          <p className="text-xs text-fg-muted">
+                            {s.student_code}
+                            {s.batch && ` · Batch ${s.batch}`}
+                            {s.added_after_lock && " · added after lock"}
+                          </p>
+                        </div>
+                      </div>
                     </td>
                     <td className="px-4 py-2">
                       <div role="group" aria-label={`Attendance for ${s.full_name}`} className="inline-flex gap-0.5 rounded-lg border border-border bg-surface-muted p-0.5">
@@ -199,15 +223,26 @@ function AttendanceSheet({ periodId, sectionId, onSaved }: { periodId: number; s
         </div>
       </Card>
       <Card title="This room" className="order-1 2xl:sticky 2xl:top-4 2xl:order-2 2xl:self-start">
-        <dl className="flex flex-col gap-2 text-sm">
-          <div className="flex justify-between"><dt className="text-fg-muted">Scheduled</dt><dd className="tabular-nums">{data.students.length}</dd></div>
-          <div className="flex justify-between"><dt className="text-fg-muted">Present</dt><dd className="tabular-nums text-success">{counts.present}</dd></div>
-          <div className="flex justify-between"><dt className="text-fg-muted">Delay</dt><dd className="tabular-nums text-info">{counts.delay}</dd></div>
-          <div className="flex justify-between"><dt className="text-fg-muted">Reject</dt><dd className="tabular-nums text-danger">{counts.reject}</dd></div>
+        <div className="mb-4 flex justify-center">
+          <ProgressRing value={counts.present + counts.delay} max={data.students.length} label={counts.present + counts.delay} sublabel={`of ${data.students.length} sheets`} />
+        </div>
+        <dl className="grid grid-cols-3 gap-2 text-center text-sm">
+          <div className="rounded-xl bg-success-soft px-2 py-2 text-success-soft-fg">
+            <dd className="text-xl font-bold tabular-nums">{counts.present}</dd>
+            <dt className="text-[11px]">Present</dt>
+          </div>
+          <div className="rounded-xl bg-info-soft px-2 py-2 text-info-soft-fg">
+            <dd className="text-xl font-bold tabular-nums">{counts.delay}</dd>
+            <dt className="text-[11px]">Delay</dt>
+          </div>
+          <div className="rounded-xl bg-danger-soft px-2 py-2 text-danger-soft-fg">
+            <dd className="text-xl font-bold tabular-nums">{counts.reject}</dd>
+            <dt className="text-[11px]">Reject</dt>
+          </div>
         </dl>
         <div className="my-3 h-px bg-border" />
         <p className="text-[13px] text-fg-muted">ចំនួនសន្លឹកកិច្ចការ on the roster</p>
-        <p className="text-3xl font-bold tabular-nums">{counts.present + counts.delay}</p>
+        <p className="exam-gradient-text text-3xl font-bold tabular-nums">{counts.present + counts.delay}</p>
         {editable && (
           <Button className="mt-3 w-full" onClick={() => void save.run()} loading={save.pending} loadingText="Saving…">
             Save attendance

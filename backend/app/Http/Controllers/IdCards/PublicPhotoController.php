@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\IdCards;
 
+use App\Http\Controllers\Concerns\SpeaksStudentLanguage;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\IdCardResource;
 use App\Models\Student;
@@ -23,8 +24,10 @@ use Illuminate\Validation\ValidationException;
  */
 class PublicPhotoController extends Controller
 {
-    /** 2 MB, JPG or PNG. Also used by the staff upload on the ID cards screen. */
-    public const PHOTO_RULES = ['required', 'file', 'mimes:jpg,jpeg,png', 'max:2048', 'dimensions:min_width=200,min_height=200'];
+    use SpeaksStudentLanguage;
+
+    /** 2 MB, JPG or PNG (the portal shrinks larger photos in the browser). Also used by the staff upload on the ID cards screen. */
+    public const PHOTO_RULES = ['required', 'file', 'mimes:jpg,jpeg,png', 'max:2048','dimensions:min_width=200,min_height=200'];
 
     /** Sign in: returns the card so the student can check it. */
     public function login(Request $request): JsonResponse
@@ -36,7 +39,12 @@ class PublicPhotoController extends Controller
     public function upload(Request $request, StudentPhotos $photos): JsonResponse
     {
         $student = $this->signedInStudent($request);
-        $request->validate(['photo' => self::PHOTO_RULES]);
+        $request->validate(['photo' => self::PHOTO_RULES], [
+            'photo.required' => $this->say($request, 'Please choose a photo.', 'សូមជ្រើសរើសរូបថត។'),
+            'photo.mimes' => $this->say($request, 'Please choose a JPG or PNG image.', 'សូមជ្រើសរើសរូបភាព JPG ឬ PNG។'),
+            'photo.max' => $this->say($request, 'The image is larger than 2 MB. Choose a smaller one.', 'រូបភាពធំជាង 2 MB។ សូមជ្រើសរើសរូបភាពតូចជាងនេះ។'),
+            'photo.dimensions' => $this->say($request, 'The photo is too small. Use one at least 200 × 200 pixels.', 'រូបថតតូចពេក។ សូមប្រើរូបថតយ៉ាងតិច 200 × 200 ភីកសែល។'),
+        ]);
 
         $photos->store($student, $request->file('photo'));
 
@@ -50,7 +58,7 @@ class PublicPhotoController extends Controller
     public function photo(Request $request): JsonResponse
     {
         $student = $this->signedInStudent($request);
-        $disk = Storage::disk(StudentPhotos::DISK);
+        $disk = StudentPhotos::disk();
         abort_unless($student->photo_path && $disk->exists($student->photo_path), 404, 'You have not uploaded a photo yet.');
 
         $mime = str_ends_with($student->photo_path, '.png') ? 'image/png' : 'image/jpeg';
@@ -80,7 +88,11 @@ class PublicPhotoController extends Controller
         // One message for both cases, so the form does not tell which IDs exist.
         if (! $student || ! hash_equals((string) config('students.portal_password'), $data['password'])) {
             throw ValidationException::withMessages([
-                'student_code' => 'Student ID or password is incorrect.',
+                'student_code' => $this->say(
+                    $request,
+                    'Student ID or password is incorrect.',
+                    'អត្តលេខនិស្សិត ឬពាក្យសម្ងាត់មិនត្រឹមត្រូវទេ។',
+                ),
             ]);
         }
 

@@ -77,6 +77,7 @@ src/
 │  ├─ globals.css              Design tokens, both themes, motion, shell/sidebar CSS
 │  ├─ not-found.tsx
 │  ├─ (auth)/                  Public routes (GuestGuard): /login
+│  ├─ (public)/                Student pages, no login: /id-photo, /exam-schedule (see below)
 │  └─ (app)/                   Authenticated routes (AuthGuard + AppShell)
 │     ├─ layout.tsx  loading.tsx  error.tsx
 │     ├─ page.tsx              /            Dashboard
@@ -88,6 +89,7 @@ src/
 │  ├─ icons.tsx                The ONLY place lucide-react is imported. Icon wrapper + motion
 │  ├─ shadcn/                  shadcn/ui source (Radix + cva), restyled with our tokens
 │  ├─ ui/                      App component library built on shadcn/ (import from "@/components/ui")
+│  ├─ public/                  Building blocks for public student pages (import from "@/components/public")
 │  └─ layout/                  App shell: sidebar, top bar, guards, shell context
 ├─ config/
 │  ├─ app.ts                   Runtime config + auth mode/endpoints
@@ -103,6 +105,76 @@ src/
 
 **Rules of thumb:** `app/` holds routing only. Feature code lives in `features/<module>`. If a piece
 of UI is needed by two modules, it belongs in `components/ui`.
+
+---
+
+## Public student pages (no login)
+
+Pages students open from a shared link, without an account. They live in `src/app/(public)/`
+(centered narrow layout, no guard, no app shell). The backend routes are outside the `auth:sanctum`
+group in `backend/routes/api.php`, under `/api/public/...`, and **always rate limited** (`throttle`).
+
+| Page             | What the student does                                     | Backend                                    | Staff share button          |
+| ---------------- | --------------------------------------------------------- | ------------------------------------------ | --------------------------- |
+| `/id-photo`      | Finds their ID card by student ID and uploads a photo     | `PublicPhotoController`                    | ID Cards screen             |
+| `/exam-schedule/{code}` | One exam period only (each term has its own link): day, time, room, seat | `PublicExamScheduleController` → `StudentExamSchedule` service | "Copy student link" on the exam period screen |
+| `/exam-schedule`  | Fallback: every recent published period for their ID       | same                                       | (none, share only if needed) |
+
+Each exam period has a random `public_code` (made automatically), so its link is
+`/exam-schedule/{public_code}` and cannot be guessed by counting ids. Students only see a period once
+it is **locked or closed** (a draft schedule can still move); before that, the term link says "not
+published yet". The general `/exam-schedule` shows every published period that ended no more than
+30 days ago (`StudentExamSchedule::VISIBLE_DAYS_AFTER_END`). Subjects without a seat are listed as
+"Not paid yet" or "Seat not given yet". Add `?id=0015764` to either link to open straight on that
+student's timetable (it searches automatically).
+
+### Adding a new public page
+
+Reuse the pieces in `@/components/public`; a new page is only composition. The `(public)` layout
+already wraps every page in `PublicShell` (app bar, "midnight & champagne" palette: midnight navy, champagne gold accent, ivory / ink-navy canvas,
+footer with the office help line and the ROUMDOUL credit, see `src/config/roumdoul.ts`), so a page
+only renders its content:
+
+```tsx
+<PublicPageHeader icon={SomeIcon} eyebrow="Term name" title="Find my …"
+  description="One line on what this page does." chips={<PublicChip icon={CalendarDays}>…</PublicChip>} />
+<PublicCard>
+  <StudentIdSearchForm onSearch={async (code) => setResult(await myApi.lookup(code))} />
+</PublicCard>                                       // big ID field + gradient button, errors handled
+{result && <MyResultComponent data={result} />}      // display-only, lives in the feature
+<PublicBottomBar><Button …>Search again</Button><Button …>Print</Button></PublicBottomBar>
+                                                     // result screen's actions, fixed under the thumb
+<PublicStatus icon={Clock} title="Coming soon" description="…" />   // not yet / not found / bad link
+```
+
+On the staff screen: `<SharePublicLink path="/my-page" copyLabel="Copy student link" />`.
+
+**Khmer / English.** Every public page is in both languages; the student switches with **ខ្មែរ | EN**
+in the app bar (Khmer by default, remembered on the phone). Write each text in both, where it is used:
+
+```tsx
+const { t, km } = usePublicLang();
+<p>{t("Room", "បន្ទប់")}</p>                          // in server components: <T en="…" km="…" />
+api.post(url, body, { skipAuthRedirect: true, headers: publicLangHeaders() })   // server replies in that language
+```
+
+On the backend, public controllers `use SpeaksStudentLanguage` and write messages as
+`$this->say($request, 'English…', 'ខ្មែរ…')`. Dates: do not rely on `Intl` for Khmer (many phones lack
+it); use the written-out names in `useExamDates()` (`features/exams/student-exam-schedule.tsx`).
+
+Look and feel (keep new pages to this bar): built like a phone app — sticky frosted app bar
+(PublicShell), phone-width column even on a computer, a coloured header card for "who", content as
+cards and grouped lists, main actions in `PublicBottomBar`. Text: labels 14px sentence case (no
+tiny uppercase), body 16px, key facts 18–20px bold. Colours stay formal: midnight + one gold accent, no rainbow or glows. Solid `public-card`s, midnight
+`public-icon` / `exam-active` for the main action, big numbers for what students look for (room,
+seat), `exam-rise` entrance animation, and a designed state for every outcome (loading, not found,
+not published, invalid link). Reusable CSS lives in `globals.css` section "5c. PUBLIC STUDENT PAGES".
+Check every page on a phone width in both light and dark before shipping.
+
+Rules: the API call passes `{ skipAuthRedirect: true }`; the backend returns only what the student
+needs to see (no phone numbers, no internal notes) and gives a validation error on `student_code`
+when nothing is found; keep the result component display-only so staff screens can reuse it
+(e.g. `StudentExamSchedule` in `features/exams/student-exam-schedule.tsx`).
 
 ---
 

@@ -2,20 +2,7 @@
 
 import { useCallback, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import {
-  ChevronDown,
-  Copy,
-  Download,
-  ExternalLink,
-  Eye,
-  FileSpreadsheet,
-  FileText,
-  IdCard as IdCardIcon,
-  Pencil,
-  Printer,
-  Search,
-  X,
-} from "@/components/icons";
+import { ChevronDown, Download, Eye, FileSpreadsheet, FileText, IdCard as IdCardIcon, Pencil, Printer, Search, X } from "@/components/icons";
 import {
   Avatar,
   Button,
@@ -35,12 +22,13 @@ import {
   type DataTableColumn,
   type SortState,
 } from "@/components/ui";
+import { SharePublicLink } from "@/components/public";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api/errors";
 import { useAuth } from "@/providers/auth-provider";
 import { ChoiceSelect, toOptions, useLookups } from "@/features/students/shared";
-import { idCardsApi, MAX_PRINT_CARDS, publicUploadUrl, type IdCardData, type IdCardFilters } from "./api";
+import { idCardsApi, MAX_PRINT_CARDS, PUBLIC_PHOTO_PATH, type IdCardData, type IdCardFilters } from "./api";
 import { IdCard, PrintSheet } from "./id-card";
 import { PdfExport } from "./pdf-export";
 
@@ -98,29 +86,18 @@ export function IdCardsView() {
     if (ready) setPdfCards(ready);
   };
 
-  const copyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(publicUploadUrl());
-      toast.success("Link copied", { description: "Send it to students so they can upload their own photo." });
-    } catch {
-      toast.error("Could not copy", { description: publicUploadUrl() });
-    }
-  };
-
   return (
     <PageContainer>
       <PageHeader
         title="ID Cards"
         description="Preview and print student ID cards from the student list. Photos come from the public upload page or from staff."
         actions={
-          <>
-            <Button variant="outline" leftIcon={Copy} onClick={() => void copyLink()}>
-              Copy photo upload link
-            </Button>
-            <Button variant="outline" leftIcon={ExternalLink} onClick={() => window.open("/id-photo", "_blank", "noopener")}>
-              Open upload page
-            </Button>
-          </>
+          <SharePublicLink
+            path={PUBLIC_PHOTO_PATH}
+            copyLabel="Copy photo upload link"
+            openLabel="Open upload page"
+            copiedDescription="Send it to students so they can upload their own photo."
+          />
         }
       />
 

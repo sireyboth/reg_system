@@ -10,8 +10,8 @@ export type ResolvedTheme = "light" | "dark";
 export const SIDEBAR_STATES = ["expanded", "collapsed"] as const;
 export type SidebarState = (typeof SIDEBAR_STATES)[number];
 
-/** Dark unless the person picks Light or System in Settings (or with the top bar toggle). */
-export const DEFAULT_THEME: ResolvedTheme = "dark";
+/** Light unless the person picks Dark or System in Settings (or with the top bar toggle). */
+export const DEFAULT_THEME: ResolvedTheme = "light";
 
 export const themeStore = createPersistedStore<ThemePreference>(
   THEME_STORAGE_KEY,

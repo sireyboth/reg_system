@@ -1,3 +1,4 @@
+import { publicLangHeaders } from "@/components/public/public-language";
 import { api } from "@/lib/api";
 import { appConfig } from "@/config/app";
 import { downloadFile, type Lookup, type Paginated } from "@/features/students/api";
@@ -86,23 +87,24 @@ export type PublicStudent = IdCardData;
 /** Sent again with every portal request; the server keeps no session. */
 export type PortalCredentials = { student_code: string; password: string };
 
-const portal = { skipAuthRedirect: true } as const;
+/** Read per request, so messages follow the language the student picked. */
+const portal = () => ({ skipAuthRedirect: true, headers: publicLangHeaders() }) as const;
 
 export const publicPhotoApi = {
   login: (credentials: PortalCredentials) =>
-    api.post<{ data: PublicStudent }>("/public/id-photo/login", credentials, portal).then((r) => r.data),
+    api.post<{ data: PublicStudent }>("/public/id-photo/login", credentials, portal()).then((r) => r.data),
 
   upload: (credentials: PortalCredentials, photo: File) => {
     const body = new FormData();
     body.append("student_code", credentials.student_code);
     body.append("password", credentials.password);
     body.append("photo", photo);
-    return api.post<{ data: PublicStudent }>("/public/id-photo/upload", body, portal).then((r) => r.data);
+    return api.post<{ data: PublicStudent }>("/public/id-photo/upload", body, portal()).then((r) => r.data);
   },
 
   /** The student's photo as a data URL, so the card can be saved as an image. */
   photoDataUrl: (credentials: PortalCredentials) =>
-    api.post<{ data: string }>("/public/id-photo/photo", credentials, portal).then((r) => r.data),
+    api.post<{ data: string }>("/public/id-photo/photo", credentials, portal()).then((r) => r.data),
 };
 
 /** What a scanned ID card QR code opens: the card, by the signed token in the link. */
@@ -110,7 +112,7 @@ export const publicPhotoApi = {
 export type CardScanResult = { status: "active"; card: PublicStudent } | { status: "expired"; student_code: string };
 
 export const publicCardApi = {
-  get: (token: string) => api.get<{ data: CardScanResult }>(`/public/id-card/${encodeURIComponent(token)}`, portal).then((r) => r.data),
+  get: (token: string) => api.get<{ data: CardScanResult }>(`/public/id-card/${encodeURIComponent(token)}`, portal()).then((r) => r.data),
 };
 
 /**
@@ -131,8 +133,6 @@ export const portalSession = {
   clear: () => sessionStorage.removeItem(PORTAL_KEY),
 };
 
-/** Address of the public upload page, to share with students. */
-export function publicUploadUrl(): string {
-  return typeof window === "undefined" ? "/id-photo" : `${window.location.origin}/id-photo`;
-}
+/** Path of the public upload page; share it with SharePublicLink. */
+export const PUBLIC_PHOTO_PATH = "/id-photo";
 

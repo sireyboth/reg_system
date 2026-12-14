@@ -3,6 +3,7 @@
 namespace App\Services\Students;
 
 use App\Models\Student;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -10,15 +11,37 @@ use Illuminate\Support\Str;
 /**
  * ID card photos. One photo per student ID: a student registered twice (for example a second major)
  * has several rows with the same student_code, and they all share the photo.
+ *
+ * The disk is config('students.photo_disk'): the local `public` disk in development, the Laravel Cloud
+ * bucket in production (a server's own disk is wiped on every deploy).
  */
 class StudentPhotos
 {
-    public const DISK = 'public';
+    public static function diskName(): string
+    {
+        return config('students.photo_disk');
+    }
+
+    public static function disk(): FilesystemAdapter
+    {
+        return Storage::disk(self::diskName());
+    }
 
     public static function url(?string $path): ?string
     {
-        // asset() follows the host the request came in on (APP_URL is often not the dev server's port).
-        return $path ? asset('storage/'.$path) : null;
+        if (! $path) {
+            return null;
+        }
+
+        $config = config('filesystems.disks.'.self::diskName(), []);
+
+        // Local public disk: asset() follows the host the request came in on (APP_URL is often not the dev server's port).
+        if (($config['driver'] ?? null) === 'local' && ($config['visibility'] ?? null) === 'public') {
+            return asset('storage/'.$path);
+        }
+
+        // Bucket: a signed link that expires, so the bucket can stay private (these are students' faces).
+        return self::disk()->temporaryUrl($path, now()->addMinutes(config('students.photo_url_minutes')));
     }
 
     public function store(Student $student, UploadedFile $file): string
@@ -28,12 +51,12 @@ class StudentPhotos
 
         // Random name: the public URL cannot be guessed from the student ID.
         $extension = $file->guessExtension() === 'png' ? 'png' : 'jpg';
-        $path = $file->storeAs('student-photos', Str::random(40).'.'.$extension, self::DISK);
+        $path = $file->storeAs('student-photos', Str::random(40).'.'.$extension, self::diskName());
 
         Student::withTrashed()->where('student_code', $student->student_code)
             ->update(['photo_path' => $path, 'photo_uploaded_at' => now()]);
 
-        Storage::disk(self::DISK)->delete($old->all());
+        self::disk()->delete($old->all());
 
         return $path;
     }
@@ -46,6 +69,6 @@ class StudentPhotos
         Student::withTrashed()->where('student_code', $student->student_code)
             ->update(['photo_path' => null, 'photo_uploaded_at' => null]);
 
-        Storage::disk(self::DISK)->delete($old->all());
+        self::disk()->delete($old->all());
     }
 }

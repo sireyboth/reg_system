@@ -97,7 +97,14 @@ class IdCardTest extends TestCase
         $url = $this->postJson('/api/public/id-photo/login', ['student_code' => 'ST0001', 'password' => '123'])->json('data.qr_value');
         $token = basename(parse_url($url, PHP_URL_PATH));
 
-        $card = $this->getJson('/api/public/id-card/'.$token)->assertOk()->json('data');
+        // A card scans as valid only while the student studies this semester.
+        $this->getJson('/api/public/id-card/'.$token)->assertOk()->assertJsonPath('data.status', 'expired');
+        $this->student->forceFill(['current_year_level' => 1, 'current_semester' => 1])->save();
+        $this->student->termRecords()->create(['year_level' => 1, 'semester' => 1, 'status' => 'active']);
+
+        $data = $this->getJson('/api/public/id-card/'.$token)->assertOk()->json('data');
+        $this->assertSame('active', $data['status']);
+        $card = $data['card'];
         $this->assertSame('ST0001', $card['student_code']);
         $this->assertSame('SOK DARA', $card['name_en']); // stored as "Sok Dara", printed in capitals
         $this->assertArrayNotHasKey('date_of_birth', $card);

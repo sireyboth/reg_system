@@ -44,7 +44,7 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     // data-theme / data-sidebar are corrected by the boot script before paint, hence suppressHydrationWarning.
-    <html lang="en" data-theme="dark" className={`${kantumruy.variable} ${moul.variable}`} suppressHydrationWarning>
+    <html lang="en" data-theme="light" className={`${kantumruy.variable} ${moul.variable}`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: preferencesBootScript }} />
       </head>

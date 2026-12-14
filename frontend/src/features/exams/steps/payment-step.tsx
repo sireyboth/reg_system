@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { Trash, Wallet } from "@/components/icons";
+import { CircleCheck, Lock, Trash, Wallet } from "@/components/icons";
 import {
+  Avatar,
   Badge,
   Button,
   Card,
@@ -23,6 +24,7 @@ import { getErrorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
 import { examsApi, type Candidate, type CandidateSubject, type ExamPeriodDetail } from "../api";
+import { Callout, CardHeading, ProgressBar } from "../ui";
 
 /** One row per student; each subject is marked Paid / No in the side panel. */
 export function PaymentStep({ period, onChanged }: { period: ExamPeriodDetail; onChanged: () => void }) {
@@ -45,7 +47,16 @@ export function PaymentStep({ period, onChanged }: { period: ExamPeriodDetail; o
 
   const columns: DataTableColumn<Candidate>[] = [
     { key: "code", header: "Student ID", cell: (c) => <span className="tabular-nums">{c.student_code}</span> },
-    { key: "name", header: "Full name", cell: (c) => <span className="font-medium">{c.full_name}</span> },
+    {
+      key: "name",
+      header: "Full name",
+      cell: (c) => (
+        <span className="flex items-center gap-2.5">
+          <Avatar name={c.full_name} size="sm" colorful />
+          <span className="font-medium">{c.full_name}</span>
+        </span>
+      ),
+    },
     { key: "phone", header: "Phone", hideBelow: "lg", cell: (c) => <span className="tabular-nums text-fg-muted">{c.phone ?? "—"}</span> },
     { key: "major", header: "Major", hideBelow: "md", cell: (c) => <span className="text-fg-muted">{c.major ?? "—"}</span> },
     { key: "batch", header: "Batch", hideBelow: "md", cell: (c) => <span className="text-fg-muted">{c.batch ?? "—"}</span> },
@@ -66,7 +77,8 @@ export function PaymentStep({ period, onChanged }: { period: ExamPeriodDetail; o
   return (
     <Card
       flush
-      title="Payment verification"
+      className="exam-accent-top"
+      title={<CardHeading icon={Wallet} tone="green">Payment verification</CardHeading>}
       description="Open a student to mark each subject from the Customer Service invoice. Only Paid subjects can be scheduled."
     >
       <div className="flex flex-wrap items-end gap-3 border-b border-border p-4">
@@ -92,10 +104,15 @@ export function PaymentStep({ period, onChanged }: { period: ExamPeriodDetail; o
           containerClassName="w-40"
         />
         {data && (
-          <p className="ml-auto text-sm text-fg-muted">
-            <span className="font-semibold text-success tabular-nums">{data.totals.paid}</span> of{" "}
-            <span className="tabular-nums">{data.totals.registrations}</span> subjects paid
-          </p>
+          <div className="ml-auto flex w-full min-w-56 flex-col gap-1.5 rounded-xl border border-border bg-surface-muted px-3 py-2 sm:w-64">
+            <p className="flex items-center justify-between text-xs text-fg-muted">
+              <span>Subjects paid</span>
+              <span>
+                <span className="font-semibold text-success tabular-nums">{data.totals.paid}</span> / <span className="tabular-nums">{data.totals.registrations}</span>
+              </span>
+            </p>
+            <ProgressBar value={data.totals.paid} max={data.totals.registrations} tone="green" label="Subjects paid" />
+          </div>
         )}
       </div>
       <DataTable
@@ -121,9 +138,9 @@ export function PaymentStep({ period, onChanged }: { period: ExamPeriodDetail; o
 }
 
 function PaymentBadge({ c }: { c: Candidate }) {
-  if (c.total > 0 && c.paid === c.total) return <Badge tone="success">All paid</Badge>;
-  if (c.paid > 0) return <Badge tone="info">{c.paid} of {c.total} paid</Badge>;
-  return <Badge tone="warning">Not paid</Badge>;
+  if (c.total > 0 && c.paid === c.total) return <Badge tone="success" dot>All paid</Badge>;
+  if (c.paid > 0) return <Badge tone="info" dot>{c.paid} of {c.total} paid</Badge>;
+  return <Badge tone="warning" dot>Not paid</Badge>;
 }
 
 function PaymentDrawer({
@@ -160,21 +177,38 @@ function PaymentDrawer({
       footer={<Button onClick={onClose}>Done</Button>}
     >
       <div className="flex flex-col gap-3">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-sm text-fg-muted">{candidate.total} registered subjects</span>
-          {editable && candidate.paid < candidate.total && (
-            <Button size="sm" variant="outline" onClick={() => void payAll.run()} loading={payAll.pending} loadingText="Saving…">
-              Mark all Paid
-            </Button>
-          )}
+        <div className="flex items-center gap-3 rounded-2xl border border-border bg-surface-muted p-3">
+          <Avatar name={candidate.full_name} size="md" colorful />
+          <div className="min-w-0 flex-1">
+            <p className="flex items-center justify-between text-xs text-fg-muted">
+              <span>{candidate.total} registered subjects</span>
+              <span className="font-semibold tabular-nums text-fg">
+                {candidate.paid}/{candidate.total} paid
+              </span>
+            </p>
+            <div className="mt-1.5">
+              <ProgressBar value={candidate.paid} max={candidate.total} tone="green" label="Paid subjects" />
+            </div>
+          </div>
         </div>
+        {editable && candidate.paid < candidate.total && (
+          <Button size="sm" variant="outline" leftIcon={CircleCheck} onClick={() => void payAll.run()} loading={payAll.pending} loadingText="Saving…" className="self-end">
+            Mark all Paid
+          </Button>
+        )}
         {period.status !== "draft" && (
-          <p className="rounded-md bg-warning-soft px-3 py-2 text-xs text-warning-soft-fg">
+          <Callout tone="warning" icon={Lock} className="text-xs">
             The schedule is locked. Subjects marked Paid now are placed with Add after lock on the Schedule step.
-          </p>
+          </Callout>
         )}
         {candidate.subjects.map((s) => (
-          <div key={s.registration_id} className="flex items-center justify-between gap-3 rounded-lg border border-border p-3">
+          <div
+            key={s.registration_id}
+            className={cn(
+              "flex items-center justify-between gap-3 rounded-xl border border-l-4 border-border p-3 transition-colors",
+              s.is_paid ? "border-l-success bg-success-soft/30" : "border-l-warning",
+            )}
+          >
             <div className="min-w-0">
               <p className="text-sm font-medium">{s.subject}</p>
               <p className="text-xs text-fg-muted">
@@ -243,11 +277,11 @@ function SegButton({
       aria-pressed={on}
       {...props}
       className={cn(
-        "min-h-9 min-w-14 rounded-md px-3 text-xs transition-colors disabled:cursor-not-allowed",
+        "min-h-9 min-w-14 rounded-md px-3 text-xs transition-all disabled:cursor-not-allowed",
         on
           ? tone === "success"
-            ? "bg-success-soft font-semibold text-success-soft-fg"
-            : "bg-warning-soft font-semibold text-warning-soft-fg"
+            ? "bg-success font-semibold text-white shadow-[0_4px_12px_-4px_var(--success)]"
+            : "bg-warning font-semibold text-white shadow-[0_4px_12px_-4px_var(--warning)]"
           : "text-fg-muted hover:bg-surface-hover disabled:hover:bg-transparent",
       )}
     >

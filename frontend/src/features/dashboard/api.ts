@@ -4,6 +4,7 @@ export type DashboardFilters = {
   batch_id?: string;
   campus_id?: string;
   faculty_id?: string;
+  major_id?: string;
   shift_id?: string;
 };
 
@@ -37,10 +38,23 @@ export type AccountApproval = {
   approved_at: string | null;
 };
 
+export type ActiveGroup = {
+  batch_id: number | null;
+  batch: string | null;
+  major_id: number | null;
+  major: string | null;
+  shift_id: number | null;
+  shift: string | null;
+  degree_type_id: number | null;
+  degree: string | null;
+  counts: Record<string, number>;
+  total: number;
+};
+
 /** GET /dashboard/students: every figure respects the filters. */
 export type StudentDashboard = {
   generated_at: string;
-  filters: { batches: FilterOption[]; campuses: FilterOption[]; faculties: FilterOption[]; shifts: FilterOption[] };
+  filters: { batches: FilterOption[]; campuses: FilterOption[]; faculties: FilterOption[]; majors: (FilterOption & { faculty_id: number | null })[]; shifts: FilterOption[] };
   totals: {
     registrations: number;
     students: number;
@@ -60,6 +74,13 @@ export type StudentDashboard = {
   weekly: { week: string; total: number }[];
   majors: { id: number; label: string; faculty_id: number | null; total: number }[];
   term_status: { with_term: number; without_term: number; items: { code: string; label: string; total: number }[] };
+  /** ACTIVE = current semester status is Active, Campus Move In, Re-enrolled or Unpaid. */
+  active_groups: {
+    statuses: { code: string; label: string }[];
+    totals: Record<string, number>;
+    total: number;
+    rows: ActiveGroup[];
+  };
   breakdowns: { shift: Item[]; degree: Item[]; year: Item[]; paid: Item[] };
   high_school: {
     results: { code: string | null; label: string; total: number }[];

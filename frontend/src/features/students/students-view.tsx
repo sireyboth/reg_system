@@ -293,7 +293,7 @@ export function StudentsView() {
 
           <div id="student-more-filters" hidden={!moreOpen} className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
             <ChoiceSelect label="Degree" emptyLabel="All degrees" value={filters.degree_type_id ?? ""} onChange={(v) => setFilter("degree_type_id", v)} options={toOptions(L?.degree_types)} />
-            <ChoiceSelect label="Semester status" emptyLabel="Any" value={filters.term_status ?? ""} onChange={(v) => setFilter("term_status", v)} options={codeOptions(L, "term_status")} />
+            <ChoiceSelect label="Semester status" emptyLabel="Any" value={filters.term_status ?? ""} onChange={(v) => setFilter("term_status", v)} options={[{ value: "active_group", label: "ACTIVE (Active, Move In, Re-enrolled, Unpaid)" }, ...codeOptions(L, "term_status")]} />
             <ChoiceSelect
               label="Year"
               emptyLabel="Any year"

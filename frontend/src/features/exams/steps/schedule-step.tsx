@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CalendarDays, Lock, RefreshCw, Trash, TriangleExclamationPoint, Users } from "@/components/icons";
+import { CircleCheck, CircleExclamationPoint, Clock, Lock, RefreshCw, Sparkles, Trash, TriangleExclamationPoint, Users } from "@/components/icons";
 import {
   Badge,
   Button,
@@ -25,6 +25,7 @@ import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
 import { examsApi, type Board, type ExamPeriodDetail, type PlaceResult, type WaitingGroup } from "../api";
 import { formatDay, matches } from "../shared";
+import { Callout, CardHeading, DayTabs, subjectTone, toneStyle } from "../ui";
 
 type SectionRef = { id: number; subject: string; lecturer: string | null; room: string; time: string };
 
@@ -75,7 +76,7 @@ export function ScheduleStep({ period, onChanged }: { period: ExamPeriodDetail; 
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-surface p-3">
         <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto">
           <SearchInput className="sm:w-72" placeholder="Search subject, lecturer or room…" onSearch={setQ} />
           {draft ? <Badge tone="info" dot>Draft: you can change the board</Badge> : <Badge tone="primary" dot>Locked: nobody already placed will move</Badge>}
@@ -87,7 +88,7 @@ export function ScheduleStep({ period, onChanged }: { period: ExamPeriodDetail; 
           {canEdit && draft && (
             <Button
               variant="outline"
-              leftIcon={CalendarDays}
+              leftIcon={Sparkles}
               onClick={() => void auto.run()}
               loading={auto.pending}
               loadingText="Scheduling…"
@@ -115,43 +116,57 @@ export function ScheduleStep({ period, onChanged }: { period: ExamPeriodDetail; 
       </div>
 
       {problems.length > 0 && (
-        <section role="alert" className="flex flex-col gap-2 rounded-xl border border-danger/40 bg-danger-soft p-4">
-          <p className="text-sm font-semibold text-danger-soft-fg">
-            {problems.length} problem{problems.length === 1 ? "" : "s"} must be fixed before you can lock
-          </p>
-          {problems.map((p, i) => (
-            <p key={i} className="text-sm">{p.message}</p>
-          ))}
-        </section>
+        <Callout tone="danger" icon={CircleExclamationPoint} title={`${problems.length} problem${problems.length === 1 ? "" : "s"} must be fixed before you can lock`}>
+          <ul className="mt-1 flex list-disc flex-col gap-1 pl-4">
+            {problems.map((p, i) => (
+              <li key={i}>{p.message}</li>
+            ))}
+          </ul>
+        </Callout>
       )}
       {board.check.warnings.length > 0 && (
-        <section className="flex flex-col gap-1 rounded-xl border border-warning/40 bg-warning-soft p-4 text-sm text-warning-soft-fg">
-          {board.check.warnings.map((w, i) => (
-            <p key={i} className="flex items-start gap-2">
-              <TriangleExclamationPoint className="mt-0.5 size-4 shrink-0" />
-              {w.message}
-              {w.type === "waiting" && !draft && " Use Add after lock to place them."}
-            </p>
-          ))}
-        </section>
+        <Callout tone="warning" icon={TriangleExclamationPoint}>
+          <ul className="flex flex-col gap-1">
+            {board.check.warnings.map((w, i) => (
+              <li key={i}>
+                {w.message}
+                {w.type === "waiting" && !draft && " Use Add after lock to place them."}
+              </li>
+            ))}
+          </ul>
+        </Callout>
       )}
 
       <div className="grid gap-5 xl:grid-cols-[320px_minmax(0,1fr)]">
-        <Card title="Waiting to schedule" description="Paid subjects with no seat yet. Sorted Subject A–Z, then Lecturer A–Z.">
+        <Card
+          title={
+            <CardHeading icon={Clock} tone="orange">
+              Waiting to schedule
+              {board.waiting.length > 0 && <Badge tone="warning" className="ml-1">{board.waiting.reduce((n, w) => n + w.count, 0)}</Badge>}
+            </CardHeading>
+          }
+          description="Paid subjects with no seat yet. Sorted Subject A–Z, then Lecturer A–Z."
+        >
           {board.waiting.length === 0 ? (
-            <p className="text-sm text-fg-muted">Nothing waiting. Every paid subject has a seat.</p>
+            <Callout tone="success" icon={CircleCheck}>Nothing waiting. Every paid subject has a seat.</Callout>
           ) : waiting.length === 0 ? (
             <p className="text-sm text-fg-muted">No waiting subject matches &ldquo;{q}&rdquo;.</p>
           ) : (
             <ul className="flex flex-col gap-2">
               {waiting.map((w) => (
-                <li key={`${w.subject_id}-${w.lecturer_id}`} className="flex flex-col gap-2 rounded-lg border border-border p-3">
+                <li
+                  key={`${w.subject_id}-${w.lecturer_id}`}
+                  style={toneStyle(subjectTone(w.subject))}
+                  className="flex flex-col gap-2 rounded-xl border border-border border-l-4 border-l-(--tone) bg-surface p-3"
+                >
                   <div className="flex justify-between gap-2">
                     <div className="min-w-0">
                       <p className="text-sm font-medium">{w.subject}</p>
                       <p className="text-xs text-fg-muted">{w.lecturer ?? "No lecturer"}</p>
                     </div>
-                    <span className="text-sm font-semibold tabular-nums">{w.count}</span>
+                    <span className="grid h-7 min-w-7 place-items-center rounded-full bg-[color-mix(in_srgb,var(--tone)_14%,transparent)] px-2 text-xs font-bold tabular-nums text-(--tone)">
+                      {w.count}
+                    </span>
                   </div>
                   {canEdit && draft && (
                     <Button size="sm" variant="outline" onClick={() => setPlacing(w)} disabled={!currentDay}>
@@ -165,29 +180,19 @@ export function ScheduleStep({ period, onChanged }: { period: ExamPeriodDetail; 
         </Card>
 
         <Card flush className="min-w-0">
-          <div className="flex flex-wrap gap-1 border-b border-border p-3" role="tablist" aria-label="Exam day">
-            {board.days.map((d) => (
-              <button
-                key={d.id}
-                type="button"
-                role="tab"
-                aria-selected={d.id === board.day_id}
-                onClick={() => setDayId(d.id)}
-                className={cn("min-h-9 rounded-lg px-3 text-sm", d.id === board.day_id ? "bg-surface-active font-semibold" : "text-fg-muted hover:bg-surface-hover")}
-              >
-                {formatDay(d.date)}
-              </button>
-            ))}
+          <div className="border-b border-border p-3">
+            <DayTabs days={board.days} value={board.day_id} onChange={setDayId} />
           </div>
           {board.rooms.length === 0 ? (
             <EmptyState compact icon={Users} title="No rooms yet" description="Add rooms in Rooms & time slots (Setup step) first." />
           ) : (
             <div className="overflow-x-auto">
               <div className="grid min-w-[760px]" style={{ gridTemplateColumns: `112px repeat(${board.rooms.length}, minmax(190px, 1fr))` }}>
-                <div className="border-b border-border px-3 py-2 text-xs text-fg-muted">Time</div>
+                <div className="border-b border-border bg-surface-muted px-3 py-2.5 text-xs font-medium text-fg-muted">Time</div>
                 {board.rooms.map((r) => (
-                  <div key={r.id} className="border-b border-l border-border px-3 py-2 text-xs text-fg-muted">
-                    Room <span className="font-semibold text-fg">{r.code}</span> · {r.capacity} seats
+                  <div key={r.id} className={cn("flex items-center gap-2 border-b border-l border-border bg-surface-muted px-3 py-2.5 text-xs text-fg-muted", !r.is_active && "opacity-60")}>
+                    <span className="rounded-md bg-primary-soft px-1.5 py-0.5 text-[13px] font-bold text-primary-soft-fg">{r.code}</span>
+                    {r.capacity} seats
                     {!r.is_active && " · not used"}
                   </div>
                 ))}
@@ -278,7 +283,10 @@ function BoardRow({
 }) {
   return (
     <>
-      <div className="border-b border-border px-3 py-3 text-sm font-semibold tabular-nums">{slot.label}</div>
+      <div className="flex items-start gap-1.5 border-b border-border px-3 py-3 text-sm font-semibold tabular-nums">
+        <Clock className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden="true" />
+        {slot.label}
+      </div>
       {board.rooms.map((room) => {
         const cell = board.cells.find((c) => c.slot_id === slot.id && c.room_id === room.id);
         const used = cell?.used ?? 0;
@@ -290,16 +298,20 @@ function BoardRow({
               return (
                 <div
                   key={s.id}
+                  style={toneStyle(subjectTone(s.subject))}
                   className={cn(
-                    "flex items-start gap-1 rounded-lg border bg-surface-hover transition-opacity",
-                    q && matches(q, s.subject, s.lecturer, room.code) ? "border-primary ring-1 ring-primary" : "border-border",
+                    "flex items-start gap-1 rounded-lg border border-l-[3px] border-[color-mix(in_srgb,var(--tone)_25%,var(--border))] border-l-(--tone) bg-[color-mix(in_srgb,var(--tone)_9%,var(--surface))] transition-all hover:-translate-y-px hover:shadow-[0_6px_14px_-8px_var(--tone)]",
+                    q && matches(q, s.subject, s.lecturer, room.code) && "ring-2 ring-primary",
                     q && !matches(q, s.subject, s.lecturer, room.code) && "opacity-30",
                   )}
                 >
                   <button type="button" onClick={() => onView(ref)} className="min-w-0 flex-1 px-2 py-1.5 text-left">
-                    <span className="line-clamp-2 block text-xs font-medium">{s.subject}</span>
+                    <span className="line-clamp-2 block text-xs font-semibold">{s.subject}</span>
                     <span className="block text-[11px] text-fg-muted">{s.lecturer ?? "No lecturer"}</span>
-                    <span className="block text-[11px] text-fg-muted tabular-nums">{s.count} students</span>
+                    <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium tabular-nums text-(--tone)">
+                      <Users className="size-3" aria-hidden="true" />
+                      {s.count}
+                    </span>
                   </button>
                   {draft && <IconButton icon={Trash} label={`Remove ${s.subject} from room ${room.code}`} variant="ghost" size="sm" onClick={() => onRemove(ref)} />}
                 </div>
@@ -308,14 +320,17 @@ function BoardRow({
             {used > 0 ? (
               <div className="mt-auto flex items-center gap-2">
                 <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-active">
-                  <div className={cn("h-full rounded-full", used >= room.capacity ? "bg-warning" : "bg-success")} style={{ width: `${pct}%` }} />
+                  <div
+                    className={cn("h-full rounded-full", used >= room.capacity ? "bg-warning" : "bg-[linear-gradient(90deg,var(--success),color-mix(in_srgb,var(--success)_60%,var(--exam-4)))]")}
+                    style={{ width: `${pct}%` }}
+                  />
                 </div>
                 <span className="text-[11px] tabular-nums text-fg-muted">
                   {used}/{room.capacity}
                 </span>
               </div>
             ) : (
-              <span className="m-auto text-xs text-fg-subtle">Free</span>
+              <span className="m-auto rounded-full border border-dashed border-border-strong px-2.5 py-0.5 text-[11px] text-fg-subtle">Free</span>
             )}
           </div>
         );

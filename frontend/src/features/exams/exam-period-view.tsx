@@ -2,7 +2,29 @@
 
 import { useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { CalendarDays, Clock, Pencil, Plus, RefreshCw, Trash, Users, Wallet } from "@/components/icons";
+import {
+  ArrowRight,
+  Building,
+  CalendarDays,
+  Check,
+  ChevronLeft,
+  ClipboardList,
+  Clock,
+  FileUp,
+  GraduationCap,
+  Lock,
+  Pencil,
+  Plus,
+  Printer,
+  RefreshCw,
+  Settings,
+  Timer,
+  Trash,
+  UserCheck,
+  Users,
+  Wallet,
+  type IconComponent,
+} from "@/components/icons";
 import {
   Badge,
   Button,
@@ -14,43 +36,84 @@ import {
   LoadingSpinner,
   Modal,
   PageContainer,
-  PageHeader,
   useToast,
 } from "@/components/ui";
+import { SharePublicLink } from "@/components/public";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
-import { examsApi, type ExamPeriodDetail, type ExamRoom } from "./api";
+import { examsApi, publicExamSchedulePath, type ExamPeriodDetail, type ExamRoom } from "./api";
 import { PeriodFormModal } from "./period-form-modal";
-import { datesBetween, formatDay, formatRange, StatusBadge } from "./shared";
+import { datesBetween, formatRange, StatusBadge } from "./shared";
 import { AttendanceStep } from "./steps/attendance-step";
 import { ImportStep } from "./steps/import-step";
 import { PaymentStep } from "./steps/payment-step";
 import { PrintStep } from "./steps/print-step";
 import { RosterStep } from "./steps/roster-step";
 import { ScheduleStep } from "./steps/schedule-step";
+import { CardHeading, Chip, ExamHero, ProgressRing, StatCard, toneColor, toneStyle, useExamAccent, type Tone } from "./ui";
 
-const STEPS = [
-  { id: "setup", label: "Setup" },
-  { id: "import", label: "Import" },
-  { id: "payment", label: "Payment" },
-  { id: "schedule", label: "Schedule" },
-  { id: "print", label: "Print" },
-  { id: "attendance", label: "Attendance" },
-  { id: "roster", label: "Roster" },
-] as const;
+type StepId = "setup" | "import" | "payment" | "schedule" | "print" | "attendance" | "roster";
+type StepState = "done" | "partial" | "idle";
 
-type StepId = (typeof STEPS)[number]["id"];
+const STEPS: { id: StepId; label: string; icon: IconComponent; tone: Tone }[] = [
+  { id: "setup", label: "Setup", icon: Settings, tone: "indigo" },
+  { id: "import", label: "Import", icon: FileUp, tone: "blue" },
+  { id: "payment", label: "Payment", icon: Wallet, tone: "green" },
+  { id: "schedule", label: "Schedule", icon: CalendarDays, tone: "orange" },
+  { id: "print", label: "Print", icon: Printer, tone: "purple" },
+  { id: "attendance", label: "Attendance", icon: UserCheck, tone: "rose" },
+  { id: "roster", label: "Roster", icon: ClipboardList, tone: "cyan" },
+];
+
+const MILESTONES = ["setup", "import", "payment", "schedule"] as const;
+
+/** What the stepper shows under each label, and whether the step looks finished. */
+function stepInfo(p: ExamPeriodDetail): Record<StepId, { state: StepState; note: string }> {
+  const allPaid = p.registrations_count > 0 && p.paid_count >= p.registrations_count;
+  return {
+    setup: { state: p.days.length > 0 && p.time_slots.length > 0 ? "done" : "idle", note: `${p.days.length} days · ${p.time_slots.length} slots` },
+    import: { state: p.candidates_count > 0 ? "done" : "idle", note: p.candidates_count > 0 ? `${p.candidates_count} students` : "Not yet" },
+    payment: {
+      state: allPaid ? "done" : p.paid_count > 0 ? "partial" : "idle",
+      note: p.registrations_count > 0 ? `${p.paid_count}/${p.registrations_count} paid` : "—",
+    },
+    schedule: {
+      state: p.status !== "draft" ? "done" : p.assignments_count > 0 ? "partial" : "idle",
+      note: p.status !== "draft" ? "Locked" : p.assignments_count > 0 ? `${p.assignments_count} seated` : "Not yet",
+    },
+    print: { state: "idle", note: "Lists & labels" },
+    attendance: { state: "idle", note: "Per room" },
+    roster: { state: "idle", note: "Graders" },
+  };
+}
+
+/** "Starts in 5 days", "Day 2 of 6", "Finished". */
+function countdown(start: string, end: string): string {
+  const day = 86_400_000;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const s = new Date(`${start}T00:00:00`).getTime();
+  const e = new Date(`${end}T00:00:00`).getTime();
+  const t = today.getTime();
+  if (t < s) {
+    const n = Math.round((s - t) / day);
+    return n === 1 ? "Starts tomorrow" : `Starts in ${n} days`;
+  }
+  if (t > e) return "Finished";
+  return `Day ${Math.round((t - s) / day) + 1} of ${Math.round((e - s) / day) + 1}`;
+}
 
 export function ExamPeriodView({ id }: { id: number }) {
+  useExamAccent();
   const { can } = useAuth();
   const toast = useToast();
   const router = useRouter();
   const searchParams = useSearchParams();
   const requested = searchParams.get("step");
-  const step: StepId = STEPS.some((s) => s.id === requested) ? (requested as StepId) : "setup";
+  const step: StepId = STEPS.find((s) => s.id === requested)?.id ?? "setup";
   const [editing, setEditing] = useState(false);
   const [timetableOpen, setTimetableOpen] = useState(false);
   const { data, loading, error, refetch } = useRequest((signal) => examsApi.period(id, signal), id);
@@ -73,18 +136,31 @@ export function ExamPeriodView({ id }: { id: number }) {
 
   const editable = can("exam-periods.update") && current.status === "draft";
   const saved = (next: ExamPeriodDetail) => setPeriod(next);
+  const info = stepInfo(current);
+  const milestones = MILESTONES.filter((s) => info[s].state === "done").length;
 
   return (
     <PageContainer>
-      <PageHeader
-        eyebrow={<StatusBadge status={current.status} />}
-        title={current.title}
-        description={[current.campus?.name_en, current.term_title, formatRange(current.start_date, current.end_date)].filter(Boolean).join(" · ")}
-        actions={
+      <ExamHero
+        eyebrow={
           <>
-            <ButtonLink href="/exams" variant="outline">
+            <ButtonLink href="/exams" variant="ghost" size="sm" leftIcon={ChevronLeft} className="-ml-2">
               All exams
             </ButtonLink>
+            <StatusBadge status={current.status} />
+          </>
+        }
+        title={current.title}
+        chips={
+          <>
+            {current.campus && <Chip icon={Building}>{current.campus.name_en}</Chip>}
+            {current.term_title && <Chip icon={GraduationCap}>{current.term_title}</Chip>}
+            <Chip icon={CalendarDays}>{formatRange(current.start_date, current.end_date)}</Chip>
+            <Chip icon={Timer}>{countdown(current.start_date, current.end_date)}</Chip>
+          </>
+        }
+        actions={
+          <>
             {can("exam-periods.update") && (
               <Button variant="outline" leftIcon={Pencil} onClick={() => setEditing(true)}>
                 Edit details
@@ -93,69 +169,87 @@ export function ExamPeriodView({ id }: { id: number }) {
             <Button variant="outline" leftIcon={Clock} onClick={() => setTimetableOpen(true)}>
               Rooms &amp; time slots
             </Button>
+            {/* This period's own link. Students only see it once locked; while it is a draft the toast says so. */}
+            <SharePublicLink
+              path={publicExamSchedulePath(current.public_code)}
+              copyLabel="Copy student link"
+              openLabel="Open student page"
+              copiedDescription={
+                current.status === "draft"
+                  ? "Students will see this exam only after you lock the schedule."
+                  : "This link shows only this exam. Students type their ID to see their day, time, room and seat."
+              }
+            />
           </>
+        }
+        aside={
+          <div className="flex items-center gap-5">
+            <ProgressRing value={milestones} max={MILESTONES.length} label={`${milestones}/${MILESTONES.length}`} sublabel="steps ready" />
+            <ul className="hidden flex-col gap-2 text-xs sm:flex">
+              {MILESTONES.map((s) => (
+                <li key={s} className="flex items-center gap-2">
+                  <span
+                    className={cn(
+                      "grid size-4 place-items-center rounded-full",
+                      info[s].state === "done" ? "bg-success text-white" : info[s].state === "partial" ? "bg-warning text-white" : "border border-border-strong",
+                    )}
+                  >
+                    {info[s].state === "done" && <Check className="size-2.5" strokeWidth={3} />}
+                  </span>
+                  <span className={info[s].state === "idle" ? "text-fg-muted" : "font-medium text-fg"}>{STEPS.find((x) => x.id === s)!.label}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
         }
       />
 
-      <nav aria-label="Exam steps" className="mb-5 flex gap-1 overflow-x-auto rounded-xl border border-border bg-surface p-1">
-        {STEPS.map((s, i) => {
-          const active = s.id === step;
-          return (
-            <button
-              key={s.id}
-              type="button"
-              onClick={() => goTo(s.id)}
-              aria-current={active ? "step" : undefined}
-              className={cn(
-                "flex min-h-10 shrink-0 items-center gap-2 rounded-lg px-3 text-sm transition-colors",
-                active ? "bg-surface-active font-semibold text-fg" : "text-fg-muted hover:bg-surface-hover",
-              )}
-            >
-              <span
-                className={cn(
-                  "grid size-5 place-items-center rounded-full text-[11px]",
-                  active ? "bg-primary text-primary-fg" : "border border-border-strong",
-                )}
-              >
-                {i}
-              </span>
-              {s.label}
-            </button>
-          );
-        })}
-      </nav>
+      <Stepper step={step} info={info} onSelect={goTo} />
 
       <div className="mb-5 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-        <Stat icon={Users} label="Students imported" value={current.candidates_count} />
-        <Stat icon={CalendarDays} label="Subjects" value={current.subjects_count} />
-        <Stat icon={Wallet} label="Paid, can be scheduled" value={current.paid_count} tone="success" />
-        <Stat icon={Clock} label="Placed in a seat" value={current.assignments_count} />
+        <StatCard icon={Users} tone="blue" label="Students imported" value={current.candidates_count} hint={`${current.registrations_count} subject registrations`} />
+        <StatCard icon={GraduationCap} tone="purple" label="Subjects" value={current.subjects_count} hint="Distinct subjects in this exam" delay={60} />
+        <StatCard icon={Wallet} tone="green" label="Paid, can be scheduled" value={current.paid_count} of={current.registrations_count} delay={120} />
+        <StatCard icon={Lock} tone="orange" label="Placed in a seat" value={current.assignments_count} of={current.paid_count} delay={180} />
       </div>
 
-      {step === "import" && <ImportStep period={current} onImported={reload} onNext={() => goTo("payment")} />}
-      {step === "payment" && <PaymentStep period={current} onChanged={reload} />}
-      {step === "schedule" && <ScheduleStep period={current} onChanged={reload} />}
-      {step === "print" && <PrintStep period={current} />}
-      {step === "attendance" && <AttendanceStep period={current} />}
-      {step === "roster" && <RosterStep period={current} />}
+      <div key={step} className="exam-rise">
+        {step === "import" && <ImportStep period={current} onImported={reload} onNext={() => goTo("payment")} />}
+        {step === "payment" && <PaymentStep period={current} onChanged={reload} />}
+        {step === "schedule" && <ScheduleStep period={current} onChanged={reload} />}
+        {step === "print" && <PrintStep period={current} />}
+        {step === "attendance" && <AttendanceStep period={current} />}
+        {step === "roster" && <RosterStep period={current} />}
 
-      {step === "setup" && (
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
-        <ExamDaysCard period={current} editable={editable} onSaved={saved} />
-        <Card title="Time slots" description="Every exam day uses these times.">
-          <ul className="flex flex-col gap-2">
-            {current.time_slots.map((s, i) => (
-              <li key={s.id} className="flex items-center justify-between rounded-lg border border-border px-3 py-2 text-sm">
-                <span className="text-fg-muted">Slot {i + 1}</span>
-                <span className="font-medium tabular-nums">
-                  {s.start_time} – {s.end_time}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Card>
+        {step === "setup" && (
+          <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
+            <ExamDaysCard period={current} editable={editable} onSaved={saved} />
+            <Card
+              title={<CardHeading icon={Clock} tone="orange">Time slots</CardHeading>}
+              description="Every exam day uses these times."
+              actions={
+                <Button size="sm" variant="ghost" rightIcon={ArrowRight} onClick={() => setTimetableOpen(true)}>
+                  Edit
+                </Button>
+              }
+            >
+              <ol className="relative flex flex-col gap-2.5 before:absolute before:top-4 before:bottom-4 before:left-[15px] before:w-px before:bg-border">
+                {current.time_slots.map((s, i) => (
+                  <li key={s.id} className="relative flex items-center gap-3">
+                    <span className="exam-active z-10 grid size-8 shrink-0 place-items-center rounded-full text-xs font-bold">{i + 1}</span>
+                    <div className="flex flex-1 items-center justify-between rounded-xl border border-border bg-surface-muted px-3 py-2">
+                      <span className="text-base font-semibold tabular-nums">
+                        {s.start_time} <span className="text-fg-subtle">→</span> {s.end_time}
+                      </span>
+                      {s.in_use && <Badge tone="primary">In use</Badge>}
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </Card>
+          </div>
+        )}
       </div>
-      )}
 
       {editing && (
         <PeriodFormModal
@@ -173,21 +267,70 @@ export function ExamPeriodView({ id }: { id: number }) {
   );
 }
 
-function Stat({ icon: IconGlyph, label, value, tone }: { icon: typeof Users; label: string; value: number; tone?: "success" }) {
+/** Icon stepper: each step has its own colour; finished steps get a green check. */
+function Stepper({ step, info, onSelect }: { step: StepId; info: Record<StepId, { state: StepState; note: string }>; onSelect: (s: StepId) => void }) {
   return (
-    <Card>
-      <div className="flex items-center gap-3">
-        <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-surface-active text-fg-muted">
-          <IconGlyph className="size-5" aria-hidden="true" />
-        </span>
-        <div>
-          <p className="text-[13px] text-fg-muted">{label}</p>
-          <p className={cn("text-2xl font-bold tabular-nums", tone === "success" && "text-success")}>{value}</p>
-        </div>
-      </div>
-    </Card>
+    <nav aria-label="Exam steps" className="mb-5 overflow-x-auto rounded-2xl border border-border bg-surface p-2">
+      <ol className="flex min-w-max items-center">
+        {STEPS.map((s, i) => {
+          const active = s.id === step;
+          const { state, note } = info[s.id];
+          return (
+            <li key={s.id} className="flex items-center">
+              {i > 0 && (
+                <span aria-hidden="true" className={cn("mx-1 h-0.5 w-4 rounded-full lg:w-6", info[STEPS[i - 1].id].state === "done" ? "bg-success" : "bg-border")} />
+              )}
+              <button
+                type="button"
+                onClick={() => onSelect(s.id)}
+                aria-current={active ? "step" : undefined}
+                style={toneStyle(s.tone)}
+                className={cn(
+                  "group flex min-h-14 items-center gap-2.5 rounded-xl py-2 pr-4 pl-2 text-left transition-all",
+                  active ? "bg-[color-mix(in_srgb,var(--tone)_12%,transparent)] ring-1 ring-[color-mix(in_srgb,var(--tone)_35%,transparent)]" : "hover:bg-surface-hover",
+                )}
+              >
+                <span
+                  className={cn(
+                    "relative grid size-9 place-items-center rounded-xl transition-all",
+                    active
+                      ? "bg-(--tone) text-white shadow-[0_6px_16px_-6px_var(--tone)]"
+                      : "bg-[color-mix(in_srgb,var(--tone)_12%,transparent)] text-(--tone)",
+                  )}
+                >
+                  <s.icon className="size-[18px]" strokeWidth={1.9} aria-hidden="true" />
+                  {state !== "idle" && (
+                    <span
+                      className={cn(
+                        "absolute -top-1 -right-1 grid size-4 place-items-center rounded-full ring-2 ring-surface",
+                        state === "done" ? "bg-success text-white" : "bg-warning text-white",
+                      )}
+                    >
+                      {state === "done" ? <Check className="size-2.5" strokeWidth={3.5} /> : <span className="size-1 rounded-full bg-white" />}
+                      <span className="sr-only">{state === "done" ? "done" : "in progress"}</span>
+                    </span>
+                  )}
+                </span>
+                <span className="flex flex-col">
+                  <span className="flex items-center gap-1.5 text-sm font-semibold">
+                    <span className="text-[11px] font-medium text-fg-subtle tabular-nums">{String(i).padStart(2, "0")}</span>
+                    <span className={active ? "text-fg" : "text-fg-muted group-hover:text-fg"}>{s.label}</span>
+                  </span>
+                  <span className="text-[11px] text-fg-muted tabular-nums" style={active ? { color: toneColor[s.tone] } : undefined}>
+                    {note}
+                  </span>
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
   );
 }
+
+const weekdayShort = new Intl.DateTimeFormat("en-GB", { weekday: "short" });
+const monthShort = new Intl.DateTimeFormat("en-GB", { month: "short" });
 
 /** Pick which dates of the period are exam days. Days with exams cannot be turned off. */
 function ExamDaysCard({ period, editable, onSaved }: { period: ExamPeriodDetail; editable: boolean; onSaved: (p: ExamPeriodDetail) => void }) {
@@ -217,8 +360,12 @@ function ExamDaysCard({ period, editable, onSaved }: { period: ExamPeriodDetail;
 
   return (
     <Card
-      title="Exam days"
-      description={editable ? "Turn off dates with no exams (a Sunday, a holiday)." : "Exam days of this period."}
+      title={<CardHeading icon={CalendarDays} tone="indigo">Exam days</CardHeading>}
+      description={
+        editable
+          ? `${chosen.size} of ${all.length} dates are exam days. Turn off dates with no exams (a Sunday, a holiday).`
+          : `${chosen.size} exam days in this period.`
+      }
       actions={
         dirty && (
           <div className="flex gap-2">
@@ -232,30 +379,42 @@ function ExamDaysCard({ period, editable, onSaved }: { period: ExamPeriodDetail;
         )
       }
     >
-      <div className="flex flex-wrap gap-2">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(80px,1fr))] gap-2.5">
         {all.map((date) => {
           const on = chosen.has(date);
           const locked = used.has(date);
+          const d = new Date(`${date}T00:00:00`);
           return (
             <button
               key={date}
               type="button"
               aria-pressed={on}
+              aria-label={`${d.toDateString()}${locked ? ", has exams" : ""}`}
               disabled={!editable || locked}
               title={locked ? "Exams are scheduled on this day" : undefined}
               onClick={() => toggle(date)}
               className={cn(
-                "min-h-11 rounded-lg border px-3 py-2 text-sm transition-colors disabled:cursor-not-allowed",
-                on ? "border-transparent bg-surface-active font-medium text-fg" : "border-dashed border-border-strong text-fg-muted line-through",
-                editable && !locked && "hover:bg-surface-hover",
+                "relative flex flex-col items-center rounded-2xl py-2.5 transition-all disabled:cursor-not-allowed",
+                on ? "exam-active" : "border border-dashed border-border-strong text-fg-subtle",
+                editable && !locked && !on && "hover:border-primary hover:text-fg",
+                editable && !locked && on && "hover:brightness-110",
               )}
             >
-              {formatDay(date)}
-              {locked && <span className="ml-2 text-xs text-fg-muted">in use</span>}
+              <span className={cn("text-[11px] font-medium uppercase tracking-wide", on && "text-white/80")}>{weekdayShort.format(d)}</span>
+              <span className={cn("text-2xl font-bold leading-tight tabular-nums", !on && "line-through decoration-2")}>{d.getDate()}</span>
+              <span className={cn("text-[11px]", on && "text-white/80")}>{monthShort.format(d)}</span>
+              {locked && (
+                <span className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-surface text-primary shadow-sm ring-1 ring-border">
+                  <Lock className="size-3" aria-hidden="true" />
+                </span>
+              )}
             </button>
           );
         })}
       </div>
+      <p className="mt-3 flex items-center gap-1.5 text-xs text-fg-muted">
+        <Lock className="size-3" aria-hidden="true" /> Days with scheduled exams stay on.
+      </p>
     </Card>
   );
 }

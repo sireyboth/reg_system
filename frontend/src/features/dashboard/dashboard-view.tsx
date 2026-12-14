@@ -34,6 +34,7 @@ import {
   PageContainer,
   ProgressBar,
   RowActions,
+  SearchInput,
   Skeleton,
   Tabs,
   type DataTableColumn,
@@ -43,7 +44,7 @@ import { useRequest } from "@/hooks/use-request";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
 import { ChoiceSelect, formatDate, StatusBadge } from "@/features/students/shared";
-import { dashboardApi, type AccountApproval, type DashboardFilters, type RecentRegistration, type StudentDashboard } from "./api";
+import { dashboardApi, type AccountApproval, type ActiveGroup, type DashboardFilters, type RecentRegistration, type StudentDashboard } from "./api";
 
 type Tone = Exclude<IconTileTone, "neutral">;
 
@@ -110,6 +111,8 @@ export function DashboardView() {
 
             <TopMajorsCard data={data} listHref={listHref} />
 
+            <ActiveStudentsCard data={data} listHref={listHref} />
+
             <div className="grid gap-5 lg:grid-cols-2">
               <SemesterStatusCard data={data} listHref={listHref} />
               <BreakdownCard data={data} listHref={listHref} />
@@ -153,6 +156,12 @@ function FilterBar({
   const set = (key: keyof DashboardFilters) => (value: string) => onChange({ ...filters, [key]: value || undefined });
   const options = (items: { id: number; label: string }[] | undefined) => (items ?? []).map((i) => ({ value: String(i.id), label: i.label }));
   const active = Object.values(filters).filter(Boolean).length;
+  // Majors of the chosen faculty only; picking another faculty clears a major that is not in it.
+  const majors = (f?.majors ?? []).filter((m) => !filters.faculty_id || String(m.faculty_id) === filters.faculty_id);
+  const setFaculty = (value: string) => {
+    const keepMajor = !value || f?.majors.some((m) => String(m.id) === filters.major_id && String(m.faculty_id) === value);
+    onChange({ ...filters, faculty_id: value || undefined, major_id: keepMajor ? filters.major_id : undefined });
+  };
 
   return (
     <div className="flex flex-wrap items-end gap-3">
@@ -168,7 +177,8 @@ function FilterBar({
         {(f?.campuses.length ?? 0) > 1 && (
           <ChoiceSelect id="dash-campus" label="Campus" emptyLabel="All campuses" value={filters.campus_id ?? ""} onChange={set("campus_id")} options={options(f?.campuses)} containerClassName="sm:w-40" />
         )}
-        <ChoiceSelect id="dash-faculty" label="Faculty" emptyLabel="All faculties" value={filters.faculty_id ?? ""} onChange={set("faculty_id")} options={options(f?.faculties)} containerClassName="sm:w-52" />
+        <ChoiceSelect id="dash-faculty" label="Faculty" emptyLabel="All faculties" value={filters.faculty_id ?? ""} onChange={setFaculty} options={options(f?.faculties)} containerClassName="sm:w-52" />
+        <ChoiceSelect id="dash-major" label="Major" emptyLabel="All majors" value={filters.major_id ?? ""} onChange={set("major_id")} options={options(majors)} containerClassName="sm:w-56" />
         <ChoiceSelect id="dash-shift" label="Shift" emptyLabel="All shifts" value={filters.shift_id ?? ""} onChange={set("shift_id")} options={options(f?.shifts)} containerClassName="sm:w-36" />
       </div>
       <IconButton icon={RefreshCw} label="Refresh figures" variant="outline" onClick={onRefresh} disabled={loading} className="hidden sm:inline-flex" />
@@ -442,6 +452,127 @@ function TopMajorsCard({ data, listHref }: SectionProps) {
           </li>
         ))}
       </ol>
+    </Card>
+  );
+}
+
+/* Active students by batch / major / shift / degree -------------------------------------------- */
+
+const STATUS_DOT: Record<string, string> = {
+  active: "var(--chart-green)",
+  campus_move_in: "var(--chart-blue)",
+  re_enrolled: "var(--chart-purple)",
+  unpaid: "var(--chart-orange)",
+};
+
+function ActiveStudentsCard({ data, listHref }: SectionProps) {
+  const router = useRouter();
+  const { statuses, totals, total, rows } = data.active_groups;
+  const [query, setQuery] = useState("");
+
+  const q = query.toLowerCase();
+  const shown = q ? rows.filter((r) => [r.batch, r.major, r.shift, r.degree].some((v) => v?.toLowerCase().includes(q))) : rows;
+
+  // Rows come sorted by batch, so consecutive rows with the same batch form one group.
+  const groups: { key: string; batchId: number | null; label: string; rows: ActiveGroup[] }[] = [];
+  for (const r of shown) {
+    const last = groups.at(-1);
+    if (last && last.batchId === r.batch_id) last.rows.push(r);
+    else groups.push({ key: String(r.batch_id), batchId: r.batch_id, label: r.batch ?? "No batch", rows: [r] });
+  }
+  const sum = (list: ActiveGroup[], code?: string) => list.reduce((n, r) => n + (code ? r.counts[code] ?? 0 : r.total), 0);
+  const hrefFor = (extra: Record<string, number | null>) => listHref({ ...extra, term_status: "active_group" });
+  const num = (n: number) => (n > 0 ? nf.format(n) : <span className="text-fg-subtle">—</span>);
+  const statusCols = "hidden px-3 text-right tabular-nums md:table-cell";
+
+  return (
+    <Card
+      title="Active students by batch"
+      description={`ACTIVE = ${statuses.map((s) => s.label).join(" + ")} · current semester`}
+      actions={<SearchInput label="Search active students" placeholder="Batch, major, shift…" onSearch={setQuery} debounceMs={150} className="w-44 sm:w-56" />}
+      flush
+    >
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3 px-5 pb-4 pt-1">
+        <MaybeLink href={hrefFor({})} className="rounded-lg">
+          <p className="text-[28px] font-bold leading-none">{nf.format(total)}</p>
+          <p className="mt-1 text-[12.5px] font-medium text-fg-muted">ACTIVE students</p>
+        </MaybeLink>
+        <ul className="grid w-full grid-cols-2 gap-2.5 sm:flex sm:w-auto sm:flex-wrap">
+          {statuses.map((s) => (
+            <li key={s.code} className="flex min-w-0 flex-wrap items-center gap-x-2 rounded-xl border border-border px-3 py-2">
+              <span className="size-[7px] rounded-full" style={{ background: STATUS_DOT[s.code] ?? "var(--chart-grey)" }} aria-hidden="true" />
+              <span className="text-[13px] text-fg-muted">{s.label}</span>
+              <span className="text-[14px] font-bold tabular-nums">{nf.format(totals[s.code] ?? 0)}</span>
+              <span className="text-xs text-fg-muted">{share(totals[s.code] ?? 0, total)}%</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <div className="max-h-[560px] overflow-auto border-t border-border">
+        <table className="w-full min-w-[560px] border-separate border-spacing-0 text-[13.5px]">
+          <caption className="sr-only">Active students per batch, major, shift and degree</caption>
+          <thead className="sticky top-0 z-10 bg-surface-muted text-xs font-semibold text-fg-muted">
+            <tr className="[&>th]:h-10 [&>th]:border-b [&>th]:border-border">
+              <th scope="col" className="pl-5 pr-3 text-left">Major</th>
+              <th scope="col" className="px-3 text-left">Shift</th>
+              <th scope="col" className="px-3 text-left">Degree</th>
+              {statuses.map((s) => (
+                <th key={s.code} scope="col" className={statusCols}>{s.label}</th>
+              ))}
+              <th scope="col" className="pl-3 pr-5 text-right text-fg">ACTIVE</th>
+            </tr>
+          </thead>
+          {groups.map((g) => (
+            <tbody key={g.key}>
+              <tr className="bg-surface-hover/60 font-semibold [&>*]:h-10 [&>*]:border-b [&>*]:border-border">
+                <th scope="rowgroup" colSpan={3} className="pl-5 pr-3 text-left">
+                  <MaybeLink href={hrefFor({ batch_id: g.batchId })} className="inline-flex items-center gap-2 rounded hover:underline">
+                    <Badge tone="neutral">{g.label}</Badge>
+                    <span className="text-xs font-normal text-fg-muted">{g.rows.length} group{g.rows.length > 1 ? "s" : ""}</span>
+                  </MaybeLink>
+                </th>
+                {statuses.map((s) => (
+                  <td key={s.code} className={statusCols}>{num(sum(g.rows, s.code))}</td>
+                ))}
+                <td className="pl-3 pr-5 text-right tabular-nums">{nf.format(sum(g.rows))}</td>
+              </tr>
+              {g.rows.map((r) => {
+                const href = hrefFor({ batch_id: r.batch_id, major_id: r.major_id, shift_id: r.shift_id, degree_type_id: r.degree_type_id });
+                return (
+                  <tr
+                    key={`${r.major_id}-${r.shift_id}-${r.degree_type_id}`}
+                    onClick={href ? () => router.push(href) : undefined}
+                    className={cn("[&>*]:h-10 [&>*]:border-b [&>*]:border-border", href && "cursor-pointer transition-colors hover:bg-surface-hover")}
+                  >
+                    <td className="max-w-[280px] truncate pl-5 pr-3" title={r.major ?? undefined}>
+                      {href ? <Link href={href} onClick={(e) => e.stopPropagation()} className="outline-none focus-visible:underline">{r.major ?? "No major"}</Link> : r.major ?? "No major"}
+                    </td>
+                    <td className="px-3 text-fg-muted">{r.shift ?? "—"}</td>
+                    <td className="px-3 text-fg-muted">{r.degree ?? "—"}</td>
+                    {statuses.map((s) => (
+                      <td key={s.code} className={statusCols}>{num(r.counts[s.code] ?? 0)}</td>
+                    ))}
+                    <td className="pl-3 pr-5 text-right font-semibold tabular-nums">{nf.format(r.total)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          ))}
+          {groups.length > 0 && (
+            <tfoot className="sticky bottom-0 bg-surface-muted font-bold">
+              <tr className="[&>*]:h-11">
+                <th scope="row" colSpan={3} className="pl-5 pr-3 text-left">{q ? `Total · ${shown.length} matching groups` : "Total"}</th>
+                {statuses.map((s) => (
+                  <td key={s.code} className={statusCols}>{nf.format(sum(shown, s.code))}</td>
+                ))}
+                <td className="pl-3 pr-5 text-right tabular-nums">{nf.format(sum(shown))}</td>
+              </tr>
+            </tfoot>
+          )}
+        </table>
+        {groups.length === 0 && <EmptyState compact icon={GraduationCap} title={q ? "No match" : "No active students"} description={q ? `Nothing matches “${query}”.` : undefined} />}
+      </div>
     </Card>
   );
 }

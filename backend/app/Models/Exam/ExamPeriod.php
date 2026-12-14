@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Attributes\ScopedBy;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Str;
 
 /**
  * One retake exam event at one campus. Everything else (import, payment, schedule, roster) belongs to it.
@@ -32,7 +33,30 @@ class ExamPeriod extends Model
         ['14:50', '16:20'],
     ];
 
-    protected $guarded = ['id', 'created_at', 'updated_at'];
+    protected $guarded = ['id', 'public_code', 'created_at', 'updated_at'];
+
+    /** Every period gets the random code used in its public student link. */
+    protected static function booted(): void
+    {
+        static::creating(function (ExamPeriod $period) {
+            $period->public_code ??= self::newPublicCode();
+        });
+    }
+
+    public static function newPublicCode(): string
+    {
+        do {
+            $code = Str::random(10);
+        } while (self::withoutGlobalScopes()->where('public_code', $code)->exists());
+
+        return $code;
+    }
+
+    /** Students only see a period's schedule once it is locked or closed. */
+    public function isPublished(): bool
+    {
+        return in_array($this->status, [self::STATUS_LOCKED, self::STATUS_CLOSED], true);
+    }
 
     protected function casts(): array
     {

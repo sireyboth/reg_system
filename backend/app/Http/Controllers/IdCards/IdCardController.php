@@ -63,9 +63,9 @@ class IdCardController extends Controller
      */
     public function photo(Student $student): StreamedResponse
     {
-        abort_unless($student->photo_path && Storage::disk(StudentPhotos::DISK)->exists($student->photo_path), 404, 'This student has no photo.');
+        abort_unless($student->photo_path && StudentPhotos::disk()->exists($student->photo_path), 404, 'This student has no photo.');
 
-        return Storage::disk(StudentPhotos::DISK)->response($student->photo_path, null, ['Cache-Control' => 'private, max-age=300']);
+        return StudentPhotos::disk()->response($student->photo_path, null, ['Cache-Control' => 'private, max-age=300']);
     }
 
     private function filterRules(): array

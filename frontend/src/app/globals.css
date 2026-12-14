@@ -801,6 +801,537 @@ html[data-theme-transition]::view-transition-new(root) {
 }
 
 /* =================================================================================================
+   5b. EXAM MODULE ACCENT
+   The exam pages set data-accent="exam" on <html> while they are open (features/exams/ui.tsx), so
+   the neutral app theme gains an indigo/violet accent there, including dialogs and drawers that
+   render in portals. Everything else in the app keeps the monochrome theme.
+   ================================================================================================= */
+
+[data-accent="exam"] {
+  --exam-1: #6366f1; /* indigo */
+  --exam-2: #a855f7; /* violet */
+  --exam-3: #ec4899; /* pink */
+  --exam-4: #06b6d4; /* cyan */
+  --primary: #4f46e5;
+  --primary-hover: #4338ca;
+  --primary-fg: #ffffff;
+  --primary-soft: #eef0ff;
+  --primary-soft-fg: #4338ca;
+  --exam-grad: linear-gradient(135deg, var(--exam-1), var(--exam-2));
+  --exam-glow: 0 8px 24px -8px color-mix(in srgb, var(--exam-1) 55%, transparent);
+}
+
+[data-theme="dark"][data-accent="exam"],
+[data-theme="dark"] [data-accent="exam"] {
+  --exam-1: #818cf8;
+  --exam-2: #c084fc;
+  --exam-3: #f472b6;
+  --exam-4: #22d3ee;
+  --primary: #6d6af5;
+  --primary-hover: #8381f8;
+  --primary-fg: #ffffff;
+  --primary-soft: #1d1c3d;
+  --primary-soft-fg: #a5b4fc;
+  --exam-grad: linear-gradient(135deg, #6366f1, #a855f7);
+  --exam-glow: 0 8px 28px -8px color-mix(in srgb, #6366f1 70%, transparent);
+}
+
+@layer components {
+  /* Page banner: soft mesh of the accent colours over the card surface, with a fading dot grid. */
+  .exam-hero {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    border-radius: 18px;
+    border: 1px solid var(--border);
+    background:
+      radial-gradient(55% 140% at 0% 0%, color-mix(in srgb, var(--exam-1) 20%, transparent), transparent 65%),
+      radial-gradient(45% 120% at 100% 0%, color-mix(in srgb, var(--exam-2) 18%, transparent), transparent 65%),
+      radial-gradient(40% 100% at 75% 130%, color-mix(in srgb, var(--exam-4) 14%, transparent), transparent 70%),
+      var(--surface);
+  }
+  .exam-hero::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background-image: radial-gradient(color-mix(in srgb, var(--fg) 14%, transparent) 1px, transparent 1px);
+    background-size: 18px 18px;
+    mask-image: linear-gradient(110deg, transparent 35%, black 75%);
+    opacity: 0.6;
+  }
+
+  .exam-gradient-text {
+    background: linear-gradient(100deg, var(--fg) 20%, var(--exam-1) 70%, var(--exam-2));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  /* Glassy chip used for metadata in the banner. */
+  .exam-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 28px;
+    padding: 2px 10px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--border-strong) 70%, transparent);
+    background: color-mix(in srgb, var(--surface) 70%, transparent);
+    backdrop-filter: blur(8px);
+    font-size: 12.5px;
+    color: var(--fg-muted);
+  }
+
+  /* Stat card: --tone is set inline to one of the chart colours. */
+  .exam-stat {
+    position: relative;
+    overflow: hidden;
+    border-radius: 16px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    transition:
+      transform var(--duration-base) var(--ease-out),
+      box-shadow var(--duration-base) var(--ease-out),
+      border-color var(--duration-base) var(--ease-out);
+  }
+  .exam-stat::after {
+    content: "";
+    position: absolute;
+    top: -60px;
+    right: -60px;
+    width: 160px;
+    height: 160px;
+    border-radius: 50%;
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--tone) 22%, transparent), transparent);
+    pointer-events: none;
+  }
+  .exam-stat:hover {
+    transform: translateY(-2px);
+    border-color: color-mix(in srgb, var(--tone) 35%, var(--border));
+    box-shadow: 0 12px 28px -14px color-mix(in srgb, var(--tone) 45%, transparent);
+  }
+
+  .exam-bar {
+    height: 6px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--surface-active);
+  }
+  .exam-bar > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--tone) 70%, white), var(--tone));
+    transition: width var(--duration-slow) var(--ease-out);
+  }
+
+  /* The filled state of a step, tab or selected tile. */
+  .exam-active {
+    background: var(--exam-grad);
+    color: #fff;
+    box-shadow: var(--exam-glow);
+  }
+
+  /* Selectable tiles (print types, rooms, exam days). */
+  .exam-tile {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    transition:
+      background-color var(--duration-fast) var(--ease-out),
+      border-color var(--duration-fast) var(--ease-out),
+      box-shadow var(--duration-fast) var(--ease-out);
+  }
+  .exam-tile:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--primary) 40%, var(--border));
+    background: color-mix(in srgb, var(--primary-soft) 45%, var(--surface));
+  }
+  .exam-tile[aria-pressed="true"],
+  .exam-tile[aria-current="true"],
+  .exam-tile[aria-selected="true"] {
+    border-color: var(--primary);
+    background: var(--primary-soft);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 16%, transparent);
+  }
+
+  /* Card accent: a thin gradient line across the top edge. */
+  .exam-accent-top {
+    position: relative;
+    overflow: hidden;
+  }
+  .exam-accent-top::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 3px;
+    background: var(--exam-grad);
+  }
+
+  .exam-rise {
+    animation: exam-rise var(--duration-slow) var(--ease-out) both;
+  }
+}
+
+@keyframes exam-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* =================================================================================================
+   5c. PUBLIC STUDENT PAGES  (src/app/(public)/, components in src/components/public/)
+   No-login pages students open on their phones. Prints plain (white, no decoration).
+   ================================================================================================= */
+
+/* "Midnight & champagne": a formal, private-banking palette built from the logo's navy and gold.
+   Deep midnight navy carries the brand, champagne gold is the only accent (used sparingly: hairlines,
+   seat numbers, icons), and the canvas is warm ivory (light) or ink navy (dark) instead of grey.
+   No colour glows; depth comes from hairline borders and soft neutral shadows.
+   PublicShell sets data-accent="wu". It re-maps the page tokens and the --exam-* variables, so the
+   shared exam classes (exam-active, exam-chip …) follow this palette. Used only by public pages. */
+[data-accent="wu"] {
+  --bg: #f6f4ef; /* warm ivory */
+  --surface: #ffffff;
+  --surface-muted: #f4f1ea;
+  --surface-hover: #efebe2;
+  --surface-active: #e8e3d8;
+  --border: #e7e2d7;
+  --border-strong: #d5cebf;
+  --fg: #0e1526; /* ink */
+  --fg-muted: #596072;
+  --fg-subtle: #8b8f9b;
+
+  --primary: #14213f; /* midnight navy */
+  --primary-hover: #0c1630;
+  --primary-fg: #ffffff;
+  --primary-soft: #eef0f5;
+  --primary-soft-fg: #14213f;
+
+  --wu-gold: #b08d4f; /* champagne gold, deep enough to read on ivory */
+  --wu-gold-bright: #e3c98f; /* gold on midnight */
+  --wu-gold-soft: #f6efe1;
+
+  --exam-1: #14213f;
+  --exam-2: #24365f;
+  --exam-4: #b08d4f;
+  --exam-grad: linear-gradient(150deg, #0a1330 0%, #15244b 58%, #22345f 100%);
+  --exam-glow: 0 14px 30px -18px rgb(10 19 48 / 0.6);
+  --public-shadow: 0 1px 2px rgb(14 21 38 / 0.04), 0 12px 32px -20px rgb(14 21 38 / 0.22);
+}
+
+[data-theme="dark"] [data-accent="wu"],
+[data-theme="dark"][data-accent="wu"] {
+  --bg: #070a13; /* ink navy */
+  --surface: #0e1322;
+  --surface-muted: #0b101c;
+  --surface-hover: #141a2c;
+  --surface-active: #1a2136;
+  --border: #1d2438;
+  --border-strong: #2a3249;
+  --fg: #f3efe6; /* warm ivory text */
+  --fg-muted: #a4a8b5;
+  --fg-subtle: #6f7587;
+
+  --primary: #d6b97c; /* in the dark, gold leads */
+  --primary-hover: #e3c98f;
+  --primary-fg: #0a0f1d;
+  --primary-soft: #1c1a14;
+  --primary-soft-fg: #e3c98f;
+
+  --wu-gold: #d6b97c;
+  --wu-gold-bright: #e8cf98;
+  --wu-gold-soft: #1c1a14;
+
+  --exam-1: #d6b97c;
+  --exam-2: #24365f;
+  --exam-4: #d6b97c;
+  --exam-grad: linear-gradient(150deg, #101a38 0%, #18264d 58%, #223361 100%);
+  --exam-glow: 0 16px 36px -20px rgb(0 0 0 / 0.9);
+  --public-shadow: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 16px 36px -24px rgb(0 0 0 / 0.9);
+}
+
+@layer components {
+  /* Hairline of champagne gold at the very top, like the foil band on the printed ID card. */
+  .public-gold-line {
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--wu-gold) 18%, var(--wu-gold-bright) 50%, var(--wu-gold) 82%, transparent);
+  }
+
+  /* Whole-page backdrop: the canvas with one quiet navy wash and a breath of gold at the top. */
+  .public-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      radial-gradient(70% 40% at 50% -10%, color-mix(in srgb, #15244b 14%, transparent), transparent 70%),
+      radial-gradient(40% 25% at 90% 0%, color-mix(in srgb, var(--wu-gold) 8%, transparent), transparent 70%),
+      var(--bg);
+  }
+
+  /* Card: solid surface, hairline border, soft neutral shadow. */
+  .public-card {
+    border-radius: 20px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    box-shadow: var(--public-shadow);
+  }
+
+  /* Midnight icon tile with a gold glyph and a gold hairline. */
+  .public-icon {
+    display: inline-grid;
+    place-items: center;
+    background: var(--exam-grad);
+    color: var(--wu-gold-bright);
+    box-shadow:
+      var(--exam-glow),
+      inset 0 0 0 1px color-mix(in srgb, var(--wu-gold-bright) 30%, transparent);
+  }
+
+  /* Filled buttons, tabs and the pass card: midnight with a faint gold edge. */
+  [data-accent="wu"] .exam-active {
+    box-shadow:
+      var(--exam-glow),
+      inset 0 0 0 1px color-mix(in srgb, var(--wu-gold-bright) 22%, transparent);
+  }
+
+  /* Titles: solid ink, no gradient text (formal). */
+  [data-accent="wu"] .exam-gradient-text {
+    background: none;
+    color: var(--fg);
+  }
+
+  /* Gold text for small accents on midnight (labels on the pass card, seat number). */
+  .public-gold {
+    color: var(--wu-gold-bright);
+  }
+
+  /* Exam card: a slim champagne-gold edge on the left (one colour for every subject: formal, calm). */
+  .public-ticket {
+    position: relative;
+    border-radius: 18px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    box-shadow: var(--public-shadow);
+    transition:
+      transform var(--duration-base) var(--ease-out),
+      box-shadow var(--duration-base) var(--ease-out);
+  }
+  .public-ticket::before {
+    content: "";
+    position: absolute;
+    left: -1px;
+    top: 20px;
+    bottom: 20px;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: linear-gradient(var(--wu-gold-bright), var(--wu-gold));
+  }
+  @media (hover: hover) {
+    .public-ticket:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 1px 2px rgb(14 21 38 / 0.05), 0 20px 40px -24px rgb(14 21 38 / 0.35);
+    }
+  }
+
+  /* App-style bars: frosted, edge to edge, a hairline toward the content. */
+  .public-appbar,
+  .public-bottombar {
+    background: color-mix(in srgb, var(--surface) 78%, transparent);
+    backdrop-filter: saturate(1.6) blur(16px);
+    -webkit-backdrop-filter: saturate(1.6) blur(16px);
+  }
+  .public-appbar {
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  }
+  .public-bottombar {
+    border-top: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+    box-shadow: 0 -8px 24px -16px color-mix(in srgb, var(--fg) 25%, transparent);
+  }
+  /* Site footer (src/components/public/public-footer.tsx): a band set slightly apart from the page,
+     with a gold hairline on top. Port of the ROUMDOUL invitation footer. */
+  .public-site-footer {
+    background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--surface-muted) 70%, transparent) 30%);
+  }
+  .public-site-footer::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--wu-gold) 55%, transparent), transparent);
+  }
+  /* Back-to-top: midnight disc with a gold arrow, sitting on the footer's top edge. */
+  .public-totop {
+    position: absolute;
+    left: 50%;
+    top: -24px;
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    margin-left: -24px;
+    border-radius: 999px;
+    background: var(--exam-grad);
+    color: var(--wu-gold-bright);
+    box-shadow:
+      0 0 0 5px var(--bg),
+      inset 0 0 0 1px color-mix(in srgb, var(--wu-gold-bright) 30%, transparent),
+      var(--exam-glow);
+    transition: transform var(--duration-base) var(--ease-out);
+  }
+  .public-totop:hover {
+    transform: translateY(-3px);
+  }
+  /* Round social icon: hairline ring, fills midnight + gold on hover. */
+  .public-social {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 999px;
+    color: var(--fg-muted);
+    background: var(--surface-muted);
+    box-shadow: inset 0 0 0 1px var(--border);
+    transition:
+      transform var(--duration-fast) var(--ease-out),
+      color var(--duration-fast) var(--ease-out);
+  }
+  .public-social:hover,
+  .public-social:focus-visible {
+    transform: translateY(-2px);
+    background: var(--exam-grad);
+    color: var(--wu-gold-bright);
+    box-shadow: none;
+  }
+  /* Pill link-button (e.g. «Chat on Telegram»); colour from .exam-active. */
+  .public-pill-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 10px 20px;
+    border-radius: 999px;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    transition: transform var(--duration-fast) var(--ease-out);
+  }
+  .public-pill-btn:hover {
+    transform: translateY(-2px);
+  }
+
+  /* Footer padding lives here (not a pb-* utility) so a bottom bar on the page can enlarge it. */
+  .public-footer {
+    padding-bottom: 1.5rem;
+  }
+  body:has(.public-bottombar) .public-footer {
+    padding-bottom: calc(6rem + env(safe-area-inset-bottom));
+  }
+
+  /* Room / building / seat tile inside an exam card. */
+  .public-tile {
+    border-radius: 16px;
+    background: var(--surface-muted);
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+
+  /* Day tabs: horizontal scroller with hidden scrollbar, snaps tab by tab. */
+  .public-tabs {
+    scrollbar-width: none;
+    scroll-snap-type: x proximity;
+  }
+  .public-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .public-tabs > * {
+    scroll-snap-align: start;
+  }
+  .public-tear {
+    margin-inline: 20px;
+    border-top: 2px dashed var(--border);
+  }
+
+  /* Seat tile: midnight with the number in champagne gold, the one thing that should catch the eye. */
+  .public-seat {
+    background: var(--exam-grad);
+    color: #fff;
+    box-shadow:
+      var(--exam-glow),
+      inset 0 0 0 1px color-mix(in srgb, var(--wu-gold-bright) 30%, transparent);
+  }
+}
+
+/* LANGUAGE SWITCH (setPublicLang in components/public/public-language.tsx)
+   The page cross-fades with a slight blur and lift while the words change; the app bar is held still
+   (its own transition name, shown live) so the switch's thumb is seen sliding to the new language. */
+html[data-lang-transition] .public-appbar {
+  view-transition-name: public-appbar;
+}
+html[data-lang-transition]::view-transition-group(public-appbar) {
+  animation: none;
+  z-index: 50;
+}
+html[data-lang-transition]::view-transition-old(public-appbar) {
+  display: none;
+}
+html[data-lang-transition]::view-transition-new(public-appbar) {
+  animation: none;
+}
+html[data-lang-transition]::view-transition-old(root) {
+  animation: lang-out 170ms var(--ease-in) both;
+}
+html[data-lang-transition]::view-transition-new(root) {
+  animation: lang-in 340ms var(--ease-out) 90ms both;
+}
+@keyframes lang-out {
+  to {
+    opacity: 0;
+    filter: blur(4px);
+    transform: translateY(-4px);
+  }
+}
+@keyframes lang-in {
+  from {
+    opacity: 0;
+    filter: blur(4px);
+    transform: translateY(8px);
+  }
+}
+/* The language switch's thumb glides with a small overshoot, like a phone's segmented control. */
+.public-lang-thumb {
+  transition: translate 420ms cubic-bezier(0.34, 1.4, 0.5, 1);
+}
+
+/* In dark mode --primary is gold with dark text on it, but a midnight exam-active Button needs ivory
+   text. The Button's text-primary-foreground utility reads this variable, so set it here. */
+[data-accent="wu"] .exam-active {
+  --color-primary-foreground: #fbf8f1;
+  color: #fbf8f1;
+}
+
+@media print {
+  .public-backdrop {
+    display: none;
+  }
+  .public-card,
+  .public-ticket {
+    box-shadow: none;
+    backdrop-filter: none;
+    background: #fff;
+    break-inside: avoid;
+  }
+  .public-ticket:hover {
+    transform: none;
+  }
+  .public-pass {
+    background: #fff !important;
+    color: #000 !important;
+    border: 1px solid #ccc;
+    box-shadow: none !important;
+  }
+}
+
+/* =================================================================================================
    6. REDUCED MOTION
    Movement is removed; essential feedback (spinners, progress) is kept but slowed.
    ================================================================================================= */

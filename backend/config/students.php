@@ -19,6 +19,13 @@ return [
     // Password every student uses on the ID card portal (/id-photo), together with their student ID.
     'portal_password' => env('STUDENT_PORTAL_PASSWORD', '123'),
 
+    // Disk that keeps ID card photos. Locally `public` (storage/app/public). On Laravel Cloud set
+    // STUDENT_PHOTO_DISK to the name of the attached bucket's disk: the server's own disk is wiped on deploy.
+    'photo_disk' => env('STUDENT_PHOTO_DISK', 'public'),
+
+    // How long a signed photo link from a bucket stays valid (minutes). Pages reload it well before then.
+    'photo_url_minutes' => (int) env('STUDENT_PHOTO_URL_MINUTES', 120),
+
     // Address the ID card QR code opens (followed by /{token}): the public page that shows the card.
     // Defaults to the first frontend URL + /card. Changing it does not change cards already printed.
     'card_scan_url' => env('ID_CARD_SCAN_URL', rtrim(trim(explode(',', env('FRONTEND_URLS', 'http://localhost:3000'))[0]), '/').'/card'),
@@ -89,6 +96,9 @@ return [
             'dropout' => ['dropout'],
         ],
     ],
+
+    // Semester statuses that count as one "ACTIVE" student on the dashboard (and the `term_status=active_group` filter).
+    'active_term_statuses' => ['active', 'campus_move_in', 're_enrolled', 'unpaid'],
 
     // Editable select lists stored in the lookup_options table, keyed by type.
     // `defaults` are seeded once; staff can rename, add or deactivate them afterwards.
