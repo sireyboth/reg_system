@@ -18,6 +18,8 @@ type Props = {
   size?: ButtonProps["size"];
   /** Hide the "open" button and show only "copy". */
   copyOnly?: boolean;
+  copyVariant?: ButtonProps["variant"];
+  openVariant?: ButtonProps["variant"];
 };
 
 /** Staff-side "Copy link" + "Open page" buttons for a public student page. */
@@ -28,6 +30,8 @@ export function SharePublicLink({
   copiedDescription = "Send it to students.",
   size,
   copyOnly = false,
+  copyVariant = "outline",
+  openVariant = "outline",
 }: Props) {
   const toast = useToast();
 
@@ -43,11 +47,11 @@ export function SharePublicLink({
 
   return (
     <>
-      <Button variant="outline" size={size} leftIcon={Copy} onClick={() => void copy()}>
+      <Button variant={copyVariant} size={size} leftIcon={Copy} onClick={() => void copy()}>
         {copyLabel}
       </Button>
       {!copyOnly && (
-        <Button variant="outline" size={size} leftIcon={ExternalLink} onClick={() => window.open(path, "_blank", "noopener")}>
+        <Button variant={openVariant} size={size} leftIcon={ExternalLink} onClick={() => window.open(path, "_blank", "noopener")}>
           {openLabel}
         </Button>
       )}

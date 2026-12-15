@@ -53,7 +53,7 @@ import { PaymentStep } from "./steps/payment-step";
 import { PrintStep } from "./steps/print-step";
 import { RosterStep } from "./steps/roster-step";
 import { ScheduleStep } from "./steps/schedule-step";
-import { CardHeading, Chip, ExamHero, ProgressRing, StatCard, toneColor, toneStyle, useExamAccent, type Tone } from "./ui";
+import { campusTone, CardHeading, Chip, ExamHero, ProgressRing, StatCard, toneColor, toneStyle, useExamAccent, type Tone } from "./ui";
 
 type StepId = "setup" | "import" | "payment" | "schedule" | "print" | "attendance" | "roster";
 type StepState = "done" | "partial" | "idle";
@@ -72,12 +72,13 @@ const MILESTONES = ["setup", "import", "payment", "schedule"] as const;
 
 /** What the stepper shows under each label, and whether the step looks finished. */
 function stepInfo(p: ExamPeriodDetail): Record<StepId, { state: StepState; note: string }> {
-  const allPaid = p.registrations_count > 0 && p.paid_count >= p.registrations_count;
+  // Some students never pay, so "all paid" rarely happens; locking the schedule is what closes payment.
+  const paymentClosed = p.status !== "draft";
   return {
     setup: { state: p.days.length > 0 && p.time_slots.length > 0 ? "done" : "idle", note: `${p.days.length} days · ${p.time_slots.length} slots` },
     import: { state: p.candidates_count > 0 ? "done" : "idle", note: p.candidates_count > 0 ? `${p.candidates_count} students` : "Not yet" },
     payment: {
-      state: allPaid ? "done" : p.paid_count > 0 ? "partial" : "idle",
+      state: paymentClosed ? "done" : p.paid_count > 0 ? "partial" : "idle",
       note: p.registrations_count > 0 ? `${p.paid_count}/${p.registrations_count} paid` : "—",
     },
     schedule: {
@@ -153,7 +154,11 @@ export function ExamPeriodView({ id }: { id: number }) {
         title={current.title}
         chips={
           <>
-            {current.campus && <Chip icon={Building}>{current.campus.name_en}</Chip>}
+            {current.campus && (
+              <Chip icon={Building} tone={campusTone(current.campus.id)}>
+                {current.campus.name_en}
+              </Chip>
+            )}
             {current.term_title && <Chip icon={GraduationCap}>{current.term_title}</Chip>}
             <Chip icon={CalendarDays}>{formatRange(current.start_date, current.end_date)}</Chip>
             <Chip icon={Timer}>{countdown(current.start_date, current.end_date)}</Chip>
@@ -161,17 +166,12 @@ export function ExamPeriodView({ id }: { id: number }) {
         }
         actions={
           <>
-            {can("exam-periods.update") && (
-              <Button variant="outline" leftIcon={Pencil} onClick={() => setEditing(true)}>
-                Edit details
-              </Button>
-            )}
-            <Button variant="outline" leftIcon={Clock} onClick={() => setTimetableOpen(true)}>
-              Rooms &amp; time slots
-            </Button>
+            {/* Filled buttons (not outlines) so they read as clickable next to the plain info line above. */}
             {/* This period's own link. Students only see it once locked; while it is a draft the toast says so. */}
             <SharePublicLink
               path={publicExamSchedulePath(current.public_code)}
+              copyVariant="primary"
+              openVariant="secondary"
               copyLabel="Copy student link"
               openLabel="Open student page"
               copiedDescription={
@@ -180,6 +180,15 @@ export function ExamPeriodView({ id }: { id: number }) {
                   : "This link shows only this exam. Students type their ID to see their day, time, room and seat."
               }
             />
+            <span aria-hidden="true" className="mx-1 hidden h-6 w-px bg-border sm:block" />
+            <Button variant="secondary" leftIcon={Clock} onClick={() => setTimetableOpen(true)}>
+              Rooms &amp; time slots
+            </Button>
+            {can("exam-periods.update") && (
+              <Button variant="secondary" leftIcon={Pencil} onClick={() => setEditing(true)}>
+                Edit details
+              </Button>
+            )}
           </>
         }
         aside={

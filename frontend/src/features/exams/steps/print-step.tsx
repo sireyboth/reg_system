@@ -6,6 +6,7 @@ import {
   BookOpen,
   Building,
   CalendarDays,
+  Copy,
   Download,
   IdCard,
   Info,
@@ -38,6 +39,7 @@ const LOOK: Record<PrintType, { icon: IconComponent; tone: Tone }> = {
   day: { icon: CalendarDays, tone: "indigo" },
   attendance: { icon: UserCheck, tone: "rose" },
   label: { icon: Tag, tone: "orange" },
+  copies: { icon: Copy, tone: "cyan" },
   all: { icon: Layers, tone: "purple" },
 };
 

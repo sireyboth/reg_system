@@ -157,9 +157,17 @@ export function ExamHero({
   );
 }
 
-export function Chip({ icon, children }: { icon?: IconComponent; children: ReactNode }) {
+/** Status uses blue/indigo/green, so campuses get the other tones; keyed by id so a campus keeps its colour everywhere. */
+const CAMPUS_TONES: Tone[] = ["orange", "cyan", "rose", "purple", "green"];
+export const campusTone = (id: number): Tone => CAMPUS_TONES[id % CAMPUS_TONES.length];
+
+/** Read-only fact in the hero (campus, term, date). Plain text, not a pill, so it never looks like a button. */
+export function Chip({ icon, tone, children }: { icon?: IconComponent; tone?: Tone; children: ReactNode }) {
   return (
-    <span className="exam-chip">
+    <span
+      style={tone ? toneStyle(tone) : undefined}
+      className={cn("inline-flex items-center gap-1.5 text-[13px]", tone ? "font-semibold text-(--tone)" : "text-fg-muted")}
+    >
       {icon && <Icon icon={icon} size={14} />}
       {children}
     </span>

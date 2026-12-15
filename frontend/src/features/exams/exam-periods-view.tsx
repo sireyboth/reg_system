@@ -1,16 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Building, CalendarDays, ClipboardCheck, GraduationCap, Lock, Plus, Trash, Users, Wallet } from "@/components/icons";
+import { ArrowRight, Building, CalendarDays, ClipboardCheck, GraduationCap, Lock, Plus, Search, Trash, Users, Wallet } from "@/components/icons";
 import {
   Button,
   ConfirmationDialog,
   EmptyState,
   ErrorState,
   PageContainer,
+  Pagination,
   RowActions,
+  SearchInput,
+  Select,
   Skeleton,
   useToast,
 } from "@/components/ui";
@@ -21,9 +24,40 @@ import { useAuth } from "@/providers/auth-provider";
 import { examsApi, type ExamPeriodStatus, type ExamPeriodSummary } from "./api";
 import { PeriodFormModal } from "./period-form-modal";
 import { formatRange, StatusBadge } from "./shared";
-import { ExamHero, ProgressBar, StatCard, toneStyle, useExamAccent, type Tone } from "./ui";
+import { campusTone, ExamHero, ProgressBar, StatCard, toneStyle, useExamAccent, type Tone } from "./ui";
 
 const STATUS_TONE: Record<ExamPeriodStatus, Tone> = { draft: "blue", locked: "indigo", closed: "green" };
+
+/** 12 fills whole rows in both the 2- and 3-column grids. */
+const PAGE_SIZE = 12;
+
+const STATUS_OPTIONS = [
+  { value: "all", label: "All statuses" },
+  { value: "draft", label: "Draft" },
+  { value: "locked", label: "Locked" },
+  { value: "closed", label: "Closed" },
+];
+
+function CampusPill({ campus }: { campus: ExamPeriodSummary["campus"] }) {
+  if (!campus) {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium text-fg-muted ring-1 ring-inset ring-border">
+        <Building className="size-3.5" aria-hidden="true" />
+        No campus
+      </span>
+    );
+  }
+  return (
+    <span
+      style={toneStyle(campusTone(campus.id))}
+      title={campus.name_kh ?? campus.name_en}
+      className="inline-flex items-center gap-1.5 rounded-full bg-[color-mix(in_srgb,var(--tone)_16%,transparent)] px-2.5 py-0.5 text-xs font-semibold text-(--tone) ring-1 ring-inset ring-[color-mix(in_srgb,var(--tone)_30%,transparent)]"
+    >
+      <Building className="size-3.5" aria-hidden="true" />
+      {campus.name_en}
+    </span>
+  );
+}
 
 export function ExamPeriodsView() {
   useExamAccent();
@@ -34,7 +68,45 @@ export function ExamPeriodsView() {
   const [deleting, setDeleting] = useState<ExamPeriodSummary | null>(null);
   const { data, loading, error, refetch } = useRequest((signal) => examsApi.periods(signal), "periods");
 
-  const list = data ?? [];
+  const list = useMemo(() => data ?? [], [data]);
+
+  // The API returns every period (a few dozen at most), so search, filters and paging run in the browser.
+  const [query, setQuery] = useState("");
+  const [campusFilter, setCampusFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [page, setPage] = useState(1);
+  const [searchKey, setSearchKey] = useState(0);
+
+  const campusOptions = useMemo(() => {
+    const seen = new Map<number, string>();
+    list.forEach((p) => p.campus && seen.set(p.campus.id, p.campus.name_en));
+    const options = [...seen].sort((a, b) => a[1].localeCompare(b[1])).map(([id, name]) => ({ value: String(id), label: name }));
+    if (list.some((p) => !p.campus)) options.push({ value: "none", label: "No campus" });
+    return [{ value: "all", label: "All campuses" }, ...options];
+  }, [list]);
+
+  const filtered = useMemo(() => {
+    const q = query.toLowerCase();
+    return list.filter((p) => {
+      if (statusFilter !== "all" && p.status !== statusFilter) return false;
+      if (campusFilter === "none" ? p.campus : campusFilter !== "all" && String(p.campus?.id) !== campusFilter) return false;
+      if (!q) return true;
+      return [p.title, p.term_title, p.campus?.name_en, p.campus?.name_kh].some((v) => v?.toLowerCase().includes(q));
+    });
+  }, [list, query, campusFilter, statusFilter]);
+
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+  const pageItems = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const isFiltered = query !== "" || campusFilter !== "all" || statusFilter !== "all";
+  const resetFilters = () => {
+    setSearchKey((k) => k + 1);
+    setQuery("");
+    setCampusFilter("all");
+    setStatusFilter("all");
+    setPage(1);
+  };
+
   const totals = list.reduce(
     (t, p) => ({
       students: t.students + p.candidates_count,
@@ -76,9 +148,9 @@ export function ExamPeriodsView() {
       {error && !data ? (
         <ErrorState error={error} onRetry={refetch} />
       ) : loading && !data ? (
-        <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="h-56 rounded-2xl" />
+            <Skeleton key={i} className="h-36 rounded-2xl" />
           ))}
         </div>
       ) : list.length === 0 ? (
@@ -91,17 +163,85 @@ export function ExamPeriodsView() {
           />
         </div>
       ) : (
-        <ul className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
-          {list.map((p, i) => (
-            <li key={p.id} className="exam-rise" style={{ animationDelay: `${Math.min(i, 8) * 40}ms` }}>
-              <PeriodCard
-                period={p}
-                onOpen={() => router.push(`/exams/${p.id}`)}
-                onDelete={can("exam-periods.delete") && p.status === "draft" ? () => setDeleting(p) : undefined}
+        <>
+          <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center">
+            {/* SearchInput keeps its own text; a new key empties it when filters are cleared. */}
+            <SearchInput
+              key={searchKey}
+              defaultValue={query}
+              onSearch={(v) => {
+                setQuery(v);
+                setPage(1);
+              }}
+              placeholder="Search title, term or campus…"
+              className="sm:max-w-xs"
+            />
+            <div className="grid grid-cols-2 gap-2 sm:flex">
+              <Select
+                aria-label="Filter by campus"
+                options={campusOptions}
+                value={campusFilter}
+                onValueChange={(v) => {
+                  setCampusFilter(v);
+                  setPage(1);
+                }}
+                className="sm:w-48"
               />
-            </li>
-          ))}
-        </ul>
+              <Select
+                aria-label="Filter by status"
+                options={STATUS_OPTIONS}
+                value={statusFilter}
+                onValueChange={(v) => {
+                  setStatusFilter(v);
+                  setPage(1);
+                }}
+                className="sm:w-36"
+              />
+            </div>
+            {isFiltered && (
+              <Button variant="ghost" size="sm" onClick={resetFilters} className="self-start sm:self-auto">
+                Clear filters
+              </Button>
+            )}
+          </div>
+
+          {filtered.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-border-strong bg-surface p-6">
+              <EmptyState
+                icon={Search}
+                title="No exam periods match"
+                description="Try another search word, campus or status."
+                action={
+                  <Button variant="secondary" onClick={resetFilters}>
+                    Clear filters
+                  </Button>
+                }
+              />
+            </div>
+          ) : (
+            <>
+              <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                {pageItems.map((p, i) => (
+                  <li key={p.id} className="exam-rise" style={{ animationDelay: `${Math.min(i, 8) * 30}ms` }}>
+                    <PeriodCard
+                      period={p}
+                      onOpen={() => router.push(`/exams/${p.id}`)}
+                      onDelete={can("exam-periods.delete") && p.status === "draft" ? () => setDeleting(p) : undefined}
+                    />
+                  </li>
+                ))}
+              </ul>
+              <Pagination
+                page={currentPage}
+                pageCount={pageCount}
+                onPageChange={setPage}
+                total={filtered.length}
+                pageSize={PAGE_SIZE}
+                className="mt-4"
+              />
+            </>
+          )}
+        </>
       )}
 
       {creating && (
@@ -137,76 +277,76 @@ export function ExamPeriodsView() {
 }
 
 function PeriodCard({ period: p, onOpen, onDelete }: { period: ExamPeriodSummary; onOpen: () => void; onDelete?: () => void }) {
-  const tone = STATUS_TONE[p.status];
+  // The card takes its campus colour so periods of one campus read as a group; no campus falls back to the status tone.
+  const tone = p.campus ? campusTone(p.campus.id) : STATUS_TONE[p.status];
   return (
     <article
       style={toneStyle(tone)}
       onClick={onOpen}
       className={cn(
-        "exam-stat group relative flex h-full cursor-pointer flex-col p-5",
-        "before:absolute before:inset-x-0 before:top-0 before:h-1 before:bg-[linear-gradient(90deg,var(--tone),var(--exam-2))]",
+        "exam-stat group relative flex h-full cursor-pointer flex-col gap-2.5 px-4 pb-3.5 pt-4",
+        "border-[color-mix(in_srgb,var(--tone)_28%,var(--border))]",
+        "bg-[linear-gradient(160deg,color-mix(in_srgb,var(--tone)_12%,var(--surface))_0%,var(--surface)_65%)]",
+        "before:absolute before:inset-x-0 before:top-0 before:h-1 before:bg-(--tone)",
       )}
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="mb-2 flex items-center gap-2">
-            <StatusBadge status={p.status} />
-            {p.status !== "draft" && <Lock className="size-3.5 text-fg-subtle" aria-label="Schedule locked" />}
-          </div>
-          <h2 className="text-lg font-semibold leading-snug">
-            <Link href={`/exams/${p.id}`} onClick={(e) => e.stopPropagation()} className="rounded-sm hover:underline focus-visible:outline-2">
-              {p.title}
-            </Link>
-          </h2>
-          {p.term_title && <p className="text-sm text-fg-muted">{p.term_title}</p>}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <StatusBadge status={p.status} />
+          {p.status !== "draft" && <Lock className="size-3.5 text-fg-subtle" aria-label="Schedule locked" />}
+          <CampusPill campus={p.campus} />
         </div>
-        {onDelete && (
-          <div onClick={(e) => e.stopPropagation()}>
+        {onDelete ? (
+          <div onClick={(e) => e.stopPropagation()} className="-my-1.5 -mr-1.5">
             <RowActions subject={p.title} actions={[{ id: "delete", label: "Delete", icon: Trash, danger: true, onSelect: onDelete }]} />
           </div>
+        ) : (
+          <ArrowRight className="size-4 shrink-0 text-(--tone) transition-transform group-hover:translate-x-1" aria-hidden="true" />
         )}
       </div>
 
-      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-fg-muted">
-        <span className="inline-flex items-center gap-1.5">
-          <CalendarDays className="size-3.5" aria-hidden="true" />
-          {formatRange(p.start_date, p.end_date)}
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <Building className="size-3.5" aria-hidden="true" />
-          {p.campus ? p.campus.name_en : "No campus"}
-        </span>
+      <div className="min-w-0">
+        <h2 className="truncate text-base font-semibold leading-snug">
+          <Link href={`/exams/${p.id}`} onClick={(e) => e.stopPropagation()} className="rounded-sm hover:underline focus-visible:outline-2">
+            {p.title}
+          </Link>
+        </h2>
+        <p className="flex min-w-0 items-center gap-1.5 text-[13px] text-fg-muted">
+          <CalendarDays className="size-3.5 shrink-0" aria-hidden="true" />
+          <span className="shrink-0">{formatRange(p.start_date, p.end_date)}</span>
+          {p.term_title && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="truncate" title={p.term_title}>{p.term_title}</span>
+            </>
+          )}
+        </p>
       </div>
 
-      <dl className="mt-4 grid grid-cols-3 gap-2 rounded-xl bg-surface-muted p-3 text-center">
-        <Metric label="Students" value={p.candidates_count} />
-        <Metric label="Subjects" value={p.registrations_count} />
-        <Metric label="Seated" value={p.assignments_count} />
+      <dl className="flex items-center gap-4 text-[13px] text-fg-muted">
+        <Metric label="students" value={p.candidates_count} />
+        <Metric label="subjects" value={p.registrations_count} />
+        <Metric label="seated" value={p.assignments_count} />
       </dl>
 
-      <div className="mt-4 flex flex-col gap-1.5">
-        <div className="flex items-center justify-between text-xs">
-          <span className="text-fg-muted">Paid</span>
-          <span className="font-semibold tabular-nums">
-            {p.paid_count} <span className="font-normal text-fg-muted">/ {p.registrations_count}</span>
-          </span>
+      <div className="flex items-center gap-3">
+        <div className="flex-1">
+          <ProgressBar value={p.paid_count} max={p.registrations_count} tone="green" label="Paid subjects" />
         </div>
-        <ProgressBar value={p.paid_count} max={p.registrations_count} tone="green" label="Paid subjects" />
+        <span className="shrink-0 text-xs tabular-nums text-fg-muted">
+          Paid <span className="font-semibold text-fg">{p.paid_count}</span> / {p.registrations_count}
+        </span>
       </div>
-
-      <span className="mt-auto flex items-center gap-1 pt-4 text-sm font-medium text-primary">
-        Open
-        <ArrowRight className="size-4 transition-transform group-hover:translate-x-1" aria-hidden="true" />
-      </span>
     </article>
   );
 }
 
 function Metric({ label, value }: { label: string; value: number }) {
   return (
-    <div>
-      <dt className="text-[11px] text-fg-muted">{label}</dt>
-      <dd className="text-lg font-bold tabular-nums">{value.toLocaleString()}</dd>
+    <div className="flex items-baseline gap-1">
+      {/* dt must come first in the markup; order-2 shows the number before the word. */}
+      <dt className="order-2">{label}</dt>
+      <dd className="text-[15px] font-bold tabular-nums text-fg">{value.toLocaleString()}</dd>
     </div>
   );
 }

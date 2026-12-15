@@ -71,6 +71,14 @@ function SchedulePages({ id, type, value, hide }: { id: number; type: PrintType;
   usePrintTitle(data ? def.label : null);
   if (!data || !period.data || ((type === "room" || type === "label") && !roster.data && !roster.error)) return <Status error={error ?? period.error} onRetry={refetch} />;
 
+  if (type === "copies") {
+    return (
+      <div className="flex flex-col items-center gap-6 py-6 print:block print:p-0">
+        {data.length === 0 ? <p className="py-20 text-center">Nothing to print.</p> : <CopiesSheet title={period.data.title} termTitle={period.data.term_title} rows={data} />}
+      </div>
+    );
+  }
+
   // Split into pages; groups keep the server's Subject A-Z / Lecturer A-Z order.
   const groups: { key: string; heading: string; rows: ScheduleRow[] }[] = [];
   for (const r of data) {
@@ -117,8 +125,69 @@ const head = "border border-[#333] bg-[#c0efc9] px-1.5 py-1.5 text-left font-bol
 const headCenter = "border border-[#333] bg-[#c0efc9] px-1.5 py-1.5 text-center align-middle font-bold";
 const moul = "font-[family-name:var(--font-moul)] font-normal leading-[1.9]";
 
+/**
+ * Exam paper count: one row per subject + lecturer + sitting (date and time), with its rooms and
+ * head count, so the office knows how many papers to copy. Rows flow on one sheet, no page per group.
+ */
+function CopiesSheet({ title, termTitle, rows }: { title: string; termTitle: string | null; rows: ScheduleRow[] }) {
+  type Sitting = { key: string; subject: string; lecturer: string; date: string; startTime: string; time: string; rooms: Map<string, number>; count: number };
+  const sittings = new Map<string, Sitting>();
+  for (const r of rows) {
+    const key = `${r.subject_id}|${r.lecturer_id ?? ""}|${r.date}|${r.start_time}`;
+    let s = sittings.get(key);
+    if (!s) sittings.set(key, (s = { key, subject: r.subject, lecturer: r.lecturer ?? "", date: r.date, startTime: r.start_time, time: r.time, rooms: new Map(), count: 0 }));
+    s.rooms.set(r.room, (s.rooms.get(r.room) ?? 0) + 1);
+    s.count++;
+  }
+  // In the order the papers are needed: day, time, then subject and lecturer A-Z.
+  const list = [...sittings.values()].sort(
+    (a, b) => `${a.date} ${a.startTime}`.localeCompare(`${b.date} ${b.startTime}`) || a.subject.localeCompare(b.subject) || a.lecturer.localeCompare(b.lecturer),
+  );
+  return (
+    <section className="print-page box-border w-[794px] bg-white px-8 py-7 shadow-lg print:w-auto print:p-0">
+      <SheetHeader title={title} termTitle={termTitle} heading="តារាងចំនួនវិញ្ញាសា" />
+      <p className="mb-3 text-center text-[14px] font-semibold">Exam paper count: subject and lecturer</p>
+      <table className="w-full border-collapse text-[11px]">
+        <thead>
+          <tr>
+            <th className={`${head} w-8`}>No</th>
+            <th className={head}>Subject</th>
+            <th className={head}>Lecturer</th>
+            <th className={`${head} w-[78px]`}>Date</th>
+            <th className={`${head} w-[78px]`}>Time</th>
+            <th className={head}>Rooms (students)</th>
+            <th className={`${headCenter} w-[58px]`}>Students</th>
+            <th className={`${headCenter} w-[44px]`}>Done</th>
+          </tr>
+        </thead>
+        <tbody>
+          {list.map((s, i) => (
+            <tr key={s.key} className="break-inside-avoid">
+              <td className={cell}>{i + 1}</td>
+              <td className={cell}>{s.subject}</td>
+              <td className={cell}>{s.lecturer}</td>
+              <td className={`${cell} whitespace-nowrap`}>{shortDate(s.date)}</td>
+              <td className={`${cell} whitespace-nowrap`}>{s.time}</td>
+              <td className={cell}>{[...s.rooms].map(([room, n]) => `${room} (${n})`).join(", ")}</td>
+              <td className={`${cell} text-center text-[12px] font-bold`}>{s.count}</td>
+              <td className={cell} />
+            </tr>
+          ))}
+          <tr>
+            <td className={`${cell} text-right font-bold`} colSpan={6}>
+              Total: {list.length} papers to prepare
+            </td>
+            <td className={`${cell} text-center text-[12px] font-bold`}>{rows.length}</td>
+            <td className={cell} />
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
 /** Logo, kingdom heading and the title block shared by every printed list. */
-function SheetHeader({ title, termTitle, children }: { title: string; termTitle: string | null; children?: React.ReactNode }) {
+function SheetHeader({ title, termTitle, heading = "បញ្ជីរាយនាមនិស្សិត", children }: { title: string; termTitle: string | null; heading?: string; children?: React.ReactNode }) {
   return (
     <header className="mb-3">
       <div className={`${moul} ml-auto w-fit text-center text-[13px]`}>
@@ -128,7 +197,10 @@ function SheetHeader({ title, termTitle, children }: { title: string; termTitle:
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src="/logo_wu.webp" alt="" className="-mt-1 mb-1 h-[78px] w-auto" />
       <div className={`${moul} text-center text-[17px]`}>
-        <p>បញ្ជីរាយនាមនិស្សិត{title}</p>
+        <p>
+          {heading}
+          {title}
+        </p>
         {termTitle && <p>{termTitle}</p>}
         {children}
       </div>
