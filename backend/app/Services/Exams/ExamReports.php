@@ -226,14 +226,19 @@ class ExamReports
     }
 
     /**
-     * The three signature blocks under the roster, left to right. The last one (the preparer) also carries the
-     * day's lunar and solar date; the first two get a blank "ថ្ងៃ ទី ខែ ឆ្នាំ" line to fill in by hand.
+     * The four signature blocks under the roster, left to right. The last one (the preparer) also carries the
+     * day's lunar and solar date; the others get a blank "ថ្ងៃ ទី ខែ ឆ្នាំ" line to fill in by hand.
+     * A block left completely blank is not printed (see visibleRosterSigners), so the third one is optional.
      */
     public const DEFAULT_ROSTER_SIGNERS = [
         ['heading' => 'បានឃើញ និង ឯកភាព', 'position' => 'ការិយាល័យសិក្សា', 'name' => 'លោក. ឈឹម គឹមលី'],
         ['heading' => 'ទទួលវិញ្ញាសាដោយ', 'position' => 'អនុប្រធាន ការិយាល័យកម្មវិធីសិក្សា និងអភិវឌ្ឍន៍', 'name' => 'កញ្ញា. គីណា ម៉ាថាវី'],
+        ['heading' => '', 'position' => '', 'name' => ''],
         ['heading' => 'រៀបចំដោយ', 'position' => 'កិច្ចការប្រឡង', 'name' => 'ថៃ ងួនឡេង'],
     ];
+
+    /** Index of the preparer's block: the one that carries the day's dates instead of a blank date line. */
+    public const PREPARER_SIGNER = 3;
 
     /** This period's signers; a period that has none yet reuses the most recently saved ones, then the defaults. */
     public function rosterSigners(ExamPeriod $period): array
@@ -241,12 +246,41 @@ class ExamReports
         $saved = $period->roster_signers
             ?? ExamPeriod::query()->whereNotNull('roster_signers')->latest('updated_at')->value('roster_signers');
         $saved = is_string($saved) ? json_decode($saved, true) : $saved;
+        // Saved before there were four blocks: [left, middle, preparer]. Slot the new empty block in before the
+        // preparer so each saved block keeps its place.
+        if (is_array($saved) && count($saved) === 3) {
+            array_splice($saved, 2, 0, [['heading' => '', 'position' => '', 'name' => '']]);
+        }
 
         return array_map(
             fn (array $default, int $i) => array_map(fn ($key) => (string) ($saved[$i][$key] ?? $default[$key]), ['heading' => 'heading', 'position' => 'position', 'name' => 'name']),
             self::DEFAULT_ROSTER_SIGNERS, array_keys(self::DEFAULT_ROSTER_SIGNERS),
         );
     }
+
+    /**
+     * The blocks to print, left to right, each with 'date_line' (true = blank hand-written date line; false for
+     * the preparer, whose dates are printed above). A block with no heading, position or name is left out.
+     */
+    private function visibleRosterSigners(array $signers): array
+    {
+        $visible = [];
+        foreach (array_values($signers) as $i => $s) {
+            if (trim(($s['heading'] ?? '').($s['position'] ?? '').($s['name'] ?? '')) !== '') {
+                $visible[] = $s + ['date_line' => $i !== self::PREPARER_SIGNER];
+            }
+        }
+
+        return $visible;
+    }
+
+    /** Footer column spans [first, last] (0-based, columns A..M) for 1 to 4 signature blocks. */
+    private const ROSTER_SIGN_BLOCKS = [
+        1 => [[0, 12]],
+        2 => [[0, 5], [6, 12]],
+        3 => [[0, 3], [4, 8], [9, 12]],
+        4 => [[0, 2], [3, 6], [7, 9], [10, 12]],
+    ];
 
     // ---- Excel ------------------------------------------------------------------------------------
 
@@ -273,9 +307,8 @@ class ExamReports
         $days = collect($roster['days'])->values();
         $count = max(1, $days->count());
         $lastCol = count(self::ROSTER_WIDTHS) - 1;
-        $signers = $roster['signers'] ?? self::DEFAULT_ROSTER_SIGNERS;
-        // Signature blocks: [first column, last column] (0-based) for left, middle and right.
-        $blocks = [[0, 3], [4, 8], [9, $lastCol]];
+        $signers = $this->visibleRosterSigners($roster['signers'] ?? self::DEFAULT_ROSTER_SIGNERS);
+        $blocks = self::ROSTER_SIGN_BLOCKS[count($signers)] ?? [];
         // Rows (1-based): 1-3 country heading, 4 blank, 5-8 titles, 9 table header, then one row per exam,
         // a blank row and the footer (2 date lines, heading, position, blank date line, 3 signing rows, name).
         $bodyRows = fn ($day) => $day ? max(1, count($day['rows'])) : 0;
@@ -379,14 +412,14 @@ class ExamReports
                 $writer->addRow(Row::fromValues(['No exams scheduled on this day.'], $plain['center'])->setHeight(24));
             }
 
-            // Footer: three signature blocks; the date lines on the right belong to the preparer.
+            // Footer: the signature blocks that are filled in; the date lines on the right belong to the preparer.
             $blank = 'ថ្ងៃ          ទី          ខែ          ឆ្នាំ២០';
             $writer->addRow(Row::fromValues([])->setHeight(12));
             $writer->addRow(Row::fromValues($at(6, $day['lunar_text'] ?? null), $dateRight)->setHeight(20));
             $writer->addRow(Row::fromValues($at(6, $day['solar_text'] ?? null), $dateRight)->setHeight(20));
             $writer->addRow(Row::fromValues($footerRow(array_column($signers, 'heading')), $muol(10))->setHeight(24));
             $writer->addRow(Row::fromValues($footerRow(array_column($signers, 'position')), $muol(10))->setHeight(24));
-            $writer->addRow(Row::fromValues($footerRow([$blank, $blank]), $blankDate)->setHeight(22));
+            $writer->addRow(Row::fromValues($footerRow(array_map(fn ($s) => $s['date_line'] ? $blank : null, $signers)), $blankDate)->setHeight(22));
             foreach ([1, 2, 3] as $_) {
                 $writer->addRow(Row::fromValues([])->setHeight(20));
             }
@@ -609,11 +642,166 @@ class ExamReports
         $this->addLogo($path, $count, $stamps);
     }
 
+    /** Column widths (characters) of the score list, A..G. */
+    private const SCORE_WIDTHS = [6, 22, 11, 25, 18, 15, 15];
+
+    private const SCORE_HEADERS = ['ល.រ', 'គោត្តនាម-នាម', 'អត្តលេខ', 'មុខវិជ្ជាប្រឡង', 'សាស្ត្រាចារ្យ', 'ពិន្ទុ', 'ផ្សេងៗ'];
+
+    /** Notes 1-3 and 5-6 under the score list; note 4 is the period's saved score hand-in deadline. */
+    private const SCORE_NOTES = [
+        'ពិន្ទុសម្រាប់កិច្ចការនីមួយៗគឺ ១០០/១០០ (Score must be 100/100)',
+        'សូមគោរពអញ្ជើញសាស្ត្រាចារ្យមេត្តាពិនិត្យ និងចុះហត្ថលេខាពេលរួចរាល់ (Please Signature Score List After Done)',
+        "ចំពោះករណីដែលមិនមានឯកសារកិច្ចការរបស់និស្សិត សូមសាស្ត្រាចារ្យមេត្តាទុកចន្លោះ (If don't see any student paper exam, Please Leave it Blank)",
+        'សូមគោរពសាស្ត្រាចារ្យមេត្តារៀបចំវិញ្ញាសាតាមលំដាប់នៃបញ្ជីឈ្មោះ (ភ្ជាប់ជូន) (Please Sort List A-Z)',
+        'សូមគោរពសាស្ត្រាចារ្យមេត្តាចុះហត្ថលេខាលើក្រដាសកំណែពិន្ទុជាមួយនិងឈ្មោះ (Please sign with Name on score list)',
+    ];
+
+    /**
+     * Score list for the lecturers: one sheet per subject + lecturer + room + time, laid out like the printed
+     * page (logo, Khmer headings, lecturer / subject / time / room, students A-Z with a red "/100" score column,
+     * head count, notes with the deadline in red, then three signature blocks and the exam stamp).
+     * A4 portrait, 0.25 in margins, fitted to one page wide.
+     */
+    public function writeScoreXlsx(string $path, ExamPeriod $period, Collection $rows): void
+    {
+        // Rows arrive Subject A-Z / Lecturer A-Z, so the sheets come out in that order.
+        $groups = $rows->groupBy('section_id')->values();
+        $days = ExamDay::query()->whereIn('id', $rows->pluck('day_id')->unique()->all())->get()->keyBy('id');
+        $lunar = fn (?array $r) => $r ? (($days[$r['day_id']] ?? null)?->lunar_date_text ?: $this->calendar->lunarText($r['date'])) : null;
+        // "13:00" -> "1:00", as written on the printed list.
+        $clock = fn (string $t) => (((int) substr($t, 0, 2)) % 12 ?: 12).substr($t, 2, 3);
+
+        $options = new XlsxOptions;
+        $options->setPageSetup(new PageSetup(PageOrientation::PORTRAIT, PaperSize::A4, 0, 1));
+        $options->setPageMargin(new PageMargin(0.25, 0.25, 0.25, 0.25, 0, 0));
+        $lastCol = count(self::SCORE_WIDTHS) - 1;
+        $count = max(1, $groups->count());
+        // Rows (1-based): 1-2 country heading, 3-4 logo space, 5-8 titles, 9-10 lecturer/subject and time/room,
+        // 11 table header, students 12..11+n, head count 12+n, blank, ចំណាំ 14+n, notes 15+n..20+n,
+        // date lines 21+n and 22+n, signature headings 23+n.
+        $n = fn (int $i) => ($groups[$i] ?? collect())->count();
+        for ($i = 0; $i < $count; $i++) {
+            $options->mergeCells(4, 1, $lastCol, 1, $i);
+            $options->mergeCells(4, 2, $lastCol, 2, $i);
+            foreach ([5, 6, 7, 8] as $r) {
+                $options->mergeCells(0, $r, $lastCol, $r, $i);
+            }
+            foreach ([9, 10] as $r) {
+                $options->mergeCells(0, $r, 2, $r, $i);
+                $options->mergeCells(4, $r, $lastCol, $r, $i);
+            }
+            $options->mergeCells(0, 12 + $n($i), $lastCol, 12 + $n($i), $i);
+            for ($r = 14; $r <= 20; $r++) {
+                $options->mergeCells(0, $r + $n($i), $lastCol, $r + $n($i), $i);
+            }
+            $options->mergeCells(4, 21 + $n($i), $lastCol, 21 + $n($i), $i);
+            $options->mergeCells(4, 22 + $n($i), $lastCol, 22 + $n($i), $i);
+            $options->mergeCells(0, 23 + $n($i), 1, 23 + $n($i), $i);
+            $options->mergeCells(2, 23 + $n($i), 3, 23 + $n($i), $i);
+            $options->mergeCells(4, 23 + $n($i), $lastCol, 23 + $n($i), $i);
+        }
+
+        $thin = fn (string $side) => new BorderPart($side, Color::BLACK, Border::WIDTH_THIN, Border::STYLE_SOLID);
+        $box = new Border($thin(Border::TOP), $thin(Border::RIGHT), $thin(Border::BOTTOM), $thin(Border::LEFT));
+        $base = fn () => (new Style)->setFontName('Khmer OS Battambang')->setFontSize(10)->setShouldWrapText(false)
+            ->setCellVerticalAlignment(CellVerticalAlignment::CENTER);
+        $muol = fn (int $size) => $base()->setFontName('Khmer OS Muol Light')->setFontSize($size)->setCellAlignment(CellAlignment::CENTER);
+        $header = $base()->setFontBold()->setBackgroundColor('C0EFC9')->setBorder($box)->setCellAlignment(CellAlignment::CENTER);
+        $cell = $base()->setBorder($box)->setShouldShrinkToFit(true);
+        $center = $base()->setBorder($box)->setCellAlignment(CellAlignment::CENTER);
+        $score = $base()->setBorder($box)->setCellAlignment(CellAlignment::RIGHT)->setFontColor('C00000')->setFontSize(12);
+        $note = fn (bool $red) => $red
+            ? $base()->setFontSize(9)->setShouldWrapText(true)->setFontBold()->setFontColor('C00000')
+            : $base()->setFontSize(9)->setShouldWrapText(true);
+        $plainCenter = $base()->setCellAlignment(CellAlignment::CENTER);
+        $pad = fn (array $cells) => array_pad($cells, count(self::SCORE_WIDTHS), null);
+
+        $notes = self::SCORE_NOTES;
+        array_splice($notes, 3, 0, ['សូមគោរពសាស្ត្រាចារ្យមេត្តាសម្របសម្រួលប្រគល់ត្រឡប់មកវិញនៅ '
+            .($period->score_due_text ?: '....................................').' (Deadline Return)']);
+
+        $writer = new XlsxWriter($options);
+        $writer->openToFile($path);
+        $names = [];
+        $stamps = [];
+        foreach ($groups->isEmpty() ? [collect()] : $groups as $i => $group) {
+            if ($i > 0) {
+                $writer->addNewSheetAndMakeItCurrent();
+            }
+            $sheet = $writer->getCurrentSheet();
+            foreach (self::SCORE_WIDTHS as $col => $w) {
+                $sheet->setColumnWidth($w, $col + 1);
+            }
+            $sorted = $group->sortBy('full_name', SORT_NATURAL | SORT_FLAG_CASE)->values();
+            $first = $sorted->first();
+            $name = $first ? $first['room'].' '.substr($first['date'], 5).' '.str_replace(':', '.', $first['start_time']) : 'Score list';
+            $name = mb_substr(preg_replace('/[\\\\\/?*\[\]:]/', '-', $name), 0, 26);
+            $names[$name] = ($names[$name] ?? 0) + 1;
+            $sheet->setName($names[$name] > 1 ? $name.' ('.$names[$name].')' : $name);
+
+            $writer->addRow(Row::fromValues($pad([null, null, null, null, 'ព្រះរាជាណាចក្រកម្ពុជា']), $muol(10))->setHeight(24));
+            $writer->addRow(Row::fromValues($pad([null, null, null, null, 'ជាតិ សាសនា ព្រះមហាក្សត្រ']), $muol(10))->setHeight(24));
+            $writer->addRow(Row::fromValues([])->setHeight(24));
+            $writer->addRow(Row::fromValues([])->setHeight(24));
+
+            $solar = $first ? $this->calendar->solarText($first['date']) : null;
+            foreach (['បញ្ជីរាយនាមនិស្សិត'.$period->title, $period->term_title, $lunar($first), $solar] as $line) {
+                $writer->addRow(Row::fromValues([$line], $muol(12))->setHeight(28));
+            }
+
+            [$from, $to] = array_pad($first ? preg_split('/\s*[-–]\s*/u', $first['time']) : [''], 2, null);
+            $time = $to ? $clock($from).' ដល់ '.$clock($to) : $from;
+            $right = $base()->setCellAlignment(CellAlignment::RIGHT);
+            $writer->addRow((new Row([
+                Cell::fromValue('សាស្ត្រាចារ្យ៖ '.($first['lecturer'] ?? ''), $base()), Cell::fromValue(null), Cell::fromValue(null), Cell::fromValue(null),
+                Cell::fromValue('ម៉ោងប្រឡង៖ '.$time, $right), Cell::fromValue(null), Cell::fromValue(null),
+            ]))->setHeight(22));
+            $writer->addRow((new Row([
+                Cell::fromValue('មុខវិជ្ជា៖ '.($first['subject'] ?? ''), $base()), Cell::fromValue(null), Cell::fromValue(null), Cell::fromValue(null),
+                Cell::fromValue('បន្ទប់ប្រឡង៖ '.($first['room'] ?? ''), $right), Cell::fromValue(null), Cell::fromValue(null),
+            ]))->setHeight(22));
+            $writer->addRow(Row::fromValues(self::SCORE_HEADERS, $header)->setHeight(26));
+
+            foreach ($sorted as $k => $r) {
+                $writer->addRow((new Row([
+                    Cell::fromValue($k + 1, $center),
+                    Cell::fromValue($r['full_name'], $cell),
+                    Cell::fromValue($r['student_code'], $center),
+                    Cell::fromValue($r['subject'], $cell),
+                    Cell::fromValue($r['lecturer'] ?? '', $cell),
+                    Cell::fromValue('/100', $score),
+                    Cell::fromValue('', $cell),
+                ]))->setHeight(24));
+            }
+
+            $women = $sorted->where('gender', 'F')->count();
+            $writer->addRow(Row::fromValues(['និស្សិតសរុបចំនួន៖ '.KhmerCalendar::digits($sorted->count()).' នាក់ ក្នុងនោះស្រី '.KhmerCalendar::digits($women).' នាក់'], $base())->setHeight(22));
+            $writer->addRow(Row::fromValues([])->setHeight(10));
+            $writer->addRow(Row::fromValues(['ចំណាំ៖'], $base()->setFontBold())->setHeight(22));
+            foreach ($notes as $k => $text) {
+                $writer->addRow(Row::fromValues([KhmerCalendar::digits($k + 1).'. '.$text], $note($k === 3))->setHeight(30));
+            }
+
+            $writer->addRow(Row::fromValues($pad([null, null, null, null, $lunar($first)]), $plainCenter)->setHeight(20));
+            $writer->addRow(Row::fromValues($pad([null, null, null, null, $solar ? 'រាជធានីភ្នំពេញ, '.str_replace('ត្រូវនឹង', '', $solar) : null]), $plainCenter)->setHeight(20));
+            $writer->addRow(Row::fromValues($pad(['ហត្ថលេខាសាស្ត្រាចារ្យ', null, "បានឃើញ និងឯកភាព\nដោយព្រឹទ្ធបុរស-រង", null, 'ការិយាល័យសិក្សា']),
+                $muol(10)->setShouldWrapText(true)->setCellVerticalAlignment(CellVerticalAlignment::TOP))->setHeight(44));
+            for ($k = 0; $k < 4; $k++) {
+                $writer->addRow(Row::fromValues([])->setHeight(18));
+            }
+            $stamps[$i + 1] = 23 + $sorted->count(); // 0-based row just below the signature headings
+        }
+        $writer->close();
+        // Stamp under ការិយាល័យសិក្សា (columns E-G), roughly centred.
+        $this->addLogo($path, $count, $stamps, 4, 609600);
+    }
+
     /**
      * Puts the university logo in the top-left corner (rows 1-4) of every sheet, and optionally the exam stamp
-     * at column F of the given 0-based row ([sheet number => row]); the writer library cannot do images itself.
+     * at the given 0-based row ([sheet number => row]) and column (default F); the writer library cannot do
+     * images itself.
      */
-    private function addLogo(string $path, int $sheets, array $stamps = []): void
+    private function addLogo(string $path, int $sheets, array $stamps = [], int $stampCol = 5, int $stampColOffset = 381000): void
     {
         $logo = resource_path('exports/logo_wu.png');
         $stamp = resource_path('exports/stamp-exam.png');
@@ -639,7 +827,7 @@ class ExamReports
             $imageRels = '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/logo_wu.png"/>';
             if (isset($stamps[$i])) {
                 // 84 px tall like the printed page (597 x 249 source), roughly centred under កិច្ចការប្រឡង.
-                $pics .= $pic(3, 'rId2', 5, 381000, $stamps[$i], 38100, 1918335, 800100);
+                $pics .= $pic(3, 'rId2', $stampCol, $stampColOffset, $stamps[$i], 38100, 1918335, 800100);
                 $imageRels .= '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/stamp-exam.png"/>';
             }
             $zip->addFromString("xl/drawings/drawing$i.xml",

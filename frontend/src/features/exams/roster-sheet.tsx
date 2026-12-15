@@ -19,9 +19,14 @@ const HEADERS = [
 const KHMER_DIGITS = "០១២៣៤៥៦៧៨៩";
 export const khmerDigits = (n: number | string) => String(n).replace(/\d/g, (d) => KHMER_DIGITS[Number(d)]);
 
+/** Written out: many browsers have no Khmer date data and would print English names. */
+export const KHMER_MONTHS = ["មករា", "កុម្ភៈ", "មីនា", "មេសា", "ឧសភា", "មិថុនា", "កក្កដា", "សីហា", "កញ្ញា", "តុលា", "វិច្ឆិកា", "ធ្នូ"];
+
 const moul = "font-[family-name:var(--font-moul)] font-normal leading-[1.9]";
-/** Blank date line the left and middle signers fill in by hand. */
+/** Blank date line every signer except the preparer fills in by hand. */
 const BLANK_DATE = "ថ្ងៃ          ទី          ខែ          ឆ្នាំ២០";
+/** Index of the preparer's block (the last of four), matching ExamReports::PREPARER_SIGNER. */
+const PREPARER = 3;
 
 /**
  * One A4 landscape page of the Roster of Examination Graders, laid out like the registrar's sample.
@@ -29,7 +34,11 @@ const BLANK_DATE = "ថ្ងៃ          ទី          ខែ          ឆ្
  * A room where every student was absent (sheets = 0) is shaded light red.
  */
 export function RosterSheet({ roster, day }: { roster: Roster; day: RosterDay }) {
-  const [left, middle, right] = roster.signers;
+  // A block with nothing typed in is left off the page. The preparer (last block) gets the printed dates,
+  // the others a blank date line; the "received by" block has the longest office name, so it gets more room.
+  const blocks = roster.signers
+    .map((signer, i) => ({ signer, dateLine: i !== PREPARER, wide: i === 1 }))
+    .filter(({ signer }) => (signer.heading + signer.position + signer.name).trim() !== "");
   return (
     <div className="roster-sheet mx-auto box-border flex w-[1123px] flex-col gap-2.5 bg-white px-8 py-7 text-[#111] print:w-auto print:p-0">
       <div className="flex items-start justify-between">
@@ -98,16 +107,16 @@ export function RosterSheet({ roster, day }: { roster: Roster; day: RosterDay })
         </tbody>
       </table>
 
-      {/* Footer: three signature blocks; the date lines on the right belong to the preparer. */}
+      {/* Footer: the filled-in signature blocks; the date lines on the right belong to the preparer. */}
       <footer className="mt-1 break-inside-avoid text-[12px]">
         <div className="text-right">
           <p>{day.lunar_text}</p>
           <p>{day.solar_text}</p>
         </div>
-        <div className="mt-1 grid grid-cols-[1fr_1.3fr_1fr] gap-4 text-center">
-          <SignBlock signer={left} dateLine />
-          <SignBlock signer={middle} dateLine />
-          <SignBlock signer={right} />
+        <div className="mt-1 grid gap-4 text-center" style={{ gridTemplateColumns: blocks.map((b) => (b.wide ? "1.3fr" : "1fr")).join(" ") }}>
+          {blocks.map((b, i) => (
+            <SignBlock key={i} signer={b.signer} dateLine={b.dateLine} />
+          ))}
         </div>
       </footer>
     </div>

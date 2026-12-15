@@ -54,7 +54,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <>
       {children}
-      <Toaster position="bottom-right" visibleToasts={4} closeButton />
+      {/* Top centre: where staff look after an action. At the bottom right they were easy to miss. */}
+      <Toaster position="top-center" visibleToasts={4} closeButton />
     </>
   );
 }

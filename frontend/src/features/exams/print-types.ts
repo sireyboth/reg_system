@@ -1,6 +1,6 @@
 import type { RowFilters, ScheduleRow } from "./api";
 
-export type PrintType = "student" | "batch" | "subject" | "lecturer" | "room" | "day" | "attendance" | "label" | "copies" | "all";
+export type PrintType = "student" | "batch" | "subject" | "lecturer" | "room" | "day" | "attendance" | "label" | "score" | "copies" | "all";
 
 export type PrintTypeDef = {
   id: PrintType;
@@ -44,6 +44,7 @@ export function printColumns(type: PrintType): PrintColumn[] {
     case "attendance":
       return ["student_code", "full_name", "batch", "signature", "note"];
     case "label":
+    case "score":
     case "copies":
       return [];
     default: {
@@ -160,6 +161,16 @@ export const PRINT_TYPES: PrintTypeDef[] = [
     allLabel: "Every room",
     excel: false,
     group: (r) => ({ key: String(r.section_id), heading: `${r.subject} · Room ${r.room} · ${day(r.date)} · ${r.time}` }),
+  },
+  {
+    id: "score",
+    label: "Score list",
+    description: "One page per subject, lecturer, room and time: names A–Z with a score column for the lecturer.",
+    filter: "lecturer_id",
+    pick: "Lecturer",
+    allLabel: "Every lecturer",
+    excel: true,
+    group: (r) => ({ key: String(r.section_id), heading: `${r.subject} · ${r.lecturer ?? "No lecturer"} · Room ${r.room} · ${day(r.date)} · ${r.time}` }),
   },
   {
     id: "copies",

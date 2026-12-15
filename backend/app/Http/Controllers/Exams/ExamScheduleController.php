@@ -140,6 +140,17 @@ class ExamScheduleController extends Controller
         ])->deleteFileAfterSend();
     }
 
+    /** Score lists for the lecturers (one sheet per subject + lecturer + room + time) as Excel, like the printed page. */
+    public function exportScore(Request $request, ExamPeriod $period): BinaryFileResponse
+    {
+        $path = tempnam(sys_get_temp_dir(), 'score');
+        $this->reports->writeScoreXlsx($path, $period, $this->reports->scheduleRows($period, $this->rowFilters($request)));
+
+        return response()->download($path, 'score-list-'.now()->format('Y-m-d').'.xlsx', [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ])->deleteFileAfterSend();
+    }
+
     // ---- Attendance ---------------------------------------------------------------------------------
 
     public function sections(Request $request, ExamPeriod $period): JsonResponse
@@ -224,11 +235,11 @@ class ExamScheduleController extends Controller
         return response()->json(['data' => $this->reports->roster($period, $day->id)]);
     }
 
-    /** The three signature blocks under the roster (heading, position, name), used by print and Excel. */
+    /** The four signature blocks under the roster (heading, position, name), used by print and Excel. A blank block is not printed. */
     public function saveRosterSigners(Request $request, ExamPeriod $period): JsonResponse
     {
         $data = $request->validate([
-            'signers' => ['required', 'array', 'size:3'],
+            'signers' => ['required', 'array', 'size:4'],
             'signers.*.heading' => ['nullable', 'string', 'max:255'],
             'signers.*.position' => ['nullable', 'string', 'max:255'],
             'signers.*.name' => ['nullable', 'string', 'max:255'],

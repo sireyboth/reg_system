@@ -7,6 +7,7 @@ use App\Models\Exam\ExamAssignment;
 use App\Models\Exam\ExamCandidate;
 use App\Models\Exam\ExamDay;
 use App\Models\Exam\ExamNameAlias;
+use App\Models\Exam\ExamPeriod;
 use App\Models\Exam\ExamRegistration;
 use App\Models\Exam\ExamRoom;
 use App\Models\Exam\ExamSubject;
@@ -189,6 +190,40 @@ class ExamWorkflowTest extends TestCase
         $this->getJson($this->url('/candidates?payment=paid'))->assertOk()->assertJsonCount(1, 'data');
     }
 
+    public function test_a_student_or_subject_can_be_added_by_hand(): void
+    {
+        $this->import(self::FILE);
+        $accounting = ExamSubject::where('name_en', 'Principles of Accounting')->value('id');
+        $micro = ExamSubject::where('name_en', 'Microeconomics')->value('id');
+        $lecturer = Lecturer::where('name_en', 'Dr. Sok Dara')->value('id');
+
+        // A new student needs a name; the subject starts as not paid and is logged.
+        $this->postJson($this->url('/registrations'), ['student_code' => '0022909', 'subject_id' => $micro])
+            ->assertUnprocessable()->assertJsonValidationErrors('full_name');
+        $this->postJson($this->url('/registrations'), [
+            'student_code' => ' 0022909 ', 'full_name' => 'Keo Dara', 'major' => 'IT', 'batch' => '23',
+            'subject_id' => $micro, 'lecturer_id' => $lecturer,
+        ])->assertCreated()->assertJsonPath('data.student_code', '0022909')->assertJsonPath('data.total', 1)
+            ->assertJsonPath('data.paid', 0)->assertJsonPath('data.subjects.0.lecturer', 'Dr. Sok Dara');
+        $this->assertDatabaseHas('activity_logs', ['record_type' => 'ExamRegistration', 'event' => 'created']);
+
+        // A Student ID already in the exam gets the subject added; the typed name does not overwrite theirs.
+        $this->postJson($this->url('/registrations'), ['student_code' => 'WU23-0188', 'full_name' => 'Other Name', 'subject_id' => $accounting])
+            ->assertCreated()->assertJsonPath('data.full_name', 'Chan Sreynich')->assertJsonPath('data.total', 2);
+
+        // The same subject twice is refused; so is an unknown subject.
+        $this->postJson($this->url('/registrations'), ['student_code' => 'WU23-0188', 'subject_id' => $accounting])
+            ->assertUnprocessable()->assertJsonValidationErrors('subject_id');
+        $this->postJson($this->url('/registrations'), ['student_code' => 'WU23-0188', 'subject_id' => 99999])
+            ->assertUnprocessable()->assertJsonValidationErrors('subject_id');
+        $this->assertSame(4, ExamCandidate::count());
+
+        // Staff without exam-periods.update cannot add.
+        $staff = User::where('email', 'staff@example.com')->firstOrFail();
+        $this->actingAs($staff)->postJson($this->url('/registrations'), ['student_code' => 'X1', 'full_name' => 'X', 'subject_id' => $micro])
+            ->assertForbidden();
+    }
+
     public function test_only_paid_subjects_are_placed_and_a_placed_subject_cannot_be_unpaid(): void
     {
         $this->import(self::FILE);
@@ -338,6 +373,28 @@ class ExamWorkflowTest extends TestCase
         copy($file, sys_get_temp_dir().'/room-sample.xlsx');
     }
 
+    public function test_score_list_excel_matches_the_printed_score_list(): void
+    {
+        $this->importPaid();
+        $room = ExamRoom::create(['campus_id' => $this->period['campus_id'], 'code' => '104', 'capacity' => 40]);
+        $this->place('Principles of Accounting', 0, [$room->id]);
+        $this->putJson($this->url('/score-due'), ['score_due_text' => '៣០ កញ្ញា ២០២៦'])->assertOk();
+
+        $response = $this->get($this->url('/export/score'))->assertOk();
+        $file = $response->baseResponse->getFile()->getPathname();
+        $zip = new \ZipArchive;
+        $this->assertTrue($zip->open($file));
+        $this->assertNotFalse($zip->getFromName('xl/media/logo_wu.png'));
+        $this->assertNotFalse($zip->getFromName('xl/media/stamp-exam.png'));
+        $sheet = $zip->getFromName('xl/worksheets/sheet1.xml');
+        $this->assertStringContainsString('<mergeCell ref="A5:G5"', $sheet);
+        foreach (['គោត្តនាម-នាម', 'ពិន្ទុ', '/100', '៣០ កញ្ញា ២០២៦', 'ហត្ថលេខាសាស្ត្រាចារ្យ', 'ការិយាល័យសិក្សា', 'Principles of Accounting'] as $text) {
+            $this->assertStringContainsString($text, $sheet);
+        }
+        $this->assertStringNotContainsString('អក្សរឡាតាំង', $sheet);
+        $zip->close();
+    }
+
     public function test_lock_requires_no_problems_and_blocks_board_changes(): void
     {
         $this->importPaid();
@@ -438,11 +495,24 @@ class ExamWorkflowTest extends TestCase
         $this->assertSame(1, $roster['days'][0]['rows'][0]['sheets'], 'Delay counts, Reject does not.');
 
         // Signers: defaults first, then the saved ones, which a new period also starts from.
-        $this->assertSame('ថៃ ងួនឡេង', $roster['signers'][2]['name']);
+        // Four blocks; the third starts blank and the preparer is last.
+        $this->assertCount(4, $roster['signers']);
+        $this->assertSame('', $roster['signers'][2]['name']);
+        $this->assertSame('ថៃ ងួនឡេង', $roster['signers'][3]['name']);
         $signers = $roster['signers'];
-        $signers[2]['name'] = 'សុខ ចាន់';
-        $this->putJson($this->url('/roster-signers'), ['signers' => $signers])->assertOk()->assertJsonPath('data.2.name', 'សុខ ចាន់');
-        $this->assertSame('សុខ ចាន់', $this->getJson($this->url('/roster'))->json('data.signers.2.name'));
+        $signers[3]['name'] = 'សុខ ចាន់';
+        $this->putJson($this->url('/roster-signers'), ['signers' => $signers])->assertOk()->assertJsonPath('data.3.name', 'សុខ ចាន់');
+        $this->assertSame('សុខ ចាន់', $this->getJson($this->url('/roster'))->json('data.signers.3.name'));
+        $this->putJson($this->url('/roster-signers'), ['signers' => array_slice($signers, 0, 3)])->assertUnprocessable();
+
+        // Saved before there were four blocks: the old preparer moves to the last block, the new one is blank.
+        ExamPeriod::query()->update(['roster_signers' => json_encode([$signers[0], $signers[1], $signers[3]])]);
+        $old = $this->getJson($this->url('/roster'))->json('data.signers');
+        $this->assertSame(['', 'សុខ ចាន់'], [$old[2]['heading'], $old[3]['name']]);
+
+        // A filled third block is printed in Excel too.
+        $signers[2] = ['heading' => 'ពិនិត្យដោយ', 'position' => 'ការិយាល័យហិរញ្ញវត្ថុ', 'name' => 'លោក. ចាន់ ធី'];
+        $this->putJson($this->url('/roster-signers'), ['signers' => $signers])->assertOk();
 
         // Everyone in a room absent -> sheets 0 -> the row is light red in Excel; the footer carries the signers.
         $this->putJson($this->url("/sections/{$sectionId}/attendance"), ['attendance' => [
@@ -454,7 +524,7 @@ class ExamWorkflowTest extends TestCase
         $this->assertTrue($zip->open($this->get($this->url('/export/roster'))->assertOk()->baseResponse->getFile()->getPathname()));
         $this->assertStringContainsString('FFC7CE', $zip->getFromName('xl/styles.xml'));
         $sheet = $zip->getFromName('xl/worksheets/sheet1.xml');
-        foreach (['សុខ ចាន់', 'បានឃើញ និង ឯកភាព', 'ទទួលវិញ្ញាសាដោយ', 'សាស្ត្រាចារ្យ'] as $text) {
+        foreach (['សុខ ចាន់', 'បានឃើញ និង ឯកភាព', 'ទទួលវិញ្ញាសាដោយ', 'ពិនិត្យដោយ', 'លោក. ចាន់ ធី', 'សាស្ត្រាចារ្យ'] as $text) {
             $this->assertStringContainsString($text, $sheet);
         }
         $zip->close();

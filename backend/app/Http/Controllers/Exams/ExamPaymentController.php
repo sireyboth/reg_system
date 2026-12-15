@@ -8,9 +8,11 @@ use App\Models\Exam\ExamCandidate;
 use App\Models\Exam\ExamPeriod;
 use App\Models\Exam\ExamRegistration;
 use App\Services\Exams\ExamCandidateImporter;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * The exam student file import and payment verification (Paid / No per subject).
@@ -101,6 +103,73 @@ class ExamPaymentController extends Controller
         });
 
         return response()->json(['data' => $this->candidate($candidate->fresh(['registrations.subject', 'registrations.lecturer', 'registrations.assignment']))]);
+    }
+
+    /**
+     * POST /exam-periods/{period}/registrations: add one student x subject by hand, for a student who
+     * missed the import file. A Student ID already in this period gets the subject added (their details
+     * are kept as they are); a new Student ID also needs a full name. Like an imported subject it
+     * starts as not paid. The Student ID is matched exactly as typed, the same way the import matches it.
+     */
+    public function storeRegistration(Request $request, ExamPeriod $period): JsonResponse
+    {
+        $data = $request->validate([
+            'student_code' => ['required', 'string', 'max:30'],
+            'full_name' => ['nullable', 'string', 'max:255'],
+            'phone' => ['nullable', 'string', 'max:30'],
+            'major' => ['nullable', 'string', 'max:255'],
+            'batch' => ['nullable', 'string', 'max:60'],
+            'subject_id' => ['required', 'integer', 'exists:exam_subjects,id'],
+            'lecturer_id' => ['nullable', 'integer', 'exists:lecturers,id'],
+        ]);
+        $code = trim($data['student_code']);
+
+        try {
+            $candidate = DB::transaction(function () use ($period, $data, $code, $request) {
+                $candidate = ExamCandidate::where('exam_period_id', $period->id)->where('student_code', $code)->first();
+                if (! $candidate) {
+                    if (blank($data['full_name'] ?? null)) {
+                        throw ValidationException::withMessages(['full_name' => 'Full name is required for a student not yet in this exam.']);
+                    }
+                    $candidate = ExamCandidate::create([
+                        'exam_period_id' => $period->id,
+                        'student_code' => $code,
+                        'full_name' => trim($data['full_name']),
+                        'phone' => $data['phone'] ?? null,
+                        'major' => $data['major'] ?? null,
+                        'batch' => $data['batch'] ?? null,
+                    ]);
+                } elseif ($candidate->registrations()->where('exam_subject_id', $data['subject_id'])->exists()) {
+                    throw ValidationException::withMessages(['subject_id' => 'This student already has this subject in this exam.']);
+                }
+
+                $registration = ExamRegistration::create([
+                    'exam_period_id' => $period->id,
+                    'exam_candidate_id' => $candidate->id,
+                    'exam_subject_id' => $data['subject_id'],
+                    'lecturer_id' => $data['lecturer_id'] ?? null,
+                    'is_paid' => false,
+                ]);
+
+                ActivityLog::create([
+                    'subject_type' => (new ExamPeriod)->getMorphClass(),
+                    'subject_id' => $period->id,
+                    'record_type' => 'ExamRegistration',
+                    'record_id' => $registration->id,
+                    'event' => 'created',
+                    'properties' => ['new' => ['student_code' => $code, 'exam_subject_id' => $registration->exam_subject_id]],
+                    'causer_id' => $request->user()->id,
+                    'created_at' => now(),
+                ]);
+
+                return $candidate;
+            });
+        } catch (UniqueConstraintViolationException) {
+            // Someone else added the same student or subject at the same moment; the database keys stop the duplicate.
+            throw ValidationException::withMessages(['subject_id' => 'This student and subject were just added by someone else. Refresh the list.']);
+        }
+
+        return response()->json(['data' => $this->candidate($candidate->fresh(['registrations.subject', 'registrations.lecturer', 'registrations.assignment']))], 201);
     }
 
     /** Remove a subject imported by mistake. Not allowed once it has a seat. */

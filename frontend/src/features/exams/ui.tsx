@@ -180,7 +180,7 @@ export function ProgressRing({ value, max, label, sublabel }: { value: number; m
   const pct = max > 0 ? Math.min(1, value / max) : 0;
   const r = 44;
   const c = 2 * Math.PI * r;
-  return (
+  return (  
     <div className="relative grid size-32 place-items-center" role="img" aria-label={`${Math.round(pct * 100)}% complete`}>
       <svg viewBox="0 0 100 100" className="absolute inset-0 -rotate-90">
         <defs>

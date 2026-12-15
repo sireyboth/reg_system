@@ -92,10 +92,13 @@ export function RosterStep({ period }: { period: ExamPeriodDetail }) {
   );
 }
 
-const SIGNER_LABELS = ["Left: approved by", "Middle: received by", "Right: prepared by"];
-const SIGNER_TONES: Tone[] = ["indigo", "purple", "cyan"];
+const SIGNER_LABELS = ["1st: approved by", "2nd: received by", "3rd: optional", "Right: prepared by"];
+const SIGNER_TONES: Tone[] = ["indigo", "purple", "orange", "cyan"];
 
-/** The three signature blocks under the roster. Saved per exam period; a new period starts from the last saved ones. */
+/**
+ * The four signature blocks under the roster. Saved per exam period; a new period starts from the last saved ones.
+ * A block left completely blank is not printed.
+ */
 function SignersEditor({ periodId, signers, editable, onSaved }: { periodId: number; signers: RosterSigner[]; editable: boolean; onSaved: () => void }) {
   const toast = useToast();
   const [draft, setDraft] = useState(signers);
@@ -117,7 +120,7 @@ function SignersEditor({ periodId, signers, editable, onSaved }: { periodId: num
   return (
     <Card
       title={<CardHeading icon={PenLine} tone="purple">Signature blocks</CardHeading>}
-      description="Printed under the roster on every page and in Excel. The right block also gets the day's lunar and solar date."
+      description="Printed under the roster on every page and in Excel. Leave a block empty to hide it. The right block also gets the day's lunar and solar date."
       actions={
         editable && (
           <Button size="sm" variant="outline" onClick={() => void save.run()} loading={save.pending} disabled={!changed}>
@@ -126,7 +129,7 @@ function SignersEditor({ periodId, signers, editable, onSaved }: { periodId: num
         )
       }
     >
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {draft.map((s, i) => (
           <fieldset key={i} className="flex flex-col gap-2 rounded-2xl border border-border bg-surface-muted p-3">
             <legend className="sr-only">{SIGNER_LABELS[i]}</legend>

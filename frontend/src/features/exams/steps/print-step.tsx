@@ -6,6 +6,7 @@ import {
   BookOpen,
   Building,
   CalendarDays,
+  ClipboardList,
   Copy,
   Download,
   IdCard,
@@ -39,6 +40,7 @@ const LOOK: Record<PrintType, { icon: IconComponent; tone: Tone }> = {
   day: { icon: CalendarDays, tone: "indigo" },
   attendance: { icon: UserCheck, tone: "rose" },
   label: { icon: Tag, tone: "orange" },
+  score: { icon: ClipboardList, tone: "green" },
   copies: { icon: Copy, tone: "cyan" },
   all: { icon: Layers, tone: "purple" },
 };
@@ -62,6 +64,8 @@ export function PrintStep({ period }: { period: ExamPeriodDetail }) {
         ? downloadFile(examDownloads.attendance(period.id), filter, "attendance-list.xlsx")
         : type === "room"
         ? downloadFile(examDownloads.room(period.id), filter, "room-list.xlsx")
+        : type === "score"
+        ? downloadFile(examDownloads.score(period.id), filter, "score-list.xlsx")
         : downloadFile(examDownloads.schedule(period.id), filter, "exam-schedule.xlsx"),
     {
       onError: (err) => toast.error("Export failed", { description: getErrorMessage(err) }),
@@ -159,7 +163,7 @@ export function PrintStep({ period }: { period: ExamPeriodDetail }) {
               <p className="text-xs text-fg-muted">Remembered on this computer for {def.label.toLowerCase()}. Applies to Print / PDF.</p>
             </fieldset>
           )}
-          {type === "label" && <ScoreDueInput periodId={period.id} initial={period.score_due_text ?? ""} editable={can("exam-periods.update")} />}
+          {(type === "label" || type === "score") && <ScoreDueInput periodId={period.id} initial={period.score_due_text ?? ""} editable={can("exam-periods.update")} />}
           <div className="flex flex-wrap gap-2">
             <Button leftIcon={Printer} onClick={openPrint} disabled={rows.length === 0 || (def.requiresValue && !value)}>
               Print / PDF
@@ -207,7 +211,7 @@ function ScoreDueInput({ periodId, initial, editable }: { periodId: number; init
           Save deadline
         </Button>
       )}
-      {text !== saved && <p className="text-xs text-warning-soft-fg">Save it first; the printed labels use the saved deadline.</p>}
+      {text !== saved && <p className="text-xs text-warning-soft-fg">Save it first; the printed labels and score lists use the saved deadline.</p>}
     </div>
   );
 }
@@ -226,6 +230,7 @@ function optionsFor(type: PrintType, rows: ScheduleRow[]) {
         unique.set(String(r.subject_id), r.subject);
         break;
       case "lecturer":
+      case "score":
         if (r.lecturer_id) unique.set(String(r.lecturer_id), r.lecturer ?? "");
         break;
       case "room":

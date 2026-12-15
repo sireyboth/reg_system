@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CircleCheck, Lock, Trash, Wallet } from "@/components/icons";
+import { CircleCheck, Lock, Plus, Trash, UserPlus, Wallet } from "@/components/icons";
 import {
   Avatar,
   Badge,
@@ -23,11 +23,14 @@ import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
+import { AddRegistrationDialog } from "../add-registration-dialog";
 import { examsApi, type Candidate, type CandidateSubject, type ExamPeriodDetail } from "../api";
 import { Callout, CardHeading, ProgressBar } from "../ui";
 
 /** One row per student; each subject is marked Paid / No in the side panel. */
 export function PaymentStep({ period, onChanged }: { period: ExamPeriodDetail; onChanged: () => void }) {
+  const { can } = useAuth();
+  const [adding, setAdding] = useState(false);
   const [search, setSearch] = useState("");
   const [batch, setBatch] = useState("");
   const [payment, setPayment] = useState("");
@@ -38,7 +41,8 @@ export function PaymentStep({ period, onChanged }: { period: ExamPeriodDetail; o
   const { data, loading, error, refetch } = useRequest((s) => examsApi.candidates(period.id, query, s), [period.id, query]);
 
   const rows = (data?.data ?? []).map((c) => override[c.id] ?? c);
-  const open = rows.find((c) => c.id === openId) ?? null;
+  // A student just added by hand may be on another page of the list; the saved copy still opens.
+  const open = rows.find((c) => c.id === openId) ?? (openId !== null ? override[openId] : undefined) ?? null;
 
   const updated = (c: Candidate) => {
     setOverride((o) => ({ ...o, [c.id]: c }));
@@ -80,6 +84,13 @@ export function PaymentStep({ period, onChanged }: { period: ExamPeriodDetail; o
       className="exam-accent-top"
       title={<CardHeading icon={Wallet} tone="green">Payment verification</CardHeading>}
       description="Open a student to mark each subject from the Customer Service invoice. Only Paid subjects can be scheduled."
+      actions={
+        can("exam-periods.update") && (
+          <Button leftIcon={UserPlus} onClick={() => setAdding(true)}>
+            Add student
+          </Button>
+        )
+      }
     >
       <div className="flex flex-wrap items-end gap-3 border-b border-border p-4">
         <SearchInput className="sm:max-w-xs" placeholder="Search ID, name, phone…" onSearch={(v) => { setSearch(v); setPage(1); }} />
@@ -124,7 +135,7 @@ export function PaymentStep({ period, onChanged }: { period: ExamPeriodDetail; o
         loading={loading}
         error={error}
         onRetry={refetch}
-        empty={<EmptyState compact icon={Wallet} title={search || batch || payment ? "No matches" : "No students yet"} description={search || batch || payment ? undefined : "Import the student file first."} />}
+        empty={<EmptyState compact icon={Wallet} title={search || batch || payment ? "No matches" : "No students yet"} description={search || batch || payment ? undefined : "Import the student file, or add a student by hand."} />}
       />
       {data && data.meta.last_page > 1 && (
         <div className="border-t border-border p-3">
@@ -133,6 +144,19 @@ export function PaymentStep({ period, onChanged }: { period: ExamPeriodDetail; o
       )}
 
       {open && <PaymentDrawer period={period} candidate={open} onClose={() => setOpenId(null)} onUpdated={updated} onDeleted={() => { setOpenId(null); refetch(); onChanged(); }} />}
+      {adding && (
+        <AddRegistrationDialog
+          periodId={period.id}
+          onClose={() => setAdding(false)}
+          onAdded={(c) => {
+            // Reload the list (the new student may land on another page), then open them to mark payment.
+            setOverride((o) => ({ ...o, [c.id]: c }));
+            refetch();
+            onChanged();
+            setOpenId(c.id);
+          }}
+        />
+      )}
     </Card>
   );
 }
@@ -159,6 +183,7 @@ function PaymentDrawer({
   const { can } = useAuth();
   const toast = useToast();
   const [deleting, setDeleting] = useState<CandidateSubject | null>(null);
+  const [addingSubject, setAddingSubject] = useState(false);
   const editable = can("exam-periods.update");
   const onError = (err: unknown) => toast.error("Not saved", { description: getErrorMessage(err) });
 
@@ -191,10 +216,17 @@ function PaymentDrawer({
             </div>
           </div>
         </div>
-        {editable && candidate.paid < candidate.total && (
-          <Button size="sm" variant="outline" leftIcon={CircleCheck} onClick={() => void payAll.run()} loading={payAll.pending} loadingText="Saving…" className="self-end">
-            Mark all Paid
-          </Button>
+        {editable && (
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button size="sm" variant="secondary" leftIcon={Plus} onClick={() => setAddingSubject(true)}>
+              Add subject
+            </Button>
+            {candidate.paid < candidate.total && (
+              <Button size="sm" variant="outline" leftIcon={CircleCheck} onClick={() => void payAll.run()} loading={payAll.pending} loadingText="Saving…">
+                Mark all Paid
+              </Button>
+            )}
+          </div>
         )}
         {period.status !== "draft" && (
           <Callout tone="warning" icon={Lock} className="text-xs">
@@ -261,6 +293,7 @@ function PaymentDrawer({
         confirmLabel="Remove"
         tone="danger"
       />
+      {addingSubject && <AddRegistrationDialog periodId={period.id} candidate={candidate} onClose={() => setAddingSubject(false)} onAdded={onUpdated} />}
     </Drawer>
   );
 }

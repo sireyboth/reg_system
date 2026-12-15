@@ -6,7 +6,7 @@ import { Printer } from "@/components/icons";
 import { Button, ErrorState, LoadingSpinner } from "@/components/ui";
 import { useRequest } from "@/hooks/use-request";
 import { examsApi, type RosterDay, type ScheduleRow } from "./api";
-import { khmerDigits } from "./roster-sheet";
+import { KHMER_MONTHS, khmerDigits } from "./roster-sheet";
 import { PRINT_TYPES, printColumns, type PrintColumn, type PrintType } from "./print-types";
 import { RosterSheet } from "./roster-sheet";
 
@@ -19,7 +19,9 @@ export function PrintView({ id }: { id: number }) {
   const type = (params.get("type") ?? "all") as PrintType | "roster";
 
   return (
-    <div className="min-h-dvh bg-[#e5e5e5] text-[#111] print:bg-white">
+    // Paper page: pin the light theme so its buttons don't pick up dark-mode colours and turn
+    // white-on-grey.
+    <div data-theme="light" className="min-h-dvh bg-[#e5e5e5] text-[#111] print:bg-white">
       <style>{`@media print { @page { size: A4 ${type === "roster" || type === "attendance" ? "landscape" : "portrait"}; margin: 0.25in; background: #fff; } :root, html, body { background: #fff !important; color-scheme: light !important; } * { -webkit-print-color-adjust: exact; print-color-adjust: exact; } .print-page { break-after: page; box-shadow: none !important; margin: 0 !important; } .print-page:last-child { break-after: auto; } }`}</style>
       <div className="sticky top-0 z-10 flex items-center justify-between gap-3 bg-[#111] px-4 py-2 text-white print:hidden">
         <span className="text-sm">Use the print dialog&apos;s &ldquo;Save as PDF&rdquo; to get a PDF.</span>
@@ -69,7 +71,7 @@ function SchedulePages({ id, type, value, hide }: { id: number; type: PrintType;
   const roster = useRequest((s) => examsApi.roster(id, null, s), id);
   const days = new Map((roster.data?.days ?? []).map((d) => [d.day_id, d]));
   usePrintTitle(data ? def.label : null);
-  if (!data || !period.data || ((type === "room" || type === "label") && !roster.data && !roster.error)) return <Status error={error ?? period.error} onRetry={refetch} />;
+  if (!data || !period.data || ((type === "room" || type === "label" || type === "score") && !roster.data && !roster.error)) return <Status error={error ?? period.error} onRetry={refetch} />;
 
   if (type === "copies") {
     return (
@@ -102,6 +104,8 @@ function SchedulePages({ id, type, value, hide }: { id: number; type: PrintType;
       {groups.map((g) =>
         type === "room" ? (
           <RoomSheet key={g.key} title={period.data!.title} termTitle={period.data!.term_title} rows={g.rows} day={days.get(g.rows[0].day_id)} show={show} />
+        ) : type === "score" ? (
+          <ScoreSheet key={g.key} title={period.data!.title} termTitle={period.data!.term_title} due={period.data!.score_due_text} rows={g.rows} day={days.get(g.rows[0].day_id)} />
         ) : type === "label" ? (
           <LabelSheet key={g.key} title={period.data!.title} termTitle={period.data!.term_title} due={period.data!.score_due_text} rows={g.rows} day={days.get(g.rows[0].day_id)} />
         ) : (
@@ -317,7 +321,122 @@ function RoomSheet({ title, termTitle, rows, day, show }: { title: string; termT
   );
 }
 
-const KHMER_MONTHS = ["មករា", "កុម្ភៈ", "មីនា", "មេសា", "ឧសភា", "មិថុនា", "កក្កដា", "សីហា", "កញ្ញា", "តុលា", "វិច្ឆិកា", "ធ្នូ"];
+/** Notes 1-3 and 5-6 under the score list as [Khmer, English]; note 4 is the deadline saved on the Print step. */
+const SCORE_LIST_NOTES: [string, string][] = [
+  ["ពិន្ទុសម្រាប់កិច្ចការនីមួយៗគឺ ១០០/១០០", "Score must be 100/100"],
+  ["សូមគោរពអញ្ជើញសាស្ត្រាចារ្យមេត្តាពិនិត្យ និងចុះហត្ថលេខាពេលរួចរាល់", "Please Signature Score List After Done"],
+  ["ចំពោះករណីដែលមិនមានឯកសារកិច្ចការរបស់និស្សិត សូមសាស្ត្រាចារ្យមេត្តាទុកចន្លោះ", "If don't see any student paper exam, Please Leave it Blank"],
+  ["សូមគោរពសាស្ត្រាចារ្យមេត្តារៀបចំវិញ្ញាសាតាមលំដាប់នៃបញ្ជីឈ្មោះ (ភ្ជាប់ជូន)", "Please Sort List A-Z"],
+  ["សូមគោរពសាស្ត្រាចារ្យមេត្តាចុះហត្ថលេខាលើក្រដាសកំណែពិន្ទុជាមួយនិងឈ្មោះ", "Please sign with Name on score list"],
+];
+
+/**
+ * Score list for the lecturer: one A4 page per subject + lecturer + room + time, names A-Z, with a
+ * "/100" score column to fill in, the hand-in notes (note 4 = saved deadline, in red) and three signatures.
+ * Laid out like the registrar's Excel sample.
+ */
+function ScoreSheet({ title, termTitle, due, rows, day }: { title: string; termTitle: string | null; due: string | null; rows: ScheduleRow[]; day?: RosterDay }) {
+  const sorted = [...rows].sort((a, b) => a.full_name.localeCompare(b.full_name));
+  const first = sorted[0];
+  const [from, to] = first.time.split(/\s*[-–]\s*/);
+  const solar = (day?.solar_text ?? "").replace("ត្រូវនឹង", "");
+  const women = sorted.filter((r) => r.gender === "F").length;
+  const notes: { text: string; en: string; red?: boolean }[] = SCORE_LIST_NOTES.map(([text, en]) => ({ text, en }));
+  notes.splice(3, 0, {
+    text: `សូមគោរពសាស្ត្រាចារ្យមេត្តាសម្របសម្រួលប្រគល់ត្រឡប់មកវិញនៅ ${due || "...................................."}`,
+    en: "Deadline Return",
+    red: true,
+  });
+  const info = (label: string, value: string) => (
+    <p>
+      <span>{label}៖</span> <span className="text-[#1f3864]">{value}</span>
+    </p>
+  );
+  return (
+    <section className="print-page box-border w-[794px] bg-white px-8 py-7 text-[#111] shadow-lg print:w-auto print:p-0">
+      <SheetHeader title={title} termTitle={termTitle}>
+        {day && <p>{day.lunar_text}</p>}
+        {day && <p>{day.solar_text}</p>}
+      </SheetHeader>
+      <div className="mb-2 flex items-start justify-between text-[13px]">
+        <div>
+          {info("សាស្ត្រាចារ្យ", first.lecturer ?? "")}
+          {info("មុខវិជ្ជា", first.subject)}
+        </div>
+        <div className="text-right">
+          {info("ម៉ោងប្រឡង", to ? `${clock12(from)} ដល់ ${clock12(to)}` : first.time)}
+          {info("បន្ទប់ប្រឡង", first.room)}
+        </div>
+      </div>
+
+      <table className="w-full table-fixed border-collapse text-[12px] [&_td]:break-words">
+        <colgroup>
+          <col className="w-[36px]" />
+          {/* Name and Subject are kept narrow so the score column gets room to write in; ផ្សេងៗ takes what is left. */}
+          <col className="w-40" />
+          <col className="w-[62px]" />
+          <col className="w-[180px]" />
+          <col className="w-[96px]" />
+          <col className="w-27.5" />
+          <col />
+        </colgroup>
+        <thead>
+          <tr>
+            {["ល.រ", "គោត្តនាម-នាម", "អត្តលេខ", "មុខវិជ្ជាប្រឡង", "សាស្ត្រាចារ្យ", "ពិន្ទុ", "ផ្សេងៗ"].map((h) => (
+              <th key={h} className={`${headCenter} ${moul} text-[11px] leading-normal`}>{h}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {sorted.map((r, i) => (
+            <tr key={r.assignment_id} className="h-8">
+              <td className={`${cell} text-center align-middle`}>{i + 1}</td>
+              <td className={`${cell} align-middle`}><FitText>{r.full_name}</FitText></td>
+              <td className={`${cell} text-center align-middle`}>{r.student_code}</td>
+              <td className={`${cell} align-middle`}><FitText min={10}>{r.subject}</FitText></td>
+              <td className={`${cell} align-middle`}><FitText>{r.lecturer ?? ""}</FitText></td>
+              <td className={`${cell} text-right align-middle text-[14px] text-[#c00000]`}>/100</td>
+              <td className={cell} />
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="mt-2 text-[12px]">
+        និស្សិតសរុបចំនួន៖ {khmerDigits(sorted.length)} នាក់ ក្នុងនោះស្រី {khmerDigits(women)} នាក់
+      </p>
+
+      <div className="mt-3 break-inside-avoid text-[11.5px] leading-[1.9]">
+        <p className="font-semibold">ចំណាំ៖</p>
+        <ol>
+          {notes.map((n, i) => (
+            <li key={n.en} className={n.red ? "font-semibold text-[#c00000]" : undefined}>
+              {khmerDigits(i + 1)}. {n.text} <span className="text-[10.5px]">({n.en})</span>
+            </li>
+          ))}
+        </ol>
+      </div>
+
+      <footer className="mt-3 break-inside-avoid text-[12px]">
+        <div className="text-right">
+          {day && <p>{day.lunar_text}</p>}
+          {solar && <p>រាជធានីភ្នំពេញ, {solar}</p>}
+        </div>
+        <div className="mt-1 grid grid-cols-3 items-start text-center">
+          <p className={`${moul} text-[12px]`}>ហត្ថលេខាសាស្ត្រាចារ្យ</p>
+          <div className={`${moul} text-[12px]`}>
+            <p>បានឃើញ និងឯកភាព</p>
+            <p>ដោយព្រឹទ្ធបុរស-រង</p>
+          </div>
+          <div>
+            <p className={`${moul} text-[12px]`}>ការិយាល័យសិក្សា</p>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/stamp-exam.png" alt="" className="mx-auto mt-1 h-[84px] w-auto" />
+          </div>
+        </div>
+      </footer>
+    </section>
+  );
+}
 
 /** "2026-08-22" -> "២២ សីហា ២០២៦" */
 function khmerShortDate(date: string) {

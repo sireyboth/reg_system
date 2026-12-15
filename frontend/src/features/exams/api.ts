@@ -161,6 +161,17 @@ export type Candidate = {
   subjects: CandidateSubject[];
 };
 
+/** One student x subject added by hand. Name and details are only used when the Student ID is new to the period. */
+export type NewRegistration = {
+  student_code: string;
+  full_name?: string;
+  phone?: string;
+  major?: string;
+  batch?: string;
+  subject_id: number;
+  lecturer_id?: number | null;
+};
+
 export type CandidatePage = {
   data: Candidate[];
   meta: { current_page: number; last_page: number; per_page: number; total: number };
@@ -333,6 +344,7 @@ export const examsApi = {
   setPayment: (id: number, registrationId: number, isPaid: boolean) =>
     api.put<{ data: Candidate }>(`${p(id)}/registrations/${registrationId}/payment`, { is_paid: isPaid }).then((r) => r.data),
   payAll: (id: number, candidateId: number) => api.post<{ data: Candidate }>(`${p(id)}/candidates/${candidateId}/pay-all`).then((r) => r.data),
+  addRegistration: (id: number, input: NewRegistration) => api.post<{ data: Candidate }>(`${p(id)}/registrations`, input).then((r) => r.data),
   deleteRegistration: (id: number, registrationId: number) => api.delete(`${p(id)}/registrations/${registrationId}`),
 
   board: (id: number, dayId: number | null, signal?: AbortSignal) =>
@@ -376,6 +388,7 @@ export const examDownloads = {
   roster: (id: number) => `${p(id)}/export/roster`,
   attendance: (id: number) => `${p(id)}/export/attendance`,
   room: (id: number) => `${p(id)}/export/room`,
+  score: (id: number) => `${p(id)}/export/score`,
 };
 
 // ---- Public "find my exam" page (no login) ---------------------------------------------------

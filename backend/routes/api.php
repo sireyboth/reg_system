@@ -159,6 +159,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         // Student file import (dry_run=1 to review first) and payment verification.
         Route::post('/import', [ExamPaymentController::class, 'import'])->middleware('permission:exam-periods.import');
         Route::get('/candidates', [ExamPaymentController::class, 'candidates'])->middleware('permission:exam-periods.view');
+        Route::post('/registrations', [ExamPaymentController::class, 'storeRegistration'])->middleware('permission:exam-periods.update');
         Route::put('/registrations/{registration}/payment', [ExamPaymentController::class, 'setPayment'])->whereNumber('registration')->middleware('permission:exam-periods.update');
         Route::post('/candidates/{candidate}/pay-all', [ExamPaymentController::class, 'payAll'])->whereNumber('candidate')->middleware('permission:exam-periods.update');
         Route::delete('/registrations/{registration}', [ExamPaymentController::class, 'destroyRegistration'])->whereNumber('registration')->middleware('permission:exam-periods.delete');
@@ -180,6 +181,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::get('/export/schedule', [ExamScheduleController::class, 'exportSchedule'])->middleware('permission:exam-periods.export');
         Route::get('/export/attendance', [ExamScheduleController::class, 'exportAttendance'])->middleware('permission:exam-periods.export');
         Route::get('/export/room', [ExamScheduleController::class, 'exportRoom'])->middleware('permission:exam-periods.export');
+        Route::get('/export/score', [ExamScheduleController::class, 'exportScore'])->middleware('permission:exam-periods.export');
         Route::get('/export/roster', [ExamScheduleController::class, 'exportRoster'])->middleware('permission:exam-periods.export');
 
         // Attendance and the graders roster.

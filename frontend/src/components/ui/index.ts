@@ -9,6 +9,7 @@ export { Breadcrumb, type BreadcrumbItem } from "./breadcrumb";
 export { Button, ButtonLink, buttonClasses, type ButtonProps, type ButtonVariant } from "./button";
 export { Card } from "./card";
 export { Checkbox } from "./checkbox";
+export { Combobox, type ComboboxProps } from "./combobox";
 export { ConfirmationDialog } from "./confirmation-dialog";
 export { DataTable, type DataTableColumn, type SortState } from "./data-table";
 export { Drawer } from "./drawer";
