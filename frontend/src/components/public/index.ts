@@ -14,3 +14,4 @@ export { PublicChip, PublicPageHeader } from "./public-page-header";
 export { PublicStatus } from "./public-status";
 export { StudentIdSearchForm, firstErrorMessage } from "./student-id-search-form";
 export { publicUrl, SharePublicLink } from "./share-public-link";
+export { PublicLinkQr } from "./public-link-qr";

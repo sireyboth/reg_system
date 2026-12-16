@@ -38,7 +38,7 @@ import {
   PageContainer,
   useToast,
 } from "@/components/ui";
-import { SharePublicLink } from "@/components/public";
+import { PublicLinkQr, SharePublicLink } from "@/components/public";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
@@ -179,6 +179,15 @@ export function ExamPeriodView({ id }: { id: number }) {
                   ? "Students will see this exam only after you lock the schedule."
                   : "This link shows only this exam. Students type their ID to see their day, time, room and seat."
               }
+            />
+            {/* Same link as a QR, to post on notice boards or send as a picture. */}
+            <PublicLinkQr
+              path={publicExamSchedulePath(current.public_code)}
+              title={current.title}
+              subtitle={[current.term_title, current.campus?.name_en].filter(Boolean).join(" · ")}
+              fileName={`exam-qr-${current.public_code}`}
+              scanText={{ km: "ស្កេនដើម្បីមើលកាលវិភាគប្រឡងរបស់អ្នក", en: "Scan to see your exam day, time, room and seat" }}
+              note={current.status === "draft" ? "Students will see this exam only after you lock the schedule." : undefined}
             />
             <span aria-hidden="true" className="mx-1 hidden h-6 w-px bg-border sm:block" />
             <Button variant="secondary" leftIcon={Clock} onClick={() => setTimetableOpen(true)}>

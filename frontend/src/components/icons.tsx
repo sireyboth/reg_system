@@ -59,6 +59,7 @@ export {
   IdCard,
   ImageOff,
   Printer,
+  QrCode,
   EyeOff,
   FileSpreadsheet,
   FileText,
