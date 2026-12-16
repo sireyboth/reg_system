@@ -379,6 +379,15 @@ class ExamWorkflowTest extends TestCase
         $room = ExamRoom::create(['campus_id' => $this->period['campus_id'], 'code' => '104', 'capacity' => 40]);
         $this->place('Principles of Accounting', 0, [$room->id]);
         $this->putJson($this->url('/score-due'), ['score_due_text' => '៣០ កញ្ញា ២០២៦'])->assertOk();
+        $signers = [
+            ['heading' => 'ហត្ថលេខាសាស្ត្រាចារ្យ', 'position' => '', 'name' => ''],
+            ['heading' => 'បានឃើញ និងឯកភាព', 'position' => 'ដោយព្រឹទ្ធបុរស-រង', 'name' => ' លោក សុខ ចាន់ '],
+            ['heading' => 'ពិនិត្យដោយ', 'position' => 'ការិយាល័យកម្មវិធីសិក្សា', 'name' => 'កញ្ញា. គីណា ម៉ាថាវី'],
+            ['heading' => 'ការិយាល័យសិក្សា', 'position' => '', 'name' => 'លោក. ឈឹម គឹមលី'],
+        ];
+        $this->putJson($this->url('/score-signers'), ['signers' => $signers])->assertOk()->assertJsonPath('data.1.name', 'លោក សុខ ចាន់');
+        $this->putJson($this->url('/score-signers'), ['signers' => array_slice($signers, 0, 3)])->assertUnprocessable();
+        $this->getJson($this->url(''))->assertJsonPath('data.score_signers.3.name', 'លោក. ឈឹម គឹមលី');
 
         $response = $this->get($this->url('/export/score'))->assertOk();
         $file = $response->baseResponse->getFile()->getPathname();
@@ -388,7 +397,7 @@ class ExamWorkflowTest extends TestCase
         $this->assertNotFalse($zip->getFromName('xl/media/stamp-exam.png'));
         $sheet = $zip->getFromName('xl/worksheets/sheet1.xml');
         $this->assertStringContainsString('<mergeCell ref="A5:G5"', $sheet);
-        foreach (['គោត្តនាម-នាម', 'ពិន្ទុ', '/100', '៣០ កញ្ញា ២០២៦', 'ហត្ថលេខាសាស្ត្រាចារ្យ', 'ការិយាល័យសិក្សា', 'Principles of Accounting'] as $text) {
+        foreach (['គោត្តនាម-នាម', 'ពិន្ទុ', '/100', '៣០ កញ្ញា ២០២៦', 'ហត្ថលេខាសាស្ត្រាចារ្យ', 'ការិយាល័យសិក្សា', 'Principles of Accounting', 'លោក សុខ ចាន់', 'ពិនិត្យដោយ', 'កញ្ញា. គីណា ម៉ាថាវី', 'លោក. ឈឹម គឹមលី'] as $text) {
             $this->assertStringContainsString($text, $sheet);
         }
         $this->assertStringNotContainsString('អក្សរឡាតាំង', $sheet);

@@ -238,19 +238,34 @@ class ExamScheduleController extends Controller
     /** The four signature blocks under the roster (heading, position, name), used by print and Excel. A blank block is not printed. */
     public function saveRosterSigners(Request $request, ExamPeriod $period): JsonResponse
     {
+        $period->update(['roster_signers' => $this->validatedSigners($request)]);
+
+        return response()->json(['data' => $this->reports->rosterSigners($period->refresh())]);
+    }
+
+    /** The four signature blocks under the score list, like the roster's but signed by different people. */
+    public function saveScoreSigners(Request $request, ExamPeriod $period): JsonResponse
+    {
+        $period->update(['score_signers' => $this->validatedSigners($request)]);
+
+        return response()->json(['data' => $this->reports->scoreSigners($period->refresh())]);
+    }
+
+    /** signers: exactly four {heading, position, name} blocks, trimmed. */
+    private function validatedSigners(Request $request): array
+    {
         $data = $request->validate([
             'signers' => ['required', 'array', 'size:4'],
             'signers.*.heading' => ['nullable', 'string', 'max:255'],
             'signers.*.position' => ['nullable', 'string', 'max:255'],
             'signers.*.name' => ['nullable', 'string', 'max:255'],
         ]);
-        $period->update(['roster_signers' => array_map(fn ($s) => [
+
+        return array_map(fn ($s) => [
             'heading' => trim($s['heading'] ?? ''),
             'position' => trim($s['position'] ?? ''),
             'name' => trim($s['name'] ?? ''),
-        ], array_values($data['signers']))]);
-
-        return response()->json(['data' => $this->reports->rosterSigners($period->refresh())]);
+        ], array_values($data['signers']));
     }
 
     /** Score hand-in deadline printed on the exam packet labels (blank = a dotted line to fill in by hand). */

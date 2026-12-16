@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { Printer } from "@/components/icons";
 import { Button, ErrorState, LoadingSpinner } from "@/components/ui";
 import { useRequest } from "@/hooks/use-request";
-import { examsApi, type RosterDay, type ScheduleRow } from "./api";
+import { examsApi, type RosterDay, type RosterSigner, type ScheduleRow } from "./api";
 import { KHMER_MONTHS, khmerDigits } from "./roster-sheet";
 import { PRINT_TYPES, printColumns, type PrintColumn, type PrintType } from "./print-types";
 import { RosterSheet } from "./roster-sheet";
@@ -105,9 +105,18 @@ function SchedulePages({ id, type, value, hide }: { id: number; type: PrintType;
         type === "room" ? (
           <RoomSheet key={g.key} title={period.data!.title} termTitle={period.data!.term_title} rows={g.rows} day={days.get(g.rows[0].day_id)} show={show} />
         ) : type === "score" ? (
-          <ScoreSheet key={g.key} title={period.data!.title} termTitle={period.data!.term_title} due={period.data!.score_due_text} rows={g.rows} day={days.get(g.rows[0].day_id)} />
+          <ScoreSheet key={g.key} title={period.data!.title} termTitle={period.data!.term_title} due={period.data!.score_due_text} signers={period.data!.score_signers} rows={g.rows} day={days.get(g.rows[0].day_id)} />
         ) : type === "label" ? (
-          <LabelSheet key={g.key} title={period.data!.title} termTitle={period.data!.term_title} due={period.data!.score_due_text} rows={g.rows} day={days.get(g.rows[0].day_id)} />
+          <LabelSheet
+            key={g.key}
+            title={period.data!.title}
+            termTitle={period.data!.term_title}
+            due={period.data!.score_due_text}
+            // Khmer campus name when set, else the English one.
+            campus={period.data!.campus ? period.data!.campus.name_kh || period.data!.campus.name_en : null}
+            rows={g.rows}
+            day={days.get(g.rows[0].day_id)}
+          />
         ) : (
           <section key={g.key} className={`print-page box-border bg-white px-8 py-7 shadow-lg print:w-auto print:p-0 ${landscape ? "w-[1123px]" : "w-[794px]"}`}>
             <SheetHeader title={period.data!.title} termTitle={period.data!.term_title} />
@@ -330,12 +339,18 @@ const SCORE_LIST_NOTES: [string, string][] = [
   ["សូមគោរពសាស្ត្រាចារ្យមេត្តាចុះហត្ថលេខាលើក្រដាសកំណែពិន្ទុជាមួយនិងឈ្មោះ", "Please sign with Name on score list"],
 ];
 
+/** Index of the score list block the exam stamp goes under (the right one), as on the server. */
+const SCORE_STAMP_SIGNER = 3;
+
 /**
  * Score list for the lecturer: one A4 page per subject + lecturer + room + time, names A-Z, with a
- * "/100" score column to fill in, the hand-in notes (note 4 = saved deadline, in red) and three signatures.
- * Laid out like the registrar's Excel sample.
+ * "/100" score column to fill in, the hand-in notes (note 4 = saved deadline, in red) and up to four
+ * signature blocks saved on the Print step. Laid out like the registrar's Excel sample.
  */
-function ScoreSheet({ title, termTitle, due, rows, day }: { title: string; termTitle: string | null; due: string | null; rows: ScheduleRow[]; day?: RosterDay }) {
+function ScoreSheet({ title, termTitle, due, signers, rows, day }: { title: string; termTitle: string | null; due: string | null; signers: RosterSigner[]; rows: ScheduleRow[]; day?: RosterDay }) {
+  const blocks = signers
+    .map((signer, i) => ({ signer, stamp: i === SCORE_STAMP_SIGNER }))
+    .filter(({ signer }) => (signer.heading + signer.position + signer.name).trim() !== "");
   const sorted = [...rows].sort((a, b) => a.full_name.localeCompare(b.full_name));
   const first = sorted[0];
   const [from, to] = first.time.split(/\s*[-–]\s*/);
@@ -421,17 +436,19 @@ function ScoreSheet({ title, termTitle, due, rows, day }: { title: string; termT
           {day && <p>{day.lunar_text}</p>}
           {solar && <p>រាជធានីភ្នំពេញ, {solar}</p>}
         </div>
-        <div className="mt-1 grid grid-cols-3 items-start text-center">
-          <p className={`${moul} text-[12px]`}>ហត្ថលេខាសាស្ត្រាចារ្យ</p>
-          <div className={`${moul} text-[12px]`}>
-            <p>បានឃើញ និងឯកភាព</p>
-            <p>ដោយព្រឹទ្ធបុរស-រង</p>
-          </div>
-          <div>
-            <p className={`${moul} text-[12px]`}>ការិយាល័យសិក្សា</p>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/stamp-exam.png" alt="" className="mx-auto mt-1 h-[84px] w-auto" />
-          </div>
+        {/* The signature blocks saved on the Print step; blank ones are left out, the stamp goes under the right one. */}
+        <div className="mt-1 grid gap-4 text-center" style={{ gridTemplateColumns: `repeat(${blocks.length || 1}, minmax(0, 1fr))` }}>
+          {blocks.map(({ signer, stamp }, i) => (
+            <div key={i} className="flex flex-col items-center">
+              <p className={`${moul} text-[12px]`}>{signer.heading || " "}</p>
+              <p className={`${moul} text-[12px]`}>{signer.position || " "}</p>
+              <div className="mt-1 h-21">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                {stamp && <img src="/stamp-exam.png" alt="" className="mx-auto h-21 w-auto" />}
+              </div>
+              <p className={`${moul} text-[12px]`}>{signer.name || " "}</p>
+            </div>
+          ))}
         </div>
       </footer>
     </section>
@@ -543,9 +560,11 @@ function Signature({ role }: { role: string }) {
   );
 }
 
-/** Items 2-5 of the notice as [topic, detail]; item 1 is the deadline saved on the Print step. */
+/**
+ * Items 3-5 of the notice as [topic, detail]; item 1 is the deadline saved on the Print step and item 2 the
+ * office in charge, at the exam period's campus.
+ */
 const SCORE_NOTICE: [string, string][] = [
-  ["ការិយាល័យទទួលបន្ទុក", "ការិយាល័យសិក្សា (ទីតាំងគោលទួលគោក)"],
   ["ការស្រង់ពិន្ទុ", "ពិន្ទុ/១០០ ដាក់ក្នុងតារាងពិន្ទុ (ភ្ជាប់ជាមួយបញ្ជីពិន្ទុ)"],
   ["ការរៀបចំ", "វិញ្ញាសាតាមលំដាប់បញ្ជីឈ្មោះ (ភ្ជាប់ជូន)"],
   ["បញ្ជាក់", "សូមចុះហត្ថលេខា និងឈ្មោះអ្នកកំណែវិញ្ញាសា (បញ្ជីពិន្ទុភ្ជាប់ជូន)"],
@@ -556,8 +575,9 @@ const SCORE_NOTICE: [string, string][] = [
  * Top: the packet card (who, where, when, head count, handover signatures).
  * Bottom: the score hand-in notice addressed to the lecturer, with the deadline in a red callout.
  */
-function LabelSheet({ title, termTitle, due, rows, day }: { title: string; termTitle: string | null; due: string | null; rows: ScheduleRow[]; day?: RosterDay }) {
+function LabelSheet({ title, termTitle, due, campus, rows, day }: { title: string; termTitle: string | null; due: string | null; campus: string | null; rows: ScheduleRow[]; day?: RosterDay }) {
   const first = rows[0];
+  const notice: [string, string][] = [["ការិយាល័យទទួលបន្ទុក", campus ? `ការិយាល័យសិក្សា (ទីតាំង${campus})` : "ការិយាល័យសិក្សា"], ...SCORE_NOTICE];
   const [from, to] = first.time.split(/\s*[-–]\s*/);
   const minutes = to ? minutesBetween(from, to) : null;
   const solar = (day?.solar_text ?? "").replace("ត្រូវនឹង", "");
@@ -626,7 +646,7 @@ function LabelSheet({ title, termTitle, due, rows, day }: { title: string; termT
         </div>
 
         <ol className="mt-3 flex flex-col gap-1.5">
-          {SCORE_NOTICE.map(([topic, detail], i) => (
+          {notice.map(([topic, detail], i) => (
             <li key={topic} className="flex items-start gap-4 px-4 text-[15px] leading-[1.9]">
               <span className="mt-1 flex size-7 shrink-0 items-center justify-center rounded-full border-2 border-[#1f3864] text-[13px] font-bold text-[#1f3864]">
                 {khmerDigits(i + 2)}

@@ -8,6 +8,7 @@ use App\Models\Exam\ExamDay;
 use App\Models\Exam\ExamPeriod;
 use App\Models\Exam\ExamSection;
 use App\Models\Exam\ExamTimeSlot;
+use App\Services\Exams\ExamReports;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonPeriod;
 use Illuminate\Http\JsonResponse;
@@ -295,6 +296,7 @@ class ExamPeriodController extends Controller
                 'lunar_date_text' => $d->lunar_date_text,
                 'in_use' => in_array($d->id, $usedDays, true),
             ])->values(),
+            'score_signers' => app(ExamReports::class)->scoreSigners($p),
             'default_time_slots' => collect(ExamPeriod::DEFAULT_SLOTS)->map(fn ($s) => ['start_time' => $s[0], 'end_time' => $s[1]]),
         ];
     }

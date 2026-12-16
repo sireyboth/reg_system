@@ -1,17 +1,18 @@
 "use client";
 
 import { useState } from "react";
-import { CalendarDays, ClipboardList, Download, Info, Moon, PenLine, Printer, TriangleExclamationPoint } from "@/components/icons";
+import { CalendarDays, ClipboardList, Download, Info, Moon, Printer, TriangleExclamationPoint } from "@/components/icons";
 import { Button, Card, ErrorState, Input, LoadingSpinner, SearchInput, useToast } from "@/components/ui";
 import { downloadFile } from "@/features/students/api";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api/errors";
 import { useAuth } from "@/providers/auth-provider";
-import { examDownloads, examsApi, type ExamPeriodDetail, type RosterDay, type RosterSigner } from "../api";
+import { examDownloads, examsApi, type ExamPeriodDetail, type RosterDay } from "../api";
 import { RosterSheet } from "../roster-sheet";
 import { matches } from "../shared";
-import { Callout, CardHeading, DayTabs, ToneIcon, type Tone } from "../ui";
+import { SignersEditor } from "../signers-editor";
+import { Callout, CardHeading, DayTabs } from "../ui";
 
 /** Roster of Examination Graders: one page per exam day. */
 export function RosterStep({ period }: { period: ExamPeriodDetail }) {
@@ -61,7 +62,16 @@ export function RosterStep({ period }: { period: ExamPeriodDetail }) {
       {!!error && <ErrorState error={error} onRetry={refetch} />}
       {loading && !data && <LoadingSpinner label="Loading roster…" />}
 
-      {data && <SignersEditor periodId={period.id} signers={data.signers} editable={can("exam-periods.update")} onSaved={refetch} />}
+      {data && (
+        <SignersEditor
+          signers={data.signers}
+          labels={SIGNER_LABELS}
+          description="Printed under the roster on every page and in Excel. Leave a block empty to hide it. The right block also gets the day's lunar and solar date."
+          editable={can("exam-periods.update")}
+          save={(signers) => examsApi.saveRosterSigners(period.id, signers)}
+          onSaved={refetch}
+        />
+      )}
 
       {data && dayId === null && (
         <Callout tone="info" icon={CalendarDays} title={`${data.days.length} day${data.days.length === 1 ? "" : "s"} with exams`}>
@@ -93,59 +103,6 @@ export function RosterStep({ period }: { period: ExamPeriodDetail }) {
 }
 
 const SIGNER_LABELS = ["1st: approved by", "2nd: received by", "3rd: optional", "Right: prepared by"];
-const SIGNER_TONES: Tone[] = ["indigo", "purple", "orange", "cyan"];
-
-/**
- * The four signature blocks under the roster. Saved per exam period; a new period starts from the last saved ones.
- * A block left completely blank is not printed.
- */
-function SignersEditor({ periodId, signers, editable, onSaved }: { periodId: number; signers: RosterSigner[]; editable: boolean; onSaved: () => void }) {
-  const toast = useToast();
-  const [draft, setDraft] = useState(signers);
-  const [prev, setPrev] = useState(signers);
-  if (prev !== signers) {
-    setPrev(signers);
-    setDraft(signers);
-  }
-  const changed = JSON.stringify(draft) !== JSON.stringify(signers);
-  const save = useAsyncAction(() => examsApi.saveRosterSigners(periodId, draft), {
-    onSuccess: () => {
-      toast.success("Signers saved");
-      onSaved();
-    },
-    onError: (err) => toast.error("Not saved", { description: getErrorMessage(err) }),
-  });
-  const set = (i: number, key: keyof RosterSigner, value: string) => setDraft((d) => d.map((s, j) => (j === i ? { ...s, [key]: value } : s)));
-
-  return (
-    <Card
-      title={<CardHeading icon={PenLine} tone="purple">Signature blocks</CardHeading>}
-      description="Printed under the roster on every page and in Excel. Leave a block empty to hide it. The right block also gets the day's lunar and solar date."
-      actions={
-        editable && (
-          <Button size="sm" variant="outline" onClick={() => void save.run()} loading={save.pending} disabled={!changed}>
-            Save
-          </Button>
-        )
-      }
-    >
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        {draft.map((s, i) => (
-          <fieldset key={i} className="flex flex-col gap-2 rounded-2xl border border-border bg-surface-muted p-3">
-            <legend className="sr-only">{SIGNER_LABELS[i]}</legend>
-            <p aria-hidden="true" className="mb-1 flex items-center gap-2 text-sm font-semibold">
-              <ToneIcon icon={PenLine} tone={SIGNER_TONES[i]} size="sm" />
-              {SIGNER_LABELS[i]}
-            </p>
-            <Input label="Heading" value={s.heading} disabled={!editable} onChange={(e) => set(i, "heading", e.target.value)} />
-            <Input label="Office / position" value={s.position} disabled={!editable} onChange={(e) => set(i, "position", e.target.value)} />
-            <Input label="Name" value={s.name} disabled={!editable} onChange={(e) => set(i, "name", e.target.value)} />
-          </fieldset>
-        ))}
-      </div>
-    </Card>
-  );
-}
 
 function LunarDateEditor({ periodId, day, editable, onSaved }: { periodId: number; day: RosterDay; editable: boolean; onSaved: () => void }) {
   const toast = useToast();

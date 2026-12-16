@@ -193,6 +193,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::put('/days/{day}/lunar-date', [ExamScheduleController::class, 'saveLunarDate'])->whereNumber('day')->middleware('permission:exam-periods.update');
         Route::put('/roster-signers', [ExamScheduleController::class, 'saveRosterSigners'])->middleware('permission:exam-periods.update');
         Route::put('/score-due', [ExamScheduleController::class, 'saveScoreDue'])->middleware('permission:exam-periods.update');
+        Route::put('/score-signers', [ExamScheduleController::class, 'saveScoreSigners'])->middleware('permission:exam-periods.update');
     });
 
     Route::prefix('admin')->group(function () {

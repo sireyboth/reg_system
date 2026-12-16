@@ -259,6 +259,57 @@ class ExamReports
     }
 
     /**
+     * The four signature blocks under the score list, left to right; the right one gets the exam stamp.
+     * Separate from the roster's blocks because different people sign. A block left blank is not printed.
+     */
+    public const DEFAULT_SCORE_SIGNERS = [
+        ['heading' => 'ហត្ថលេខាសាស្ត្រាចារ្យ', 'position' => '', 'name' => ''],
+        ['heading' => 'បានឃើញ និងឯកភាព', 'position' => 'ដោយព្រឹទ្ធបុរស-រង', 'name' => ''],
+        ['heading' => '', 'position' => '', 'name' => ''],
+        ['heading' => 'ការិយាល័យសិក្សា', 'position' => '', 'name' => ''],
+    ];
+
+    /** Index of the score list block the exam stamp goes under. */
+    public const SCORE_STAMP_SIGNER = 3;
+
+    /** This period's score list signers; a period that has none yet reuses the most recently saved ones, then the defaults. */
+    public function scoreSigners(ExamPeriod $period): array
+    {
+        $saved = $period->score_signers
+            ?? ExamPeriod::query()->whereNotNull('score_signers')->latest('updated_at')->value('score_signers');
+        $saved = is_string($saved) ? json_decode($saved, true) : $saved;
+
+        return array_map(
+            fn (array $default, int $i) => array_map(fn ($key) => (string) ($saved[$i][$key] ?? $default[$key]), ['heading' => 'heading', 'position' => 'position', 'name' => 'name']),
+            self::DEFAULT_SCORE_SIGNERS, array_keys(self::DEFAULT_SCORE_SIGNERS),
+        );
+    }
+
+    /** Score list footer column spans [first, last] (0-based, columns A..G) for 1 to 4 signature blocks. */
+    private const SCORE_SIGN_BLOCKS = [
+        1 => [[4, 6]],
+        2 => [[0, 3], [4, 6]],
+        3 => [[0, 1], [2, 3], [4, 6]],
+        4 => [[0, 1], [2, 3], [4, 4], [5, 6]],
+    ];
+
+    /**
+     * The score list blocks to print with their column spans: [['signer' => ..., 'cols' => [first, last], 'stamp' => bool]].
+     * Blank blocks are left out, so the rest spread across the page.
+     */
+    private function scoreSignBlocks(ExamPeriod $period): array
+    {
+        $visible = array_filter($this->scoreSigners($period), fn ($s) => trim($s['heading'].$s['position'].$s['name']) !== '');
+        $spans = self::SCORE_SIGN_BLOCKS[count($visible)] ?? [];
+        $blocks = [];
+        foreach (array_keys($visible) as $k => $i) {
+            $blocks[] = ['signer' => $visible[$i], 'cols' => $spans[$k], 'stamp' => $i === self::SCORE_STAMP_SIGNER];
+        }
+
+        return $blocks;
+    }
+
+    /**
      * The blocks to print, left to right, each with 'date_line' (true = blank hand-written date line; false for
      * the preparer, whose dates are printed above). A block with no heading, position or name is left out.
      */
@@ -678,8 +729,9 @@ class ExamReports
         $count = max(1, $groups->count());
         // Rows (1-based): 1-2 country heading, 3-4 logo space, 5-8 titles, 9-10 lecturer/subject and time/room,
         // 11 table header, students 12..11+n, head count 12+n, blank, ចំណាំ 14+n, notes 15+n..20+n,
-        // date lines 21+n and 22+n, signature headings 23+n.
+        // date lines 21+n and 22+n, signature heading + position 23+n, signing space 24+n..27+n, names 28+n.
         $n = fn (int $i) => ($groups[$i] ?? collect())->count();
+        $blocks = $this->scoreSignBlocks($period);
         for ($i = 0; $i < $count; $i++) {
             $options->mergeCells(4, 1, $lastCol, 1, $i);
             $options->mergeCells(4, 2, $lastCol, 2, $i);
@@ -696,10 +748,24 @@ class ExamReports
             }
             $options->mergeCells(4, 21 + $n($i), $lastCol, 21 + $n($i), $i);
             $options->mergeCells(4, 22 + $n($i), $lastCol, 22 + $n($i), $i);
-            $options->mergeCells(0, 23 + $n($i), 1, 23 + $n($i), $i);
-            $options->mergeCells(2, 23 + $n($i), 3, 23 + $n($i), $i);
-            $options->mergeCells(4, 23 + $n($i), $lastCol, 23 + $n($i), $i);
+            foreach ($blocks as $b) {
+                [$c1, $c2] = $b['cols'];
+                if ($c2 > $c1) {
+                    $options->mergeCells($c1, 23 + $n($i), $c2, 23 + $n($i), $i);
+                    $options->mergeCells($c1, 28 + $n($i), $c2, 28 + $n($i), $i);
+                }
+            }
         }
+        // One row of cells A..G holding each block's text in its first column.
+        $blockRow = function (callable $text) use ($blocks) {
+            $cells = array_fill(0, count(self::SCORE_WIDTHS), null);
+            foreach ($blocks as $b) {
+                $cells[$b['cols'][0]] = $text($b['signer']) ?: null;
+            }
+
+            return $cells;
+        };
+        $stampBlock = collect($blocks)->firstWhere('stamp', true);
 
         $thin = fn (string $side) => new BorderPart($side, Color::BLACK, Border::WIDTH_THIN, Border::STYLE_SOLID);
         $box = new Border($thin(Border::TOP), $thin(Border::RIGHT), $thin(Border::BOTTOM), $thin(Border::LEFT));
@@ -784,16 +850,22 @@ class ExamReports
 
             $writer->addRow(Row::fromValues($pad([null, null, null, null, $lunar($first)]), $plainCenter)->setHeight(20));
             $writer->addRow(Row::fromValues($pad([null, null, null, null, $solar ? 'រាជធានីភ្នំពេញ, '.str_replace('ត្រូវនឹង', '', $solar) : null]), $plainCenter)->setHeight(20));
-            $writer->addRow(Row::fromValues($pad(['ហត្ថលេខាសាស្ត្រាចារ្យ', null, "បានឃើញ និងឯកភាព\nដោយព្រឹទ្ធបុរស-រង", null, 'ការិយាល័យសិក្សា']),
+            $writer->addRow(Row::fromValues($blockRow(fn ($s) => trim($s['heading']."\n".$s['position'])),
                 $muol(10)->setShouldWrapText(true)->setCellVerticalAlignment(CellVerticalAlignment::TOP))->setHeight(44));
             for ($k = 0; $k < 4; $k++) {
                 $writer->addRow(Row::fromValues([])->setHeight(18));
             }
-            $stamps[$i + 1] = 23 + $sorted->count(); // 0-based row just below the signature headings
+            $writer->addRow(Row::fromValues($blockRow(fn ($s) => $s['name']), $muol(10))->setHeight(24));
+            if ($stampBlock) {
+                $stamps[$i + 1] = 23 + $sorted->count(); // 0-based row just below the signature headings
+            }
         }
         $writer->close();
-        // Stamp under ការិយាល័យសិក្សា (columns E-G), roughly centred.
-        $this->addLogo($path, $count, $stamps, 4, 609600);
+        // Stamp centred under the right block. Column width in pixels ≈ characters × 7 + 5; 1 px = 9525 EMU;
+        // the stamp is 1918335 EMU wide.
+        [$c1, $c2] = $stampBlock['cols'] ?? [4, 6];
+        $spanEmu = array_sum(array_map(fn ($w) => ($w * 7 + 5) * 9525, array_slice(self::SCORE_WIDTHS, $c1, $c2 - $c1 + 1)));
+        $this->addLogo($path, $count, $stamps, $c1, max(0, intdiv($spanEmu - 1918335, 2)));
     }
 
     /**

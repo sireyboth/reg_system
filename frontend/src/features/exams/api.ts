@@ -83,6 +83,8 @@ export type ExamPeriodDetail = ExamPeriodSummary & {
   time_slots: ExamTimeSlot[];
   days: ExamDay[];
   default_time_slots: { start_time: string; end_time: string }[];
+  /** The four signature blocks under the score list, left to right (blank block = not printed). */
+  score_signers: RosterSigner[];
 };
 
 export type ExamPeriodInput = {
@@ -378,6 +380,8 @@ export const examsApi = {
     api.put<{ data: Roster }>(`${p(id)}/days/${dayId}/lunar-date`, { lunar_date_text: text }).then((r) => r.data),
   saveScoreDue: (id: number, text: string | null) =>
     api.put<{ data: { score_due_text: string | null } }>(`${p(id)}/score-due`, { score_due_text: text }).then((r) => r.data),
+  saveScoreSigners: (id: number, signers: RosterSigner[]) =>
+    api.put<{ data: RosterSigner[] }>(`${p(id)}/score-signers`, { signers }).then((r) => r.data),
   saveRosterSigners: (id: number, signers: RosterSigner[]) =>
     api.put<{ data: RosterSigner[] }>(`${p(id)}/roster-signers`, { signers }).then((r) => r.data),
 };

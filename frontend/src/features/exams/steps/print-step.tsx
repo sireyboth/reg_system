@@ -29,6 +29,7 @@ import { useAuth } from "@/providers/auth-provider";
 import { examDownloads, examsApi, type ExamPeriodDetail, type ScheduleRow } from "../api";
 import { COLUMN_LABELS, loadHidden, PRINT_TYPES, printColumns, saveHidden, type PrintColumn, type PrintType } from "../print-types";
 import { formatDay, matches } from "../shared";
+import { SignersEditor } from "../signers-editor";
 import { CardHeading, ToneIcon, toneStyle, type Tone } from "../ui";
 
 const LOOK: Record<PrintType, { icon: IconComponent; tone: Tone }> = {
@@ -53,6 +54,8 @@ export function PrintStep({ period }: { period: ExamPeriodDetail }) {
   const [value, setValue] = useState("");
   const { data: rows, loading, error, refetch } = useRequest((s) => examsApi.rows(period.id, {}, s), period.id);
   const def = PRINT_TYPES.find((t) => t.id === type)!;
+  // Kept here after saving: the period passed in is not refetched.
+  const [scoreSigners, setScoreSigners] = useState(period.score_signers);
 
   const [find, setFind] = useState("");
   const options = useMemo(() => optionsFor(type, rows ?? []).filter((o) => matches(find, o.label)), [type, rows, find]);
@@ -121,7 +124,8 @@ export function PrintStep({ period }: { period: ExamPeriodDetail }) {
       </Card>
 
       <Card
-        className="exam-accent-top lg:sticky lg:top-4 lg:self-start"
+        // Spans both rows so, while sticky, it stays in its own column and never slides over the signature blocks.
+        className="exam-accent-top lg:sticky lg:top-4 lg:row-span-2 lg:self-start"
         title={<CardHeading icon={LOOK[type].icon} tone={LOOK[type].tone}>{def.label}</CardHeading>}
         description={
           rows.length === 0 ? (
@@ -180,9 +184,24 @@ export function PrintStep({ period }: { period: ExamPeriodDetail }) {
           </p>
         </div>
       </Card>
+
+      {type === "score" && (
+        <div className="min-w-0 lg:col-start-1">
+          <SignersEditor
+            signers={scoreSigners}
+            labels={SCORE_SIGNER_LABELS}
+            description="Printed under every score list and in Excel. Leave a block empty to hide it. The exam stamp goes under the right block."
+            editable={can("exam-periods.update")}
+            save={(signers) => examsApi.saveScoreSigners(period.id, signers)}
+            onSaved={setScoreSigners}
+          />
+        </div>
+      )}
     </div>
   );
 }
+
+const SCORE_SIGNER_LABELS = ["Left: lecturer", "2nd: approved by", "3rd: optional", "Right: academic office"];
 
 /** Item 1 of the label notice: the score hand-in deadline, saved with the period so every print uses it. */
 function ScoreDueInput({ periodId, initial, editable }: { periodId: number; initial: string; editable: boolean }) {

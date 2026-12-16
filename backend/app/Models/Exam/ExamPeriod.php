@@ -60,7 +60,7 @@ class ExamPeriod extends Model
 
     protected function casts(): array
     {
-        return ['start_date' => 'date', 'end_date' => 'date', 'locked_at' => 'datetime', 'roster_signers' => 'array'];
+        return ['start_date' => 'date', 'end_date' => 'date', 'locked_at' => 'datetime', 'roster_signers' => 'array', 'score_signers' => 'array'];
     }
 
     public function campus(): BelongsTo
