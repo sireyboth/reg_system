@@ -30,6 +30,7 @@ import {
   Button,
   ButtonLink,
   Card,
+  ConfirmationDialog,
   ErrorState,
   IconButton,
   Input,
@@ -116,6 +117,7 @@ export function ExamPeriodView({ id }: { id: number }) {
   const requested = searchParams.get("step");
   const step: StepId = STEPS.find((s) => s.id === requested)?.id ?? "setup";
   const [editing, setEditing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [timetableOpen, setTimetableOpen] = useState(false);
   const { data, loading, error, refetch } = useRequest((signal) => examsApi.period(id, signal), id);
   // A save returns the updated period; show that copy until the next reload.
@@ -196,6 +198,12 @@ export function ExamPeriodView({ id }: { id: number }) {
             {can("exam-periods.update") && (
               <Button variant="secondary" leftIcon={Pencil} onClick={() => setEditing(true)}>
                 Edit details
+              </Button>
+            )}
+            {/* Only a draft can be deleted (the server checks too); a locked schedule is unlocked first. */}
+            {can("exam-periods.delete") && current.status === "draft" && (
+              <Button variant="danger-soft" leftIcon={Trash} onClick={() => setDeleting(true)}>
+                Delete
               </Button>
             )}
           </>
@@ -280,6 +288,23 @@ export function ExamPeriodView({ id }: { id: number }) {
           }}
         />
       )}
+      <ConfirmationDialog
+        open={deleting}
+        onClose={() => setDeleting(false)}
+        onConfirm={async () => {
+          try {
+            await examsApi.deletePeriod(current.id);
+            toast.success("Deleted", { description: current.title });
+            router.push("/exams");
+          } catch (err) {
+            toast.error("Cannot delete", { description: getErrorMessage(err) });
+          }
+        }}
+        title={`Delete ${current.title}?`}
+        description="Its imported students, payments and schedule are deleted too. This cannot be undone."
+        confirmLabel="Delete"
+        tone="danger"
+      />
       {timetableOpen && <RoomsAndSlotsModal period={current} editable={editable} onClose={() => setTimetableOpen(false)} onSaved={saved} />}
     </PageContainer>
   );

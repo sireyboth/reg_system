@@ -183,6 +183,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::get('/candidates', [ExamPaymentController::class, 'candidates'])->middleware('permission:exam-periods.view');
         Route::post('/registrations', [ExamPaymentController::class, 'storeRegistration'])->middleware('permission:exam-periods.update');
         Route::put('/registrations/{registration}/payment', [ExamPaymentController::class, 'setPayment'])->whereNumber('registration')->middleware('permission:exam-periods.update');
+        Route::put('/candidates/{candidate}', [ExamPaymentController::class, 'updateCandidate'])->whereNumber('candidate')->middleware('permission:exam-periods.update');
+        Route::delete('/candidates/{candidate}', [ExamPaymentController::class, 'destroyCandidate'])->whereNumber('candidate')->middleware('permission:exam-periods.delete');
         Route::post('/candidates/{candidate}/pay-all', [ExamPaymentController::class, 'payAll'])->whereNumber('candidate')->middleware('permission:exam-periods.update');
         Route::delete('/registrations/{registration}', [ExamPaymentController::class, 'destroyRegistration'])->whereNumber('registration')->middleware('permission:exam-periods.delete');
 

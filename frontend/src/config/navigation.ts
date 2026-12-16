@@ -1,4 +1,4 @@
-import { BookOpen, Building, CalendarDays, ChartColumn, Table, TrendingUp, GraduationCap, IdCard, LayoutDashboard, MessageSquareWarning, RotateCcw, Settings, Shapes, ShieldCheck, Users, type IconComponent } from "@/components/icons";
+import { Activity, BookOpen, Building, CalendarDays, ChartColumn, ClipboardCheck, KeyRound, Server, Table, TrendingUp, GraduationCap, IdCard, LayoutDashboard, MessageSquareWarning, RotateCcw, Settings, Shapes, ShieldCheck, UserCheck, Users, type IconComponent } from "@/components/icons";
 import { hasPermission } from "@/lib/auth/permissions";
 import type { User } from "@/lib/auth/types";
 
@@ -42,6 +42,8 @@ export type NavSection = {
   id: string;
   /** Small heading above the section (hidden in the icon rail). */
   label?: string;
+  /** Shown beside the heading. */
+  icon?: IconComponent;
   items: NavItem[];
 };
 
@@ -63,6 +65,7 @@ export const navigation: NavSection[] = [
   {
     id: "students",
     label: "Student Management",
+    icon: UserCheck,
     items: [
       { type: "link", id: "students", label: "Students", href: "/students", icon: GraduationCap, permission: "students.view" },
       { type: "link", id: "academic-setup", label: "Academic Setup", href: "/academic-setup", icon: Building, permission: "academic-setup.view" },
@@ -74,6 +77,7 @@ export const navigation: NavSection[] = [
   {
     id: "reports",
     label: "Reports",
+    icon: Activity,
     items: [
       { type: "link", id: "monthly-report", label: "Monthly Report", href: "/monthly-report", icon: ChartColumn, match: "exact", permission: "monthly-report.view" },
       { type: "link", id: "monthly-statistics", label: "Monthly Statistics", href: "/monthly-report/statistics", icon: Table, permission: "monthly-report.view" },
@@ -85,6 +89,7 @@ export const navigation: NavSection[] = [
   {
     id: "exams",
     label: "Examinations",
+    icon: ClipboardCheck,
     items: [
       { type: "link", id: "exam-periods", label: "Exam Periods", href: "/exams", icon: CalendarDays, permission: "exam-periods.view" },
       { type: "link", id: "exam-setup", label: "Exam Setup", href: "/exam-setup", icon: BookOpen, permission: "exam-setup.view" },
@@ -93,6 +98,7 @@ export const navigation: NavSection[] = [
   {
     id: "admin",
     label: "Administration",
+    icon: KeyRound,
     items: [
       { type: "link", id: "users", label: "Users", href: "/admin/users", icon: Users, permission: "users.view" },
       { type: "link", id: "roles", label: "Roles & Permissions", href: "/admin/roles", icon: ShieldCheck, permission: "roles.view" },
@@ -101,6 +107,7 @@ export const navigation: NavSection[] = [
   {
     id: "system",
     label: "System",
+    icon: Server,
     items: [
       {
         type: "group",

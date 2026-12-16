@@ -224,6 +224,56 @@ class ExamWorkflowTest extends TestCase
             ->assertForbidden();
     }
 
+    public function test_a_students_details_can_be_corrected(): void
+    {
+        $this->import(self::FILE);
+        $student = ExamCandidate::where('student_code', 'WU23-0188')->firstOrFail();
+
+        // A padded Student ID is kept exactly as typed; blank optional fields become empty; the change is logged.
+        $this->putJson($this->url("/candidates/{$student->id}"), [
+            'student_code' => ' 0022909 ', 'full_name' => 'Chan Sreynit', 'phone' => '', 'major' => 'Management', 'batch' => '24',
+        ])->assertOk()->assertJsonPath('data.student_code', '0022909')->assertJsonPath('data.full_name', 'Chan Sreynit')
+            ->assertJsonPath('data.phone', null)->assertJsonPath('data.batch', '24')->assertJsonPath('data.total', 1);
+        $this->assertDatabaseHas('activity_logs', ['record_type' => 'ExamCandidate', 'record_id' => $student->id, 'event' => 'updated']);
+
+        // Another student's Student ID and a blank name are refused.
+        $this->putJson($this->url("/candidates/{$student->id}"), ['student_code' => 'WU23-0145', 'full_name' => 'X'])
+            ->assertUnprocessable()->assertJsonValidationErrors('student_code');
+        $this->putJson($this->url("/candidates/{$student->id}"), ['student_code' => '0022909', 'full_name' => ' '])
+            ->assertUnprocessable()->assertJsonValidationErrors('full_name');
+
+        // The same Student ID in another exam period is a different record and cannot be reached through this one.
+        $other = ExamCandidate::create(['exam_period_id' => ExamPeriod::create([
+            'campus_id' => $this->period['campus_id'], 'title' => 'Other', 'start_date' => '2026-11-01', 'end_date' => '2026-11-02',
+        ])->id, 'student_code' => 'WU23-0188', 'full_name' => 'Other period']);
+        $this->putJson($this->url("/candidates/{$other->id}"), ['student_code' => 'Z', 'full_name' => 'Z'])->assertNotFound();
+
+        $staff = User::where('email', 'staff@example.com')->firstOrFail();
+        $this->actingAs($staff)->putJson($this->url("/candidates/{$student->id}"), ['student_code' => 'Z', 'full_name' => 'Z'])->assertForbidden();
+    }
+
+    public function test_a_student_is_deleted_with_their_subjects_unless_one_has_a_seat(): void
+    {
+        $this->importPaid();
+        $room = ExamRoom::create(['campus_id' => $this->period['campus_id'], 'code' => 'A101', 'capacity' => 40]);
+        $this->place('Principles of Accounting', 0, [$room->id]);
+
+        // Sok Pisith has a seat for Accounting: refused, nothing removed.
+        $seated = ExamCandidate::where('student_code', 'WU23-0145')->firstOrFail();
+        $this->deleteJson($this->url("/candidates/{$seated->id}"))->assertUnprocessable();
+        $this->assertSame(2, $seated->registrations()->count());
+
+        $staff = User::where('email', 'staff@example.com')->firstOrFail();
+        $free = ExamCandidate::where('student_code', 'WU23-0188')->firstOrFail();
+        $this->actingAs($staff)->deleteJson($this->url("/candidates/{$free->id}"))->assertForbidden();
+
+        $this->actingAs(User::where('email', 'admin@example.com')->firstOrFail())
+            ->deleteJson($this->url("/candidates/{$free->id}"))->assertOk();
+        $this->assertDatabaseMissing('exam_candidates', ['id' => $free->id]);
+        $this->assertSame(0, ExamRegistration::where('exam_candidate_id', $free->id)->count());
+        $this->assertDatabaseHas('activity_logs', ['record_type' => 'ExamCandidate', 'record_id' => $free->id, 'event' => 'deleted']);
+    }
+
     public function test_only_paid_subjects_are_placed_and_a_placed_subject_cannot_be_unpaid(): void
     {
         $this->import(self::FILE);

@@ -25,6 +25,26 @@ export const sidebarStore = createPersistedStore<SidebarState>(
   SIDEBAR_STATES,
 );
 
+export const FOLDED_SECTIONS_STORAGE_KEY = "reg.sidebar.folded";
+/** <style> the boot script adds to fold saved sections before paint; SidebarNav removes it. */
+export const FOLDED_BOOT_STYLE_ID = "sidebar-folded-boot";
+
+/** Sidebar sections the person folded, as comma-separated section ids ("" = all open). */
+export const foldedSectionsStore = createPersistedStore<string>(
+  FOLDED_SECTIONS_STORAGE_KEY,
+  "",
+  (raw) => /^[\w,-]*$/.test(raw),
+);
+
+/*
+ * Folds the saved sections before first paint. Server HTML renders every section open, so without
+ * this they would flash open on reload. Scoped to where the sidebar shows labels (expanded desktop,
+ * mobile drawer): the icon rail always shows every icon. Ids are checked to [\w-] before use.
+ */
+const foldedBootSnippet = `var f=localStorage.getItem(${JSON.stringify(FOLDED_SECTIONS_STORAGE_KEY)});if(f&&/^[\\w,-]+$/.test(f)){var m="",w="",p="html:not([data-sidebar=collapsed]) ",ids=f.split(",");for(var i=0;i<ids.length;i++){if(!ids[i])continue;var s='[data-nav-section="'+ids[i]+'"]',a=s+">.nav-section-panel{grid-template-rows:0fr}",b=s+">button .nav-chevron{transform:none}";m+=a+b;w+=p+a+p+b}if(m){var st=document.createElement("style");st.id=${JSON.stringify(
+  FOLDED_BOOT_STYLE_ID,
+)};st.textContent="@media (min-width:1280px){"+w+"}@media (max-width:767.98px){"+m+"}";document.head.appendChild(st)}}`;
+
 /**
  * Runs synchronously in <head> before first paint (see app/layout.tsx), so the stored theme and
  * sidebar width are applied before any content renders. Must stay dependency-free ES5.
@@ -33,7 +53,7 @@ export const preferencesBootScript = `(function(){try{var d=document.documentEle
   THEME_STORAGE_KEY,
 )});if(t==="system"){t=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}else if(t!=="light"&&t!=="dark"){t=${JSON.stringify(DEFAULT_THEME)}}d.setAttribute("data-theme",t);d.style.colorScheme=t;if(localStorage.getItem(${JSON.stringify(
   SIDEBAR_STORAGE_KEY,
-)})==="collapsed"){d.setAttribute("data-sidebar","collapsed")}}catch(e){}})();`;
+)})==="collapsed"){d.setAttribute("data-sidebar","collapsed")}${foldedBootSnippet}}catch(e){}})();`;
 
 export function applyTheme(theme: ResolvedTheme) {
   const root = document.documentElement;

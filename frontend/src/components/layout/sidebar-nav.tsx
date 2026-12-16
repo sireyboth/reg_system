@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useId, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ChevronRight, Icon } from "@/components/icons";
 import { Tooltip } from "@/components/ui/tooltip";
 import {
@@ -14,24 +14,98 @@ import {
 } from "@/config/navigation";
 import { cn } from "@/lib/cn";
 import { matchesMedia, MEDIA } from "@/hooks/use-media-query";
+import { useIsClient } from "@/hooks/use-is-client";
+import { FOLDED_BOOT_STYLE_ID, foldedSectionsStore } from "@/lib/preferences";
 import { useShell } from "./shell-context";
+
+function isSectionActive(section: NavSection, pathname: string): boolean {
+  return section.items.some((item) => (item.type === "group" ? isGroupActive(item, pathname) : isLinkActive(item, pathname)));
+}
 
 /** Renders navigation sections from config. Knows nothing about specific modules. */
 export function SidebarNav({ sections }: { sections: NavSection[] }) {
+  const pathname = usePathname();
+  const folded = useSyncExternalStore(foldedSectionsStore.subscribe, foldedSectionsStore.get, foldedSectionsStore.getServerSnapshot);
+  const foldedIds = useMemo(() => new Set(folded.split(",").filter(Boolean)), [folded]);
+  const isClient = useIsClient();
+
+  // The boot script folds saved sections with a temporary <style> so they never flash open on
+  // reload. Once React renders with the stored value (isClient), it takes over and the style goes.
+  useLayoutEffect(() => {
+    if (isClient) document.getElementById(FOLDED_BOOT_STYLE_ID)?.remove();
+  }, [isClient]);
+
+  const setFolded = useCallback(
+    (id: string, fold: boolean) => {
+      const next = new Set(foldedIds);
+      if (fold) next.add(id);
+      else next.delete(id);
+      foldedSectionsStore.set([...next].join(","));
+    },
+    [foldedIds],
+  );
+
+  // Landing on a page inside a folded section unfolds it, so the current page is always visible.
+  const active = sections.find((section) => isSectionActive(section, pathname));
+  useEffect(() => {
+    if (active && foldedIds.has(active.id)) setFolded(active.id, false);
+    // Only on navigation: the person may fold the current section afterwards.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname]);
+
   return (
-    <div className="flex flex-col gap-4">
-      {sections.map((section) => (
-        <div key={section.id} className="flex flex-col gap-0.5">
-          {section.label && (
-            <p className="sidebar-section-label sidebar-fade px-2.5 pt-0.5 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-fg-muted">
-              {section.label}
-            </p>
-          )}
-          {section.items.map((item) =>
-            item.type === "group" ? <NavGroup key={item.id} group={item} /> : <NavLink key={item.id} item={item} />,
-          )}
+    <div className="flex flex-col gap-3">
+      {sections.map((section) =>
+        section.label ? (
+          <NavSectionFold
+            key={section.id}
+            section={section}
+            open={!foldedIds.has(section.id)}
+            onToggle={() => setFolded(section.id, !foldedIds.has(section.id))}
+          />
+        ) : (
+          <div key={section.id} className="flex flex-col gap-0.5">
+            <NavItems section={section} />
+          </div>
+        ),
+      )}
+    </div>
+  );
+}
+
+function NavItems({ section }: { section: NavSection }) {
+  return section.items.map((item) =>
+    item.type === "group" ? <NavGroup key={item.id} group={item} /> : <NavLink key={item.id} item={item} />,
+  );
+}
+
+/** A labelled section whose heading folds its links away. The icon rail always shows every icon. */
+function NavSectionFold({ section, open, onToggle }: { section: NavSection; open: boolean; onToggle: () => void }) {
+  const panelId = useId();
+  const { isRail } = useShell();
+  const shown = open || isRail;
+
+  return (
+    <div className="flex flex-col" data-nav-section={section.id}>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        aria-controls={panelId}
+        tabIndex={isRail ? -1 : undefined}
+        className="sidebar-section-label sidebar-fade nav-section-toggle"
+      >
+        {section.icon && <Icon icon={section.icon} size={14} />}
+        <span className="truncate">{section.label}</span>
+        <Icon icon={ChevronRight} size={13} className="nav-chevron" />
+      </button>
+      <div id={panelId} className="nav-section-panel" data-open={shown || undefined}>
+        <div>
+          <div className="flex flex-col gap-0.5 pt-0.5" inert={!shown}>
+            <NavItems section={section} />
+          </div>
         </div>
-      ))}
+      </div>
     </div>
   );
 }

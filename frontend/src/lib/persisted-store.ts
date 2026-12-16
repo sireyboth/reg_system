@@ -17,15 +17,19 @@ export type PersistedStore<T extends string> = {
 export function createPersistedStore<T extends string>(
   key: string,
   fallback: T,
-  allowed: readonly T[],
+  /** The accepted values, or a check for free-form values such as a list of ids. */
+  allowed: readonly T[] | ((raw: string) => boolean),
 ): PersistedStore<T> {
   const listeners = new Set<() => void>();
   let cached: T | undefined;
 
+  const isAllowed = (raw: string | null): raw is T =>
+    raw !== null && (typeof allowed === "function" ? allowed(raw) : allowed.includes(raw as T));
+
   const read = (): T => {
     try {
       const raw = window.localStorage.getItem(key);
-      return allowed.includes(raw as T) ? (raw as T) : fallback;
+      return isAllowed(raw) ? raw : fallback;
     } catch {
       return fallback;
     }

@@ -12,6 +12,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -170,6 +171,82 @@ class ExamPaymentController extends Controller
         }
 
         return response()->json(['data' => $this->candidate($candidate->fresh(['registrations.subject', 'registrations.lecturer', 'registrations.assignment']))], 201);
+    }
+
+    /**
+     * PUT /exam-periods/{period}/candidates/{candidate}: correct a student's details (a typo in the
+     * import file). Allowed after lock too: the printed lists and the public lookup read these
+     * fields, so a wrong name or Student ID must be fixable. The Student ID is kept exactly as typed,
+     * like the import, and stays unique within the period.
+     */
+    public function updateCandidate(Request $request, ExamPeriod $period, ExamCandidate $candidate): JsonResponse
+    {
+        abort_unless($candidate->exam_period_id === $period->id, 404);
+
+        $data = $request->validate([
+            'student_code' => ['required', 'string', 'max:30',
+                Rule::unique('exam_candidates', 'student_code')->where('exam_period_id', $period->id)->ignore($candidate->id)],
+            'full_name' => ['required', 'string', 'max:255'],
+            'phone' => ['nullable', 'string', 'max:30'],
+            'major' => ['nullable', 'string', 'max:255'],
+            'batch' => ['nullable', 'string', 'max:60'],
+        ], ['student_code.unique' => 'Another student in this exam already has this Student ID.']);
+        $data = array_map(fn ($v) => is_string($v) ? (trim($v) === '' ? null : trim($v)) : $v, $data);
+
+        $candidate->fill($data);
+        $changes = $candidate->getDirty();
+        if ($changes) {
+            try {
+                DB::transaction(function () use ($candidate, $changes, $period, $request) {
+                    $old = array_intersect_key($candidate->getOriginal(), $changes);
+                    $candidate->save();
+                    ActivityLog::create([
+                        'subject_type' => (new ExamPeriod)->getMorphClass(),
+                        'subject_id' => $period->id,
+                        'record_type' => 'ExamCandidate',
+                        'record_id' => $candidate->id,
+                        'event' => 'updated',
+                        'properties' => ['old' => $old, 'new' => $changes],
+                        'causer_id' => $request->user()->id,
+                        'created_at' => now(),
+                    ]);
+                });
+            } catch (UniqueConstraintViolationException) {
+                // Someone saved the same Student ID at the same moment; the database key stops the duplicate.
+                throw ValidationException::withMessages(['student_code' => 'Another student in this exam already has this Student ID.']);
+            }
+        }
+
+        return response()->json(['data' => $this->candidate($candidate->fresh(['registrations.subject', 'registrations.lecturer', 'registrations.assignment']))]);
+    }
+
+    /**
+     * DELETE /exam-periods/{period}/candidates/{candidate}: remove a student and all their subjects
+     * (imported by mistake). Refused while any subject has a seat, same as removing one subject.
+     */
+    public function destroyCandidate(Request $request, ExamPeriod $period, ExamCandidate $candidate): JsonResponse
+    {
+        abort_unless($candidate->exam_period_id === $period->id, 404);
+        abort_if($candidate->registrations()->whereHas('assignment')->exists(), 422,
+            'This student has a subject in the schedule. Remove it from the schedule first.');
+
+        DB::transaction(function () use ($candidate, $period, $request) {
+            ActivityLog::create([
+                'subject_type' => (new ExamPeriod)->getMorphClass(),
+                'subject_id' => $period->id,
+                'record_type' => 'ExamCandidate',
+                'record_id' => $candidate->id,
+                'event' => 'deleted',
+                'properties' => ['old' => $candidate->only(['student_code', 'full_name', 'phone', 'major', 'batch'])
+                    + ['subjects' => $candidate->registrations()->count()]],
+                'causer_id' => $request->user()->id,
+                'created_at' => now(),
+            ]);
+            $candidate->registrations()->delete();
+            $candidate->delete();
+        });
+
+        return response()->json(['message' => 'Deleted.']);
     }
 
     /** Remove a subject imported by mistake. Not allowed once it has a seat. */

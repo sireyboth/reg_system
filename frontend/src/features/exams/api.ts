@@ -163,6 +163,9 @@ export type Candidate = {
   subjects: CandidateSubject[];
 };
 
+/** A student's own details, as corrected by hand. Blank optional fields are saved as empty. */
+export type CandidateDetails = Pick<Candidate, "student_code" | "full_name" | "phone" | "major" | "batch">;
+
 /** One student x subject added by hand. Name and details are only used when the Student ID is new to the period. */
 export type NewRegistration = {
   student_code: string;
@@ -348,6 +351,10 @@ export const examsApi = {
   payAll: (id: number, candidateId: number) => api.post<{ data: Candidate }>(`${p(id)}/candidates/${candidateId}/pay-all`).then((r) => r.data),
   addRegistration: (id: number, input: NewRegistration) => api.post<{ data: Candidate }>(`${p(id)}/registrations`, input).then((r) => r.data),
   deleteRegistration: (id: number, registrationId: number) => api.delete(`${p(id)}/registrations/${registrationId}`),
+  updateCandidate: (id: number, candidateId: number, input: CandidateDetails) =>
+    api.put<{ data: Candidate }>(`${p(id)}/candidates/${candidateId}`, input).then((r) => r.data),
+  /** Removes the student and all their subjects; refused while any subject has a seat. */
+  deleteCandidate: (id: number, candidateId: number) => api.delete(`${p(id)}/candidates/${candidateId}`),
 
   board: (id: number, dayId: number | null, signal?: AbortSignal) =>
     api.get<{ data: Board }>(`${p(id)}/board`, { query: { day_id: dayId ?? undefined }, signal }).then((r) => r.data),

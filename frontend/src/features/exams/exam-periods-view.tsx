@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Building, CalendarDays, ClipboardCheck, GraduationCap, Lock, Plus, Search, Trash, Users, Wallet } from "@/components/icons";
+import { ArrowRight, Building, CalendarDays, ClipboardCheck, GraduationCap, Lock, Pencil, Plus, Search, Trash, Users, Wallet } from "@/components/icons";
 import {
   Button,
   ConfirmationDialog,
@@ -65,6 +65,7 @@ export function ExamPeriodsView() {
   const toast = useToast();
   const router = useRouter();
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<ExamPeriodSummary | null>(null);
   const [deleting, setDeleting] = useState<ExamPeriodSummary | null>(null);
   const { data, loading, error, refetch } = useRequest((signal) => examsApi.periods(signal), "periods");
 
@@ -226,7 +227,8 @@ export function ExamPeriodsView() {
                     <PeriodCard
                       period={p}
                       onOpen={() => router.push(`/exams/${p.id}`)}
-                      onDelete={can("exam-periods.delete") && p.status === "draft" ? () => setDeleting(p) : undefined}
+                      onEdit={can("exam-periods.update") ? () => setEditing(p) : undefined}
+                      onDelete={can("exam-periods.delete") ? () => setDeleting(p) : undefined}
                     />
                   </li>
                 ))}
@@ -254,6 +256,17 @@ export function ExamPeriodsView() {
           }}
         />
       )}
+      {editing && (
+        <PeriodFormModal
+          period={editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            toast.success("Saved", { description: editing.title });
+            refetch();
+          }}
+        />
+      )}
       <ConfirmationDialog
         open={!!deleting}
         onClose={() => setDeleting(null)}
@@ -276,7 +289,17 @@ export function ExamPeriodsView() {
   );
 }
 
-function PeriodCard({ period: p, onOpen, onDelete }: { period: ExamPeriodSummary; onOpen: () => void; onDelete?: () => void }) {
+function PeriodCard({
+  period: p,
+  onOpen,
+  onEdit,
+  onDelete,
+}: {
+  period: ExamPeriodSummary;
+  onOpen: () => void;
+  onEdit?: () => void;
+  onDelete?: () => void;
+}) {
   // The card takes its campus colour so periods of one campus read as a group; no campus falls back to the status tone.
   const tone = p.campus ? campusTone(p.campus.id) : STATUS_TONE[p.status];
   return (
@@ -296,9 +319,25 @@ function PeriodCard({ period: p, onOpen, onDelete }: { period: ExamPeriodSummary
           {p.status !== "draft" && <Lock className="size-3.5 text-fg-subtle" aria-label="Schedule locked" />}
           <CampusPill campus={p.campus} />
         </div>
-        {onDelete ? (
+        {onEdit || onDelete ? (
           <div onClick={(e) => e.stopPropagation()} className="-my-1.5 -mr-1.5">
-            <RowActions subject={p.title} actions={[{ id: "delete", label: "Delete", icon: Trash, danger: true, onSelect: onDelete }]} />
+            <RowActions
+              subject={p.title}
+              actions={[
+                { id: "edit", label: "Edit", icon: Pencil, hidden: !onEdit, onSelect: () => onEdit?.() },
+                {
+                  id: "delete",
+                  // The server refuses to delete a locked or closed period: its schedule is final and
+                  // may already be printed or shown to students. Keep the button visible but say why.
+                  label: p.status === "draft" ? "Delete" : "Delete (unlock the schedule first)",
+                  icon: Trash,
+                  danger: true,
+                  hidden: !onDelete,
+                  disabled: p.status !== "draft",
+                  onSelect: () => onDelete?.(),
+                },
+              ]}
+            />
           </div>
         ) : (
           <ArrowRight className="size-4 shrink-0 text-(--tone) transition-transform group-hover:translate-x-1" aria-hidden="true" />
