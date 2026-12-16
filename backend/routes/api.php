@@ -18,6 +18,9 @@ use App\Http\Controllers\Setup\SetupTransferController;
 use App\Http\Controllers\Students\StudentBulkController;
 use App\Http\Controllers\Students\StudentController;
 use App\Http\Controllers\Students\StudentImportExportController;
+use App\Http\Controllers\Students\StudentPickerController;
+use App\Http\Controllers\Students\StudentProblemController;
+use App\Http\Controllers\Students\StudentRetakeController;
 use App\Http\Controllers\Students\StudentScholarshipController;
 use App\Http\Controllers\Students\StudentTermRecordController;
 use App\Http\Resources\CurrentUserResource;
@@ -66,7 +69,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
 
     // All dropdown values for the student form and filters.
     Route::get('/lookups', [LookupController::class, 'index'])
-        ->middleware('permission:students.view|students.create|students.update|academic-setup.view|exam-periods.create|exam-periods.update|users.create|users.update');
+        ->middleware('permission:students.view|students.create|students.update|academic-setup.view|exam-periods.create|exam-periods.update|users.create|users.update|retakes.view|student-problems.view');
 
     // Excel import / export (same column layout as the registration office's sheet).
     Route::get('/students/export', [StudentImportExportController::class, 'export'])->middleware('permission:students.export');
@@ -97,7 +100,26 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::post('/students/{student}/scholarships', [StudentScholarshipController::class, 'store'])->middleware('permission:students.update');
         Route::put('/students/{student}/scholarships/{scholarship}', [StudentScholarshipController::class, 'update'])->middleware('permission:students.update');
         Route::delete('/students/{student}/scholarships/{scholarship}', [StudentScholarshipController::class, 'destroy'])->middleware('permission:students.update');
+
+        // Retake & Add Subject and Student's Problem: separate menus, not counted in official reports.
+        Route::get('/students/{student}/retakes', [StudentRetakeController::class, 'forStudent'])->middleware('permission:retakes.view');
+        Route::post('/students/{student}/retakes', [StudentRetakeController::class, 'store'])->middleware('permission:retakes.create');
+        Route::put('/students/{student}/retakes/{retake}', [StudentRetakeController::class, 'update'])->middleware('permission:retakes.update');
+        Route::delete('/students/{student}/retakes/{retake}', [StudentRetakeController::class, 'destroy'])->middleware('permission:retakes.delete');
+
+        Route::get('/students/{student}/problems', [StudentProblemController::class, 'forStudent'])->middleware('permission:student-problems.view');
+        Route::post('/students/{student}/problems', [StudentProblemController::class, 'store'])->middleware('permission:student-problems.create');
+        Route::put('/students/{student}/problems/{problem}', [StudentProblemController::class, 'update'])->middleware('permission:student-problems.update');
+        Route::delete('/students/{student}/problems/{problem}', [StudentProblemController::class, 'destroy'])->middleware('permission:student-problems.delete');
     });
+
+    Route::get('/retakes', [StudentRetakeController::class, 'index'])->middleware('permission:retakes.view');
+    Route::get('/retakes/subjects', [StudentRetakeController::class, 'subjects'])->middleware('permission:retakes.create|retakes.update');
+    Route::post('/retakes/import', [StudentRetakeController::class, 'import'])->middleware('permission:retakes.create');
+    Route::get('/student-problems', [StudentProblemController::class, 'index'])->middleware('permission:student-problems.view');
+    Route::post('/student-problems/import', [StudentProblemController::class, 'import'])->middleware('permission:student-problems.create');
+    Route::get('/student-picker', [StudentPickerController::class, 'index'])
+        ->middleware('permission:retakes.create|retakes.update|student-problems.create|student-problems.update');
 
     // ---- ID cards ----------------------------------------------------------------------------
     Route::get('/id-cards', [IdCardController::class, 'index'])->middleware('permission:id-cards.view');

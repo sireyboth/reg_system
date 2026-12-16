@@ -158,7 +158,19 @@ export function ImportModal({ onClose, onImported }: { onClose: () => void; onIm
   );
 }
 
-function ReportView({ report, fileName }: { report: ImportReport; fileName: string }) {
+/** Also used by the Retake & Add Subject and Student's Problem imports, which add lines but never update. */
+export function ReportView({
+  report,
+  fileName,
+  addedLabel = "added",
+  showUpdated = true,
+}: {
+  report: ImportReport;
+  fileName: string;
+  /** What "added" counts, e.g. "subject lines" ("Will be added" / "Will be subject lines added"). */
+  addedLabel?: string;
+  showUpdated?: boolean;
+}) {
   if (report.fatal) {
     return (
       <div className="flex items-start gap-3 rounded-lg border border-danger/30 bg-danger-soft p-4 text-sm text-danger-soft-fg">
@@ -177,10 +189,10 @@ function ReportView({ report, fileName }: { report: ImportReport; fileName: stri
         {report.dry_run ? "Preview: nothing has been saved yet." : "Import finished."}
       </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className={cn("grid grid-cols-2 gap-3", showUpdated ? "sm:grid-cols-4" : "sm:grid-cols-3")}>
         <Stat label="Rows in file" value={report.total_rows} />
-        <Stat label={`${verb} added`} value={report.created} tone="success" />
-        <Stat label={`${verb} updated`} value={report.updated} tone="info" />
+        <Stat label={`${verb} ${addedLabel}`} value={report.created} tone="success" />
+        {showUpdated && <Stat label={`${verb} updated`} value={report.updated} tone="info" />}
         <Stat label="Rejected" value={report.failed} tone={report.failed ? "danger" : undefined} />
       </div>
 

@@ -74,6 +74,14 @@ return [
         'other' => ['en' => 'Other', 'kh' => 'ផ្សេងៗ', 'aliases' => []],
     ],
 
+    // Retake & Add Subject lines (student_retakes.type). A subject studied again with another batch's
+    // class is recorded here, never as a second registration, and is not counted in the reports.
+    // Year levels run 1..sheet_year_levels (Year 1-5), as in the registrar's sheet.
+    'retake_types' => [
+        'retake' => ['en' => 'Retake Subject', 'kh' => 'រៀនសងមុខវិជ្ជា'],
+        'add' => ['en' => 'Add Subject', 'kh' => 'បន្ថែមមុខវិជ្ជា'],
+    ],
+
     // Monthly report. A student is counted by the status of their current semester (term_status).
     // Codes are read when the report is shown, so a change here also applies to months already saved.
     'monthly_report' => [
