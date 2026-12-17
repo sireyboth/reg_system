@@ -2,6 +2,9 @@
 
 namespace App\Providers;
 
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -19,6 +22,41 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        //
+        $this->limitIdCardPortal();
+    }
+
+    /**
+     * Rate limits of the public ID card portal (/id-photo), counted per student ID first.
+     *
+     * Why not just per IP: students on the campus Wi-Fi (or one phone operator's network) share one
+     * public IP, so a small per-IP limit would lock out a whole classroom on launch day. One student
+     * needs only a handful of requests (sign in, upload, load the photo for the card image), so the
+     * per-ID limits stop someone hammering one card, and the per-IP limit only stops a flood.
+     */
+    private function limitIdCardPortal(): void
+    {
+        RateLimiter::for('id-portal', function (Request $request) {
+            $code = mb_strtolower(trim((string) $request->input('student_code')));
+            $tooMany = function (Request $request, array $headers) {
+                $message = $request->getPreferredLanguage(['en', 'km']) === 'km'
+                    ? 'ការព្យាយាមច្រើនពេក។ សូមរង់ចាំមួយនាទី រួចព្យាយាមម្តងទៀត។'
+                    : 'Too many attempts. Please wait a minute and try again.';
+
+                // Also under `errors`: the page shows the first field error, in the student's language.
+                return response()->json(['message' => $message, 'errors' => ['student_code' => [$message]]], 429, $headers);
+            };
+
+            $limits = [
+                Limit::perMinute(30)->by('id:'.$code)->response($tooMany),
+                Limit::perMinute(600)->by('ip:'.$request->ip())->response($tooMany),
+            ];
+
+            // Each upload writes a file to the bucket: a few retries a minute is plenty.
+            if ($request->is('api/public/id-photo/upload')) {
+                $limits[] = Limit::perMinute(8)->by('upload:'.$code)->response($tooMany);
+            }
+
+            return $limits;
+        });
     }
 }

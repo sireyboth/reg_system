@@ -3,8 +3,10 @@
 namespace App\Services\Students;
 
 use App\Models\Student;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
@@ -44,7 +46,23 @@ class StudentPhotos
         return self::disk()->temporaryUrl($path, now()->addMinutes(config('students.photo_url_minutes')));
     }
 
-    public function store(Student $student, UploadedFile $file): string
+    /**
+     * Saves the new photo and only then deletes the old one. Returns the new path, or null when the
+     * photo could not be saved (the old photo is then kept); the caller tells the user to try again.
+     */
+    public function store(Student $student, UploadedFile $file): ?string
+    {
+        // One upload at a time per student ID. Two at once (a double tap, or the student on two phones)
+        // would each delete only the photo they saw before, leaving the other's file in the bucket forever.
+        try {
+            return Cache::lock('student-photo:'.$student->student_code, 60)
+                ->block(20, fn () => $this->replace($student, $file));
+        } catch (LockTimeoutException) {
+            return null;
+        }
+    }
+
+    private function replace(Student $student, UploadedFile $file): ?string
     {
         $old = Student::withTrashed()->where('student_code', $student->student_code)
             ->whereNotNull('photo_path')->pluck('photo_path')->unique();
@@ -57,11 +75,18 @@ class StudentPhotos
         // save a broken path and delete the student's old photo.
         if (! $path) {
             report(new \RuntimeException('Student photo could not be written to disk "'.self::diskName().'".'));
-            abort(503, 'The photo could not be saved. Please try again later.');
+
+            return null;
         }
 
-        Student::withTrashed()->where('student_code', $student->student_code)
-            ->update(['photo_path' => $path, 'photo_uploaded_at' => now()]);
+        try {
+            Student::withTrashed()->where('student_code', $student->student_code)
+                ->update(['photo_path' => $path, 'photo_uploaded_at' => now()]);
+        } catch (\Throwable $e) {
+            // The database did not take it: remove the new file so the bucket keeps no orphan.
+            self::disk()->delete($path);
+            throw $e;
+        }
 
         self::disk()->delete($old->all());
 

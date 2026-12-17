@@ -104,7 +104,7 @@ class IdCardController extends Controller
     public function uploadPhoto(Request $request, Student $student, StudentPhotos $photos): IdCardResource
     {
         $request->validate(['photo' => PublicPhotoController::PHOTO_RULES]);
-        $photos->store($student, $request->file('photo'));
+        abort_unless($photos->store($student, $request->file('photo')), 503, 'The photo could not be saved. Please try again in a moment.');
 
         return new IdCardResource($student->refresh()->load(Student::ID_CARD_RELATIONS));
     }

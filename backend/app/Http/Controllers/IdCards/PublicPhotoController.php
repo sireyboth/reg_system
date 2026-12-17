@@ -46,7 +46,11 @@ class PublicPhotoController extends Controller
             'photo.dimensions' => $this->say($request, 'The photo is too small. Use one at least 200 × 200 pixels.', 'រូបថតតូចពេក។ សូមប្រើរូបថតយ៉ាងតិច 200 × 200 ភីកសែល។'),
         ]);
 
-        $photos->store($student, $request->file('photo'));
+        abort_unless($photos->store($student, $request->file('photo')), 503, $this->say(
+            $request,
+            'Your photo could not be saved. Please try again in a moment.',
+            'មិនអាចរក្សាទុករូបថតរបស់អ្នកបានទេ។ សូមព្យាយាមម្តងទៀតបន្តិចទៀត។',
+        ));
 
         return response()->json(['message' => 'Your photo was uploaded.', 'data' => $this->summary($student->refresh())]);
     }

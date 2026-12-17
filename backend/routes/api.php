@@ -36,8 +36,9 @@ Route::get('/health', function () {
 });
 
 // Student ID card portal: students sign in with their student ID and the shared portal password,
-// check their card, upload a photo and download the card. No accounts. Rate limited per IP.
-Route::prefix('public/id-photo')->middleware('throttle:20,1')->group(function () {
+// check their card, upload a photo and download the card. No accounts. Rate limited per student ID
+// and per IP (the `id-portal` limiter, AppServiceProvider).
+Route::prefix('public/id-photo')->middleware('throttle:id-portal')->group(function () {
     Route::post('/login', [PublicPhotoController::class, 'login']);
     Route::post('/upload', [PublicPhotoController::class, 'upload']);
     Route::post('/photo', [PublicPhotoController::class, 'photo']);

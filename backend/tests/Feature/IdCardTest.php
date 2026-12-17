@@ -11,6 +11,7 @@ use App\Models\Student;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -151,6 +152,62 @@ class IdCardTest extends TestCase
         $path = $this->student->refresh()->photo_path;
         $this->assertNotNull($path);
         Storage::disk('public')->assertExists($path);
+    }
+
+    public function test_new_photo_replaces_the_old_file(): void
+    {
+        $credentials = ['student_code' => 'ST0001', 'password' => '123'];
+        $this->post('/api/public/id-photo/upload', [...$credentials, 'photo' => $this->photo()], ['Accept' => 'application/json'])->assertOk();
+        $first = $this->student->refresh()->photo_path;
+
+        $this->post('/api/public/id-photo/upload', [...$credentials, 'photo' => $this->photo()], ['Accept' => 'application/json'])->assertOk();
+        $second = $this->student->refresh()->photo_path;
+
+        $this->assertNotSame($first, $second);
+        Storage::disk('public')->assertMissing($first);
+        Storage::disk('public')->assertExists($second);
+        $this->assertCount(1, Storage::disk('public')->files('student-photos'));
+    }
+
+    public function test_upload_while_another_is_running_keeps_the_old_photo(): void
+    {
+        // Another upload for this ID holds the lock for longer than this one waits.
+        $lock = \Mockery::mock(\Illuminate\Contracts\Cache\Lock::class);
+        $lock->shouldReceive('block')->andThrow(new \Illuminate\Contracts\Cache\LockTimeoutException);
+        Cache::partialMock()->shouldReceive('lock')->with('student-photo:ST0001', 60)->andReturn($lock);
+
+        $this->post('/api/public/id-photo/upload', [
+            'student_code' => 'ST0001', 'password' => '123', 'photo' => $this->photo(),
+        ], ['Accept' => 'application/json', 'Accept-Language' => 'km'])
+            ->assertStatus(503)
+            ->assertJsonPath('message', 'មិនអាចរក្សាទុករូបថតរបស់អ្នកបានទេ។ សូមព្យាយាមម្តងទៀតបន្តិចទៀត។');
+
+        $this->assertNull($this->student->refresh()->photo_path);
+        $this->assertSame([], Storage::disk('public')->files('student-photos'));
+    }
+
+    public function test_many_students_on_one_network_are_not_blocked(): void
+    {
+        // A campus Wi-Fi: every student comes from the same IP.
+        foreach (range(1, 60) as $n) {
+            $this->postJson('/api/public/id-photo/login', ['student_code' => 'S'.$n, 'password' => '123'])
+                ->assertUnprocessable(); // unknown ID, but not rate limited
+        }
+        $this->postJson('/api/public/id-photo/login', ['student_code' => 'ST0001', 'password' => '123'])->assertOk();
+    }
+
+    public function test_one_student_id_cannot_hammer_the_portal(): void
+    {
+        foreach (range(1, 30) as $n) {
+            $this->postJson('/api/public/id-photo/login', ['student_code' => 'ST0001', 'password' => 'guess'.$n]);
+        }
+
+        $this->postJson('/api/public/id-photo/login', ['student_code' => 'ST0001', 'password' => '123'], ['Accept-Language' => 'km'])
+            ->assertTooManyRequests()
+            ->assertJsonPath('errors.student_code.0', 'ការព្យាយាមច្រើនពេក។ សូមរង់ចាំមួយនាទី រួចព្យាយាមម្តងទៀត។');
+
+        // Another student is not affected.
+        $this->postJson('/api/public/id-photo/login', ['student_code' => 'NOPE', 'password' => '123'])->assertUnprocessable();
     }
 
     public function test_login_shows_the_card_fields_for_review(): void
