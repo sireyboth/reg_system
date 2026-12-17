@@ -39,8 +39,11 @@ use Illuminate\Support\Facades\DB;
  */
 class MonthlyStatistics
 {
-    /** @param  array{campus_id?: int|string|null, month?: string|null}  $filters */
-    public function __construct(private array $filters) {}
+    /**
+     * @param  array{campus_id?: int|string|null, month?: string|null}  $filters
+     * @param  list<int>|null  $campusIds  the user's campuses (null = every campus), applied to saved months
+     */
+    public function __construct(private array $filters, private ?array $campusIds = null) {}
 
     public function toArray(): array
     {
@@ -49,7 +52,9 @@ class MonthlyStatistics
         $activeCodes = (array) $config['active'];
         $dropCodes = (array) $config['drop'];
         $unpaidCodes = (array) ($config['unpaid'] ?? []);
-        $inCodes = ['re_enrolled', 'campus_move_in', ...(array) ($config['transferred'] ?? [])];
+        $transferredCodes = (array) ($config['transferred'] ?? []);
+        $inCodes = ['re_enrolled', 'campus_move_in', ...$transferredCodes];
+        $parts = (array) ($config['term_statuses'] ?? []);
 
         $students = $this->students();
         $ids = $students->pluck('id')->all();
@@ -62,7 +67,7 @@ class MonthlyStatistics
         $previousActive = $previous ? $this->activeInSnapshot($previous->id, $activeCodes) : null;
 
         // One flat row per student with everything the tables count.
-        $rows = $students->map(function ($s) use ($records, $transfers, $facultyOf, $activeCodes, $dropCodes, $unpaidCodes, $inCodes, $month, $previousActive) {
+        $rows = $students->map(function ($s) use ($records, $transfers, $facultyOf, $activeCodes, $dropCodes, $unpaidCodes, $inCodes, $transferredCodes, $parts, $month, $previousActive) {
             $own = $records[$s->id] ?? collect();
             $current = $own->where('year_level', $s->current_year_level)->where('semester', $s->current_semester)->sortByDesc('id')->first();
             $status = $current->status ?? null;
@@ -83,6 +88,8 @@ class MonthlyStatistics
                 'in' => in_array($status, $inCodes, true) || isset($transfers[$s->id]),
                 // Unpaid = semester status "Unpaid"; a blank "PAID From ACC" does not make a student unpaid.
                 'paid' => ! in_array($status, $unpaidCodes, true),
+                'transfer' => in_array($status, $transferredCodes, true) || isset($transfers[$s->id]),
+                'part' => $this->part($status, $isActive, $isDrop, isset($transfers[$s->id]), $transferredCodes, $parts),
                 'absent' => $s->absent_option_id !== null,
                 'new' => $registered !== null && $registered->format('Y-m') === $month->format('Y-m'),
                 'drop_year' => $firstDrop->year_level ?? $s->current_year_level,
@@ -92,6 +99,7 @@ class MonthlyStatistics
             ];
         });
 
+        $allRows = $rows; // every registration, for the month-by-month figures (Total, Other...)
         // Only Current and Drop students make up a batch; the others get their own table.
         [$rows, $others] = $rows->partition(fn ($r) => $r->active || $r->drop);
         $rows = $rows->values();
@@ -122,15 +130,17 @@ class MonthlyStatistics
         $semesters = (int) config('students.semesters_per_year', 2);
 
         $tables = [
+            'movement' => $this->movementTable($batches, $byBatch, $yearOf),
+            'movement_compare' => $this->compareTable($rows, $previous, $month, $activeCodes, $dropCodes, $transferredCodes, $parts),
             'current' => $split('Current students', 'navy', 'shift', fn ($r) => $r->active),
-            'statistics' => $this->table('Current statistics', 'green', ['All', 'Out', 'In', 'Current', '% Active', '% Drop'], $batches->map(function (Batch $b) use ($byBatch) {
+            'statistics' => $this->withPercentTotals($this->table('Current statistics', 'green', ['All', 'Out', 'In', 'Current', '% Active', '% Drop'], $batches->map(function (Batch $b) use ($byBatch) {
                 $mine = $byBatch[$b->id] ?? collect();
                 $all = $mine->count();
                 $out = $mine->where('drop', true)->count();
                 $current = $mine->where('active', true)->count();
 
                 return ['label' => $this->batchLabel($b), 'year' => null, 'values' => [$all, $out, $mine->where('in', true)->count(), $current, $this->pct($current, $all), $this->pct($out, $all)]];
-            })->values()->all(), percentColumns: [4, 5]),
+            })->values()->all(), percentColumns: [4, 5]), all: 0, active: 3, drop: 1, activePct: 4, dropPct: 5),
             'monthly' => $this->table('Current students this month', 'navy', [
                 $previous ? strtoupper(CarbonImmutable::createFromFormat('!Y-m', $previous->month)->format('M')) : 'Last month',
                 'New', 'Drop', strtoupper($month->format('M')), 'Change',
@@ -201,6 +211,8 @@ class MonthlyStatistics
             'reported_at' => now()->toIso8601String(),
             'campuses' => Campus::query()->ordered()->get()->map(fn (Campus $c) => ['id' => $c->id, 'label' => $c->name_en])->all(),
             'tables' => $tables,
+            'trend' => $this->trend($rows, $month, $activeCodes, $dropCodes, $transferredCodes, $parts),
+            'by_month' => $this->monthlyFigures($allRows, $month, $config),
         ];
     }
 
@@ -221,13 +233,79 @@ class MonthlyStatistics
             ->groupBy('student_id');
     }
 
+    /**
+     * Rows of saved months limited exactly like the live list: the chosen campus, the user's campuses
+     * (the live list gets these from CampusScope) and the report's degrees. Every saved-month figure on
+     * this page goes through here so it is counted on the same students as the Monthly Report.
+     */
+    private function snapshotRows(array $snapshotIds): \Illuminate\Database\Query\Builder
+    {
+        return DB::table('student_snapshot_rows')
+            ->whereIn('student_snapshot_id', $snapshotIds)
+            ->when(! empty($this->filters['campus_id']), fn ($q) => $q->where('campus_id', $this->filters['campus_id']))
+            ->when($this->campusIds !== null, fn ($q) => $q->whereIn('campus_id', $this->campusIds))
+            ->when(MonthlyReport::degreeIds(), fn ($q, $ids) => $q->where(fn ($w) => $w->whereIn('degree_type_id', $ids)->orWhereNull('degree_type_id')));
+    }
+
+    /**
+     * Every Monthly Report figure (Total, Active, Re-enrolled, Transferred, Unpaid, Paid, Move in, Drop,
+     * Move out, Dropout, Deferred, Other, Absence) month by month, for the trend charts.
+     *
+     * Saved months before the selected one are counted by MonthlyReport itself, so they are the very
+     * numbers on the Monthly Report page. The selected month is counted live from the same student rows
+     * as the tables above, with the same rules; a test checks that a month counted live and the same
+     * month saved give identical figures.
+     *
+     * @param  Collection  $all  every live row (batch students and other registrations)
+     */
+    private function monthlyFigures(Collection $all, CarbonImmutable $month, array $config, int $limit = 24): array
+    {
+        $snapshots = StudentSnapshot::query()->where('month', '<', $month->format('Y-m'))->orderByDesc('month')->limit($limit - 1)->get(['id', 'month'])->reverse()->values();
+        $report = new MonthlyReport(array_filter(['campus_id' => $this->filters['campus_id'] ?? null]), $this->campusIds);
+
+        // countRows gives one row per snapshot here (grouped by nothing else).
+        $saved = collect($report->countRows($snapshots->pluck('id')->all(), []))->keyBy('student_snapshot_id');
+        $empty = array_fill_keys(array_keys(MonthlyReport::METRICS), 0);
+
+        $months = $snapshots->map(fn ($s) => [
+            'month' => $s->month,
+            'label' => MonthlyReport::label($s->month),
+            'live' => false,
+            'values' => $saved[$s->id]['values'] ?? $empty,
+        ])->values()->all();
+
+        $in = fn ($r, $codes) => in_array($r->status, (array) $codes, true);
+        $live = [
+            'total' => $all->count(),
+            'active' => $all->where('active', true)->count(),
+            're_enrolled' => 0,
+            // Same rule as the Monthly Report: an active student with the Transferred status or a transfer record.
+            'transfer' => $all->where('active', true)->where('transfer', true)->count(),
+            'unpaid' => $all->where('active', true)->where('paid', false)->count(),
+            'paid' => $all->where('active', true)->where('paid', true)->count(),
+            'campus_move_in' => 0,
+            'drop' => $all->where('drop', true)->count(),
+            'campus_move_out' => 0,
+            'dropout' => 0,
+            'deferred' => 0,
+            'other' => 0,
+            'absent' => $all->where('absent', true)->count(),
+        ];
+        foreach ((array) $config['term_statuses'] as $metric => $codes) {
+            $live[$metric] = $all->filter(fn ($r) => $in($r, $codes))->count();
+        }
+        $live['other'] = $live['total'] - $live['active'] - $live['drop'];
+
+        $months[] = ['month' => $month->format('Y-m'), 'label' => MonthlyReport::label($month->format('Y-m')), 'live' => true, 'values' => array_merge($empty, $live)];
+
+        return ['metrics' => MonthlyReport::metricList(), 'months' => $months];
+    }
+
     /** @return array<int, int|null> student id => batch id, for students active in a saved month */
     private function activeInSnapshot(int $snapshotId, array $activeCodes): array
     {
-        return DB::table('student_snapshot_rows')
-            ->where('student_snapshot_id', $snapshotId)
+        return $this->snapshotRows([$snapshotId])
             ->whereIn('term_status', $activeCodes ?: ['__none__'])
-            ->when(! empty($this->filters['campus_id']), fn ($q) => $q->where('campus_id', $this->filters['campus_id']))
             ->whereNotNull('student_id')
             ->pluck('batch_id', 'student_id')
             ->map(fn ($b) => $b === null ? null : (int) $b)
@@ -240,6 +318,212 @@ class MonthlyStatistics
         return Batch::query()->whereIn('id', $rows->pluck('batch')->filter()->unique()->all())->get()
             ->sortBy(fn (Batch $b) => [str_starts_with((string) $b->code, 'B') ? 0 : 1, strlen((string) ($b->code ?: $b->name_en)), $b->code ?: $b->name_en])
             ->values();
+    }
+
+    /**
+     * Which column of "Active & drop by batch" a student falls in. Each student is in exactly one, so the
+     * parts add up to the Active and Drop totals:
+     *  - Re-enrolled and Campus move in by their semester status;
+     *  - Transferred = semester status Transferred, or another active student with a transfer record
+     *    (same rule as the Monthly Report's "Transferred in");
+     *  - Studying = every other active student (Active, Unpaid);
+     *  - Move out, Deferred, Dropout by their semester status.
+     */
+    private function part(?string $status, bool $isActive, bool $isDrop, bool $hasTransfer, array $transferredCodes, array $parts): ?string
+    {
+        $is = fn (string $key) => in_array($status, (array) ($parts[$key] ?? [$key]), true);
+
+        if ($isActive) {
+            return match (true) {
+                $is('re_enrolled') => 're_enrolled',
+                $is('campus_move_in') => 'campus_move_in',
+                in_array($status, $transferredCodes, true) || $hasTransfer => 'transferred',
+                default => 'studying',
+            };
+        }
+        if ($isDrop) {
+            foreach (['campus_move_out', 'deferred', 'dropout'] as $key) {
+                if ($is($key)) {
+                    return $key;
+                }
+            }
+
+            return 'other_drop'; // a drop code added to config without its own column
+        }
+
+        return null;
+    }
+
+    /**
+     * Management's summary: every batch's students this month, Active (with how they came in) against
+     * Drop (with how they left), and the share of each.
+     */
+    private function movementTable(Collection $batches, Collection $byBatch, callable $yearOf): array
+    {
+        $activeParts = ['studying', 're_enrolled', 'transferred', 'campus_move_in'];
+        $dropParts = ['campus_move_out', 'deferred', 'dropout', 'other_drop'];
+
+        $rows = $batches->map(function (Batch $b) use ($byBatch, $yearOf, $activeParts, $dropParts) {
+            $counts = ($byBatch[$b->id] ?? collect())->countBy('part');
+            $active = array_map(fn ($p) => $counts[$p] ?? 0, $activeParts);
+            $drop = array_map(fn ($p) => $counts[$p] ?? 0, array_slice($dropParts, 0, 3));
+            $dropTotal = array_sum($drop) + ($counts['other_drop'] ?? 0);
+            $all = array_sum($active) + $dropTotal;
+
+            return ['label' => $this->batchLabel($b), 'year' => $yearOf($b->id), 'values' => [
+                ...$active, array_sum($active), ...$drop, $dropTotal, $all, $this->pct(array_sum($active), $all), $this->pct($dropTotal, $all),
+            ]];
+        })->values()->all();
+
+        $table = $this->table('Active & drop by batch', 'navy', [
+            'Studying', 'Re-enrolled', 'Transferred', 'Move in', 'Total',
+            'Move out', 'Deferred', 'Dropout', 'Total',
+            'All', '% Active', '% Drop',
+        ], $rows, percentColumns: [10, 11]);
+        $table = $this->withPercentTotals($table, all: 9, active: 4, drop: 8, activePct: 10, dropPct: 11);
+        // Grouped header above the columns, and which columns are subtotals (highlighted).
+        $table['groups'] = [
+            ['label' => 'Active (studying this month)', 'span' => 5, 'tone' => 'green'],
+            ['label' => 'Drop (left this month or before)', 'span' => 4, 'tone' => 'maroon'],
+            ['label' => 'Batch', 'span' => 3, 'tone' => 'navy'],
+        ];
+        $table['highlight'] = [4, 8, 9];
+
+        return $table;
+    }
+
+    /**
+     * The batch summary compared with the last saved month before the selected one: Active, Came in
+     * (re-enrolled + transferred + move in) and Drop, each as before / now / change. The selected month is
+     * read live like the rest of the sheet; the earlier month comes from its saved snapshot, counted with
+     * the same rules (part()), so the two sides are comparable.
+     */
+    private function compareTable(Collection $rows, ?StudentSnapshot $previous, CarbonImmutable $month, array $activeCodes, array $dropCodes, array $transferredCodes, array $parts): array
+    {
+        $before = $previous ? $this->partsInSnapshot($previous->id, $activeCodes, $dropCodes, $transferredCodes, $parts) : collect();
+        $now = $rows->groupBy('batch')->map(fn ($mine) => $mine->countBy('part'));
+        $cameIn = ['re_enrolled', 'transferred', 'campus_move_in'];
+        $sum = fn ($counts, array $keys) => array_sum(array_map(fn ($k) => $counts[$k] ?? 0, $keys));
+        $groups = [
+            'active' => ['studying', ...$cameIn],
+            'came_in' => $cameIn,
+            'drop' => ['campus_move_out', 'deferred', 'dropout', 'other_drop'],
+        ];
+
+        // Batches of either month, so a batch that has no students left still shows what it lost.
+        $batchIds = collect([...$rows->pluck('batch')->all(), ...$before->keys()->all()])->filter()->unique()->map(fn ($id) => (object) ['batch' => $id]);
+        $prevLabel = $previous ? strtoupper(CarbonImmutable::createFromFormat('!Y-m', $previous->month)->format('M Y')) : 'Last month';
+        $nowLabel = strtoupper($month->format('M Y'));
+
+        $tableRows = $this->batches($batchIds)->map(function (Batch $b) use ($before, $now, $groups, $sum, $previous) {
+            $values = [];
+            foreach ($groups as $keys) {
+                $a = $previous ? $sum($before[$b->id] ?? [], $keys) : null;
+                $n = $sum($now[$b->id] ?? [], $keys);
+                array_push($values, $a, $n, $a === null ? null : $n - $a);
+            }
+
+            return ['label' => $this->batchLabel($b), 'year' => null, 'values' => $values];
+        })->values()->all();
+
+        $table = $this->table("Compared with the month before ({$prevLabel} → {$nowLabel})", 'navy',
+            array_merge(...array_fill(0, 3, [$prevLabel, $nowLabel, 'Change'])), $tableRows);
+        $table['groups'] = [
+            ['label' => 'Active', 'span' => 3, 'tone' => 'green'],
+            ['label' => 'Came in (re-enrolled, transferred, move in)', 'span' => 3, 'tone' => 'darkgreen'],
+            ['label' => 'Drop (move out, deferred, dropout)', 'span' => 3, 'tone' => 'maroon'],
+        ];
+        $table['change_columns'] = [2, 5, 8];
+        // For Drop, a rise is bad news; the page colours it red instead of green.
+        $table['inverse_columns'] = [8];
+
+        return $table;
+    }
+
+    /** @return Collection<int, Collection> batch id => counts per part(), for one saved month */
+    private function partsInSnapshot(int $snapshotId, array $activeCodes, array $dropCodes, array $transferredCodes, array $parts): Collection
+    {
+        return $this->snapshotRows([$snapshotId])
+            ->whereIn('term_status', [...$activeCodes, ...$dropCodes] ?: ['__none__'])
+            ->get(['batch_id', 'term_status', 'is_transfer'])
+            ->groupBy('batch_id')
+            ->map(fn ($mine) => $mine->countBy(fn ($r) => $this->part(
+                $r->term_status, in_array($r->term_status, $activeCodes, true), in_array($r->term_status, $dropCodes, true), (bool) $r->is_transfer, $transferredCodes, $parts,
+            )));
+    }
+
+    /**
+     * Active / Came in / Drop per batch for the last saved months up to the selected one, for the trend
+     * chart. Saved months come from their snapshots (one grouped query); the selected month is always the
+     * live figures, the same as the tables, so its point matches the sheet.
+     *
+     * @return array{months: list<array{month: string, label: string, live: bool, batches: array<int|string, array{active: int, came_in: int, drop: int}>}>, batches: list<array{id: int, label: string}>}
+     */
+    private function trend(Collection $rows, CarbonImmutable $month, array $activeCodes, array $dropCodes, array $transferredCodes, array $parts, int $limit = 12): array
+    {
+        $snapshots = StudentSnapshot::query()->where('month', '<', $month->format('Y-m'))->orderByDesc('month')->limit($limit - 1)->get(['id', 'month'])->reverse()->values();
+        $counted = $this->snapshotRows($snapshots->pluck('id')->all() ?: [0])
+            ->whereIn('term_status', [...$activeCodes, ...$dropCodes] ?: ['__none__'])
+            ->groupBy('student_snapshot_id', 'batch_id', 'term_status', 'is_transfer')
+            ->selectRaw('student_snapshot_id, batch_id, term_status, is_transfer, count(*) as n')
+            ->get();
+
+        // part() → the three trend figures.
+        $figures = function (iterable $partCounts) {
+            $out = ['active' => 0, 'came_in' => 0, 'drop' => 0];
+            foreach ($partCounts as $part => $n) {
+                if (in_array($part, ['studying', 're_enrolled', 'transferred', 'campus_move_in'], true)) {
+                    $out['active'] += $n;
+                }
+                if (in_array($part, ['re_enrolled', 'transferred', 'campus_move_in'], true)) {
+                    $out['came_in'] += $n;
+                }
+                if (in_array($part, ['campus_move_out', 'deferred', 'dropout', 'other_drop'], true)) {
+                    $out['drop'] += $n;
+                }
+            }
+
+            return $out;
+        };
+
+        $months = $snapshots->map(function ($snap) use ($counted, $figures, $activeCodes, $dropCodes, $transferredCodes, $parts) {
+            $batches = $counted->where('student_snapshot_id', $snap->id)->groupBy(fn ($r) => (int) $r->batch_id)->map(function ($mine) use ($figures, $activeCodes, $dropCodes, $transferredCodes, $parts) {
+                $partCounts = [];
+                foreach ($mine as $r) {
+                    $p = $this->part($r->term_status, in_array($r->term_status, $activeCodes, true), in_array($r->term_status, $dropCodes, true), (bool) $r->is_transfer, $transferredCodes, $parts);
+                    $partCounts[$p] = ($partCounts[$p] ?? 0) + (int) $r->n;
+                }
+
+                return $figures($partCounts);
+            });
+
+            return ['month' => $snap->month, 'label' => CarbonImmutable::createFromFormat('!Y-m', $snap->month)->format('M Y'), 'live' => false, 'batches' => $batches->all()];
+        })->values()->all();
+
+        $months[] = [
+            'month' => $month->format('Y-m'),
+            'label' => $month->format('M Y'),
+            'live' => true,
+            'batches' => $rows->groupBy(fn ($r) => (int) $r->batch)->map(fn ($mine) => $figures($mine->countBy('part')))->all(),
+        ];
+
+        $ids = collect($months)->flatMap(fn ($m) => array_keys($m['batches']))->filter()->unique()->map(fn ($id) => (object) ['batch' => $id]);
+
+        return [
+            'months' => $months,
+            'batches' => $this->batches($ids)->map(fn (Batch $b) => ['id' => $b->id, 'label' => $this->batchLabel($b)])->all(),
+        ];
+    }
+
+    /** Percent columns of a total row worked out from the summed counts, not by adding percentages. */
+    private function withPercentTotals(array $table, int $all, int $active, int $drop, int $activePct, int $dropPct): array
+    {
+        if ($table['total'] !== null) {
+            $table['total'][$activePct] = $this->pct($table['total'][$active], $table['total'][$all]);
+            $table['total'][$dropPct] = $this->pct($table['total'][$drop], $table['total'][$all]);
+        }
+
+        return $table;
     }
 
     /** Rooms in use (from Students by Class) and active students, per batch and shift. */
@@ -321,11 +605,6 @@ class MonthlyStatistics
                 // Sum the numbers; a column with no numbers at all (e.g. last month not saved) stays empty.
                 $numbers = array_filter(array_map(fn ($r) => $r['values'][$i] ?? null, $rows), 'is_int');
                 $total[] = $numbers === [] && $rows !== [] && ($rows[0]['values'][$i] ?? null) === null ? null : array_sum($numbers);
-            }
-            // Statistics: totals of the percentage columns from the totals of All, Out and Current.
-            if ($percentColumns !== []) {
-                $total[4] = $this->pct($total[3], $total[0]);
-                $total[5] = $this->pct($total[1], $total[0]);
             }
         }
 

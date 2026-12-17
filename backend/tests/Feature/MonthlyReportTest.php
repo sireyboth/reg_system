@@ -202,6 +202,108 @@ class MonthlyReportTest extends TestCase
             ->assertJsonCount(1, 'filters.campuses');
     }
 
+    public function test_statistics_split_active_and_drop_by_batch_and_compare_with_the_month_before(): void
+    {
+        $b24 = Batch::create(['code' => 'B24', 'name_en' => 'Batch 24'])->id;
+        $extra = ['batch_id' => $b24, 'current_year_level' => 1, 'current_semester' => 1];
+
+        // November: three studying, one dropped.
+        $leaving = $this->student($this->main, 'active', $extra);
+        $deferring = $this->student($this->main, 'active', $extra);
+        $this->student($this->main, 'unpaid', $extra);
+        $this->student($this->main, 'dropout', $extra);
+        $this->saveMonth('2026-11');
+
+        // December: one moved out, one deferred; three came in (re-enrolled, move in, transferred by record).
+        $leaving->termRecords()->first()->update(['status' => 'campus_move_out']);
+        $deferring->termRecords()->first()->update(['status' => 'deferred']);
+        $this->student($this->main, 're_enrolled', $extra);
+        $this->student($this->main, 'campus_move_in', $extra);
+        $this->student($this->main, 'active', $extra)->transfer()->create(['from_school' => 'Other U']);
+        $this->student($this->main, 'retake_subject', $extra); // not part of the batch
+
+        $response = $this->actingAs($this->admin)->getJson('/api/reports/monthly-statistics?month=2026-12')->assertOk();
+        $tables = $response->json('tables');
+
+        // Trend chart: the saved November, then December live; same figures as the comparison.
+        $trend = $response->json('trend');
+        $this->assertSame(['2026-11', '2026-12'], array_column($trend['months'], 'month'));
+        $this->assertSame(['active' => 3, 'came_in' => 0, 'drop' => 1], $trend['months'][0]['batches'][$b24]);
+        $this->assertSame(['active' => 4, 'came_in' => 3, 'drop' => 3], $trend['months'][1]['batches'][$b24]);
+        $this->assertTrue($trend['months'][1]['live']);
+        $this->assertSame([['id' => $b24, 'label' => 'B24']], $trend['batches']);
+
+        // Studying (Active + Unpaid), Re-enrolled, Transferred, Move in, Total | Move out, Deferred, Dropout, Total | All, % Active, % Drop
+        $movement = $tables['movement'];
+        $this->assertSame([1, 1, 1, 1, 4, 1, 1, 1, 3, 7, '57%', '43%'], $movement['rows'][0]['values']);
+        $this->assertSame([1, 1, 1, 1, 4, 1, 1, 1, 3, 7, '57%', '43%'], $movement['total']);
+
+        // Active, Came in, Drop: Nov / Dec / change.
+        $compare = $tables['movement_compare'];
+        $this->assertSame(['NOV 2026', 'DEC 2026', 'Change'], array_slice($compare['columns'], 0, 3));
+        $this->assertSame([3, 4, 1, 0, 3, 3, 1, 3, 2], $compare['rows'][0]['values']);
+
+        $this->actingAs($this->admin)->get('/api/reports/monthly-statistics/export?month=2026-12')->assertOk()->assertDownload('monthly-statistics-all-campuses-2026-12.xlsx');
+        $viewer = User::factory()->create(['is_active' => true]);
+        $this->actingAs($viewer)->get('/api/reports/monthly-statistics/export')->assertForbidden();
+    }
+
+    /**
+     * Accuracy: the month-by-month figures of Monthly Statistics must be the Monthly Report's figures. A
+     * month counted live and the same list saved must give identical numbers for every figure.
+     */
+    public function test_statistics_by_month_match_the_monthly_report_exactly(): void
+    {
+        $paid = LookupOption::where('type', 'paid_from_acc')->value('id');
+        $absent = LookupOption::where('type', 'absent')->value('id');
+        $master = DegreeType::firstOrCreate(['code' => 'MAST'], ['name_en' => 'Master'])->id;
+        $b24 = Batch::create(['code' => 'B24', 'name_en' => 'Batch 24'])->id;
+        $extra = ['batch_id' => $b24, 'current_year_level' => 1, 'current_semester' => 1];
+
+        $this->student($this->main, 'active', [...$extra, 'paid_option_id' => $paid]);
+        $this->student($this->main, 'active', $extra);                            // blank PAID From ACC: still paid
+        $this->student($this->main, 'unpaid', [...$extra, 'absent_option_id' => $absent]);
+        $this->student($this->main, 'transferred', $extra);
+        $this->student($this->main, 'active', $extra)->transfer()->create(['from_school' => 'Other U']);
+        $this->student($this->main, 're_enrolled', $extra);
+        $this->student($this->north, 'campus_move_in', $extra);
+        $this->student($this->north, 'campus_move_out', $extra);
+        $this->student($this->north, 'deferred', $extra);
+        $this->student($this->north, 'dropout', [...$extra, 'absent_option_id' => $absent]);
+        $this->student($this->main, 'retake_subject', $extra);                    // other
+        Student::factory()->create(['campus_id' => $this->main->id, 'batch_id' => $b24, 'degree_type_id' => DegreeType::where('code', 'BACH')->value('id')]); // no semester record: other
+        $this->student($this->main, 'active', [...$extra, 'degree_type_id' => $master]); // Master: not counted
+        $this->student($this->main, 'active', $extra)->delete();                   // deleted: not counted
+        $this->saveMonth('2026-11');
+
+        $report = $this->actingAs($this->admin)->getJson('/api/monthly-report')->assertOk()->json('months.0.values');
+        $byMonth = $this->actingAs($this->admin)->getJson('/api/reports/monthly-statistics?month=2026-12')->assertOk()->json('by_month');
+
+        $this->assertSame(['2026-11', '2026-12'], array_column($byMonth['months'], 'month'));
+        $this->assertFalse($byMonth['months'][0]['live']);
+        $this->assertTrue($byMonth['months'][1]['live']);
+        // Saved month = the Monthly Report page; the live month (nothing changed) = the saved month.
+        $this->assertSame($report, $byMonth['months'][0]['values']);
+        $this->assertSame($report, $byMonth['months'][1]['values']);
+        $this->assertSame([
+            'total' => 12, 'active' => 7, 're_enrolled' => 1, 'transfer' => 2, 'unpaid' => 1, 'paid' => 6, 'campus_move_in' => 1,
+            'drop' => 3, 'campus_move_out' => 1, 'dropout' => 1, 'deferred' => 1, 'other' => 2, 'absent' => 2,
+        ], $report);
+
+        // One campus: the same on both sides.
+        $north = $this->actingAs($this->admin)->getJson("/api/reports/monthly-statistics?month=2026-12&campus_id={$this->north->id}")->json('by_month.months');
+        $this->assertSame($north[0]['values'], $north[1]['values']);
+        $this->assertSame(4, $north[1]['values']['total']);
+
+        // A user limited to North sees only North in saved months too, as in the live list.
+        $limited = User::factory()->create(['is_active' => true]);
+        $limited->roles()->attach($this->admin->roles->first()->id);
+        $limited->campuses()->attach($this->north->id);
+        $limitedMonths = $this->actingAs($limited)->getJson('/api/reports/monthly-statistics?month=2026-12')->assertOk()->json('by_month.months');
+        $this->assertSame(4, $limitedMonths[0]['values']['total']);
+        $this->assertSame($limitedMonths[0]['values'], $limitedMonths[1]['values']);
+    }
+
     public function test_months_can_be_deleted_and_exported(): void
     {
         $this->student($this->main);
