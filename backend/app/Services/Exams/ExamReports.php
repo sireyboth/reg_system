@@ -718,8 +718,18 @@ class ExamReports
      */
     public function writeScoreXlsx(string $path, ExamPeriod $period, Collection $rows): void
     {
-        // Rows arrive Subject A-Z / Lecturer A-Z, so the sheets come out in that order.
-        $groups = $rows->groupBy('section_id')->values();
+        // Sheets follow the schedule, like the printed score lists and packet labels: exam day, then room
+        // (natural order, so 104 before 1001), then start time.
+        $groups = $rows->groupBy('section_id')
+            ->sort(function ($a, $b) {
+                $x = $a->first();
+                $y = $b->first();
+
+                return strcmp($x['date'], $y['date'])
+                    ?: strnatcasecmp($x['room'], $y['room'])
+                    ?: strcmp($x['start_time'], $y['start_time']);
+            })
+            ->values();
         $days = ExamDay::query()->whereIn('id', $rows->pluck('day_id')->unique()->all())->get()->keyBy('id');
         $lunar = fn (?array $r) => $r ? (($days[$r['day_id']] ?? null)?->lunar_date_text ?: $this->calendar->lunarText($r['date'])) : null;
         // "13:00" -> "1:00", as written on the printed list.

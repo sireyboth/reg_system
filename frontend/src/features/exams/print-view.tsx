@@ -98,9 +98,10 @@ function SchedulePages({ id, type, value, hide }: { id: number; type: PrintType;
     }
   }
 
-  // Packet labels follow the schedule: exam day, then room (natural order, so 104 before 1001),
-  // then start time, so each room's packets for the day come out together in the order they're used.
-  if (type === "label") {
+  // Packet labels and score lists follow the schedule: exam day, then room (natural order, so 104
+  // before 1001), then start time, so each room's pages for the day come out together in time order.
+  // The Excel score list (ExamReports::writeScoreXlsx) uses the same order.
+  if (type === "label" || type === "score") {
     groups.sort((a, b) => {
       const x = a.rows[0];
       const y = b.rows[0];
