@@ -98,14 +98,17 @@ function SchedulePages({ id, type, value, hide }: { id: number; type: PrintType;
     }
   }
 
-  // Packet labels and score lists follow the schedule: exam day, then room (natural order, so 104
-  // before 1001), then start time, so each room's pages for the day come out together in time order.
+  // Packet labels and score lists are sorted Room → Time → Subject → Lecturer, so each room's
+  // packets come out together in time order. Room uses natural order (104 before 1001); "time" is
+  // the exam day then the start time, since the same hour repeats on other days. Subject and
+  // lecturer only break ties between sections sharing a room and time slot.
   // The Excel score list (ExamReports::writeScoreXlsx) uses the same order.
   if (type === "label" || type === "score") {
+    const text = (p: string | null | undefined, q: string | null | undefined) => (p ?? "").localeCompare(q ?? "", undefined, { numeric: true, sensitivity: "base" });
     groups.sort((a, b) => {
       const x = a.rows[0];
       const y = b.rows[0];
-      return x.date.localeCompare(y.date) || x.room.localeCompare(y.room, undefined, { numeric: true, sensitivity: "base" }) || x.start_time.localeCompare(y.start_time);
+      return text(x.room, y.room) || x.date.localeCompare(y.date) || x.start_time.localeCompare(y.start_time) || text(x.subject, y.subject) || text(x.lecturer, y.lecturer);
     });
   }
 

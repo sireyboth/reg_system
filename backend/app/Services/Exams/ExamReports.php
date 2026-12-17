@@ -725,9 +725,13 @@ class ExamReports
                 $x = $a->first();
                 $y = $b->first();
 
-                return strcmp($x['date'], $y['date'])
-                    ?: strnatcasecmp($x['room'], $y['room'])
-                    ?: strcmp($x['start_time'], $y['start_time']);
+                // Same order as the printed labels and score lists: Room → Time (day, then start)
+                // → Subject → Lecturer.
+                return strnatcasecmp((string) $x['room'], (string) $y['room'])
+                    ?: strcmp($x['date'], $y['date'])
+                    ?: strcmp($x['start_time'], $y['start_time'])
+                    ?: strnatcasecmp((string) $x['subject'], (string) $y['subject'])
+                    ?: strnatcasecmp((string) $x['lecturer'], (string) $y['lecturer']);
             })
             ->values();
         $days = ExamDay::query()->whereIn('id', $rows->pluck('day_id')->unique()->all())->get()->keyBy('id');
