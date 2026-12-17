@@ -98,6 +98,16 @@ function SchedulePages({ id, type, value, hide }: { id: number; type: PrintType;
     }
   }
 
+  // Packet labels follow the schedule: exam day, then room (natural order, so 104 before 1001),
+  // then start time, so each room's packets for the day come out together in the order they're used.
+  if (type === "label") {
+    groups.sort((a, b) => {
+      const x = a.rows[0];
+      const y = b.rows[0];
+      return x.date.localeCompare(y.date) || x.room.localeCompare(y.room, undefined, { numeric: true, sensitivity: "base" }) || x.start_time.localeCompare(y.start_time);
+    });
+  }
+
   const landscape = type === "attendance";
   return (
     <div className="flex flex-col items-center gap-6 py-6 print:block print:p-0">
@@ -401,8 +411,9 @@ function ScoreSheet({ title, termTitle, due, signers, rows, day }: { title: stri
           <col className="w-[36px]" />
           {/* Name and Subject are kept narrow so the score column gets room to write in; ផ្សេងៗ takes what is left. */}
           <col className="w-40" />
-          <col className="w-[62px]" />
-          <col className="w-[180px]" />
+          {/* Wide enough for a 7-digit padded ID (e.g. 0022904) on one line. */}
+          <col className="w-18" />
+          <col className="w-42.5" />
           <col className="w-[96px]" />
           <col className="w-27.5" />
           <col />
@@ -419,7 +430,7 @@ function ScoreSheet({ title, termTitle, due, signers, rows, day }: { title: stri
             <tr key={r.assignment_id} className="h-8">
               <td className={`${cell} text-center align-middle`}>{i + 1}</td>
               <td className={`${cell} align-middle`}><FitText>{r.full_name}</FitText></td>
-              <td className={`${cell} text-center align-middle`}>{r.student_code}</td>
+              <td className={`${cell} whitespace-nowrap text-center align-middle`}>{r.student_code}</td>
               <td className={`${cell} align-middle`}><FitText min={10}>{r.subject}</FitText></td>
               <td className={`${cell} align-middle`}><FitText>{r.lecturer ?? ""}</FitText></td>
               <td className={`${cell} text-right align-middle text-[14px] text-[#c00000]`}>/100</td>
@@ -432,7 +443,8 @@ function ScoreSheet({ title, termTitle, due, signers, rows, day }: { title: stri
         និស្សិតសរុបចំនួន៖ {khmerDigits(sorted.length)} នាក់ ក្នុងនោះស្រី {khmerDigits(women)} នាក់
       </p>
 
-      <div className="mt-3 break-inside-avoid text-[11.5px] leading-[1.9]">
+      {/* Kept compact so a normal room's list, notes and signatures fit on one A4 page. */}
+      <div className="mt-2 break-inside-avoid text-[11.5px] leading-[1.65]">
         <p className="font-semibold">ចំណាំ៖</p>
         <ol>
           {notes.map((n, i) => (
@@ -443,7 +455,7 @@ function ScoreSheet({ title, termTitle, due, signers, rows, day }: { title: stri
         </ol>
       </div>
 
-      <footer className="mt-3 break-inside-avoid text-[12px]">
+      <footer className="mt-2 break-inside-avoid text-[12px]">
         <div className="text-right">
           {day && <p>{day.lunar_text}</p>}
           {solar && <p>រាជធានីភ្នំពេញ, {solar}</p>}
@@ -452,13 +464,14 @@ function ScoreSheet({ title, termTitle, due, signers, rows, day }: { title: stri
         <div className="mt-1 grid gap-4 text-center" style={{ gridTemplateColumns: `repeat(${blocks.length || 1}, minmax(0, 1fr))` }}>
           {blocks.map(({ signer, stamp }, i) => (
             <div key={i} className="flex flex-col items-center">
-              <p className={`${moul} text-[12px]`}>{signer.heading || " "}</p>
-              <p className={`${moul} text-[12px]`}>{signer.position || " "}</p>
-              <div className="mt-1 h-21">
+              {/* Non-breaking space keeps an empty line's height, so every block's name lines up. */}
+              <p className={`${moul} text-[12px]`}>{signer.heading || " "}</p>
+              <p className={`${moul} text-[12px]`}>{signer.position || " "}</p>
+              <div className="mt-1 h-18">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                {stamp && <img src="/stamp-exam.png" alt="" className="mx-auto h-21 w-auto" />}
+                {stamp && <img src="/stamp-exam.png" alt="" className="mx-auto h-18 w-auto" />}
               </div>
-              <p className={`${moul} text-[12px]`}>{signer.name || " "}</p>
+              <p className={`${moul} text-[12px]`}>{signer.name || " "}</p>
             </div>
           ))}
         </div>
@@ -608,7 +621,7 @@ function LabelSheet({ title, termTitle, due, campus, rows, day }: { title: strin
   return (
     // Both frames must fit on one A4 page: each frame refuses to split, so any overflow pushes the
     // whole notice onto its own page (doubling the page count). Keep spacing tight when adding lines.
-    <section className="print-page box-border flex w-[794px] flex-col gap-5 bg-white px-10 py-9 text-[#111] shadow-lg print:w-auto print:p-3">
+    <section className="print-page box-border flex w-[794px] flex-col gap-8 bg-white px-10 py-9 text-[#111] shadow-lg print:w-auto print:p-3">
       {/* ---- Packet card ---- */}
       <Frame>
         <header className="grid grid-cols-[80px_1fr_80px] items-center">
