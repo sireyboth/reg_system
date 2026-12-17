@@ -37,6 +37,84 @@ class IdCardTest extends TestCase
         ]);
     }
 
+    /** Puts the student in Year 1 Semester 1 with this semester status (a newer record wins). */
+    private function studying(string $status, ?Student $student = null): Student
+    {
+        $student ??= $this->student;
+        $student->forceFill(['current_year_level' => 1, 'current_semester' => 1])->save();
+        $student->termRecords()->create(['year_level' => 1, 'semester' => 1, 'status' => $status]);
+
+        return $student;
+    }
+
+    /** Another student in the same major, shift and campus. */
+    private function otherStudent(string $code): Student
+    {
+        return Student::create([
+            'student_code' => $code, 'batch_id' => $this->student->batch_id, 'name_kh' => 'ស', 'name_en' => 'Other '.$code,
+            'gender' => 'F', 'date_of_birth' => '2005-01-01', 'shift_id' => $this->student->shift_id,
+            'major_id' => $this->student->major_id, 'campus_id' => $this->student->campus_id, 'status' => 'new',
+        ]);
+    }
+
+    private function listCard(string $code): array
+    {
+        $admin = User::where('email', 'admin@example.com')->firstOrFail();
+
+        return $this->actingAs($admin)->getJson('/api/id-cards?search='.$code)->assertOk()->json('data.0');
+    }
+
+    public function test_dropped_out_or_deferred_student_has_an_invalid_card(): void
+    {
+        $this->studying('active');
+        $card = $this->listCard('ST0001');
+        $this->assertTrue($card['card_valid']);
+        $this->assertSame('active', $card['term_status']);
+
+        foreach (['dropout', 'deferred', 'campus_move_out', 'graduated'] as $status) {
+            $this->studying($status); // newest record of the current semester decides
+            $card = $this->listCard('ST0001');
+            $this->assertFalse($card['card_valid'], $status);
+            $this->assertSame($status, $card['term_status']);
+
+            // The printed QR code then scans as expired, and the portal knows too.
+            $token = basename(parse_url($card['qr_value'], PHP_URL_PATH));
+            $this->getJson('/api/public/id-card/'.$token)->assertOk()->assertJsonPath('data.status', 'expired');
+            $this->postJson('/api/public/id-photo/login', ['student_code' => 'ST0001', 'password' => '123'])
+                ->assertOk()->assertJsonPath('data.card_valid', false);
+        }
+    }
+
+    public function test_active_re_enrolled_unpaid_and_moved_in_students_have_a_valid_card(): void
+    {
+        foreach (['active', 're_enrolled', 'unpaid', 'campus_move_in'] as $status) {
+            $this->studying($status);
+            $this->assertTrue($this->listCard('ST0001')['card_valid'], $status);
+        }
+    }
+
+    public function test_student_without_a_current_semester_has_an_invalid_card(): void
+    {
+        $card = $this->listCard('ST0001');
+        $this->assertFalse($card['card_valid']);
+        $this->assertNull($card['term_status']);
+    }
+
+    public function test_list_filters_valid_and_invalid_cards(): void
+    {
+        $admin = User::where('email', 'admin@example.com')->firstOrFail();
+        $this->studying('active');
+        $this->studying('dropout', $this->otherStudent('ST0002'));
+        $this->otherStudent('ST0003'); // no current semester
+
+        $codes = fn (string $query) => collect($this->actingAs($admin)->getJson('/api/id-cards?'.$query)->assertOk()->json('data'))
+            ->pluck('student_code')->sort()->values()->all();
+
+        $this->assertSame(['ST0001'], $codes('card_valid=1'));
+        $this->assertSame(['ST0002', 'ST0003'], $codes('card_valid=0'));
+        $this->assertSame(['ST0001', 'ST0002', 'ST0003'], $codes(''));
+    }
+
     private function photo(): UploadedFile
     {
         return UploadedFile::fake()->image('me.jpg', 400, 500);
@@ -50,7 +128,7 @@ class IdCardTest extends TestCase
             ->assertOk()->json('data.0');
 
         $this->assertSame(
-            ['id', 'student_code', 'name_en', 'name_kh', 'major', 'faculty', 'shift', 'campus', 'batch', 'year_level', 'semester', 'photo_url', 'qr_value', 'issue_date'],
+            ['id', 'student_code', 'name_en', 'name_kh', 'major', 'faculty', 'shift', 'campus', 'batch', 'year_level', 'semester', 'photo_url', 'qr_value', 'issue_date', 'term_status', 'card_valid'],
             array_keys($card),
         );
         $this->assertSame('Science', $card['faculty']['name_en']);

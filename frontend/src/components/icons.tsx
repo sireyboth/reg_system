@@ -57,6 +57,7 @@ export {
   EllipsisVertical,
   ExternalLink,
   Eye,
+  Maximize2,
   IdCard,
   ImageOff,
   Printer,

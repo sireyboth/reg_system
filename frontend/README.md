@@ -117,6 +117,7 @@ group in `backend/routes/api.php`, under `/api/public/...`, and **always rate li
 | Page             | What the student does                                     | Backend                                    | Staff share button          |
 | ---------------- | --------------------------------------------------------- | ------------------------------------------ | --------------------------- |
 | `/id-photo`      | Finds their ID card by student ID and uploads a photo     | `PublicPhotoController`                    | ID Cards screen             |
+| `/card/{token}` | Opened by scanning an ID card's QR code: green "Valid" with the card, or red "Not valid" for a dropped-out / deferred student (`CardValidity`) | `PublicCardController` | Printed on every card (QR) |
 | `/exam-schedule/{code}` | One exam period only (each term has its own link): day, time, room, seat | `PublicExamScheduleController` → `StudentExamSchedule` service | "Copy student link" on the exam period screen |
 | `/exam-schedule`  | Fallback: every recent published period for their ID       | same                                       | (none, share only if needed) |
 

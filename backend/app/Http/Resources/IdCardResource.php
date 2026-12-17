@@ -4,12 +4,14 @@ namespace App\Http\Resources;
 
 use App\Models\Student;
 use App\Services\IdCards\CardLinks;
+use App\Services\IdCards\CardValidity;
 use App\Services\Students\StudentPhotos;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * Exactly what is printed on a student ID card, nothing more. Load Student::ID_CARD_RELATIONS.
+ * Exactly what is printed on a student ID card, plus whether it is valid. Load Student::ID_CARD_RELATIONS
+ * (and CardValidity::withCurrentStatus() for lists, so the status costs no query per student).
  *
  * @mixin Student
  */
@@ -37,6 +39,10 @@ class IdCardResource extends JsonResource
             // What the QR code contains: a signed link to the public page that shows this card.
             'qr_value' => CardLinks::url($this->resource),
             'issue_date' => now()->toDateString(),
+            // Not printed: whether the card may be printed and scans as valid (CardValidity), and the
+            // status of the current semester that decides it (Dropout, Deferred...).
+            'term_status' => CardValidity::currentStatus($this->resource),
+            'card_valid' => CardValidity::isValid($this->resource),
         ];
     }
 

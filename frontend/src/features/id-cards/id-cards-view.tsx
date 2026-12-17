@@ -2,21 +2,22 @@
 
 import { useCallback, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ChevronDown, Download, Eye, FileSpreadsheet, FileText, IdCard as IdCardIcon, Pencil, Printer, Search, X } from "@/components/icons";
+import { ChevronDown, Download, Eye, FileSpreadsheet, FileText, IdCard as IdCardIcon, Maximize2, Pencil, Printer, Search, X } from "@/components/icons";
 import {
   Avatar,
+  Badge,
   Button,
   Card,
   Checkbox,
   DataTable,
   Dropdown,
   EmptyState,
-  Modal,
   PageContainer,
   PageHeader,
   Pagination,
   RowActions,
   SearchInput,
+  Skeleton,
   Tabs,
   useToast,
   type DataTableColumn,
@@ -27,14 +28,15 @@ import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api/errors";
 import { useAuth } from "@/providers/auth-provider";
-import { ChoiceSelect, toOptions, useLookups } from "@/features/students/shared";
+import { ChoiceSelect, optionName, toOptions, useLookups } from "@/features/students/shared";
 import { idCardsApi, MAX_PRINT_CARDS, PUBLIC_PHOTO_PATH, type IdCardData, type IdCardFilters } from "./api";
-import { IdCard, PrintSheet } from "./id-card";
+import { CardPreview, CardReviewModal, InvalidCardNotice, isPrintable, MissingPhotoNotice } from "./card-preview";
+import { formatCardId, PrintSheet } from "./id-card";
 import { PdfExport } from "./pdf-export";
 
 type Mode = "individual" | "setup";
 const PAGE_SIZE = 20;
-const FILTER_KEYS = ["campus_id", "faculty_id", "major_id", "batch_id", "shift_id", "year_level", "semester", "has_photo"] as const;
+const FILTER_KEYS = ["campus_id", "faculty_id", "major_id", "batch_id", "shift_id", "year_level", "semester", "has_photo", "card_valid"] as const;
 
 export function IdCardsView() {
   const params = useSearchParams();
@@ -62,27 +64,37 @@ export function IdCardsView() {
   const canPrint = can("id-cards.export");
 
   /**
-   * A card is only printed (or put in a PDF) once the student has a photo. Leaves out the others
-   * and says how many; returns null when none is left.
+   * A card is only printed (or put in a PDF) when it is valid (the student studies this semester:
+   * not dropped out, deferred...) and the student has a photo. Leaves out the others and says how
+   * many; returns null when none is left.
    */
-  const onlyWithPhotos = (cards: IdCardData[]): IdCardData[] | null => {
-    const ready = cards.filter((c) => c.photo_url);
-    const missing = cards.length - ready.length;
+  const onlyPrintable = (cards: IdCardData[]): IdCardData[] | null => {
+    const ready = cards.filter(isPrintable);
+    const invalid = cards.filter((c) => !c.card_valid).length;
+    const noPhoto = cards.filter((c) => c.card_valid && !c.photo_url).length;
     if (ready.length === 0) {
-      toast.error("No cards to print", { description: "Cards are printed only for students with a photo. Upload a photo first." });
+      toast.error("No cards to print", {
+        description: invalid > 0 && noPhoto === 0
+          ? "These cards are not valid: the students dropped out, deferred or are not studying this semester."
+          : "Cards are printed only for students who are studying this semester and have a photo.",
+      });
       return null;
     }
-    if (missing > 0) {
-      toast.warning(`${missing} student${missing === 1 ? "" : "s"} left out`, { description: "They have no photo yet, so their cards are not printed." });
+    const left = [
+      invalid > 0 ? `${invalid} not valid (dropped out, deferred…)` : null,
+      noPhoto > 0 ? `${noPhoto} without a photo` : null,
+    ].filter(Boolean);
+    if (left.length > 0) {
+      toast.warning(`${invalid + noPhoto} student${invalid + noPhoto === 1 ? "" : "s"} left out`, { description: `${left.join(", ")}: their cards are not printed.` });
     }
     return ready;
   };
   const print = (cards: IdCardData[]) => {
-    const ready = onlyWithPhotos(cards);
+    const ready = onlyPrintable(cards);
     if (ready) setPrintCards(ready);
   };
   const exportPdf = (cards: IdCardData[]) => {
-    const ready = onlyWithPhotos(cards);
+    const ready = onlyPrintable(cards);
     if (ready) setPdfCards(ready);
   };
 
@@ -152,11 +164,14 @@ function Individual({
   pdfBusy: boolean;
 }) {
   const router = useRouter();
+  const lookups = useLookups();
+  const statusName = (code: string | null) => optionName(lookups.data, "term_status", code);
   const [search, setSearch] = useState(initialSearch);
   const query = { search, per_page: 10 };
   const { data, loading, error, refetch } = useRequest((signal) => idCardsApi.list(query, signal), query, { enabled: search.length > 0 });
 
   const cards = search ? (data?.data ?? []) : [];
+  const [reviewing, setReviewing] = useState<IdCardData | null>(null);
 
   return (
     <div className="space-y-5">
@@ -177,37 +192,88 @@ function Individual({
         <EmptyState icon={Search} title="Search for a student" description="Enter a student ID above to preview and print their ID card." />
       ) : error ? (
         <EmptyState icon={X} title="Could not load students" description={getErrorMessage(error)} action={<Button onClick={refetch}>Try again</Button>} />
-      ) : !loading && cards.length === 0 ? (
+      ) : loading && cards.length === 0 ? (
+        <div className="mx-auto w-full max-w-3xl">
+          <Card className="space-y-4">
+            <Skeleton className="h-5 w-48" />
+            <Skeleton className="aspect-[85.6/54] w-full rounded-2xl" />
+          </Card>
+        </div>
+      ) : cards.length === 0 ? (
         <EmptyState icon={Search} title="No student found" description={`Nothing matches “${search}”.`} />
       ) : (
-        <div className="grid gap-5 lg:grid-cols-2">
+        // One match gets the full width; several sit two across on large screens.
+        <div className={cards.length === 1 ? "mx-auto w-full max-w-3xl" : "grid gap-5 lg:grid-cols-2"}>
           {cards.map((card) => (
-            <Card key={card.id} className="flex flex-col items-center gap-4">
-              <div className="max-w-full overflow-x-auto">
-                <IdCard card={card} scale={1.15} />
-              </div>
-              <div className="flex flex-wrap justify-center gap-2">
-                {canPrint && (
-                  <>
-                    <Button leftIcon={Printer} disabled={!card.photo_url} onClick={() => onPrint([card])}>
-                      Print card
-                    </Button>
-                    <Button variant="outline" leftIcon={FileText} disabled={!card.photo_url} loading={pdfBusy} loadingText="Making PDF…" onClick={() => onPdf([card])}>
-                      PDF
-                    </Button>
-                  </>
+            <Card key={card.id} className="flex flex-col gap-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="truncate text-base font-semibold">{card.name_en}</p>
+                  <p className="truncate text-sm text-fg-muted">
+                    <span className="font-mono tabular-nums">{formatCardId(card.student_code)}</span>
+                    {card.major?.name_en ? ` · ${card.major.name_en}` : ""}
+                  </p>
+                </div>
+                {card.card_valid ? (
+                  <Badge tone={card.photo_url ? "success" : "warning"} dot className="shrink-0">
+                    {card.photo_url ? "Ready to print" : "No photo"}
+                  </Badge>
+                ) : (
+                  <Badge tone="danger" dot className="shrink-0">
+                    Not valid
+                  </Badge>
                 )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setReviewing(card)}
+                aria-label={`View the ID card of ${card.name_en} larger`}
+                className="group relative rounded-2xl bg-surface-muted p-3 outline-none transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring sm:p-5"
+              >
+                <CardPreview card={card} />
+                <span className="absolute right-2 top-2 inline-flex items-center gap-1.5 rounded-full bg-surface/90 px-2.5 py-1 text-xs font-medium text-fg-muted shadow-sm transition-colors group-hover:text-fg">
+                  <Maximize2 size={13} aria-hidden="true" />
+                  View larger
+                </span>
+              </button>
+
+              {!card.card_valid && <InvalidCardNotice statusName={card.term_status ? statusName(card.term_status) : undefined} />}
+              {card.card_valid && !card.photo_url && <MissingPhotoNotice canEdit={canEditStudent} />}
+
+              <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:justify-end">
                 {canEditStudent && (
-                  <Button variant="outline" leftIcon={Pencil} onClick={() => router.push(`/students/${card.id}/edit`)}>
+                  <Button variant="outline" leftIcon={Pencil} onClick={() => router.push(`/students/${card.id}/edit`)} className="col-span-2 sm:col-span-1">
                     Edit student
                   </Button>
                 )}
+                {canPrint && (
+                  <>
+                    <Button variant="outline" leftIcon={FileText} disabled={!isPrintable(card)} loading={pdfBusy} loadingText="Making PDF…" onClick={() => onPdf([card])}>
+                      PDF
+                    </Button>
+                    <Button leftIcon={Printer} disabled={!isPrintable(card)} onClick={() => onPrint([card])}>
+                      Print card
+                    </Button>
+                  </>
+                )}
               </div>
-              {!card.photo_url && <p className="text-xs text-warning">No photo yet: add one with Edit student before this card can be printed.</p>}
             </Card>
           ))}
         </div>
       )}
+
+      <CardReviewModal
+        card={reviewing}
+        onClose={() => setReviewing(null)}
+        canPrint={canPrint}
+        canEdit={canEditStudent}
+        pdfBusy={pdfBusy}
+        onPrint={(card) => onPrint([card])}
+        onPdf={(card) => onPdf([card])}
+        onEdit={(card) => router.push(`/students/${card.id}/edit`)}
+        statusName={statusName}
+      />
     </div>
   );
 }
@@ -233,6 +299,7 @@ function BySetup({
   const toast = useToast();
   const lookups = useLookups();
   const L = lookups.data;
+  const statusName = (code: string | null) => optionName(L, "term_status", code);
 
   const [filters, setFilters] = useState<IdCardFilters>(() => {
     const initial: IdCardFilters = {};
@@ -275,7 +342,8 @@ function BySetup({
       return next;
     });
   const selectedCards = [...selected.values()];
-  const selectedWithPhoto = selectedCards.filter((c) => c.photo_url).length;
+  // Only valid cards with a photo are printed; Excel lists everyone ticked.
+  const selectedPrintable = selectedCards.filter(isPrintable).length;
   const hasSelection = selected.size > 0;
 
   const setFilter = (key: keyof IdCardFilters, value: string) => {
@@ -299,9 +367,12 @@ function BySetup({
   const loadAll = useAsyncAction(
     async (target: "print" | "pdf") => {
       if (filters.has_photo === "0") throw new Error("The Photo filter is set to Missing: those students have no photo to print.");
-      const all = await idCardsApi.list({ ...query, has_photo: "1", page: 1, per_page: MAX_PRINT_CARDS });
+      if (filters.card_valid === "0") throw new Error("The Card filter is set to Not valid: those cards are not printed.");
+      // Only valid cards with a photo: dropped-out or deferred students are never printed.
+      const all = await idCardsApi.list({ ...query, has_photo: "1", card_valid: "1", page: 1, per_page: MAX_PRINT_CARDS });
+      if (all.meta.total === 0) throw new Error("No valid card with a photo matches these filters.");
       if (all.meta.total > MAX_PRINT_CARDS) {
-        throw new Error(`${all.meta.total} students with photos match. Narrow the filters to ${MAX_PRINT_CARDS} or fewer.`);
+        throw new Error(`${all.meta.total} valid cards with photos match. Narrow the filters to ${MAX_PRINT_CARDS} or fewer.`);
       }
       return { target, cards: all.data };
     },
@@ -386,6 +457,18 @@ function BySetup({
       ),
     },
     {
+      key: "card",
+      header: "Card",
+      cell: (row) => (
+        <div className="min-w-0">
+          <Badge tone={row.card_valid ? "success" : "danger"} dot>
+            {row.card_valid ? "Valid" : "Not valid"}
+          </Badge>
+          <p className="mt-0.5 truncate text-xs text-fg-muted">{row.term_status ? statusName(row.term_status) : "No semester"}</p>
+        </div>
+      ),
+    },
+    {
       key: "photo_uploaded_at",
       header: "Photo",
       sortable: true,
@@ -407,11 +490,11 @@ function BySetup({
               { id: "review", label: "Review card", icon: Eye, onSelect: () => setReviewing(row) },
               {
                 id: "print",
-                label: row.photo_url ? "Print card" : "Print card (needs a photo)",
+                label: !row.card_valid ? "Print card (not valid)" : row.photo_url ? "Print card" : "Print card (needs a photo)",
                 icon: Printer,
                 onSelect: () => onPrint([row]),
                 hidden: !canPrint,
-                disabled: !row.photo_url,
+                disabled: !isPrintable(row),
               },
               { id: "edit", label: "Edit student", icon: Pencil, onSelect: () => router.push(`/students/${row.id}/edit`), hidden: !canEditStudent },
             ]}
@@ -423,10 +506,10 @@ function BySetup({
 
   return (
     <Card flush>
-      <div className="flex flex-col gap-3 border-b border-border p-4">
+      <div className="flex flex-col gap-3 border-b border-border p-3 sm:p-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <SearchInput className="sm:max-w-sm" placeholder="Search student ID or name…" defaultValue={search} onSearch={(v) => { setSearch(v); setPage(1); }} />
-          <div className="flex items-center gap-3">
+          <SearchInput className="w-full sm:max-w-sm" placeholder="Search student ID or name…" defaultValue={search} onSearch={(v) => { setSearch(v); setPage(1); }} />
+          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
             {active > 0 && (
               <Button variant="ghost" size="sm" leftIcon={X} onClick={() => { setFilters({}); setSearch(""); setPage(1); }}>
                 Clear filters
@@ -457,8 +540,8 @@ function BySetup({
                             id: "pdf",
                             label: "PDF (.pdf)",
                             icon: FileText,
-                            description: `Student list and cards of the ${selectedWithPhoto} selected student${selectedWithPhoto === 1 ? "" : "s"} with a photo`,
-                            disabled: selectedWithPhoto === 0,
+                            description: `Student list and cards of the ${selectedPrintable} selected student${selectedPrintable === 1 ? "" : "s"} with a valid card and photo`,
+                            disabled: selectedPrintable === 0,
                             onSelect: () => onPdf(selectedCards),
                           },
                           {
@@ -470,18 +553,18 @@ function BySetup({
                           },
                         ]
                       : [
-                          { id: "pdf", label: "PDF (.pdf)", icon: FileText, description: "For the print house: student list, then cards without background, 4 per page", onSelect: () => void loadAll.run("pdf") },
-                          { id: "excel", label: "Excel (.xlsx)", icon: FileSpreadsheet, description: "List of every matching student, with photo status", onSelect: () => void excel.run(undefined) },
+                          { id: "pdf", label: "PDF (.pdf)", icon: FileText, description: "For the print house: valid cards with a photo, student list first, 4 cards per page", onSelect: () => void loadAll.run("pdf") },
+                          { id: "excel", label: "Excel (.xlsx)", icon: FileSpreadsheet, description: "List of every matching student, with card and photo status", onSelect: () => void excel.run(undefined) },
                         ]
                   }
                 />
                 {hasSelection ? (
-                  <Button leftIcon={Printer} disabled={selectedWithPhoto === 0} onClick={() => onPrint(selectedCards)}>
-                    Print {selectedWithPhoto} selected
+                  <Button leftIcon={Printer} disabled={selectedPrintable === 0} onClick={() => onPrint(selectedCards)}>
+                    Print {selectedPrintable} selected
                   </Button>
                 ) : (
                   <Button leftIcon={Printer} disabled={total === 0} loading={loadAll.pending} loadingText="Preparing…" onClick={() => void loadAll.run("print")}>
-                    Print all with photos
+                    Print all valid cards
                   </Button>
                 )}
               </>
@@ -493,9 +576,9 @@ function BySetup({
           <div className="flex flex-col gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm font-medium">
               {selected.size} student{selected.size === 1 ? "" : "s"} selected
-              {selectedWithPhoto < selected.size && (
+              {selectedPrintable < selected.size && (
                 <span className="ml-2 font-normal text-warning">
-                  {selected.size - selectedWithPhoto} without a photo: not printed, but included in Excel
+                  {selected.size - selectedPrintable} not valid or without a photo: not printed, but included in Excel
                 </span>
               )}
             </p>
@@ -505,7 +588,7 @@ function BySetup({
           </div>
         )}
 
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
           <ChoiceSelect label="Campus" emptyLabel="All campuses" value={filters.campus_id ?? ""} onChange={(v) => setFilter("campus_id", v)} options={toOptions(L?.campuses)} />
           <ChoiceSelect label="Faculty" emptyLabel="All faculties" value={filters.faculty_id ?? ""} onChange={(v) => setFilter("faculty_id", v)} options={toOptions(L?.faculties)} />
           <ChoiceSelect label="Major" emptyLabel="All majors" value={filters.major_id ?? ""} onChange={(v) => setFilter("major_id", v)} options={toOptions(majors)} />
@@ -524,6 +607,16 @@ function BySetup({
             value={filters.semester ?? ""}
             onChange={(v) => setFilter("semester", v)}
             options={Array.from({ length: L?.semesters_per_year ?? 2 }, (_, i) => ({ value: String(i + 1), label: `Semester ${i + 1}` }))}
+          />
+          <ChoiceSelect
+            label="Card"
+            emptyLabel="Valid and not valid"
+            value={filters.card_valid ?? ""}
+            onChange={(v) => setFilter("card_valid", v)}
+            options={[
+              { value: "1", label: "Valid (studying this semester)" },
+              { value: "0", label: "Not valid (dropped out, deferred…)" },
+            ]}
           />
           <ChoiceSelect
             label="Photo"
@@ -558,43 +651,17 @@ function BySetup({
         <Pagination page={page} pageCount={data?.meta.last_page ?? 1} total={data?.meta.total} pageSize={PAGE_SIZE} onPageChange={setPage} disabled={loading} />
       </div>
 
-      <Modal
-        open={!!reviewing}
+      <CardReviewModal
+        card={reviewing}
         onClose={() => setReviewing(null)}
-        title="Review ID card"
-        description={reviewing ? `${reviewing.student_code} · ${reviewing.name_en}` : undefined}
-        size="md"
-        footer={
-          reviewing && (
-            <div className="flex w-full flex-wrap justify-end gap-2">
-              {canEditStudent && (
-                <Button variant="outline" leftIcon={Pencil} onClick={() => router.push(`/students/${reviewing.id}/edit`)}>
-                  Edit student
-                </Button>
-              )}
-              {canPrint && (
-                <>
-                  <Button variant="outline" leftIcon={FileText} disabled={!reviewing.photo_url} loading={pdfBusy} loadingText="Making PDF…" onClick={() => onPdf([reviewing])}>
-                    PDF
-                  </Button>
-                  <Button leftIcon={Printer} disabled={!reviewing.photo_url} onClick={() => onPrint([reviewing])}>
-                    Print card
-                  </Button>
-                </>
-              )}
-            </div>
-          )
-        }
-      >
-        {reviewing && (
-          <div className="flex flex-col items-center gap-3">
-            <div className="max-w-full overflow-x-auto">
-              <IdCard card={reviewing} scale={1.15} />
-            </div>
-            {!reviewing.photo_url && <p className="text-xs text-warning">No photo yet: add one with Edit student before this card can be printed.</p>}
-          </div>
-        )}
-      </Modal>
+        canPrint={canPrint}
+        canEdit={canEditStudent}
+        pdfBusy={pdfBusy}
+        onPrint={(card) => onPrint([card])}
+        onPdf={(card) => onPdf([card])}
+        onEdit={(card) => router.push(`/students/${card.id}/edit`)}
+        statusName={statusName}
+      />
 
     </Card>
   );
