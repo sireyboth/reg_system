@@ -44,11 +44,17 @@ class StudentProblemController extends Controller
         $data = $request->validate([
             'file' => ['required', 'file', 'max:20480', 'extensions:xlsx,csv'],
             'dry_run' => ['required', 'boolean'],
+            'create_students' => ['sometimes', 'boolean'],
         ]);
         $file = $data['file'];
 
+        // Registering students is the student import's job: it needs that permission too.
+        $createStudents = $request->boolean('create_students');
+        abort_if($createStudents && ! $request->user()->hasPermission('students.import'), 403,
+            'You need the "Import students" permission to register students who are not in the list.');
+
         $report = $importer->importProblems(
-            $file->getRealPath(), $file->getClientOriginalExtension(), $request->boolean('dry_run'), $request->user()->id,
+            $file->getRealPath(), $file->getClientOriginalExtension(), $request->boolean('dry_run'), $request->user()->id, $createStudents,
         );
 
         return response()->json($report->toArray(), $report->fatal ? 422 : 200);

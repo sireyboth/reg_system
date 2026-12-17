@@ -28,11 +28,12 @@ export const problemsApi = {
   update: (studentId: number, id: number, input: { note?: string; solved?: boolean }) =>
     api.put<{ data: StudentProblem }>(`/students/${studentId}/problems/${id}`, input),
   remove: (studentId: number, id: number) => api.delete(`/students/${studentId}/problems/${id}`),
-  /** The "Student's Problem" sheet. dryRun = preview only. */
-  import: (file: File, dryRun: boolean) => {
+  /** The "Student's Problem" sheet. dryRun = preview only; createStudents = register students not in the list. */
+  import: (file: File, dryRun: boolean, createStudents = false) => {
     const body = new FormData();
     body.append("file", file);
     body.append("dry_run", dryRun ? "1" : "0");
+    body.append("create_students", createStudents ? "1" : "0");
     return api.post<ImportReport>("/student-problems/import", body, { timeoutMs: 5 * 60_000 });
   },
 };

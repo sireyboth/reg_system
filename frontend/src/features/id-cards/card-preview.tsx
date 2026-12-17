@@ -21,7 +21,20 @@ const CARD_PX = { width: (CARD_WIDTH_MM * 96) / 25.4, height: (CARD_HEIGHT_MM * 
  * `fitHeight` it also stays within the container's height (full-screen view). Never above `maxScale`,
  * where the card artwork would start to look soft.
  */
-export function CardPreview({ card, maxScale = 2.6, fitHeight = false, className }: { card: IdCardData; maxScale?: number; fitHeight?: boolean; className?: string }) {
+export function CardPreview({
+  card,
+  maxScale = 2.6,
+  fitHeight = false,
+  className,
+  invalidLabel = "Not valid",
+}: {
+  card: IdCardData;
+  maxScale?: number;
+  fitHeight?: boolean;
+  className?: string;
+  /** Text of the stamp on an invalid card (public pages pass it in the student's language). */
+  invalidLabel?: string;
+}) {
   const box = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState<number | null>(null);
 
@@ -54,7 +67,7 @@ export function CardPreview({ card, maxScale = 2.6, fitHeight = false, className
                 className="-rotate-12 rounded-lg border-4 border-danger bg-surface/85 px-[0.6em] py-[0.15em] font-black uppercase tracking-widest text-danger"
                 style={{ fontSize: `${Math.max(14, 20 * scale)}px` }}
               >
-                Not valid
+                {invalidLabel}
               </span>
             </div>
           )}

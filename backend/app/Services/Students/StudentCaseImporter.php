@@ -24,8 +24,9 @@ use Throwable;
  * - "Student's Problem": each row becomes one open problem. The note says which semesters were
  *   marked "Other", followed by the sheet's note.
  *
- * The student must already be registered (matched by ID; when the ID is in several majors, also by
- * major). Rows for unknown students are rejected and can be downloaded. Lines / problems that are
+ * The student is matched by ID (when the ID is in several majors, also by major). Rows for unknown
+ * students are rejected and can be downloaded, unless "register students" is ticked: then they are
+ * registered from the row first (see withStudents()). Lines / problems that are
  * already there are skipped, so the same file can be imported twice safely.
  * Same layout and report as the student import; a dry run saves nothing.
  */
@@ -36,7 +37,10 @@ class StudentCaseImporter
     /** @var array<string, string> normalized status text => term_status code */
     private array $statusCodes = [];
 
-    public function importRetakes(string $path, string $extension, bool $dryRun, ?int $withBatchId, ?int $userId): ImportReport
+    private const RETAKE_TYPES = ['retake_subject' => 'retake', 'add_subject' => 'add'];
+
+    /** $createStudents: see withStudents(). */
+    public function importRetakes(string $path, string $extension, bool $dryRun, ?int $withBatchId, ?int $userId, bool $createStudents = false): ImportReport
     {
         $this->report = new ImportReport($dryRun, 'create');
         $rows = $this->readSheet($path, $extension, 'retake', 'Retake & Add Subject');
@@ -44,8 +48,76 @@ class StudentCaseImporter
             return $this->report;
         }
 
-        $types = ['retake_subject' => 'retake', 'add_subject' => 'add'];
-        $students = $this->matchStudents($rows);
+        $this->withStudents(
+            $rows, $createStudents, $userId,
+            fn (array $row) => collect($this->terms($row['fields']))->contains(fn ($t) => isset(self::RETAKE_TYPES[$t[2]])),
+            fn (array $students) => $this->saveRetakes($rows, $students, $withBatchId, $userId),
+        );
+
+        return $this->report;
+    }
+
+    /** $createStudents: see withStudents(). */
+    public function importProblems(string $path, string $extension, bool $dryRun, ?int $userId, bool $createStudents = false): ImportReport
+    {
+        $this->report = new ImportReport($dryRun, 'create');
+        $rows = $this->readSheet($path, $extension, 'problem', "Student's Problem");
+        if ($rows === null) {
+            return $this->report;
+        }
+
+        $this->withStudents(
+            $rows, $createStudents, $userId,
+            fn (array $row) => $this->problemNote($row) !== '',
+            fn (array $students) => $this->saveProblems($rows, $students, $userId),
+        );
+
+        return $this->report;
+    }
+
+    /**
+     * Matches the rows to registered students, then calls $save(row number => student id).
+     *
+     * With $createStudents, a row whose Student ID is not registered at all is first registered as a
+     * new student from the same row (the sheets have the student sheet's columns), with every check
+     * of the student import. Only rows with something to save ($hasWork) register a student. It all
+     * runs in one transaction, rolled back for a dry run, so the preview shows exactly what happens.
+     */
+    private function withStudents(array $rows, bool $createStudents, ?int $userId, callable $hasWork, callable $save): void
+    {
+        if (! $createStudents) {
+            $save($this->matchStudents($rows));
+
+            return;
+        }
+
+        DB::beginTransaction();
+        try {
+            $unknown = [];
+            $students = $this->matchStudents($rows, $unknown);
+            $register = [];
+            foreach ($unknown as $row) {
+                if ($hasWork($row)) {
+                    $register[] = $row;
+                } else {
+                    // Nothing to add for it, so no reason to register it: reported as before.
+                    $this->rejectUnknown($row);
+                }
+            }
+            if ($register !== []) {
+                $students += $this->registerStudents($register, $userId);
+            }
+            $save($students);
+            $this->report->dryRun ? DB::rollBack() : DB::commit();
+        } catch (Throwable $e) {
+            DB::rollBack();
+            throw $e;
+        }
+    }
+
+    private function saveRetakes(array $rows, array $students, ?int $withBatchId, ?int $userId): void
+    {
+        $types = self::RETAKE_TYPES;
 
         // Lines already saved without a subject (= imported before), to skip them on a second import.
         $existing = StudentRetake::query()
@@ -94,19 +166,10 @@ class StudentCaseImporter
         }
 
         $this->save(fn () => collect($insert)->chunk(200)->each(fn ($chunk) => StudentRetake::query()->insert($chunk->all())));
-
-        return $this->report;
     }
 
-    public function importProblems(string $path, string $extension, bool $dryRun, ?int $userId): ImportReport
+    private function saveProblems(array $rows, array $students, ?int $userId): void
     {
-        $this->report = new ImportReport($dryRun, 'create');
-        $rows = $this->readSheet($path, $extension, 'problem', "Student's Problem");
-        if ($rows === null) {
-            return $this->report;
-        }
-
-        $students = $this->matchStudents($rows);
         $existing = StudentProblem::query()
             ->whereIn('student_id', array_unique(array_filter($students)))
             ->get(['student_id', 'note'])
@@ -121,13 +184,7 @@ class StudentCaseImporter
                 continue;
             }
 
-            $other = [];
-            foreach ($this->terms($row['fields']) as [$year, $semester, $code, $label]) {
-                if ($code === 'other') {
-                    $other[] = "Y{$year}S{$semester}";
-                }
-            }
-            $note = trim(($other ? 'Status "Other" in '.implode(', ', $other).'.' : '')."\n".($row['note'] ?? ''));
+            $note = $this->problemNote($row);
             if ($note === '') {
                 $this->reject($row, 'The row has no note and no semester marked "Other": nothing to record.');
 
@@ -146,8 +203,42 @@ class StudentCaseImporter
         }
 
         $this->save(fn () => collect($insert)->chunk(200)->each(fn ($chunk) => StudentProblem::query()->insert($chunk->all())));
+    }
 
-        return $this->report;
+    /**
+     * Registers the rows' students with the normal student import (create mode: duplicates, required
+     * columns, campus access... are all checked). A row it refuses is rejected here with its reasons.
+     *
+     * @return array<int, int> row number => new student id
+     */
+    private function registerStudents(array $rows, ?int $userId): array
+    {
+        $studentReport = new ImportReport($this->report->dryRun, 'create');
+        $created = (new StudentImporter('create', true, $userId))->importRows($rows, $studentReport);
+
+        foreach ($studentReport->errors as $error) {
+            $this->report->addError($error['row'], $error['student_code'], $error['name'], [
+                "Student ID {$error['student_code']} was not in the student list and could not be registered:",
+                ...$error['messages'],
+            ], $error['values']);
+        }
+        $warnings = collect($studentReport->warnings)->keyBy('row');
+        foreach ($rows as $row) {
+            if (isset($created[$row['number']])) {
+                $this->report->addWarnings($row['number'], $row['code'], $row['name'], [
+                    'Was not in the student list: registered as a new student from this row.',
+                    ...($warnings[$row['number']]['messages'] ?? []),
+                ]);
+            }
+        }
+        foreach ($studentReport->createdSetup as $list => $names) {
+            foreach ($names as $name) {
+                $this->report->addCreatedSetup($list, $name);
+            }
+        }
+        $this->report->studentsCreated = count($created);
+
+        return $created;
     }
 
     // ---- Reading ------------------------------------------------------------------------------------
@@ -247,9 +338,11 @@ class StudentCaseImporter
      * records may not be padded (or the other way round), so an ID is also tried without its leading
      * zeros and padded to 7 digits. Lookup only: no saved ID is changed.
      *
+     * @param  array|null  $unknown  given: rows whose ID is not registered at all are put here
+     *                               (to be registered) instead of being rejected
      * @return array<int, int>
      */
-    private function matchStudents(array $rows): array
+    private function matchStudents(array $rows, ?array &$unknown = null): array
     {
         $codes = [];
         foreach ($rows as $row) {
@@ -276,8 +369,13 @@ class StudentCaseImporter
             foreach ($this->codeVariants($row['code']) as $variant) {
                 $candidates ??= $byCode->get($variant);
             }
+            if ((! $candidates || $candidates->isEmpty()) && $unknown !== null) {
+                $unknown[] = $row;
+
+                continue;
+            }
             if (! $candidates || $candidates->isEmpty()) {
-                $this->reject($row, "Student ID {$row['code']} is not registered in the system (or is at a campus you can't access). Import the student first.");
+                $this->rejectUnknown($row);
 
                 continue;
             }
@@ -328,6 +426,19 @@ class StudentCaseImporter
 
     // ---- Helpers ------------------------------------------------------------------------------------
 
+    /** The semesters marked "Other", then the sheet's note; '' when the row has neither. */
+    private function problemNote(array $row): string
+    {
+        $other = [];
+        foreach ($this->terms($row['fields']) as [$year, $semester, $code]) {
+            if ($code === 'other') {
+                $other[] = "Y{$year}S{$semester}";
+            }
+        }
+
+        return trim(($other ? 'Status "Other" in '.implode(', ', $other).'.' : '')."\n".($row['note'] ?? ''));
+    }
+
     /** @return list<string> the ID as written, then without leading zeros, then padded to 7 digits */
     private function codeVariants(string $code): array
     {
@@ -350,6 +461,11 @@ class StudentCaseImporter
     private function reject(array $row, string $message): void
     {
         $this->report->addError($row['number'], $row['code'], $row['name'], [$message], $row['values']);
+    }
+
+    private function rejectUnknown(array $row): void
+    {
+        $this->reject($row, "Student ID {$row['code']} is not registered in the system (or is at a campus you can't access). Import the student first.");
     }
 
     private function note(array $fields): ?string

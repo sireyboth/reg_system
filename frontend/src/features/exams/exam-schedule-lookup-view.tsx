@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Building, CalendarCheck, CalendarDays, Clock, GraduationCap, Icon, IdCard, MapPin, Printer, RefreshCw, Search, Unlink } from "@/components/icons";
-import { PublicBottomBar, PublicCard, PublicChip, PublicPageHeader, PublicStatus, StudentIdSearchForm, usePublicLang } from "@/components/public";
+import { Building, CalendarCheck, CalendarDays, Clock, GraduationCap, IdCard, MapPin, Printer, RefreshCw, Search, Unlink } from "@/components/icons";
+import { PublicBottomBar, PublicCard, PublicChip, PublicPageHeader, PublicStatus, PublicSteps, StudentIdSearchForm, usePublicLang } from "@/components/public";
 import { Button, Skeleton } from "@/components/ui";
 import { useRequest } from "@/hooks/use-request";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
@@ -198,7 +198,7 @@ function Lookup({ header, periodCode }: { header: React.ReactNode; periodCode?: 
   );
 }
 
-/** "How it works" under the hero: only on a computer, where the hero has a column of its own. */
+/** "How it works" under the hero (computer only, see PublicSteps). */
 function LookupSteps() {
   const { t } = usePublicLang();
   const steps = [
@@ -206,17 +206,5 @@ function LookupSteps() {
     { icon: MapPin, text: t("See your day, time, room and seat", "មើលថ្ងៃ ម៉ោង បន្ទប់ និងលេខតុ") },
     { icon: Printer, text: t("Save or print your timetable", "រក្សាទុក ឬបោះពុម្ពកាលវិភាគ") },
   ];
-  return (
-    <ol className="exam-rise mt-10 hidden max-w-md gap-3 lg:grid" style={{ animationDelay: "120ms" }}>
-      {steps.map((step, i) => (
-        <li key={step.text} className="flex items-center gap-4 rounded-2xl border border-border/70 bg-surface/50 px-4 py-3">
-          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary-soft-fg">
-            <Icon icon={step.icon} size={20} />
-          </span>
-          <span className="text-base font-medium">{step.text}</span>
-          <span className="ml-auto text-sm font-semibold text-fg-subtle tabular-nums">0{i + 1}</span>
-        </li>
-      ))}
-    </ol>
-  );
+  return <PublicSteps steps={steps} />;
 }

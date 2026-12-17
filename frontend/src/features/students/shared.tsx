@@ -51,6 +51,7 @@ const TONES: Record<string, BadgeTone> = {
   re_enrolled: "info",
   campus_move_in: "info",
   campus_move_out: "neutral",
+  unpaid: "danger",
   dropout: "danger",
   graduated: "primary",
   other: "neutral",

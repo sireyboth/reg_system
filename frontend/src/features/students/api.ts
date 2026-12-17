@@ -46,6 +46,8 @@ export type StudentListItem = {
   current_year_level: number | null;
   current_semester: number | null;
   current_term: string | null;
+  /** Status of the current semester's term record (only filled on the list endpoint). */
+  current_term_status?: string | null;
   batch: Lookup | null;
   degree_type: Lookup | null;
   shift: Lookup | null;
@@ -219,6 +221,8 @@ export type ImportReport = {
   updated: number;
   failed: number;
   warning_rows: number;
+  /** Student's Problem import only: students registered because they were not in the list. */
+  students_created?: number;
   /** Rows listed in errors / warnings are capped at this many. */
   details_limit: number;
   /** The file's header row as written. */

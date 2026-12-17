@@ -12,6 +12,7 @@ export { getPublicLang, PublicLanguageToggle, publicLangHeaders, T, usePublicLan
 export { PublicCard, PublicShell } from "./public-shell";
 export { PublicChip, PublicPageHeader } from "./public-page-header";
 export { PublicStatus } from "./public-status";
+export { PublicSteps } from "./public-steps";
 export { StudentIdSearchForm, firstErrorMessage } from "./student-id-search-form";
 export { publicUrl, SharePublicLink } from "./share-public-link";
 export { PublicLinkQr } from "./public-link-qr";

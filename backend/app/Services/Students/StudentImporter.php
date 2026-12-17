@@ -60,6 +60,9 @@ class StudentImporter
     /** @var list<?string> the current row's cells as text, returned with a rejected row */
     private array $rowValues = [];
 
+    /** @var array<int, int> row number => id of the student created from it */
+    private array $createdIds = [];
+
     public function __construct(
         private string $mode = 'create',
         private bool $createMissing = true,
@@ -97,6 +100,27 @@ class StudentImporter
         }
 
         return $this->report;
+    }
+
+    /**
+     * Registers rows another sheet already read (the Student's Problem sheet uses the same columns),
+     * with every check of a normal import. Runs inside the caller's transaction: the caller commits,
+     * or rolls back for a dry run.
+     *
+     * @param  list<array{number:int, fields:array<string,mixed>, values:list<?string>}>  $rows
+     * @return array<int, int> row number => new student id, for the rows that were registered
+     */
+    public function importRows(array $rows, ImportReport $report): array
+    {
+        $this->report = $report;
+        foreach ($rows as $row) {
+            $this->rowValues = $row['values'];
+            $this->report->totalRows++;
+            $this->importRow($row['number'], $row['fields']);
+        }
+        $this->flush();
+
+        return $this->createdIds;
     }
 
     private function importSheet(iterable $rows): void
@@ -368,13 +392,13 @@ class StudentImporter
         $this->pending = [];
 
         try {
-            DB::transaction(fn () => $this->insertStudents($pending));
+            $this->createdIds += DB::transaction(fn () => $this->insertStudents($pending));
             $saved = $pending;
         } catch (Throwable) {
             $saved = [];
             foreach ($pending as $item) {
                 try {
-                    DB::transaction(fn () => $this->insertStudents([$item]));
+                    $this->createdIds += DB::transaction(fn () => $this->insertStudents([$item]));
                     $saved[] = $item;
                 } catch (Throwable $e) {
                     Log::warning('Student import: row could not be saved.', ['row' => $item['row'], 'student_code' => $item['code'], 'error' => $e->getMessage()]);
@@ -393,8 +417,10 @@ class StudentImporter
      * One INSERT per table for the whole chunk. Same rows as Student::create() + logStatusChange()
      * + the related records would write; the only difference is the activity log, which gets the
      * student's "created" entry (with every value) but not a separate entry per semester/scholarship.
+     *
+     * @return array<int, int> row number => new student id
      */
-    private function insertStudents(array $items): void
+    private function insertStudents(array $items): array
     {
         $now = now()->toDateTimeString();
         $stamps = ['created_at' => $now, 'updated_at' => $now];
@@ -421,9 +447,11 @@ class StudentImporter
 
         $morph = (new Student)->getMorphClass();
         $tables = [];
+        $created = [];
         foreach ($items as $item) {
             $a = $item['attributes'];
             $id = $ids[$this->registrationKey($a['student_code'], $a['status'], $a['major_id'])];
+            $created[$item['row']] = $id;
 
             $tables['activity_logs'][] = [
                 'subject_type' => $morph, 'subject_id' => $id, 'record_type' => 'Student', 'record_id' => $id,
@@ -453,6 +481,8 @@ class StudentImporter
                 DB::table($table)->insert($chunk);
             }
         }
+
+        return $created;
     }
 
     // ---- Sections -------------------------------------------------------------------------

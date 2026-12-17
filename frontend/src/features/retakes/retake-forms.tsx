@@ -9,7 +9,7 @@ import { useRequest } from "@/hooks/use-request";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
 import { useLookups } from "@/features/students/shared";
-import { SheetImportModal } from "@/features/students/sheet-import-modal";
+import { SheetImportModal, useRegisterStudentsOption } from "@/features/students/sheet-import-modal";
 import { StudentPicker, type StudentBrief } from "@/features/students/student-picker";
 import { RETAKE_TYPES, RETAKE_YEARS, retakesApi, type RetakeLine, type RetakeType } from "./api";
 
@@ -454,6 +454,7 @@ export function RetakeEditModal({
 export function RetakeImportModal({ onClose, onImported }: { onClose: () => void; onImported: () => void }) {
   const batchOptions = useBatchOptions();
   const [batchId, setBatchId] = useState(NONE);
+  const register = useRegisterStudentsOption();
 
   return (
     <SheetImportModal
@@ -462,8 +463,8 @@ export function RetakeImportModal({ onClose, onImported }: { onClose: () => void
       description="Each semester marked Retake Subject or Add Subject becomes one line. The sheet has no subject names, so the subject is left blank and the row's note is copied in: fill the subject in later."
       addedLabel="added (lines)"
       unit="lines"
-      optionsKey={batchId}
-      upload={(file, dryRun) => retakesApi.import(file, dryRun, batchId === NONE ? null : Number(batchId))}
+      optionsKey={`${batchId}|${register.createStudents}`}
+      upload={(file, dryRun) => retakesApi.import(file, dryRun, batchId === NONE ? null : Number(batchId), register.createStudents)}
       onClose={onClose}
       onImported={onImported}
       options={
@@ -475,9 +476,7 @@ export function RetakeImportModal({ onClose, onImported }: { onClose: () => void
             value={batchId}
             onValueChange={setBatchId}
           />
-          <p className="text-xs text-fg-muted">
-            The student must already be registered. Rows for students not found are rejected: download them to check. Importing the same file twice adds nothing new.
-          </p>
+          {register.option}
         </>
       }
     />

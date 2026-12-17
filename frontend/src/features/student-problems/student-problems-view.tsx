@@ -24,7 +24,7 @@ import { ApiError, getErrorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
 import { SegmentedTabs } from "@/features/exams/ui";
-import { SheetImportModal } from "@/features/students/sheet-import-modal";
+import { SheetImportModal, useRegisterStudentsOption } from "@/features/students/sheet-import-modal";
 import { Textarea } from "@/features/students/shared";
 import { StudentLine, StudentPicker, type StudentBrief } from "@/features/students/student-picker";
 import { problemsApi, type ProblemState, type StudentProblem } from "./api";
@@ -44,6 +44,7 @@ export function StudentProblemsView() {
   const [deleting, setDeleting] = useState<StudentProblem | null>(null);
   const [toggling, setToggling] = useState<number | null>(null);
   const [importing, setImporting] = useState(false);
+  const register = useRegisterStudentsOption();
 
   const query = { search, state, page, per_page: PAGE_SIZE };
   const { data, loading, error, refetch } = useRequest((signal) => problemsApi.list(query, signal), query);
@@ -196,14 +197,11 @@ export function StudentProblemsView() {
           description="Each row becomes one open problem. Its note lists the semesters marked Other, then the row's note."
           addedLabel="added (problems)"
           unit="problems"
-          upload={problemsApi.import}
+          upload={(file, dryRun) => problemsApi.import(file, dryRun, register.createStudents)}
+          optionsKey={String(register.createStudents)}
           onClose={() => setImporting(false)}
           onImported={refetch}
-          options={
-            <p className="text-xs text-fg-muted">
-              The student must already be registered. Rows for students not found are rejected: download them to check. Importing the same file twice adds nothing new.
-            </p>
-          }
+          options={register.option}
         />
       )}
 

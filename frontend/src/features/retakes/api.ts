@@ -61,11 +61,12 @@ export const retakesApi = {
   update: (studentId: number, id: number, input: RetakeInput & { semester: number }) =>
     api.put<{ data: RetakeLine }>(`/students/${studentId}/retakes/${id}`, input),
   remove: (studentId: number, id: number) => api.delete(`/students/${studentId}/retakes/${id}`),
-  /** The "Retake & Add Subject" sheet. dryRun = preview only. */
-  import: (file: File, dryRun: boolean, withBatchId: number | null) => {
+  /** The "Retake & Add Subject" sheet. dryRun = preview only; createStudents = register students not in the list. */
+  import: (file: File, dryRun: boolean, withBatchId: number | null, createStudents = false) => {
     const body = new FormData();
     body.append("file", file);
     body.append("dry_run", dryRun ? "1" : "0");
+    body.append("create_students", createStudents ? "1" : "0");
     if (withBatchId) body.append("with_batch_id", String(withBatchId));
     return api.post<ImportReport>("/retakes/import", body, { timeoutMs: 5 * 60_000 });
   },

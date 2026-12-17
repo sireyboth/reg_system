@@ -125,12 +125,18 @@ class StudentRetakeController extends Controller
             'file' => ['required', 'file', 'max:20480', 'extensions:xlsx,csv'],
             'dry_run' => ['required', 'boolean'],
             'with_batch_id' => ['nullable', 'integer', 'exists:batches,id'],
+            'create_students' => ['sometimes', 'boolean'],
         ]);
         $file = $data['file'];
 
+        // Registering students is the student import's job: it needs that permission too.
+        $createStudents = $request->boolean('create_students');
+        abort_if($createStudents && ! $request->user()->hasPermission('students.import'), 403,
+            'You need the "Import students" permission to register students who are not in the list.');
+
         $report = $importer->importRetakes(
             $file->getRealPath(), $file->getClientOriginalExtension(), $request->boolean('dry_run'),
-            $data['with_batch_id'] ?? null, $request->user()->id,
+            $data['with_batch_id'] ?? null, $request->user()->id, $createStudents,
         );
 
         return response()->json($report->toArray(), $report->fatal ? 422 : 200);

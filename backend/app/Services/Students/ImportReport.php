@@ -18,6 +18,9 @@ class ImportReport
 
     public int $warningRows = 0;
 
+    /** Student's Problem import: students registered because they were not in the student list. */
+    public int $studentsCreated = 0;
+
     /** The file's header row as written, so rejected rows can be handed back in the same layout. */
     public array $headers = [];
 
@@ -78,6 +81,7 @@ class ImportReport
             'updated' => $this->updated,
             'failed' => $this->failed,
             'warning_rows' => $this->warningRows,
+            'students_created' => $this->studentsCreated,
             'details_limit' => self::MAX_DETAILS,
             'headers' => $this->headers,
             'errors' => $this->errors,

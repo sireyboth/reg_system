@@ -1,11 +1,46 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { Button, Modal, useToast } from "@/components/ui";
+import { Button, Checkbox, Modal, useToast } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
+import { useAuth } from "@/providers/auth-provider";
 import type { ImportReport } from "./api";
 import { ReportView } from "./import-modal";
+
+/**
+ * "Register students not in the student list": a row whose ID is not registered becomes a new
+ * student before its lines are added. Registering is the student import's job, so the option is
+ * only on for users with that permission (the backend checks it too).
+ */
+export function useRegisterStudentsOption(): { createStudents: boolean; option: ReactNode } {
+  const { can } = useAuth();
+  const canRegister = can("students.import");
+  const [checked, setChecked] = useState(true);
+  const createStudents = canRegister && checked;
+
+  return {
+    createStudents,
+    option: (
+      <>
+        {canRegister && (
+          <Checkbox
+            label="Register students not in the student list"
+            description="A row whose ID is not registered becomes a new student (same checks as the student import). Untick to reject those rows instead."
+            checked={checked}
+            onCheckedChange={setChecked}
+          />
+        )}
+        <p className="text-xs text-fg-muted">
+          {createStudents
+            ? "Rows that can't be registered (missing name, sex, batch…) are rejected: download them to check."
+            : "The student must already be registered. Rows for students not found are rejected: download them to check."}{" "}
+          Importing the same file twice adds nothing new.
+        </p>
+      </>
+    ),
+  };
+}
 
 /**
  * Import of one extra sheet of the registration workbook (Retake & Add Subject, Student's Problem).
@@ -70,7 +105,8 @@ export function SheetImportModal({
     onSuccess: (report) => {
       setResult(report);
       onImported();
-      toast.success("Import finished", { description: `${report.created} ${unit} added, ${report.failed} rows skipped.` });
+      const registered = report.students_created ? `, ${report.students_created} new students registered` : "";
+      toast.success("Import finished", { description: `${report.created} ${unit} added${registered}, ${report.failed} rows skipped.` });
     },
   });
 
@@ -138,6 +174,14 @@ export function SheetImportModal({
             </div>
             {options && <div className="flex flex-col gap-3">{options}</div>}
           </div>
+        )}
+
+        {!!report?.students_created && (
+          <p className="rounded-md bg-info-soft px-3 py-2 text-sm text-info-soft-fg">
+            {report.dry_run ? "Will register" : "Registered"} <strong>{report.students_created}</strong> new{" "}
+            {report.students_created === 1 ? "student who was" : "students who were"} not in the student list. They are marked in the
+            warnings below.
+          </p>
         )}
 
         {report && <ReportView report={report} fileName={file?.name ?? "sheet"} addedLabel={addedLabel} showUpdated={false} />}

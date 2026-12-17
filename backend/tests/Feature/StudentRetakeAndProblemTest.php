@@ -9,6 +9,8 @@ use App\Models\Exam\ExamSubject;
 use App\Models\Faculty;
 use App\Models\Intake;
 use App\Models\Major;
+use App\Models\Permission;
+use App\Models\Role;
 use App\Models\Shift;
 use App\Models\Student;
 use App\Models\User;
@@ -324,6 +326,99 @@ class StudentRetakeAndProblemTest extends TestCase
             ->post('/api/student-problems/import', ['file' => $file(), 'dry_run' => 0], ['Accept' => 'application/json'])
             ->assertOk()->assertJsonPath('created', 0);
         $this->assertSame(1, $student->problems()->count());
+    }
+
+    public function test_problem_import_can_register_students_not_in_the_list(): void
+    {
+        $known = $this->student('0022909');
+        $file = fn () => $this->fullSheet("Student's Problem", [
+            [1, 'B23', 'សុខ', 'Sok Dara', 'M', '0022909', 'Morning', 'Computer Science', 'Campus A', 'New', 'Active', null, 'Known student'],
+            [2, 'B23', 'ចាន់', 'Chan Thy', 'F', '0055555', 'Morning', 'Computer Science', 'Campus A', 'New', 'Active', 'Other', 'Waiting for documents'],
+            [3, 'B23', 'លី', 'Ly Na', null, '0066666', 'Morning', 'Computer Science', 'Campus A', 'New', 'Active', null, 'No sex written'],
+        ]);
+        $import = fn (array $data) => $this->actingAs($this->admin)
+            ->post('/api/student-problems/import', ['file' => $file(), ...$data], ['Accept' => 'application/json']);
+
+        // Option off: unknown students are rejected, as before.
+        $import(['dry_run' => 1])->assertOk()->assertJsonPath('created', 1)->assertJsonPath('failed', 2)->assertJsonPath('students_created', 0);
+
+        // Preview with the option: one student would be registered, nothing is saved.
+        $preview = $import(['dry_run' => 1, 'create_students' => 1])
+            ->assertOk()->assertJsonPath('created', 2)->assertJsonPath('failed', 1)->assertJsonPath('students_created', 1);
+        $this->assertStringContainsString('could not be registered', $preview->json('errors.0.messages.0'));
+        $this->assertContains('Sex is missing: write M or F.', $preview->json('errors.0.messages'));
+        $this->assertSame(1, Student::count());
+
+        $import(['dry_run' => 0, 'create_students' => 1])
+            ->assertOk()->assertJsonPath('created', 2)->assertJsonPath('students_created', 1);
+
+        $new = Student::where('student_code', '0055555')->firstOrFail();
+        $this->assertSame('Chan Thy', $new->name_en);
+        $this->assertSame(2, $new->termRecords()->count());
+        $this->assertSame("Status \"Other\" in Y1S2.\nWaiting for documents", $new->problems()->value('note'));
+        $this->assertSame(1, $known->problems()->count());
+        $this->assertNull(Student::where('student_code', '0066666')->first());
+
+        // A second import finds the student now and adds nothing.
+        $import(['dry_run' => 0, 'create_students' => 1])->assertOk()->assertJsonPath('created', 0)->assertJsonPath('students_created', 0);
+        $this->assertSame(1, Student::where('student_code', '0055555')->count());
+    }
+
+    /** One sheet in the registrar's full layout, so a missing student can be registered from a row. */
+    private function fullSheet(string $name, array $rows): UploadedFile
+    {
+        $header = ['N.O', 'Batch', 'Khmer Name', 'English Name', 'Sex', 'ID', 'Shift', 'Majors / Skills', 'Campus', 'Status', 'Y1S1', 'Y1S2', 'All infor. of st. take note in this column.'];
+        $path = tempnam(sys_get_temp_dir(), 'cases').'.xlsx';
+        $writer = new XlsxWriter;
+        $writer->openToFile($path);
+        $writer->getCurrentSheet()->setName($name);
+        foreach ([$header, ...$rows] as $row) {
+            $writer->addRow(Row::fromValues($row));
+        }
+        $writer->close();
+
+        return new UploadedFile($path, 'sheet.xlsx', null, null, true);
+    }
+
+    public function test_retake_import_can_register_students_not_in_the_list(): void
+    {
+        $file = fn () => $this->fullSheet('Retake & Add Subject', [
+            [1, 'B23', 'ចាន់', 'Chan Thy', 'F', '0055555', 'Morning', 'Computer Science', 'Campus A', 'Old', 'Active', 'Retake Subject', 'Retake Accounting'],
+            // Nothing marked Retake / Add: no student is registered for it.
+            [2, 'B23', 'លី', 'Ly Na', 'F', '0066666', 'Morning', 'Computer Science', 'Campus A', 'Old', 'Active', null, null],
+        ]);
+        $import = fn (int $dryRun) => $this->actingAs($this->admin)
+            ->post('/api/retakes/import', ['file' => $file(), 'dry_run' => $dryRun, 'create_students' => 1], ['Accept' => 'application/json']);
+
+        $import(1)->assertOk()->assertJsonPath('created', 1)->assertJsonPath('failed', 1)->assertJsonPath('students_created', 1);
+        $this->assertSame(0, Student::count());
+
+        $import(0)->assertOk()->assertJsonPath('created', 1)->assertJsonPath('students_created', 1);
+        $student = Student::where('student_code', '0055555')->firstOrFail();
+        $this->assertSame([['retake', 1, 2]], $student->retakes()->get()->map(fn ($l) => [$l->type, $l->year_level, $l->semester])->all());
+        $this->assertNull(Student::where('student_code', '0066666')->first());
+
+        $import(0)->assertOk()->assertJsonPath('created', 0)->assertJsonPath('students_created', 0);
+        $this->assertSame(1, Student::count());
+    }
+
+    public function test_registering_students_from_the_problem_import_needs_the_student_import_permission(): void
+    {
+        $role = Role::create(['name' => 'Problems only']);
+        $role->permissions()->sync(Permission::whereIn('key', ['student-problems.create', 'retakes.create'])->pluck('id'));
+        $user = User::factory()->create(['is_active' => true]);
+        $user->roles()->sync([$role->id]);
+
+        $this->actingAs($user)
+            ->post('/api/retakes/import', ['file' => $this->workbook([], []), 'dry_run' => 1, 'create_students' => 1], ['Accept' => 'application/json'])
+            ->assertForbidden();
+
+        $this->actingAs($user)
+            ->post('/api/student-problems/import', ['file' => $this->workbook([], []), 'dry_run' => 1, 'create_students' => 1], ['Accept' => 'application/json'])
+            ->assertForbidden();
+        $this->actingAs($user)
+            ->post('/api/student-problems/import', ['file' => $this->workbook([], []), 'dry_run' => 1], ['Accept' => 'application/json'])
+            ->assertOk();
     }
 
     public function test_import_without_the_sheet_or_permission_is_refused(): void
