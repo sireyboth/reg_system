@@ -101,7 +101,7 @@ function NavSectionFold({ section, open, onToggle }: { section: NavSection; open
       </button>
       <div id={panelId} className="nav-section-panel" data-open={shown || undefined}>
         <div>
-          <div className="flex flex-col gap-0.5 pt-0.5" inert={!shown}>
+          <div className="nav-section-items flex flex-col gap-0.5 pt-0.5" inert={!shown}>
             <NavItems section={section} />
           </div>
         </div>

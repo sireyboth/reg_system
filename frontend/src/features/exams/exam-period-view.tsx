@@ -232,10 +232,19 @@ export function ExamPeriodView({ id }: { id: number }) {
 
       <Stepper step={step} info={info} onSelect={goTo} />
 
-      <div className="mb-5 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+      <div className="mb-5 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 2xl:grid-cols-5">
         <StatCard icon={Users} tone="blue" label="Students imported" value={current.candidates_count} hint={`${current.registrations_count} subject registrations`} />
         <StatCard icon={GraduationCap} tone="purple" label="Subjects" value={current.subjects_count} hint="Distinct subjects in this exam" delay={60} />
-        <StatCard icon={Wallet} tone="green" label="Paid, can be scheduled" value={current.paid_count} of={current.registrations_count} delay={120} />
+        {/* Counts people, not subjects: a student who paid for 1 or 5 subjects is 1 paid student. */}
+        <StatCard
+          icon={UserCheck}
+          tone="cyan"
+          label="Paid students"
+          value={current.paid_students_count}
+          hint={`of ${current.candidates_count} students · 1 per student, any number of subjects`}
+          delay={90}
+        />
+        <StatCard icon={Wallet} tone="green" label="Paid subjects, can be scheduled" value={current.paid_count} of={current.registrations_count} delay={120} />
         <StatCard icon={Lock} tone="orange" label="Placed in a seat" value={current.assignments_count} of={current.paid_count} delay={180} />
       </div>
 

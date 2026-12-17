@@ -80,6 +80,8 @@ export type ExamDay = { id: number; date: string; lunar_date_text: string | null
 
 export type ExamPeriodDetail = ExamPeriodSummary & {
   subjects_count: number;
+  /** Students with at least one paid subject; each student counts once. */
+  paid_students_count: number;
   time_slots: ExamTimeSlot[];
   days: ExamDay[];
   default_time_slots: { start_time: string; end_time: string }[];

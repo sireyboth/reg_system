@@ -152,9 +152,12 @@ function CopiesSheet({ title, termTitle, rows }: { title: string; termTitle: str
     s.rooms.set(r.room, (s.rooms.get(r.room) ?? 0) + 1);
     s.count++;
   }
-  // In the order the papers are needed: day, time, then subject and lecturer A-Z.
+  // Subject A-Z so the office can find a paper by name; then lecturer, then the sitting's day and time.
   const list = [...sittings.values()].sort(
-    (a, b) => `${a.date} ${a.startTime}`.localeCompare(`${b.date} ${b.startTime}`) || a.subject.localeCompare(b.subject) || a.lecturer.localeCompare(b.lecturer),
+    (a, b) =>
+      a.subject.localeCompare(b.subject, undefined, { sensitivity: "base", numeric: true }) ||
+      a.lecturer.localeCompare(b.lecturer, undefined, { sensitivity: "base" }) ||
+      `${a.date} ${a.startTime}`.localeCompare(`${b.date} ${b.startTime}`),
   );
   return (
     <section className="print-page box-border w-[794px] bg-white px-8 py-7 shadow-lg print:w-auto print:p-0">
@@ -567,7 +570,7 @@ function Signature({ role }: { role: string }) {
 const SCORE_NOTICE: [string, string][] = [
   ["ការស្រង់ពិន្ទុ", "ពិន្ទុ/១០០ ដាក់ក្នុងតារាងពិន្ទុ (ភ្ជាប់ជាមួយបញ្ជីពិន្ទុ)"],
   ["ការរៀបចំ", "វិញ្ញាសាតាមលំដាប់បញ្ជីឈ្មោះ (ភ្ជាប់ជូន)"],
-  ["បញ្ជាក់", "សូមចុះហត្ថលេខា និងឈ្មោះអ្នកកំណែវិញ្ញាសា (បញ្ជីពិន្ទុភ្ជាប់ជូន)"],
+  ["បញ្ជាក់", "សូមចុះហត្ថលេខា និងឈ្មោះសាស្ដ្រាចារ្យកំណែវិញ្ញាសា (បញ្ជីពិន្ទុភ្ជាប់ជូន)"],
 ];
 
 /**
@@ -656,6 +659,15 @@ function LabelSheet({ title, termTitle, due, campus, rows, day }: { title: strin
               </span>
             </li>
           ))}
+          {/* Late-submission warning: in red so lecturers don't miss that late scores lose the grading fee. */}
+          <li className="flex items-start gap-4 px-4 text-[15px] leading-[1.9] text-[#c00000]">
+            <span className="mt-1 flex size-7 shrink-0 items-center justify-center rounded-full border-2 border-[#c00000] text-[13px] font-bold">
+              {khmerDigits(notice.length + 2)}
+            </span>
+            <span className="font-semibold">
+              សូមគោរពជម្រាបជូនសាស្រ្តាចារ្យថា ការប្រគល់បញ្ជីពិន្ទុហួសកាលកំណត់របស់ការិយាល័យប្រឡង នឹងមិនទទួលបានប្រាក់កម្រៃកំណែកិច្ចការឡើយ។
+            </span>
+          </li>
         </ol>
 
         <p className="mt-3 border-t border-[#1f3864]/40 pt-2 text-center text-[12px] italic text-[#555]">
