@@ -15,7 +15,9 @@ export type StatTable = {
 
 export type StatTableKey =
   | "current" | "statistics" | "monthly" | "drop_month" | "drop_yearly" | "new_month" | "in_faculty" | "unpaid_shift" | "unpaid_faculty"
-  | "paid_shift" | "active_faculty" | "absent_shift" | "absent_faculty" | "drop_faculty" | "yearly" | "rooms" | "status" | "groups";
+  | "paid_shift" | "active_faculty" | "absent_shift" | "absent_faculty" | "drop_faculty" | "yearly" | "rooms" | "status" | "groups"
+  /** Add Subject, Retake Subject, Other...: not counted in the batch tables. */
+  | "other_status";
 
 /** GET /reports/monthly-statistics */
 export type MonthlyStatistics = {

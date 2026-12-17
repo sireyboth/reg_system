@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Batch;
 use App\Models\Campus;
 use App\Models\DegreeType;
 use App\Models\LookupOption;
@@ -136,6 +137,42 @@ class MonthlyReportTest extends TestCase
         $this->actingAs($this->admin)->getJson("/api/monthly-report?campus_id={$this->main->id}")->assertOk()
             ->assertJsonPath('months.0.values.total', 2)
             ->assertJsonPath('months.1.values.total', 1);
+    }
+
+    public function test_statistics_count_only_current_and_drop_students_in_a_batch(): void
+    {
+        $b24 = Batch::create(['code' => 'B24', 'name_en' => 'Batch 24'])->id;
+        $extra = ['batch_id' => $b24, 'current_year_level' => 1, 'current_semester' => 1];
+
+        $this->student($this->main, 'active', $extra);
+        $this->student($this->main, 'dropout', $extra);
+        // Older-batch students registered again under B24 to add or retake a subject: not part of B24.
+        $this->student($this->main, 'add_subject', $extra);
+        $this->student($this->main, 'retake_subject', $extra);
+        $this->student($this->main, 'retake_subject', $extra);
+        $this->student($this->main, 'other', $extra);
+
+        $tables = $this->actingAs($this->admin)->getJson('/api/reports/monthly-statistics?month=2026-12')->assertOk()->json('tables');
+
+        // All, Out, In, Current, % Active, % Drop
+        $this->assertSame([2, 1, 0, 1, '50%', '50%'], $tables['statistics']['rows'][0]['values']);
+        // Start, Drop, Current, Paid, Unpaid
+        $this->assertSame([2, 1, 1, 1, 0], $tables['status']['rows'][0]['values']);
+
+        $other = $tables['other_status'];
+        $this->assertSame(['Add Subject', 'Retake Subject', 'Other', 'Total'], $other['columns']);
+        $this->assertSame([1, 2, 1, 4], $other['rows'][0]['values']);
+    }
+
+    public function test_figures_come_in_an_active_group_and_a_drop_out_group(): void
+    {
+        $metrics = collect($this->actingAs($this->admin)->getJson('/api/monthly-report')->assertOk()->json('metrics'));
+        $group = fn (string $g) => $metrics->where('group', $g)->map(fn ($m) => $m['key'].($m['part'] ? '' : '*'))->values()->all();
+
+        $this->assertSame(['active*', 're_enrolled', 'transfer', 'unpaid', 'paid', 'campus_move_in'], $group('active'));
+        $this->assertSame(['drop*', 'campus_move_out', 'dropout', 'deferred'], $group('drop'));
+        $this->assertSame('Drop out (total)', $metrics->firstWhere('key', 'drop')['label']);
+        $this->assertSame('Dropped out', $metrics->firstWhere('key', 'dropout')['label']);
     }
 
     public function test_saving_a_month_again_replaces_it(): void

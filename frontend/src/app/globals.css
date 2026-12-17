@@ -4,6 +4,12 @@
 
 /* `dark:` utilities follow the app theme attribute, not the OS setting. */
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+/* Screen-height variants of the student ID card portal, which stays on one screen where it can:
+   short = small phones, short laptop windows (1024×768, 1280×720); tiny = the smallest phones
+   (iPhone SE 1st gen, 320×568); landscape-phone = a phone held sideways (two columns there). */
+@custom-variant short (@media (max-height: 800px));
+@custom-variant tiny (@media (max-height: 600px));
+@custom-variant landscape-phone (@media (orientation: landscape) and (max-height: 500px));
 
 /* =================================================================================================
    1. DESIGN TOKENS
@@ -894,11 +900,107 @@
     background: var(--surface);
   }
 
-  .auth-backdrop {
+  /* Background of the sign-in screens and the student card page (components/public/kbach-backdrop.tsx):
+     a soft gradient in the university's ivory, blue and gold, with blurred round glows, thin gold
+     rings and large Khmer kbach flowers drawn faintly over it. Light mode is pale and airy; dark
+     mode is deep navy. Everything stays faint so the page content leads; the slow motion stops for
+     prefers-reduced-motion. Colours come from the --bd-* variables. */
+  .kbach-backdrop {
+    --bd-base: linear-gradient(160deg, #f8f4ea 0%, #f0f2f8 48%, #e5ecf8 100%);
+    --bd-wash-1: rgb(226 201 143 / 0.45); /* gold, top left */
+    --bd-wash-2: rgb(160 186 236 / 0.5); /* blue, bottom right */
+    --bd-orb-1: rgb(214 185 124 / 0.4);
+    --bd-orb-2: rgb(120 150 220 / 0.32);
+    --bd-orb-3: rgb(236 210 160 / 0.45);
+    --bd-line: #b08d4f; /* rings and kbach */
+    --bd-kbach-opacity: 0.13;
+    --bd-ring-opacity: 0.22;
+    --bd-grain: 0.05;
+
     position: fixed;
     inset: 0;
+    /* Behind everything in its stacking context (above the page colour and .public-backdrop, which
+       comes earlier in the page), so page content needs no z-index of its own to show over it. */
+    z-index: -1;
     pointer-events: none;
-    background: var(--bg);
+    overflow: hidden;
+    background:
+      radial-gradient(ellipse 60% 45% at 8% 6%, var(--bd-wash-1), transparent 70%),
+      radial-gradient(ellipse 65% 50% at 95% 95%, var(--bd-wash-2), transparent 70%),
+      var(--bd-base);
+  }
+  [data-theme="dark"] .kbach-backdrop {
+    --bd-base: linear-gradient(160deg, #0a1126 0%, #121d3d 50%, #0a1229 100%);
+    --bd-wash-1: rgb(214 185 124 / 0.16);
+    --bd-wash-2: rgb(60 92 180 / 0.32);
+    --bd-orb-1: rgb(214 185 124 / 0.2);
+    --bd-orb-2: rgb(70 105 200 / 0.3);
+    --bd-orb-3: rgb(120 90 170 / 0.22);
+    --bd-line: #d6b97c;
+    --bd-kbach-opacity: 0.08;
+    --bd-ring-opacity: 0.16;
+    --bd-grain: 0.08;
+  }
+
+  /* Soft round glows that float very slowly. */
+  .bd-orb {
+    position: absolute;
+    border-radius: 9999px;
+    filter: blur(48px);
+    animation: bd-float 26s ease-in-out infinite alternate;
+  }
+  .bd-orb--1 { left: -8%; top: 30%; width: 42vmax; height: 42vmax; background: var(--bd-orb-1); }
+  .bd-orb--2 { right: -12%; top: -10%; width: 48vmax; height: 48vmax; background: var(--bd-orb-2); animation-duration: 32s; animation-delay: -12s; }
+  .bd-orb--3 { right: 10%; bottom: -14%; width: 34vmax; height: 34vmax; background: var(--bd-orb-3); animation-duration: 22s; animation-delay: -6s; }
+
+  /* Thin gold rings: round shapes that echo the ornament's centre. */
+  .bd-ring {
+    position: absolute;
+    border-radius: 9999px;
+    border: 1px solid var(--bd-line);
+    opacity: var(--bd-ring-opacity);
+  }
+  .bd-ring--1 { left: -14vmax; bottom: -14vmax; width: 44vmax; height: 44vmax; }
+  .bd-ring--2 { left: -9vmax; bottom: -9vmax; width: 34vmax; height: 34vmax; }
+  .bd-ring--3 { right: 6%; top: 12%; width: 9vmax; height: 9vmax; }
+
+  /* Khmer kbach flower (public/roumdolkbach.png, a transparent line drawing) used as a mask so it
+     takes the gold line colour. Large, partly off screen, turning very slowly. */
+  .bd-kbach {
+    position: absolute;
+    aspect-ratio: 890 / 829;
+    background: var(--bd-line);
+    opacity: var(--bd-kbach-opacity);
+    mask: url(/roumdolkbach.png) center / contain no-repeat;
+    -webkit-mask: url(/roumdolkbach.png) center / contain no-repeat;
+    animation: bd-turn 180s linear infinite;
+  }
+  .bd-kbach--1 { right: -16vmax; top: -12vmax; width: 52vmax; }
+  .bd-kbach--2 { left: -12vmax; bottom: -10vmax; width: 40vmax; animation-direction: reverse; animation-duration: 220s; }
+  .bd-kbach--3 { left: 8%; top: 14%; width: 11vmax; opacity: calc(var(--bd-kbach-opacity) * 0.8); animation-duration: 140s; }
+
+  /* Fine grain so the gradient doesn't band. */
+  .bd-grain {
+    position: absolute;
+    inset: 0;
+    opacity: var(--bd-grain);
+    mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  @keyframes bd-float {
+    from { transform: translate(0, 0) scale(1); }
+    to { transform: translate(4vmax, -3vmax) scale(1.08); }
+  }
+  @keyframes bd-turn {
+    to { rotate: 360deg; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .bd-orb,
+    .bd-kbach {
+      animation: none;
+    }
   }
 }
 /* =================================================================================================
@@ -1384,6 +1486,24 @@ html[data-theme-transition]::view-transition-new(root) {
   }
   .public-pill-btn:hover {
     transform: translateY(-2px);
+  }
+
+  /* A page marked .public-no-footer (the ID card portal) ends with its own bottom bar: no site footer. */
+  body:has(.public-no-footer) .public-footer {
+    display: none;
+  }
+  /* ...and the whole screen only scrolls up and down: no sideways sliding, overscroll bounce, pinch
+     or double-tap zoom (pinches are also cancelled in photo-upload-view.tsx, for iPhones). */
+  html:has(.public-no-footer),
+  body:has(.public-no-footer),
+  body:has(.public-no-footer) * {
+    overscroll-behavior-x: none;
+    touch-action: pan-y;
+  }
+  html:has(.public-no-footer),
+  body:has(.public-no-footer) {
+    overflow-x: clip;
+    max-width: 100vw;
   }
 
   /* Footer padding lives here (not a pb-* utility) so a bottom bar on the page can enlarge it. */

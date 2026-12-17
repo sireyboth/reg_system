@@ -8,6 +8,7 @@ use App\Models\Campus;
 use App\Models\ClassGroup;
 use App\Models\ClassRoom;
 use App\Models\Faculty;
+use App\Models\LookupOption;
 use App\Models\Major;
 use App\Models\Shift;
 use App\Models\Student;
@@ -28,7 +29,10 @@ use Illuminate\Support\Facades\DB;
  *  - Unpaid = semester status Unpaid; Paid = the other current students ("PAID From ACC" is not used);
  *  - In = re-enrolled, campus move in or transferred from another school;
  *  - New = registered (Date Register) in the month;
- *  - dropped this month = dropped now but active in the last saved month before this one.
+ *  - dropped this month = dropped now but active in the last saved month before this one;
+ *  - only Current and Drop students are counted in the batch tables. Any other status (Add Subject, Retake
+ *    Subject, Other...: e.g. a B18 student registered again under B24 only to retake a subject) is not added
+ *    to the batch's figures and is shown on its own in "Other registrations".
  *
  * Every table is returned in one generic shape so the page can draw them all the same way:
  *  ['title', 'columns', 'rows' => [['label', 'year', 'values']], 'total' => values]
@@ -68,6 +72,7 @@ class MonthlyStatistics
             $registered = $s->registered_at ? CarbonImmutable::parse($s->registered_at) : null;
 
             return (object) [
+                'status' => $status,
                 'batch' => $s->batch_id,
                 'shift' => $s->shift_id,
                 'faculty' => $facultyOf[$s->major_id] ?? null,
@@ -86,6 +91,10 @@ class MonthlyStatistics
                 'terms' => $own->filter(fn ($r) => in_array($r->status, $activeCodes, true))->map(fn ($r) => "{$r->year_level}-{$r->semester}")->unique()->values()->all(),
             ];
         });
+
+        // Only Current and Drop students make up a batch; the others get their own table.
+        [$rows, $others] = $rows->partition(fn ($r) => $r->active || $r->drop);
+        $rows = $rows->values();
 
         $batches = $this->batches($rows);
         $shifts = Shift::query()->ordered()->get();
@@ -174,6 +183,7 @@ class MonthlyStatistics
                 ]];
             })->values()->all()),
             'groups' => $this->groupsTable($batches, $byBatch),
+            'other_status' => $this->otherStatusTable($others->values()),
         ];
 
         $campus = ! empty($this->filters['campus_id']) ? Campus::query()->find($this->filters['campus_id']) : null;
@@ -252,6 +262,28 @@ class MonthlyStatistics
         $table['totals'] = [['label' => 'Total', 'year' => 'Rooms', 'values' => $sum('Rooms')], ['label' => 'Total', 'year' => 'Students', 'values' => $sum('Students')]];
 
         return $table;
+    }
+
+    /**
+     * Registrations not counted in the batch tables (Add Subject, Retake Subject, Other...), per batch and
+     * semester status, so the main figures stay the batch's own students.
+     */
+    private function otherStatusTable(Collection $others): array
+    {
+        $labels = LookupOption::query()->where('type', 'term_status')->ordered()->pluck('name_en', 'code');
+        // Add Subject, Retake Subject, Other first, then the rest in Academic Setup order; no status last.
+        $order = array_flip(array_values(array_unique(['add_subject', 'retake_subject', 'other', ...$labels->keys()->all()])));
+        $codes = $others->pluck('status')->unique()->sortBy(fn ($c) => $c === null ? PHP_INT_MAX : ($order[$c] ?? PHP_INT_MAX - 1))->values();
+        $cols = $codes->map(fn ($c) => $c === null ? 'No status' : ($labels[$c] ?? $c))->all();
+        $byBatch = $others->groupBy('batch');
+
+        return $this->table('Other registrations (add / retake subject..., not counted above)', 'gold', [...$cols, 'Total'],
+            $this->batches($others)->map(function (Batch $b) use ($byBatch, $codes) {
+                $mine = $byBatch[$b->id] ?? collect();
+                $values = $codes->map(fn ($c) => $mine->filter(fn ($r) => $r->status === $c)->count())->all();
+
+                return ['label' => $this->batchLabel($b), 'year' => null, 'values' => [...$values, array_sum($values)]];
+            })->values()->all());
     }
 
     /** Active students per student group (A, B, ...) for each batch. */

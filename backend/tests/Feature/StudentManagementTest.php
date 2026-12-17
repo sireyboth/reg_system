@@ -357,6 +357,30 @@ class StudentManagementTest extends TestCase
         $this->assertDatabaseCount('student_status_histories', 0);
     }
 
+    public function test_students_delete_command_by_id(): void
+    {
+        foreach (['A1', 'B1', 'C1'] as $code) {
+            $this->actingAs($this->admin)->postJson('/api/students', $this->payload(['student_code' => $code, 'year_level' => 1, 'semester' => 1]))->assertCreated();
+        }
+
+        // Wrong confirmation word: nothing happens.
+        $this->artisan('students:delete A1')->expectsQuestion('Type DELETE to continue', 'no')->assertExitCode(1);
+        $this->assertSame(3, Student::count());
+
+        // Soft delete two; an unknown ID is reported but does not stop the rest.
+        $this->artisan('students:delete A1 B1 ZZ9 --yes')->assertExitCode(0);
+        $this->assertSame(['C1'], Student::pluck('student_code')->all());
+        $this->assertSame(2, Student::onlyTrashed()->count());
+
+        // --permanent also finds the ones already in Deleted.
+        $this->artisan('students:delete A1 --permanent --yes')->assertExitCode(0);
+        $this->assertSame(['B1'], Student::onlyTrashed()->pluck('student_code')->all());
+        $this->assertSame(1, Student::count());
+
+        // Only unknown IDs: exit 1.
+        $this->artisan('students:delete ZZ9 --yes')->assertExitCode(1);
+    }
+
     public function test_campus_user_only_sees_and_edits_students_of_their_campus(): void
     {
         $main = Campus::first();

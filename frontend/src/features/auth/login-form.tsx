@@ -2,15 +2,16 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { Icon, Info, TriangleExclamationPoint } from "@/components/icons";
+import { Icon, Info, Lock, TriangleExclamationPoint, User } from "@/components/icons";
 import { Button, Checkbox, Input, PasswordInput } from "@/components/ui";
-import { appConfig } from "@/config/app";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
 import { safeRedirectPath } from "@/lib/auth/redirect";
 import { useIsClient } from "@/hooks/use-is-client";
 import { useAuth } from "@/providers/auth-provider";
+import { cn } from "@/lib/cn";
 import { portalSession, publicPhotoApi } from "@/features/id-cards/api";
+import { GLASS_BUTTON, GLASS_CARD, GLASS_INPUT } from "@/components/public";
 
 type FieldErrors = { email?: string; password?: string };
 
@@ -82,71 +83,76 @@ export function LoginForm() {
       : null;
 
   return (
-    <div className="w-full max-w-[420px]">
-      <div className="mb-6 flex items-center justify-center gap-3">
-        <span className="brand-mark inline-flex size-10 items-center justify-center rounded-md text-base font-bold">
-          {appConfig.shortName.charAt(0)}
+    // Frosted glass card over the kbach backdrop (app/(auth)/layout.tsx), in the university palette:
+    // white glass in light mode, smoky navy glass in dark mode.
+    <div
+      data-accent="wu"
+      className={cn(GLASS_CARD, "w-full max-w-[420px] sm:p-9")}
+    >
+      <div className="mb-7 text-center">
+        <span className="mx-auto mb-4 grid size-16 place-items-center rounded-2xl bg-white shadow-lg ring-1 ring-white/40">
+          {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
+          <img src="/logo_wu.webp" alt="Western University" className="h-11 w-auto" />
         </span>
-        <div className="leading-tight">
-          <p className="text-base font-semibold">{appConfig.name}</p>
-          <p className="text-xs text-fg-muted">{appConfig.description}</p>
-        </div>
+        <h1 className="text-[1.75rem] leading-tight font-bold tracking-tight text-fg">Sign in</h1>
+        <p className="mt-1.5 text-sm text-fg-muted">Staff: use your work email. Students: use your student ID.</p>
       </div>
 
-      <div className="rounded-xl border border-border border-t-[3px] border-t-primary bg-surface p-6 shadow-md sm:p-8">
-        <h1 className="text-xl font-semibold">Sign in</h1>
-        <p className="mb-6 mt-1 text-sm text-fg-muted">Staff: use your work email. Students: use your student ID.</p>
-        {reason === "expired" && (
-          <Notice tone="warning">Your session expired. Please sign in again.</Notice>
-        )}
-        {reason === "logged-out" && <Notice tone="info">You have been signed out.</Notice>}
-        {mode === "mock" && (
-          <Notice tone="warning">
-            Development mock auth: any email and password are accepted. Nothing is sent to the backend.
-          </Notice>
-        )}
-        {formError && (
-          <Notice tone="danger" role="alert">
-            {formError}
-          </Notice>
-        )}
+      {reason === "expired" && <Notice tone="warning">Your session expired. Please sign in again.</Notice>}
+      {reason === "logged-out" && <Notice tone="info">You have been signed out.</Notice>}
+      {mode === "mock" && (
+        <Notice tone="warning">Development mock auth: any email and password are accepted. Nothing is sent to the backend.</Notice>
+      )}
+      {formError && (
+        <Notice tone="danger" role="alert">
+          {formError}
+        </Notice>
+      )}
 
-        <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
-          <Input
-            label="Email or student ID"
-            type="text"
-            name="email"
-            autoComplete="username"
-            autoCapitalize="none"
-            spellCheck={false}
-            autoFocus
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            error={fieldErrors.email}
-            disabled={pending}
-          />
-          <PasswordInput
-            label="Password"
-            name="password"
-            required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            error={fieldErrors.password}
-            disabled={pending}
-          />
-          <Checkbox
-            label="Keep me signed in"
-            checked={remember}
-            onCheckedChange={setRemember}
-            disabled={pending}
-          />
-          <Button type="submit" size="lg" fullWidth loading={pending} loadingText="Signing in…" className="mt-2">
-            Sign in
-          </Button>
-        </form>
-      </div>
-      <p className="mt-6 text-center text-xs text-fg-subtle">For staff and students of {appConfig.name}.</p>
+      <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
+        <Input
+          label="Email or student ID"
+          placeholder="Email or student ID"
+          leftIcon={User}
+          type="text"
+          name="email"
+          autoComplete="username"
+          autoCapitalize="none"
+          spellCheck={false}
+          autoFocus
+          required
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          error={fieldErrors.email}
+          disabled={pending}
+          className={GLASS_INPUT}
+        />
+        <PasswordInput
+          label="Password"
+          placeholder="Password"
+          leftIcon={Lock}
+          name="password"
+          required
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          error={fieldErrors.password}
+          disabled={pending}
+          className={GLASS_INPUT}
+        />
+        <Checkbox label="Keep me signed in" checked={remember} onCheckedChange={setRemember} disabled={pending} />
+        <Button
+          type="submit"
+          size="lg"
+          fullWidth
+          loading={pending}
+          loadingText="Signing in…"
+          className={cn(GLASS_BUTTON, "mt-2")}
+        >
+          Sign in
+        </Button>
+      </form>
+
+      <p className="mt-7 text-center text-xs text-fg-muted">For staff and students of Western University.</p>
     </div>
   );
 }

@@ -5,12 +5,15 @@ use App\Models\Permission;
 use App\Models\Role;
 use App\Models\Student;
 use App\Models\User;
+use App\Services\Reports\MonthlySnapshotTaker;
 use App\Services\Setup\AcademicSetupTransfer;
 use App\Services\Students\StudentImporter;
 use App\Services\Students\StudentPhotos;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
@@ -37,7 +40,7 @@ Artisan::command('admin:create {email : Login email of the super admin}
         $password = $this->secret('Password (min 8 characters, leave empty to generate one)');
     }
     if (! $password) {
-        $password = Illuminate\Support\Str::password(16, symbols: false);
+        $password = Str::password(16, symbols: false);
         $generated = true;
     }
     if (strlen($password) < 8) {
@@ -100,6 +103,37 @@ Artisan::command('students:import {file : Path to the .xlsx or .csv student shee
     return $report->failed > 0 ? 2 : 0;
 })->purpose('Import students from the registration Excel sheet');
 
+/**
+ * Permanently deletes the students the query selects, with their activity log and ID photos.
+ * Semesters, scholarships, high school, transfer and status history go with them (ON DELETE CASCADE).
+ * A photo file still used by a registration that stays is kept. Returns how many photo files were deleted.
+ *
+ * @param  Closure(): Builder  $query  returns a fresh query each call
+ */
+if (! function_exists('forceDeleteStudents')) {
+    function forceDeleteStudents(Closure $query): int
+    {
+        $ids = $query()->pluck('id');
+        $photos = $query()->whereNotNull('photo_path')->where('photo_path', '!=', '')->distinct()->pluck('photo_path');
+
+        DB::transaction(function () use ($ids) {
+            foreach ($ids->chunk(1000) as $chunk) {
+                ActivityLog::where('subject_type', (new Student)->getMorphClass())->whereIn('subject_id', $chunk)->delete();
+                Student::withoutGlobalScopes()->withTrashed()->whereIn('id', $chunk)->forceDelete();
+            }
+        });
+
+        // Files last: if the database step failed, the photos are still there.
+        $stillUsed = Student::withoutGlobalScopes()->withTrashed()->whereIn('photo_path', $photos)->pluck('photo_path');
+        $orphans = $photos->diff($stillUsed)->values()->all();
+        if ($orphans) {
+            StudentPhotos::disk()->delete($orphans);
+        }
+
+        return count($orphans);
+    }
+}
+
 /*
 | Empties the student list, e.g. before importing the real sheet again.
 | Default: soft delete, the same as the Delete button (restorable from "Deleted").
@@ -145,23 +179,71 @@ Artisan::command('students:clear
         return 0;
     }
 
-    $photos = $query()->whereNotNull('photo_path')->pluck('photo_path')->unique()->all();
-
-    DB::transaction(function () use ($query) {
-        // Semesters, scholarships, high school, transfer and status history go with the student (ON DELETE CASCADE).
-        ActivityLog::where('subject_type', (new Student)->getMorphClass())->delete();
-        $query()->forceDelete();
-    });
-
-    // Files last: if the database step failed, the photos are still there.
-    if ($photos) {
-        StudentPhotos::disk()->delete($photos);
-    }
-
-    $this->info("Permanently deleted {$count} students and ".count($photos).' ID photos.');
+    $photos = forceDeleteStudents($query);
+    $this->info("Permanently deleted {$count} students and {$photos} ID photos.");
 
     return 0;
 })->purpose('Delete every student (soft by default; --permanent removes them and their records for good)');
+
+/*
+| Deletes the students with the given IDs (student_code), e.g. a wrong import row.
+| One ID can have several registrations (another status or major): all of them are deleted.
+| Default: soft delete, the same as the Delete button. --permanent removes them for good, like students:clear --permanent.
+*/
+Artisan::command('students:delete
+    {codes* : Student IDs (student_code), separated by spaces}
+    {--permanent : Delete for good (cannot be undone) instead of moving to Deleted}
+    {--yes : Skip the confirmation (for scripts)}', function () {
+    $permanent = (bool) $this->option('permanent');
+    $codes = collect($this->argument('codes'))->map(fn ($c) => trim($c))->filter()->unique()->values();
+    $query = fn () => Student::withoutGlobalScopes()->when($permanent, fn ($q) => $q->withTrashed())->whereIn('student_code', $codes);
+
+    $students = $query()->orderBy('student_code')->get();
+    $missing = $codes->diff($students->pluck('student_code'));
+    if ($missing->isNotEmpty()) {
+        $this->warn('Not found'.($permanent ? '' : ' (or already in Deleted)').': '.$missing->implode(', '));
+    }
+    if ($students->isEmpty()) {
+        $this->info('Nothing to delete.');
+
+        return $missing->isNotEmpty() ? 1 : 0;
+    }
+
+    $this->table(['ID', 'Name (EN)', 'Name (KH)', 'Status', 'In Deleted'], $students->map(fn ($s) => [
+        $s->student_code, $s->name_en, $s->name_kh, $s->status, $s->trashed() ? 'yes' : '',
+    ])->all());
+
+    $count = $students->count();
+    $this->warn($permanent
+        ? "This PERMANENTLY deletes these {$count} registrations, with their semesters, scholarships, history and photos. It cannot be undone."
+        : "This moves these {$count} registrations to Deleted. They can be restored from the Students page (switch on \"Deleted\").");
+
+    if (! $this->option('yes')) {
+        if (! $this->input->isInteractive()) {
+            $this->error('Add --yes to run without a terminal.');
+
+            return 1;
+        }
+        if ($this->ask('Type DELETE to continue') !== 'DELETE') {
+            $this->line('Cancelled. Nothing was deleted.');
+
+            return 1;
+        }
+    }
+
+    if (! $permanent) {
+        // One by one so each delete is recorded in the activity log, like the Delete button.
+        $students->each->delete();
+        $this->info("Moved {$count} registrations to Deleted.");
+
+        return 0;
+    }
+
+    $photos = forceDeleteStudents($query);
+    $this->info("Permanently deleted {$count} registrations and {$photos} ID photos.");
+
+    return 0;
+})->purpose('Delete students by ID (soft by default; --permanent removes them and their records for good)');
 
 /*
 | students:photos-check
@@ -184,7 +266,7 @@ Artisan::command('students:photos-check {--clear-missing : Clear photo_path for 
     }
 
     $disk = StudentPhotos::disk();
-    $probe = 'student-photos/.write-test-'.Illuminate\Support\Str::random(8);
+    $probe = 'student-photos/.write-test-'.Str::random(8);
     try {
         $ok = $disk->put($probe, 'ok') && $disk->get($probe) === 'ok';
         $disk->delete($probe);
@@ -345,6 +427,6 @@ Artisan::command('reports:snapshot {month? : Month to save, as YYYY-MM (default:
         return 1;
     }
 
-    $snapshot = (new \App\Services\Reports\MonthlySnapshotTaker)->take($month);
+    $snapshot = (new MonthlySnapshotTaker)->take($month);
     $this->info("Saved {$snapshot->row_count} registrations as {$month} for the monthly report.");
 })->purpose('Save the student list as it is now as one month of the monthly report');

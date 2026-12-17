@@ -10,7 +10,7 @@ const nf = new Intl.NumberFormat("en-US");
 
 
 /**
- * Column groups of the registration office's sheet, in its colours. ACTIVE and DROP are the accumulated
+ * Column groups of the registration office's sheet, in its colours. ACTIVE and DROP OUT are the accumulated
  * totals; the groups after each are its parts.
  */
 const GROUPS: Record<MetricKey, { title: string; head: string; total: string }> = {
@@ -21,16 +21,16 @@ const GROUPS: Record<MetricKey, { title: string; head: string; total: string }> 
   unpaid: { title: "UNPAID", head: "bg-[#1e3a5f]", total: "bg-[#1e3a8a] text-[#fde047]" },
   paid: { title: "PAID", head: "bg-[#166534]", total: "bg-[#14532d] text-[#fde047]" },
   campus_move_in: { title: "MOVE IN", head: "bg-[#0e7490]", total: "bg-[#155e75] text-white" },
-  drop: { title: "DROP (TOTAL)", head: "bg-[#991b1b]", total: "bg-[#7f1d1d] text-[#fde047]" },
+  drop: { title: "DROP OUT (TOTAL)", head: "bg-[#991b1b]", total: "bg-[#7f1d1d] text-[#fde047]" },
   campus_move_out: { title: "MOVE OUT", head: "bg-[#9a3412]", total: "bg-[#7c2d12] text-white" },
   deferred: { title: "DEFERRED", head: "bg-[#6b3e12]", total: "bg-[#5a330e] text-white" },
-  dropout: { title: "DROPOUT", head: "bg-[#b91c1c]", total: "bg-[#991b1b] text-white" },
+  dropout: { title: "DROPPED OUT", head: "bg-[#b91c1c]", total: "bg-[#991b1b] text-white" },
   other: { title: "NO STATUS", head: "bg-[#52525b]", total: "bg-[#3f3f46] text-white" },
   absent: { title: "ABSENCE", head: "bg-[#6b21a8]", total: "bg-[#581c87] text-white" },
 };
 
 /** Active and its parts, then Drop and its parts. */
-const DEFAULT_GROUPS: MetricKey[] = ["active", "re_enrolled", "transfer", "unpaid", "campus_move_in", "drop", "campus_move_out", "deferred", "dropout"];
+const DEFAULT_GROUPS: MetricKey[] = ["active", "re_enrolled", "transfer", "unpaid", "campus_move_in", "drop", "campus_move_out", "dropout", "deferred"];
 
 /** Row colours, one per batch in turn, as in the sheet. */
 const ROW_BG = ["bg-[#fdf6d8]", "bg-[#f6dada]", "bg-[#dbe7f0]", "bg-[#e6e0f0]"];

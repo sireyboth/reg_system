@@ -72,9 +72,9 @@ export function PublicFooter() {
           <i className="h-px flex-1 bg-linear-to-l from-transparent to-current opacity-60" />
         </div>
 
-        <p className="text-base font-semibold">Western University · {t("Registration Office", "ការិយាល័យសិក្សា")}</p>
+        <p className="text-base font-semibold">Western University · {t("Registrar's Office", "ការិយាល័យសិក្សា")}</p>
         <p className="mt-1 text-sm text-fg-muted">
-          {t("Need help? Visit or call the registration office.", "ត្រូវការជំនួយ? សូមអញ្ជើញមក ឬទូរស័ព្ទទៅការិយាល័យសិក្សា។")}
+          {t("Need help? Visit or call the Registrar's Office.", "ត្រូវការជំនួយ? សូមអញ្ជើញមក ឬទូរស័ព្ទទៅការិយាល័យសិក្សា។")}
         </p>
 
         {/* «Created with love by» + the ROUMDOUL block */}

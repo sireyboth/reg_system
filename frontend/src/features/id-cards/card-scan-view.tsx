@@ -102,8 +102,8 @@ export function CardScanView({ token }: { token: string }) {
           <p className="font-semibold">{t("This card is no longer valid.", "កាតនេះលែងមានសុពលភាពហើយ។")}</p>
           <p className="mt-1.5 text-fg-muted">
             {t(
-              "The student is not studying this semester (dropped out, deferred, moved or graduated). Please do not accept this card. The student can contact the registration office.",
-              "និស្សិតមិនកំពុងសិក្សាក្នុងឆមាសនេះទេ (បោះបង់ ពន្យារ ផ្ទេរ ឬបញ្ចប់ការសិក្សា)។ សូមកុំទទួលយកកាតនេះ។ និស្សិតអាចទាក់ទងការិយាល័យចុះឈ្មោះ។",
+              "The student is not studying this semester (dropped out, deferred, moved or graduated). Please do not accept this card. The student can contact the Registrar's Office.",
+              "និស្សិតមិនកំពុងសិក្សាក្នុងឆមាសនេះទេ (បោះបង់ ពន្យារ ផ្ទេរ ឬបញ្ចប់ការសិក្សា)។ សូមកុំទទួលយកកាតនេះ។ និស្សិតអាចទាក់ទងការិយាល័យសិក្សា។",
             )}
           </p>
         </div>
