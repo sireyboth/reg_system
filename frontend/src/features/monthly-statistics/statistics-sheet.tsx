@@ -25,13 +25,14 @@ const TONES: Record<StatTable["tone"], { head: string; sub: string }> = {
  * right. The tables of a row start at the same height, and three columns keep the page close to A4's
  * shape so it prints as large as possible.
  */
-const LAYOUT: [StatTableKey, StatTableKey, StatTableKey][] = [
+const LAYOUT: StatTableKey[][] = [
   ["current", "statistics", "monthly"],
   ["drop_month", "drop_yearly", "drop_faculty"],
   ["new_month", "in_faculty", "status"],
   ["unpaid_shift", "unpaid_faculty", "groups"],
   ["paid_shift", "active_faculty", "yearly"],
   ["absent_shift", "absent_faculty", "rooms"],
+  ["other_status"],
 ];
 
 /**
@@ -83,7 +84,8 @@ export function StatisticsSheet({ data }: { data: MonthlyStatistics }) {
       <footer className="mt-5 grid grid-cols-[1fr_auto] items-end gap-6">
         <p className="max-w-[560px] text-[9.5px] leading-snug text-[#555]">
           Counted live from the main list (Bachelor and Associate), by each student&apos;s current semester status. Current = Active, Re-enrolled, Campus move in; Out / Drop =
-          Campus move out, Deferred, Dropout; In = Re-enrolled, Campus move in, Transferred; New = registered this month; Unpaid = current without “PAID From ACC”.
+          Campus move out, Deferred, Dropout; only these are counted in a batch. Add subject, Retake subject, Other... (e.g. a student of an older batch
+          retaking a subject) are shown apart in Other registrations. In = Re-enrolled, Campus move in, Transferred; New = registered this month; Unpaid = current without “PAID From ACC”.
           {data.previous_month ? ` Last month = saved month ${data.previous_month}.` : " Last month needs the previous month saved on the Monthly Report page (—)."} Rooms come from Students by Class.
         </p>
         <div className="flex flex-col items-center text-center">

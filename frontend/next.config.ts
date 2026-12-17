@@ -15,6 +15,12 @@ const nextConfig: NextConfig = {
   partialPrefetching: true,
   // Keep the dev-only Next.js indicator away from the sidebar's bottom-left actions.
   devIndicators: { position: "bottom-right" },
+  /**
+   * Dev only: hosts other than localhost that may load the dev server's scripts and live updates,
+   * e.g. this computer's Wi-Fi address when testing on a phone (DEV_ALLOWED_ORIGINS=10.10.0.26).
+   * Next 16 blocks them by default, and a phone then never sees code or style changes.
+   */
+  allowedDevOrigins: process.env.DEV_ALLOWED_ORIGINS?.split(",").map((host) => host.trim()).filter(Boolean),
   experimental: {
     /**
      * How long the /backend proxy waits for Laravel. Next's default is 30 s, which cut off the

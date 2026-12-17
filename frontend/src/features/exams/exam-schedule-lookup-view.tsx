@@ -50,7 +50,7 @@ function PeriodLookup({ code }: { code: string }) {
           tone="danger"
           title={t("This link is not valid", "តំណនេះមិនត្រឹមត្រូវទេ")}
           description={t(
-            "Check that you opened the whole link, or ask the registration office for the right one.",
+            "Check that you opened the whole link, or ask the Registrar's Office for the right one.",
             "សូមពិនិត្យថាអ្នកបានបើកតំណពេញលេញ ឬសុំតំណត្រឹមត្រូវពីការិយាល័យសិក្សា។",
           )}
         />
@@ -84,7 +84,7 @@ function PeriodLookup({ code }: { code: string }) {
           icon={Clock}
           title={t("Schedule coming soon", "កាលវិភាគនឹងចេញឆាប់ៗនេះ")}
           description={t(
-            "Your room and seat will appear here once the registration office publishes the schedule. Please check back later.",
+            "Your room and seat will appear here once the Registrar's Office publishes the schedule. Please check back later.",
             "បន្ទប់ និងលេខតុរបស់អ្នកនឹងបង្ហាញនៅទីនេះ នៅពេលការិយាល័យសិក្សាជូនដំណឹងកាលវិភាគ។ សូមពិនិត្យម្តងទៀតនៅពេលក្រោយ។",
           )}
         />

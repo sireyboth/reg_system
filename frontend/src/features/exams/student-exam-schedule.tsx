@@ -427,7 +427,7 @@ function Unscheduled({ items }: { items: StudentExamPeriod["unscheduled"] }) {
             {t(`${n} ${n === 1 ? "subject is" : "subjects are"} not scheduled yet`, `មុខវិជ្ជា ${n} មិនទាន់មានកាលវិភាគនៅឡើយ`)}
           </p>
           <p className="text-sm text-warning-soft-fg/80">
-            {t(`Please contact the registration office about ${n === 1 ? "it" : "them"}.`, "សូមទាក់ទងការិយាល័យចុះឈ្មោះ។")}
+            {t(`Please contact the Registrar's Office about ${n === 1 ? "it" : "them"}.`, "សូមទាក់ទងការិយាល័យសិក្សា។")}
           </p>
         </div>
       </div>

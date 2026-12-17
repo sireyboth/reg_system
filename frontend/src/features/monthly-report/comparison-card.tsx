@@ -15,7 +15,7 @@ type SeriesKey = "active" | "drop" | "new";
 /** Same colours as the rest of the trends page: Active blue, Drop rose; New green. */
 const SERIES: { key: SeriesKey; label: string; color: string; hint: string }[] = [
   { key: "active", label: "Active", color: "#2563eb", hint: "Studying, from the saved month" },
-  { key: "drop", label: "Drop", color: "#e11d48", hint: "Move out + deferred + dropout, from the saved month" },
+  { key: "drop", label: "Drop out", color: "#e11d48", hint: "Moved out + dropped out + deferred, from the saved month" },
   { key: "new", label: "New enrolments", color: "#059669", hint: "From each student's register date" },
 ];
 

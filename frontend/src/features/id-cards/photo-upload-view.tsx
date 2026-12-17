@@ -2,44 +2,57 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
+  BotOff,
   Camera,
+  ChevronRight,
   Check,
   CircleCheck,
   Download,
   EyeOff,
+  Focus,
   IdCard as IdCardIcon,
-  Info,
+  ListChecks,
   Lock,
   LogOut,
-  Palette,
-  Sun,
+  Send,
+  Shirt,
+  Smartphone,
   TriangleExclamationPoint,
-  Upload,
   User,
   X,
   type IconComponent,
 } from "@/components/icons";
-import { firstErrorMessage, PublicBottomBar, PublicCard, PublicPageHeader, PublicSteps, usePublicLang } from "@/components/public";
-import { Badge, Button, Input, LoadingSpinner, PasswordInput, Skeleton } from "@/components/ui";
+import { firstErrorMessage, GLASS_BUTTON, GLASS_CARD, GLASS_INPUT, KbachBackdrop, PublicBottomBar, usePublicLang } from "@/components/public";
+import { Button, Input, LoadingSpinner, PasswordInput, Skeleton } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { portalSession, publicPhotoApi, type PortalCredentials, type PublicStudent } from "./api";
 import { CardImageRenderer, saveImage } from "./card-image";
 import { CardPreview } from "./card-preview";
-import { formatCardId, formatIssueDate } from "./id-card";
+import { formatCardId } from "./id-card";
 import { PhotoError, shrinkPhoto } from "./shrink-photo";
 
-/** Filled midnight button of the public pages, and its outline partner, at app size (48 px tall). */
-const PRIMARY_BTN = "exam-active h-12 flex-1 rounded-2xl border-0 text-base font-semibold hover:opacity-95 disabled:opacity-50 disabled:shadow-none";
-const OUTLINE_BTN = "h-12 flex-1 rounded-2xl text-base";
 
 type Session = { student: PublicStudent; credentials: PortalCredentials };
 
+/** The Registrar's Office's Telegram (by phone number), shown at the bottom of the portal. */
+const OFFICE_TELEGRAM = {
+  display: "096 8000 113",
+  url: "https://t.me/+855968000113",
+};
+
+/** Name of the student portal, in both languages. */
+const SYSTEM_NAME = { km: "ប្រព័ន្ធគ្រប់គ្រងកាតនិស្សិត", en: "Student ID Card System" };
+
 /**
- * Student ID card portal (no accounts), laid out like a phone app: the student signs in with their
- * student ID and the shared password, checks their card, uploads a photo and saves the card as an
- * image on their phone. Khmer or English, from the switch in the app bar (usePublicLang).
+ * Student ID card portal (no accounts), laid out like a phone app on every screen size: the student
+ * signs in with their student ID and the shared password, checks their card, uploads a photo and
+ * saves the card as an image on their phone. Khmer or English, from the switch in the app bar.
+ *
+ * Kept short on purpose: nothing that is already printed on the card is repeated, and the site
+ * footer is hidden (`public-no-footer`, globals.css) so the page ends with its own action bar.
  */
 export function PhotoUploadView() {
+  useNoZoom();
   const [session, setSession] = useState<Session | null>(null);
   const [resuming, setResuming] = useState(true);
 
@@ -65,9 +78,33 @@ export function PhotoUploadView() {
   return <CardPortal initial={session.student} credentials={session.credentials} onSignOut={signOut} />;
 }
 
+/**
+ * Keeps the page at its normal size, like an app. iPhones ignore the viewport's "no zoom" setting,
+ * and a page zoomed in by a pinch can then be dragged left and right. So two-finger pinches are
+ * cancelled here (Safari's gesture events, and multi-touch moves for other browsers). Single-finger
+ * scrolling up and down is untouched; double-tap zoom is turned off in CSS (touch-action).
+ */
+function useNoZoom() {
+  useEffect(() => {
+    const cancel = (e: Event) => e.preventDefault();
+    const cancelPinch = (e: TouchEvent) => {
+      if (e.touches.length > 1) e.preventDefault();
+    };
+    const options = { passive: false } as const;
+    document.addEventListener("gesturestart", cancel, options);
+    document.addEventListener("gesturechange", cancel, options);
+    document.addEventListener("touchmove", cancelPinch, options);
+    return () => {
+      document.removeEventListener("gesturestart", cancel);
+      document.removeEventListener("gesturechange", cancel);
+      document.removeEventListener("touchmove", cancelPinch);
+    };
+  }, []);
+}
+
 /* ───────────────────────────── Sign in ───────────────────────────── */
 
-/** Phone: hero, then the form. Computer: hero + "how it works" on the left, form on the right. */
+/** One short screen: what this is, two fields, one big button. */
 function SignIn({ onSignedIn }: { onSignedIn: (session: Session) => void }) {
   const { t } = usePublicLang();
   const [code, setCode] = useState("");
@@ -92,65 +129,69 @@ function SignIn({ onSignedIn }: { onSignedIn: (session: Session) => void }) {
   }
 
   return (
-    <div className="public-wide lg:grid lg:min-h-[calc(100dvh-16rem)] lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:items-center lg:gap-16">
-      <div>
-        <PublicPageHeader
-          icon={IdCardIcon}
-          title={t("Your student ID card", "កាតនិស្សិតរបស់អ្នក")}
-          description={t(
-            "Sign in with your student ID, check your card, add a clear photo, then download your card.",
-            "ចូលដោយអត្តលេខនិស្សិត ពិនិត្យកាតរបស់អ្នក បញ្ចូលរូបថតច្បាស់មួយ រួចទាញយកកាតរបស់អ្នក។",
-          )}
-        />
-        <PublicSteps
-          steps={[
-            { icon: Lock, text: t("Sign in with your student ID", "ចូលដោយអត្តលេខនិស្សិត") },
-            { icon: Camera, text: t("Add a clear photo of your face", "បញ្ចូលរូបថតមុខច្បាស់មួយ") },
-            { icon: Download, text: t("Download your ID card", "ទាញយកកាតនិស្សិតរបស់អ្នក") },
-          ]}
-        />
-      </div>
+    // Centred on the screen, a frosted-glass card over the kbach backdrop (same look as /login).
+    // `short:` (globals.css) tightens everything on short
+    // screens — small phones, phones held sideways, short laptop windows — so it fits without scrolling.
+    <div className="public-no-footer mx-auto flex min-h-[calc(100dvh-7.5rem-3px)] w-full max-w-md flex-col justify-center py-2">
+      <KbachBackdrop />
 
-      <PublicCard className="exam-rise lg:p-8">
-        <div className="mb-5">
-          <h2 className="text-lg font-bold">{t("Sign in", "ចូល")}</h2>
-          <p className="mt-0.5 text-sm text-fg-muted">{t("Use your student ID and the password you were given.", "ប្រើអត្តលេខនិស្សិត និងពាក្យសម្ងាត់ដែលអ្នកបានទទួល។")}</p>
+      <div
+        data-accent="wu"
+        className={cn(GLASS_CARD, "sm:p-8 short:p-4")}
+      >
+        <div className="mb-6 text-center short:mb-3">
+          <SystemLogo className="mx-auto mb-4 short:mb-2 tiny:hidden" />
+          {/* The system name in the chosen language, with the other language underneath. */}
+          <h1 className="text-[clamp(1.25rem,5.5vw,1.5rem)] leading-snug font-bold tracking-tight text-fg short:text-lg">{t(SYSTEM_NAME.en, SYSTEM_NAME.km)}</h1>
+          <p className="mt-0.5 text-sm font-semibold text-(--wu-gold) short:text-xs">{t(SYSTEM_NAME.km, SYSTEM_NAME.en)}</p>
+          <p className="mx-auto mt-3 max-w-xs text-sm text-fg-muted short:hidden">{t("Sign in to add your photo and download your card.", "ចូលដើម្បីបញ្ចូលរូបថត និងទាញយកកាតរបស់អ្នក។")}</p>
         </div>
-        <form onSubmit={signIn} className="space-y-4">
+
+        <form onSubmit={signIn} className="space-y-4 short:space-y-2.5">
           <Input
             label={t("Student ID", "អត្តលេខនិស្សិត")}
-            placeholder="e.g. ST0001"
+            placeholder="0022909"
+            leftIcon={User}
             value={code}
             onChange={(e) => setCode(e.target.value)}
             required
             autoFocus
             autoComplete="username"
             autoCapitalize="characters"
+            spellCheck={false}
+            className={GLASS_INPUT}
           />
           <PasswordInput
             label={t("Password", "ពាក្យសម្ងាត់")}
+            placeholder={t("Password", "ពាក្យសម្ងាត់")}
+            leftIcon={Lock}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
             autoComplete="current-password"
+            className={GLASS_INPUT}
           />
-          {error && <Notice tone="danger" role="alert">{error}</Notice>}
+          {error && (
+            <Notice tone="danger" role="alert">
+              {error}
+            </Notice>
+          )}
           <Button
             type="submit"
             size="lg"
             fullWidth
-            className={PRIMARY_BTN}
+            className={cn(GLASS_BUTTON, "disabled:opacity-60")}
             loading={busy}
             loadingText={t("Signing in…", "កំពុងចូល…")}
             disabled={!code.trim() || !password}
           >
             {t("Sign in", "ចូល")}
           </Button>
-          <p className="text-center text-sm text-fg-muted">
-            {t("Your student ID is on your registration papers.", "អត្តលេខនិស្សិតមាននៅលើឯកសារចុះឈ្មោះរបស់អ្នក។")}
-          </p>
         </form>
-      </PublicCard>
+
+        <p className="mt-5 text-center text-xs text-fg-muted short:mt-2.5 tiny:hidden">{t("Your student ID is on your registration papers.", "អត្តលេខនិស្សិតមាននៅលើឯកសារចុះឈ្មោះរបស់អ្នក។")}</p>
+        <OfficeContact className="mt-4 short:mt-2.5 short:flex-row short:flex-wrap short:text-xs" />
+      </div>
     </div>
   );
 }
@@ -158,16 +199,17 @@ function SignIn({ onSignedIn }: { onSignedIn: (session: Session) => void }) {
 /* ───────────────────────────── Signed in ───────────────────────────── */
 
 /**
- * Phone: student header with progress, card, photo, details; main actions in the bottom bar.
- * Computer: header, card and actions in a sticky side column; photo and details fill the rest.
+ * The signed-in screen, on one screen without scrolling.
+ * Phone and tablet: name, card, upload, photo rules, contact; Download and Log out in the bottom bar.
+ * Laptop: the card on the left; everything else, buttons included, in a column on the right.
  */
 function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStudent; credentials: PortalCredentials; onSignOut: () => void }) {
   const { t } = usePublicLang();
   const [student, setStudent] = useState(initial);
   const [file, setFile] = useState<File | null>(null);
   const [shrinking, setShrinking] = useState(false);
-  const [shrunkFrom, setShrunkFrom] = useState<number | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The card image for download, remembered with the photo it was made from (stale after an upload).
@@ -175,382 +217,454 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
   const picker = useRef<HTMLInputElement>(null);
 
   const preview = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
-  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+  useEffect(
+    () => () => {
+      if (preview) URL.revokeObjectURL(preview);
+    },
+    [preview],
+  );
 
   const fail = useCallback((err: unknown) => setError(firstErrorMessage(err)), []);
   const onCardReady = useCallback((photo: string, png: Blob) => setCardImage({ photo, png }), []);
 
-  /** Large photos are shrunk to under 2 MB in the browser before upload. */
+  /**
+   * One step: the student picks, takes or drops a photo and it is uploaded straight away (shrunk to
+   * under 2 MB first when large). The photo shows on the card while it uploads. A wrong photo is
+   * fixed by uploading another one.
+   */
   async function choose(picked: File | undefined) {
+    if (!picked || busy) return;
     setError(null);
     setDone(false);
-    setShrunkFrom(null);
-    if (!picked) return setFile(null);
     if (picked.type && !picked.type.startsWith("image/")) return setError(t("Please choose a photo (JPG or PNG).", "សូមជ្រើសរើសរូបថត (JPG ឬ PNG)។"));
+
+    let ready: File;
     setShrinking(true);
     try {
-      const ready = await shrinkPhoto(picked);
-      setFile(ready);
-      if (ready !== picked) setShrunkFrom(picked.size);
+      ready = await shrinkPhoto(picked);
     } catch (err) {
-      setFile(null);
-      setError(
-        err instanceof PhotoError
-          ? err.message
-          : t("This photo could not be opened. Please choose a JPG or PNG image.", "មិនអាចបើករូបថតនេះបានទេ។ សូមជ្រើសរើសរូបភាព JPG ឬ PNG។"),
-      );
+      setError(err instanceof PhotoError ? err.message : t("This photo could not be opened. Please choose a JPG or PNG image.", "មិនអាចបើករូបថតនេះបានទេ។ សូមជ្រើសរើសរូបភាព JPG ឬ PNG។"));
+      return;
     } finally {
       setShrinking(false);
     }
-  }
 
-  async function upload(e: FormEvent) {
-    e.preventDefault();
-    if (uploading || !file) return;
+    setFile(ready);
     setUploading(true);
-    setError(null);
     try {
-      setStudent(await publicPhotoApi.upload(credentials, file));
-      setFile(null);
-      setShrunkFrom(null);
+      setStudent(await publicPhotoApi.upload(credentials, ready));
       setDone(true);
     } catch (err) {
       fail(err);
     } finally {
+      setFile(null);
       setUploading(false);
     }
   }
 
-  function discard() {
-    setFile(null);
-    setShrunkFrom(null);
-    setError(null);
-  }
-
-  const openPicker = () => picker.current?.click();
+  const busy = shrinking || uploading;
 
   // Only a valid card, as saved (not while a new photo waits to be uploaded), can be downloaded.
   const canDownload = student.card_valid && !!student.photo_url;
   const png = canDownload && cardImage?.photo === student.photo_url ? cardImage.png : null;
 
-  // The one or two main actions for where the student is: upload the chosen photo, download the
-  // card, or choose a photo. Shown in the bottom bar (phone) and under the card (computer).
-  const actions = file ? (
-    <>
-      <Button type="button" variant="outline" size="lg" leftIcon={X} className={OUTLINE_BTN} onClick={discard} disabled={uploading}>
-        {t("Cancel", "បោះបង់")}
-      </Button>
-      <Button
-        type="submit"
-        form="photo-form"
-        size="lg"
-        leftIcon={Upload}
-        className={cn(PRIMARY_BTN, "flex-[2]")}
-        loading={uploading}
-        loadingText={t("Uploading…", "កំពុងបញ្ចូល…")}
-      >
-        {t("Upload photo", "បញ្ចូលរូបថត")}
-      </Button>
-    </>
-  ) : canDownload ? (
-    <>
-      <Button type="button" variant="outline" size="lg" leftIcon={Camera} className={OUTLINE_BTN} onClick={openPicker} loading={shrinking}>
-        {t("New photo", "រូបថតថ្មី")}
-      </Button>
-      <Button
-        type="button"
-        size="lg"
-        leftIcon={Download}
-        className={cn(PRIMARY_BTN, "flex-[2]")}
-        loading={!png}
-        loadingText={t("Preparing…", "កំពុងរៀបចំ…")}
-        onClick={() => png && void saveImage(png, `id-card-${student.student_code}.png`)}
-      >
-        {t("Download card", "ទាញយកកាត")}
-      </Button>
-    </>
-  ) : (
-    <Button
-      type="button"
-      size="lg"
-      leftIcon={Camera}
-      className={PRIMARY_BTN}
-      onClick={openPicker}
-      loading={shrinking}
-      loadingText={t("Preparing photo…", "កំពុងរៀបចំរូបថត…")}
-    >
-      {student.photo_url ? t("Choose a new photo", "ជ្រើសរើសរូបថតថ្មី") : t("Add your photo", "បញ្ចូលរូបថតរបស់អ្នក")}
-    </Button>
+  async function download() {
+    if (!png || saving) return;
+    setSaving(true);
+    try {
+      await saveImage(png, `id-card-${student.student_code}.png`);
+    } catch (err) {
+      fail(err);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  // Download card · Log out, like a phone app's tab bar. Uploading has its own big button under the
+  // card, so it is not repeated here.
+  const actions = (
+    <div className={cn("grid w-full gap-2.5", canDownload ? "grid-cols-[2fr_1fr]" : "grid-cols-1")}>
+      {canDownload && (
+        <BarButton
+          primary
+          icon={saving ? undefined : Download}
+          loading={saving || !png}
+          label={!png ? t("Preparing…", "កំពុងរៀបចំ…") : saving ? t("Saving…", "កំពុងរក្សាទុក…") : t("Download card", "ទាញយកកាត")}
+          onClick={() => void download()}
+          disabled={!png || busy || saving}
+        />
+      )}
+      <BarButton icon={LogOut} label={t("Log out", "ចាកចេញ")} onClick={onSignOut} disabled={uploading} />
+    </div>
   );
 
   return (
-    <div className="public-wide flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,440px)_minmax(0,1fr)] lg:items-start lg:gap-10">
-      <aside className="space-y-4 lg:sticky lg:top-20">
-        <StudentHeader student={student} photo={preview ?? student.photo_url} hasNewPhoto={!!file} onSignOut={onSignOut} />
+    // One screen, no scrolling, on every device. The column is at least the height left between the
+    // app bar and the bottom bar: 7.5rem + 3px = app bar 3.5rem with its 3px gold line + the page's
+    // top and bottom padding; the extra bottom padding keeps clear of the fixed bottom bar. The card
+    // takes whatever height is left and shrinks to fit; only on a very short phone, where it would
+    // get too small, does the page grow and scroll. Gaps follow the screen height (clamp), so short
+    // phones stay tight and tall screens breathe.
+    // Phone and tablet: one column, like an app, centred on the screen. The card box grows into the
+    // free height but never past the card's own height at full width (100cqw × 54/85.6), so a tall
+    // phone gets balanced space around the whole column instead of empty bands around the card.
+    // Laptop (lg; `public-wide` widens the page): the card on the left; name, upload, rules and
+    // buttons on the right, centred by the two flexible outer grid rows; no bottom bar (9rem + 3px:
+    // the page's top padding is larger there).
+    // Phone held sideways (landscape-phone, globals.css): too short for one screen, so two columns —
+    // the card stays in view on the left while the right column scrolls — and the buttons sit in
+    // the column instead of a bottom bar that would cover a quarter of the screen.
+    <div className="public-no-footer public-wide public-landscape-wide @container flex min-h-[calc(100dvh-7.5rem-3px)] w-full min-w-0 flex-col justify-center gap-[clamp(0.75rem,1.6dvh,1rem)] overflow-x-clip pb-[calc(2.5rem+env(safe-area-inset-bottom))] landscape-phone:grid landscape-phone:min-h-0 landscape-phone:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] landscape-phone:items-start landscape-phone:gap-x-6 landscape-phone:pb-2 landscape-phone:[&_.public-bottombar]:hidden lg:grid lg:min-h-[calc(100dvh-9rem-3px)] lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)_auto_auto_minmax(0,1fr)] lg:gap-x-12 lg:gap-y-4 lg:pb-0">
+      <KbachBackdrop />
 
-        <section className="public-card exam-rise p-3 sm:p-4" aria-labelledby="card-heading">
-          <div className="mb-3 flex items-center justify-between gap-2 px-1">
-            <h2 id="card-heading" className="font-bold">
-              {t("Your ID card", "កាតនិស្សិតរបស់អ្នក")}
-            </h2>
-            {file ? (
-              <Badge tone="warning" dot>
-                {t("Preview, not uploaded", "មើលជាមុន មិនទាន់បញ្ចូល")}
-              </Badge>
-            ) : (
-              <Badge tone={student.card_valid ? "success" : "danger"} dot>
-                {student.card_valid ? t("Valid", "មានសុពលភាព") : t("Not valid", "មិនមានសុពលភាព")}
-              </Badge>
-            )}
-          </div>
-          {/* Live preview: the chosen photo appears on the card before it is uploaded. */}
-          <div className="rounded-2xl bg-surface-muted p-2.5">
-            <CardPreview card={{ ...student, photo_url: preview ?? student.photo_url }} maxScale={2} invalidLabel={t("Not valid", "មិនមានសុពលភាព")} />
-          </div>
-        </section>
+      <StudentHeader student={student} photo={preview ?? student.photo_url} uploading={!!file} className="landscape-phone:col-start-2 landscape-phone:row-start-1 lg:col-start-2 lg:row-start-2" />
 
-        <div className="hidden gap-3 lg:flex">{actions}</div>
-      </aside>
+      {/* The official card, exactly as printed; the chosen photo shows on it while it uploads.
+          Never smaller than a readable card: on a very short phone the page scrolls a little instead. */}
+      <div className="exam-rise relative max-h-[calc(100cqw*54/85.6)] min-h-[6.25rem] flex-1 drop-shadow-[0_14px_28px_rgb(8_14_35/0.28)] tiny:min-h-20 md:aspect-[85.6/54] md:max-h-none md:flex-none landscape-phone:sticky landscape-phone:top-[4.75rem] landscape-phone:col-start-1 landscape-phone:row-span-2 landscape-phone:row-start-1 landscape-phone:aspect-[85.6/54] landscape-phone:max-h-none landscape-phone:min-h-0 lg:col-start-1 lg:row-span-full lg:aspect-auto lg:min-h-72">
+        {/* Absolute, so the card measures the space the column leaves it rather than its own size. */}
+        <CardPreview card={{ ...student, photo_url: preview ?? student.photo_url }} maxScale={2} fitHeight className="absolute inset-0 h-auto w-auto" invalidLabel={t("Not valid", "មិនមានសុពលភាព")} />
+      </div>
 
-      <div className="min-w-0 space-y-4">
-        {/* A dropped-out, deferred... student's card is not valid (decided by the server). */}
-        {!student.card_valid && (
-          <Notice tone="danger" icon={TriangleExclamationPoint} role="status">
-            <span className="font-semibold">{t("Your ID card is not valid this semester.", "កាតនិស្សិតរបស់អ្នកមិនមានសុពលភាពសម្រាប់ឆមាសនេះទេ។")}</span>{" "}
-            {t(
-              "Only students who are studying this semester get a card. If you have dropped out or deferred, please contact the registration office to re-enroll.",
-              "មានតែនិស្សិតដែលកំពុងសិក្សាក្នុងឆមាសនេះប៉ុណ្ណោះទើបទទួលបានកាត។ ប្រសិនបើអ្នកបានបោះបង់ ឬពន្យារការសិក្សា សូមទាក់ទងការិយាល័យចុះឈ្មោះ ដើម្បីចុះឈ្មោះឡើងវិញ។",
-            )}
+      {/* Everything under the card on a phone; the right-hand column on a laptop. */}
+      <div className="flex min-w-0 shrink-0 flex-col gap-[clamp(0.625rem,1.5dvh,1rem)] landscape-phone:col-start-2 landscape-phone:row-start-2 lg:col-start-2 lg:row-start-3">
+        <UploadZone
+          hasPhoto={!!student.photo_url}
+          shrinking={shrinking}
+          uploading={uploading}
+          done={done}
+          onPick={() => !busy && picker.current?.click()}
+          onDropFile={(dropped) => void choose(dropped)}
+        />
+
+        <input
+          ref={picker}
+          id="photo"
+          type="file"
+          accept="image/*"
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden="true"
+          disabled={busy}
+          onChange={(e) => {
+            void choose(e.target.files?.[0]);
+            e.target.value = ""; // choosing the same file again still triggers onChange
+          }}
+        />
+
+        {/* Only errors need a message of their own: success shows in the upload button, and an
+            invalid card in the header and the contact line. */}
+        {error && (
+          <Notice tone="danger" icon={TriangleExclamationPoint} role="alert">
+            {error}
           </Notice>
         )}
 
-        <section className="public-card exam-rise p-5 sm:p-6" aria-labelledby="photo-heading">
-          <form id="photo-form" onSubmit={upload}>
-            <div className="mb-4 flex items-start justify-between gap-3">
-              <div>
-                <h2 id="photo-heading" className="text-lg font-bold">
-                  {t("Your photo", "រូបថតរបស់អ្នក")}
-                </h2>
-                <p className="mt-0.5 text-sm text-fg-muted">
-                  {student.photo_url
-                    ? t("Your card has a photo. You can replace it.", "កាតរបស់អ្នកមានរូបថតហើយ។ អ្នកអាចប្តូរវាបាន។")
-                    : t("Your card needs a photo before it can be printed.", "កាតរបស់អ្នកត្រូវការរូបថត មុនពេលបោះពុម្ព។")}
-                </p>
-              </div>
-              <Badge tone={student.photo_url ? "success" : "warning"} dot className="shrink-0">
-                {student.photo_url ? t("Added", "មានរួច") : t("Missing", "មិនទាន់មាន")}
-              </Badge>
-            </div>
+        <PhotoRules />
 
-            {done && (
-              <Notice tone="success" icon={CircleCheck} role="status" className="mb-4">
-                {student.card_valid
-                  ? t("Your photo was uploaded. You can now download your card.", "រូបថតរបស់អ្នកត្រូវបានបញ្ចូលរួចរាល់។ ឥឡូវអ្នកអាចទាញយកកាតរបស់អ្នកបាន។")
-                  : t("Your photo was uploaded.", "រូបថតរបស់អ្នកត្រូវបានបញ្ចូលរួចរាល់។")}
-              </Notice>
-            )}
+        {/* Tiny phones: just the Telegram button, unless the card is invalid (then the words matter). */}
+        {/* Sits straight on the backdrop, so its words get a frosted backing to stay readable. */}
+        <OfficeContact
+          compact
+          cardInvalid={!student.card_valid}
+          className={cn("[&>p]:rounded-full [&>p]:bg-surface/75 [&>p]:px-3 [&>p]:py-1 [&>p]:backdrop-blur-md", student.card_valid && "tiny:[&>p]:hidden")}
+        />
 
-            {file && preview ? (
-              <div className="flex items-center gap-4 rounded-2xl border border-border bg-surface-muted/60 p-3">
-                {/* eslint-disable-next-line @next/next/no-img-element -- local blob preview */}
-                <img src={preview} alt={t("Your selected photo", "រូបថតដែលអ្នកបានជ្រើសរើស")} className="h-24 w-[72px] shrink-0 rounded-xl object-cover shadow-md ring-2 ring-surface" />
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-warning-soft-fg">{t("Ready to upload", "រួចរាល់សម្រាប់បញ្ចូល")}</p>
-                  <p className="mt-0.5 truncate font-semibold">{file.name}</p>
-                  <p className="text-sm text-fg-muted">
-                    {shrunkFrom
-                      ? t(`Resized from ${mb(shrunkFrom)} to ${mb(file.size)}`, `បានបង្រួមពី ${mb(shrunkFrom)} មក ${mb(file.size)}`)
-                      : mb(file.size)}
-                  </p>
-                  <button type="button" onClick={openPicker} disabled={uploading} className="mt-1 text-sm font-semibold text-primary hover:underline disabled:opacity-50">
-                    {t("Choose another photo", "ជ្រើសរើសរូបថតផ្សេង")}
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={openPicker}
-                disabled={shrinking}
-                className="group flex w-full flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-primary/30 bg-primary-soft/40 px-5 py-7 text-center transition-colors hover:border-primary/60 hover:bg-primary-soft focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/20 disabled:cursor-wait"
-              >
-                <span className="public-icon mb-1 size-14 rounded-2xl transition-transform group-hover:scale-105">
-                  {shrinking ? <LoadingSpinner size={24} label={null} /> : <Camera size={24} aria-hidden="true" />}
-                </span>
-                <span className="text-base font-semibold">
-                  {shrinking
-                    ? t("Making your photo smaller…", "កំពុងបង្រួមរូបថតរបស់អ្នក…")
-                    : student.photo_url
-                      ? t("Choose a new photo", "ជ្រើសរើសរូបថតថ្មី")
-                      : t("Take or choose a photo", "ថត ឬជ្រើសរើសរូបថត")}
-                </span>
-                <span className="text-sm text-fg-muted">
-                  {t("Any photo; large ones are resized for you · portrait (3:4) works best", "រូបថតណាក៏បាន រូបធំនឹងត្រូវបង្រួមដោយស្វ័យប្រវត្តិ · រូបបញ្ឈរ (3:4) ល្អបំផុត")}
-                </span>
-              </button>
-            )}
-
-            <input
-              ref={picker}
-              id="photo"
-              type="file"
-              accept="image/*"
-              className="sr-only"
-              tabIndex={-1}
-              aria-hidden="true"
-              disabled={shrinking || uploading}
-              onChange={(e) => {
-                void choose(e.target.files?.[0]);
-                e.target.value = ""; // choosing the same file again still triggers onChange
-              }}
-            />
-
-            {error && (
-              <Notice tone="danger" role="alert" className="mt-4">
-                {error}
-              </Notice>
-            )}
-
-            <h3 className="mt-5 mb-2.5 text-xs font-semibold uppercase tracking-wide text-fg-muted">{t("For a good photo", "សម្រាប់រូបថតល្អ")}</h3>
-            <ul className="grid grid-cols-2 gap-2">
-              <Tip icon={User}>{t("Face the camera, head and shoulders", "បែរមុខចំកាមេរ៉ា ឃើញក្បាល និងស្មា")}</Tip>
-              <Tip icon={Palette}>{t("Plain, light background", "ផ្ទៃខាងក្រោយពណ៌ស្រាល និងសាមញ្ញ")}</Tip>
-              <Tip icon={EyeOff}>{t("No sunglasses, hats or filters", "គ្មានវ៉ែនតាខ្មៅ មួក ឬតម្រងរូបភាព")}</Tip>
-              <Tip icon={Sun}>{t("Good light, sharp, not blurry", "ពន្លឺល្អ ច្បាស់ មិនព្រិល")}</Tip>
-            </ul>
-          </form>
-        </section>
-
-        <CardDetails student={student} />
+        {/* Laptop: the bottom bar's buttons sit here instead. */}
+        <div className="hidden landscape-phone:block lg:block">{actions}</div>
       </div>
 
       {canDownload && !png && <CardImagePreparer key={student.photo_url} student={student} credentials={credentials} onReady={onCardReady} onError={fail} />}
 
-      {/* Main actions under the thumb, like a phone app. */}
       <PublicBottomBar phoneOnly>{actions}</PublicBottomBar>
     </div>
   );
 }
 
 /**
- * Midnight header: photo, names, ID and sign out, with the three steps underneath
- * (signed in → photo → download), so the student always sees what is left to do.
+ * Top of the signed-in screen: the student's name in the midnight-and-gold look of the public pages,
+ * with a gold foil line like the printed card, the photo (or initials), the card number and status.
  */
-function StudentHeader({
-  student,
-  photo,
-  hasNewPhoto,
-  onSignOut,
-}: {
-  student: PublicStudent;
-  photo: string | null;
-  hasNewPhoto: boolean;
-  onSignOut: () => void;
-}) {
+function StudentHeader({ student, photo, uploading, className }: { student: PublicStudent; photo: string | null; uploading: boolean; className?: string }) {
   const { t } = usePublicLang();
-  const photoSaved = !!student.photo_url && !hasNewPhoto;
-  const steps: { label: string; state: StepState }[] = [
-    { label: t("Signed in", "បានចូល"), state: "done" },
-    { label: t("Photo", "រូបថត"), state: photoSaved ? "done" : "current" },
-    { label: t("Download", "ទាញយក"), state: !student.card_valid ? "locked" : photoSaved ? "current" : "next" },
-  ];
+  const initials = student.name_en
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join("");
 
-  // Same midnight panel and gold hairline as the seat tile on the exam pages (--exam-grad, --wu-gold-bright).
   return (
     <section
-      className="exam-rise rounded-3xl bg-(image:--exam-grad) p-5 text-white shadow-(--exam-glow) ring-1 ring-(--wu-gold-bright)/30 ring-inset"
-      aria-labelledby="portal-heading"
+      aria-labelledby="student-name"
+      className={cn("exam-rise relative shrink-0 overflow-hidden rounded-[22px] bg-(image:--exam-grad) text-white shadow-(--exam-glow) ring-1 ring-(--wu-gold-bright)/25 ring-inset", className)}
     >
-      <div className="flex items-start gap-4">
-        <span className="grid h-[76px] w-[57px] shrink-0 place-items-center overflow-hidden rounded-xl bg-white/10 ring-2 ring-(--wu-gold-bright)/40">
+      <span aria-hidden="true" className="public-gold-line absolute inset-x-0 top-0" />
+      {/* Soft gold light in the corner, for depth. */}
+      <span aria-hidden="true" className="pointer-events-none absolute -top-20 -right-16 size-44 rounded-full bg-(--wu-gold-bright)/15 blur-3xl" />
+
+      <div className="relative flex items-center gap-3 p-[clamp(0.75rem,1.6dvh,1rem)] tiny:p-2.5">
+        <span className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-2xl tiny:size-10 tiny:rounded-xl bg-white/8 text-lg font-bold tracking-wide ring-1 ring-(--wu-gold-bright)/55 ring-offset-2 ring-offset-[#14203f]">
           {photo ? (
-            // eslint-disable-next-line @next/next/no-img-element -- student photo or local blob preview
+            // eslint-disable-next-line @next/next/no-img-element -- student photo or local preview
             <img src={photo} alt="" className="size-full object-cover" />
           ) : (
-            <User size={26} className="public-gold" aria-hidden="true" />
+            <span className="public-gold">{initials}</span>
           )}
         </span>
-        <div className="min-w-0 flex-1">
-          <h1 id="portal-heading" className="public-gold text-xs font-semibold uppercase tracking-[0.14em]">
-            {t("Student ID card", "កាតនិស្សិត")}
-          </h1>
-          <p className="mt-1 truncate text-xl leading-tight font-bold">{student.name_en}</p>
-          {student.name_kh && <p className="truncate text-sm text-white/75">{student.name_kh}</p>}
-          <p className="mt-1 font-mono text-sm tracking-wider text-white/85 tabular-nums">{formatCardId(student.student_code)}</p>
-        </div>
-        <button
-          type="button"
-          onClick={onSignOut}
-          aria-label={t("Sign out", "ចាកចេញ")}
-          title={t("Sign out", "ចាកចេញ")}
-          className="grid size-10 shrink-0 place-items-center rounded-full bg-white/10 text-white/90 transition-colors hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
-        >
-          <LogOut size={18} aria-hidden="true" />
-        </button>
-      </div>
 
-      <ol className="mt-5 grid grid-cols-3 gap-2" aria-label={t("Your progress", "វឌ្ឍនភាពរបស់អ្នក")}>
-        {steps.map((step) => (
-          <li key={step.label} aria-current={step.state === "current" ? "step" : undefined}>
-            <span
-              aria-hidden="true"
-              className={cn(
-                "block h-1 rounded-full",
-                step.state === "done" && "bg-(--wu-gold-bright)",
-                step.state === "current" && "bg-white/70",
-                (step.state === "next" || step.state === "locked") && "bg-white/15",
-              )}
-            />
-            <span
-              className={cn(
-                "mt-2 flex items-center gap-1 text-xs",
-                step.state === "done" && "text-white/90",
-                step.state === "current" && "font-semibold text-white",
-                (step.state === "next" || step.state === "locked") && "text-white/55",
-              )}
-            >
-              {step.state === "done" && <Check size={12} strokeWidth={3} className="public-gold" aria-hidden="true" />}
-              {step.state === "locked" && <Lock size={12} aria-hidden="true" />}
-              <span className="truncate">{step.label}</span>
+        <div className="min-w-0 flex-1">
+          <p className="public-gold text-[11px] leading-[1.6] font-semibold tracking-[0.08em] tiny:hidden">{t("Hello,", "សួស្តី,")}</p>
+          {/* Khmer name as the headline (bigger), then the English name and the card number together
+              on the line under it. Without a Khmer name the English name is the headline.
+              text-white: headings otherwise take the page's text colour (globals.css). */}
+          <h1 id="student-name" className="truncate text-[clamp(1.05rem,4.6vw,1.3rem)] leading-[1.5] font-bold text-white">
+            {student.name_kh || student.name_en}
+          </h1>
+          <div className="flex min-w-0 items-center gap-2">
+            {student.name_kh && <p className="min-w-0 truncate text-[13px] leading-[1.6] font-semibold tracking-wide text-white/75">{student.name_en}</p>}
+            <span className="inline-flex shrink-0 items-center rounded-md bg-(--wu-gold-bright)/12 px-1.5 py-px text-[11px] leading-[1.6] font-semibold tracking-[0.08em] text-(--wu-gold-bright) tabular-nums ring-1 ring-(--wu-gold-bright)/35 ring-inset">
+              <span className="sr-only">{t("Student ID", "អត្តលេខនិស្សិត")} </span>
+              {formatCardId(student.student_code)}
             </span>
-          </li>
-        ))}
-      </ol>
+          </div>
+        </div>
+
+        <ValidityMark valid={student.card_valid} uploading={uploading} />
+      </div>
     </section>
   );
 }
 
-type StepState = "done" | "current" | "next" | "locked";
+/**
+ * The card's status as a round badge at the right of the name card: a green tick for a valid card,
+ * a red cross for an invalid one, a spinner while a photo uploads. Glossy gradient with a soft halo
+ * of the same colour; the words are read out by screen readers and shown on hover.
+ */
+function ValidityMark({ valid, uploading }: { valid: boolean; uploading: boolean }) {
+  const { t } = usePublicLang();
+  const label = uploading ? t("Uploading…", "កំពុងបញ្ចូល…") : valid ? t("Card valid", "កាតមានសុពលភាព") : t("Card not valid", "កាតមិនមានសុពលភាព");
+  // The app's own status colours (the theme has no default Tailwind palette).
+  const look = uploading ? "bg-warning ring-warning/25 shadow-warning/40" : valid ? "bg-success ring-success/25 shadow-success/45" : "bg-danger ring-danger/25 shadow-danger/45";
 
-/** What is printed on the card, as a settings-style list, with who to contact if something is wrong. */
-function CardDetails({ student }: { student: PublicStudent }) {
+  return (
+    <span role="status" aria-label={label} title={label} className="relative shrink-0 self-center">
+      <span aria-hidden="true" className={cn("relative grid size-10 place-items-center rounded-full text-white shadow-lg ring-4", look)}>
+        {/* Light from the top, so the badge reads as a raised seal. */}
+        <span className="absolute inset-0 rounded-full bg-linear-to-b from-white/35 to-transparent to-55%" />
+        <span className="absolute inset-[3px] rounded-full ring-1 ring-white/40 ring-inset" />
+        {uploading ? <LoadingSpinner size={18} label={null} /> : valid ? <Check size={22} strokeWidth={3.25} className="relative drop-shadow-sm" /> : <X size={20} strokeWidth={3.25} className="relative drop-shadow-sm" />}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * The big upload button under the card: one tap to take or choose a photo (or, on a computer, drop
+ * one on it), uploaded at once. It also shows progress and "uploaded", so no extra message is needed.
+ */
+function UploadZone({
+  hasPhoto,
+  shrinking,
+  uploading,
+  done,
+  onPick,
+  onDropFile,
+}: {
+  hasPhoto: boolean;
+  shrinking: boolean;
+  uploading: boolean;
+  done: boolean;
+  onPick: () => void;
+  onDropFile: (file: File | undefined) => void;
+}) {
+  const { t } = usePublicLang();
+  const [dragging, setDragging] = useState(false);
+  const busy = shrinking || uploading;
+
+  const title = shrinking
+    ? t("Preparing your photo…", "កំពុងរៀបចំរូបថត…")
+    : uploading
+      ? t("Uploading your photo…", "កំពុងបញ្ចូលរូបថត…")
+      : dragging
+        ? t("Drop the photo here", "ទម្លាក់រូបថតនៅទីនេះ")
+        : hasPhoto
+          ? t("Upload new photo", "បញ្ចូលរូបថតថ្មី")
+          : t("Upload your photo", "បញ្ចូលរូបថតរបស់អ្នក");
+  const hint = busy
+    ? t("Please wait a moment", "សូមរង់ចាំបន្តិច")
+    : done
+      ? t("Photo uploaded · tap to change it", "បានបញ្ចូលរូបថត · ចុចដើម្បីប្តូរ")
+      : t("Tap to take or choose a photo", "ចុចដើម្បីថត ឬជ្រើសរើសរូបថត");
+
+  return (
+    <button
+      type="button"
+      onClick={onPick}
+      disabled={busy}
+      aria-busy={busy}
+      onDragOver={(e) => {
+        e.preventDefault();
+        if (!busy) setDragging(true);
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragging(false);
+        if (!busy) onDropFile(e.dataTransfer.files?.[0]);
+      }}
+      className={cn(
+        "group relative flex w-full shrink-0 items-center gap-3.5 overflow-hidden rounded-[22px] border px-3.5 py-[clamp(0.5rem,1.2dvh,0.75rem)] text-left",
+        "transition-[transform,box-shadow,background-color,border-color] duration-200 ease-out",
+        "focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/25",
+        "enabled:hover:-translate-y-px enabled:hover:border-primary/60 enabled:hover:bg-primary-soft/70 enabled:hover:shadow-md enabled:active:translate-y-0 enabled:active:scale-[0.99]",
+        "disabled:cursor-wait",
+        dragging ? "border-dashed border-primary bg-primary-soft shadow-md" : done ? "border-success/40 bg-success-soft/50" : "border-border bg-surface shadow-xs",
+      )}
+    >
+      <span className={cn("grid size-11 shrink-0 place-items-center rounded-2xl transition-colors tiny:size-9 tiny:rounded-xl", done && !busy ? "bg-success text-white shadow-sm" : "public-icon")}>
+        {busy ? <LoadingSpinner size={20} label={null} /> : done ? <CircleCheck size={22} aria-hidden="true" /> : <Camera size={22} aria-hidden="true" className="transition-transform duration-200 group-hover:scale-110" />}
+      </span>
+
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[15px] leading-[1.6] font-bold">{title}</span>
+        <span className={cn("block truncate text-xs leading-[1.6]", done && !busy ? "font-medium text-success-soft-fg" : "text-fg-muted")}>{hint}</span>
+      </span>
+
+      {!busy && (
+        <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full border border-border bg-surface text-fg-muted transition-transform duration-200 group-hover:translate-x-0.5">
+          <ChevronRight size={16} />
+        </span>
+      )}
+
+      {/* Thin moving line along the bottom while the photo is prepared and uploaded. */}
+      {busy && <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-0.5 animate-pulse bg-primary" />}
+    </button>
+  );
+}
+
+/**
+ * The Registrar's Office's photo rules: it refuses photos that break them. Two columns of short
+ * lines; minmax(0,1fr) lets long Khmer words (no spaces to break at) wrap instead of widening the page.
+ */
+function PhotoRules() {
   const { t } = usePublicLang();
   return (
-    <section className="public-card exam-rise overflow-hidden p-0" aria-labelledby="details-heading">
-      <h2 id="details-heading" className="border-b border-border px-5 py-4 text-lg font-bold">
-        {t("Card details", "ព័ត៌មានលើកាត")}
-      </h2>
-      <dl className="divide-y divide-border">
-        <Row label={t("Name (English)", "ឈ្មោះ (អង់គ្លេស)")}>{student.name_en}</Row>
-        <Row label={t("Name (Khmer)", "ឈ្មោះ (ខ្មែរ)")}>{student.name_kh}</Row>
-        <Row label={t("ID number", "អត្តលេខ")}>
-          <span className="font-mono tracking-wide tabular-nums">{formatCardId(student.student_code)}</span>
-        </Row>
-        <Row label={t("Major", "ជំនាញ")}>{student.major?.name_en}</Row>
-        <Row label={t("Faculty", "មហាវិទ្យាល័យ")}>{student.faculty?.name_en}</Row>
-        <Row label={t("Campus", "សាខា")}>{student.campus?.name_en}</Row>
-        <Row label={t("Shift", "វេនសិក្សា")}>{student.shift?.name_en}</Row>
-        <Row label={t("Batch", "ជំនាន់")}>{student.batch?.code ?? student.batch?.name_en}</Row>
-        <Row label={t("Issue date", "ថ្ងៃចេញកាត")}>{formatIssueDate(student.issue_date)}</Row>
-      </dl>
-      <p className="flex items-start gap-2 border-t border-border bg-surface-muted/60 px-5 py-3.5 text-sm text-fg-muted">
-        <Info size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
-        {t(
-          "Something wrong? Contact the registration office before your card is printed.",
-          "មានព័ត៌មានខុស? សូមទាក់ទងការិយាល័យចុះឈ្មោះ មុនពេលកាតត្រូវបានបោះពុម្ព។",
-        )}
-      </p>
+    <section className="public-card exam-rise min-w-0 shrink-0 px-3.5 py-[clamp(0.5rem,1.2dvh,0.75rem)]" aria-labelledby="photo-rules-heading">
+      {/* Hidden on short screens (still read by screen readers) to keep the page on one screen. */}
+      <div className="mb-2 flex items-center justify-between gap-2 border-b border-border pb-1.5 [@media(max-height:720px)]:sr-only">
+        <h2 id="photo-rules-heading" className="flex items-center gap-1.5 text-sm leading-[1.6] font-bold">
+          <ListChecks size={15} className="text-primary" aria-hidden="true" />
+          {t("Photo guidelines", "លក្ខខណ្ឌរូបថត")}
+        </h2>
+        <span className="truncate text-[11px] font-medium text-fg-muted">{t("Other photos are refused", "រូបថតផ្សេងពីនេះនឹងត្រូវបដិសេធ")}</span>
+      </div>
+      <ul className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-3 gap-y-1.5 tiny:gap-y-1">
+        <Tip icon={Focus}>{t("Sharp, clear, high quality", "រូបថតច្បាស់ មិនព្រិល គុណភាពខ្ពស់")}</Tip>
+        <Tip icon={Shirt}>{t("Coat, white background", "ពាក់អាវធំ ផ្ទៃខាងក្រោយពណ៌ស")}</Tip>
+        <Tip icon={EyeOff}>{t("No glasses, no dyed hair", "មិនពាក់វ៉ែនតា មិនលាបពណ៌សក់")}</Tip>
+        <Tip icon={BotOff}>{t("No Photoshop or AI", "មិនកែរូបដោយ Photoshop ឬ AI")}</Tip>
+        <Tip icon={Smartphone} wide>
+          {t("Not re-photographed from a phone screen", "មិនមែនជារូបថតដែលថតចម្លងពីអេក្រង់ទូរស័ព្ទ")}
+        </Tip>
+      </ul>
     </section>
+  );
+}
+
+/**
+ * Logo of the ID card system: the university crest on a white tile, with an ID-card badge in the
+ * corner so it reads as "the university's ID card system".
+ */
+function SystemLogo({ className }: { className?: string }) {
+  return (
+    // Smaller on short screens (`short:`, globals.css) so the sign-in form fits without scrolling.
+    <span className={cn("relative grid size-24 place-items-center rounded-[28px] bg-white shadow-lg ring-1 ring-border short:size-16 short:rounded-[20px]", className)}>
+      {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
+      <img src="/logo_wu.webp" alt="Western University" className="h-16 w-auto short:h-11" />
+      <span className="public-icon absolute -right-2 -bottom-2 size-10 rounded-2xl ring-4 ring-bg short:-right-1.5 short:-bottom-1.5 short:size-7 short:rounded-xl short:ring-2">
+        <IdCardIcon size={20} aria-hidden="true" className="short:size-3.5" />
+      </span>
+    </span>
+  );
+}
+
+/**
+ * Footer of the portal: who to contact for help. The number opens a Telegram chat with the Academic
+ * Office (t.me/+<phone> opens the chat in the Telegram app, or Telegram Web without the app).
+ * `compact`: one line, for the one-screen signed-in view; `cardInvalid` turns its text into the
+ * "card not valid, contact the office" message (a dropped-out, deferred... student, decided by the server).
+ */
+function OfficeContact({ compact = false, cardInvalid = false, className }: { compact?: boolean; cardInvalid?: boolean; className?: string }) {
+  const { t } = usePublicLang();
+  return (
+    <footer className={cn("flex items-center justify-center gap-x-2.5 gap-y-1.5 text-center text-sm text-fg-muted", compact ? "shrink-0 flex-wrap" : "mt-6 flex-col", className)}>
+      <p className={cn("leading-[1.6]", compact && "text-xs", cardInvalid && "font-semibold text-danger")} role={cardInvalid ? "status" : undefined}>
+        {cardInvalid
+          ? t("Card not valid? Contact the Registrar's Office", "កាតមិនមានសុពលភាព? សូមទំនាក់ទំនងការិយាល័យសិក្សា")
+          : compact
+            ? t("Contact the Registrar's Office", "ទំនាក់ទំនងការិយាល័យសិក្សា")
+            : t("For more information, contact the Registrar's Office", "សម្រាប់ព័ត៌មានបន្ថែម សូមទំនាក់ទំនងការិយាល័យសិក្សា")}
+      </p>
+      <a
+        href={OFFICE_TELEGRAM.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={t(`Message the Registrar's Office on Telegram, ${OFFICE_TELEGRAM.display}`, `ផ្ញើសារទៅការិយាល័យសិក្សាតាម Telegram ${OFFICE_TELEGRAM.display}`)}
+        className={cn(
+          "inline-flex items-center gap-2 rounded-full border border-border bg-surface font-semibold text-fg tabular-nums shadow-xs",
+          "transition-[transform,box-shadow,background-color] duration-200 ease-out hover:-translate-y-px hover:bg-surface-hover hover:shadow-md active:translate-y-0",
+          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-bg",
+          compact ? "py-1 pr-3 pl-1 text-xs" : "py-1.5 pr-4 pl-1.5",
+        )}
+      >
+        {/* Telegram's blue, so students recognise where the button takes them. */}
+        <span className={cn("grid place-items-center rounded-full bg-[#229ED9] text-white", compact ? "size-6" : "size-7")}>
+          <Send size={compact ? 12 : 14} aria-hidden="true" className="-translate-x-px" />
+        </span>
+        <span>
+          Telegram <span className="text-fg-subtle">·</span> {OFFICE_TELEGRAM.display}
+        </span>
+      </a>
+    </footer>
+  );
+}
+
+/**
+ * Icon-over-label button of the bottom bar; `primary` is the filled main action. `loading` swaps the
+ * icon for a spinner (the card image is still being prepared, or being saved).
+ */
+function BarButton({
+  icon: BarIcon,
+  label,
+  onClick,
+  disabled,
+  loading = false,
+  primary = false,
+}: {
+  icon?: IconComponent;
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  loading?: boolean;
+  primary?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-busy={loading || undefined}
+      className={cn(
+        "flex h-14 min-w-0 flex-col items-center justify-center gap-0.5 rounded-2xl px-1 text-xs leading-[1.5] font-semibold",
+        "transition-[transform,background-color,box-shadow,opacity] duration-150 ease-out enabled:active:scale-[0.97]",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-bg disabled:opacity-55",
+        primary ? "exam-active border-0 text-white enabled:hover:brightness-110" : "border border-border bg-surface text-fg shadow-xs enabled:hover:bg-surface-hover",
+      )}
+    >
+      {loading ? <LoadingSpinner size={18} label={null} /> : BarIcon && <BarIcon size={20} aria-hidden="true" />}
+      <span className="max-w-full truncate">{label}</span>
+    </button>
   );
 }
 
@@ -594,35 +708,18 @@ function CardImagePreparer({
 function PortalSkeleton() {
   const { t } = usePublicLang();
   return (
-    <div className="space-y-4" aria-busy="true" aria-label={t("Loading your card…", "កំពុងផ្ទុកកាតរបស់អ្នក…")}>
-      <Skeleton className="h-44 w-full rounded-3xl" />
+    <div className="public-no-footer space-y-4" aria-busy="true" aria-label={t("Loading your card…", "កំពុងផ្ទុកកាតរបស់អ្នក…")}>
+      <Skeleton className="h-8 w-40 rounded-xl" />
       <Skeleton className="aspect-[85.6/54] w-full rounded-3xl" />
-      <Skeleton className="h-64 w-full rounded-3xl" />
     </div>
   );
 }
 
-function Notice({
-  tone,
-  icon: NoticeIcon,
-  role,
-  className,
-  children,
-}: {
-  tone: "danger" | "success";
-  icon?: IconComponent;
-  role: "alert" | "status";
-  className?: string;
-  children: ReactNode;
-}) {
+function Notice({ tone, icon: NoticeIcon, role, className, children }: { tone: "danger" | "success"; icon?: IconComponent; role: "alert" | "status"; className?: string; children: ReactNode }) {
   return (
     <p
       role={role}
-      className={cn(
-        "flex items-start gap-2.5 rounded-2xl px-4 py-3 text-sm",
-        tone === "danger" ? "bg-danger-soft text-danger-soft-fg" : "bg-success-soft font-medium text-success-soft-fg",
-        className,
-      )}
+      className={cn("flex items-start gap-2.5 rounded-2xl px-4 py-3 text-sm", tone === "danger" ? "bg-danger-soft text-danger-soft-fg" : "bg-success-soft font-medium text-success-soft-fg", className)}
     >
       {NoticeIcon && <NoticeIcon size={18} className="mt-0.5 shrink-0" aria-hidden="true" />}
       <span>{children}</span>
@@ -630,26 +727,13 @@ function Notice({
   );
 }
 
-function Tip({ icon: TipIcon, children }: { icon: IconComponent; children: ReactNode }) {
+function Tip({ icon: TipIcon, wide = false, children }: { icon: IconComponent; wide?: boolean; children: ReactNode }) {
   return (
-    <li className="public-tile flex items-start gap-2.5 p-3 text-sm leading-snug">
-      <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-success-soft text-success-soft-fg">
-        <TipIcon size={15} aria-hidden="true" />
+    <li className={cn("flex min-w-0 items-center gap-2 text-xs leading-[1.55]", wide && "col-span-2")}>
+      <span className="grid size-6 shrink-0 place-items-center rounded-lg bg-danger-soft text-danger-soft-fg ring-1 ring-danger/15 ring-inset">
+        <TipIcon size={13} aria-hidden="true" />
       </span>
-      {children}
+      <span className="min-w-0 break-words">{children}</span>
     </li>
   );
-}
-
-function Row({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex items-start justify-between gap-4 px-5 py-3 text-sm">
-      <dt className="shrink-0 text-fg-muted">{label}</dt>
-      <dd className="min-w-0 text-right font-medium break-words">{children || "—"}</dd>
-    </div>
-  );
-}
-
-function mb(bytes: number): string {
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }

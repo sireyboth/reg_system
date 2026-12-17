@@ -27,22 +27,29 @@ use Illuminate\Support\Facades\DB;
  */
 class MonthlyReport
 {
-    /** Report figures, in display order: key => [English, Khmer, how it is counted]. */
+    /**
+     * Report figures, in display order: key => [English, Khmer, how it is counted, group].
+     * Two groups: "active" (Active total, then its parts) and "drop" (Drop out total, then its parts).
+     * The first figure of a group is its total; the ones after it are parts of that total.
+     */
     public const METRICS = [
-        'total' => ['Total students', 'និស្សិតសរុប', 'Every Bachelor and Associate registration in the main list that month.'],
-        'active' => ['Active', 'និស្សិតកំពុងសិក្សា', 'Studying: semester status Active, Re-enrolled, Campus Move In or Unpaid (includes the transferred and unpaid students below). A blank "PAID From ACC" is still Active.'],
-        're_enrolled' => ['Re-enrolled', 'ចុះឈ្មោះឡើងវិញ', 'Semester status Re-enrolled (part of Active).'],
-        'transfer' => ['Transferred in', 'ផ្ទេរចូលពីសាលាផ្សេង', 'Active students with transfer details, i.e. came from another school (part of Active).'],
-        'unpaid' => ['Unpaid', 'មិនទាន់បង់ប្រាក់', 'Semester status Unpaid (part of Active).'],
-        'paid' => ['Paid', 'បានបង់ប្រាក់', 'Active students whose semester status is not Unpaid.'],
-        'campus_move_in' => ['Campus move in', 'ផ្ទេរចូលសាខា', 'Semester status Campus Move In (part of Active).'],
-        'drop' => ['Drop', 'និស្សិតបោះបង់ការសិក្សា', 'Not studying: semester status Campus Move Out, Deferred or Dropout.'],
-        'campus_move_out' => ['Campus move out', 'ផ្ទេរចេញសាខា', 'Semester status Campus Move Out (part of Drop).'],
-        'deferred' => ['Deferred', 'ពន្យារការសិក្សា', 'Semester status Deferred (part of Drop).'],
-        'dropout' => ['Dropout', 'បោះបង់ការសិក្សា', 'Semester status Dropout (part of Drop).'],
-        'other' => ['No status / other', 'គ្មានស្ថានភាព / ផ្សេងៗ', 'Neither Active nor Drop: no semester record yet, or another status (Retake Subject, Add Subject, Graduated, Other). Total = Active + Drop + this.'],
-        'absent' => ['Absence', 'អវត្តមាន', '"Absent" is filled in.'],
+        'total' => ['Total students', 'និស្សិតសរុប', 'Every Bachelor and Associate registration in the main list that month.', null],
+        'active' => ['Active (total)', 'និស្សិតកំពុងសិក្សាសរុប', 'Studying: semester status Active, Re-enrolled, Campus Move In or Unpaid. The figures below it are parts of it. A blank "PAID From ACC" is still Active.', 'active'],
+        're_enrolled' => ['Re-enrolled', 'ចុះឈ្មោះឡើងវិញ', 'Semester status Re-enrolled (part of Active).', 'active'],
+        'transfer' => ['Transferred in', 'ផ្ទេរចូលពីសាលាផ្សេង', 'Active students with transfer details, i.e. came from another school (part of Active).', 'active'],
+        'unpaid' => ['Unpaid', 'មិនទាន់បង់ប្រាក់', 'Semester status Unpaid (part of Active).', 'active'],
+        'paid' => ['Paid', 'បានបង់ប្រាក់', 'Active students whose semester status is not Unpaid (Paid + Unpaid = Active).', 'active'],
+        'campus_move_in' => ['Campus move in', 'ផ្ទេរចូលសាខា', 'Semester status Campus Move In (part of Active).', 'active'],
+        'drop' => ['Drop out (total)', 'និស្សិតឈប់សិក្សាសរុប', 'Not studying any more: Campus moved out + Dropped out + Deferred, the three figures below it.', 'drop'],
+        'campus_move_out' => ['Campus moved out', 'ផ្ទេរចេញសាខា', 'Semester status Campus Move Out (part of Drop out).', 'drop'],
+        'dropout' => ['Dropped out', 'បោះបង់ការសិក្សា', 'Semester status Dropout only (part of Drop out).', 'drop'],
+        'deferred' => ['Deferred', 'ពន្យារការសិក្សា', 'Semester status Deferred (part of Drop out).', 'drop'],
+        'other' => ['No status / other', 'គ្មានស្ថានភាព / ផ្សេងៗ', 'Neither Active nor Drop out: no semester record yet, or another status (Retake Subject, Add Subject, Graduated, Other). Total = Active + Drop out + this.', null],
+        'absent' => ['Absence', 'អវត្តមាន', '"Absent" is filled in.', null],
     ];
+
+    /** The figure that is the total of each group. */
+    public const GROUP_TOTALS = ['active' => 'active', 'drop' => 'drop'];
 
     /** Filters that match a snapshot column of the same name. */
     public const FILTERS = ['campus_id', 'faculty_id', 'major_id', 'shift_id', 'batch_id', 'degree_type_id', 'year_level', 'semester'];
@@ -87,7 +94,7 @@ class MonthlyReport
 
         return [
             'generated_at' => now()->toIso8601String(),
-            'metrics' => collect(self::METRICS)->map(fn ($m, $key) => ['key' => $key, 'label' => $m[0], 'label_kh' => $m[1], 'description' => $m[2]])->values()->all(),
+            'metrics' => self::metricList(),
             'snapshots' => $all->reverse()->map(fn (StudentSnapshot $s) => [
                 'id' => $s->id,
                 'month' => $s->month,
@@ -136,6 +143,20 @@ class MonthlyReport
         }
 
         return $result;
+    }
+
+    /**
+     * The figures for the page: label, how each is counted, its group ("active", "drop" or null) and
+     * whether it is a part of that group's total.
+     *
+     * @return list<array{key: string, label: string, label_kh: string, description: string, group: string|null, part: bool}>
+     */
+    public static function metricList(): array
+    {
+        return collect(self::METRICS)->map(fn ($m, $key) => [
+            'key' => $key, 'label' => $m[0], 'label_kh' => $m[1], 'description' => $m[2],
+            'group' => $m[3], 'part' => $m[3] !== null && self::GROUP_TOTALS[$m[3]] !== $key,
+        ])->values()->all();
     }
 
     /** Ids of the degree types the reports include, in column order; empty = every degree. */

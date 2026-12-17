@@ -35,7 +35,7 @@ class EnrollmentTrends
     {
         return [
             'generated_at' => now()->toIso8601String(),
-            'metrics' => collect(MonthlyReport::METRICS)->map(fn ($m, $key) => ['key' => $key, 'label' => $m[0], 'label_kh' => $m[1], 'description' => $m[2]])->values()->all(),
+            'metrics' => MonthlyReport::metricList(),
             'snapshots' => $this->snapshots(),
             'registrations' => $this->registrations(),
             'by_batch' => $this->byBatch(),

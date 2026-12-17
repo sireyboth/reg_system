@@ -34,7 +34,7 @@ const COLOR: Record<MetricKey, string> = {
 };
 
 /** The figures management looks at first. */
-const KEY_FIGURES: MetricKey[] = ["active", "drop", "unpaid", "re_enrolled", "transfer", "campus_move_in", "campus_move_out", "deferred", "dropout"];
+const KEY_FIGURES: MetricKey[] = ["active", "drop", "unpaid", "re_enrolled", "transfer", "campus_move_in", "campus_move_out", "dropout", "deferred"];
 
 type Snapshot = EnrollmentTrends["snapshots"][number];
 type Metric = EnrollmentTrends["metrics"][number];

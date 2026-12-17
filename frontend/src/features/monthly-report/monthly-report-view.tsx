@@ -100,6 +100,23 @@ const TEXT: Record<Tone, string> = {
   rose: "text-chart-rose",
 };
 
+/** Heading and colour of each group of figures: a total first, then its parts. */
+const GROUP_LOOK: Record<"active" | "drop", { title: string; hint: string; border: string; tint: string }> = {
+  active: { title: "Active", hint: "Active (total) and the students counted in it", border: "border-l-chart-green", tint: "bg-tile-green/40" },
+  drop: { title: "Drop out", hint: "Drop out (total) = Campus moved out + Dropped out + Deferred", border: "border-l-chart-rose", tint: "bg-tile-rose/40" },
+};
+
+/** The figures in display order, cut into runs: ungrouped figures, the Active group, the Drop out group... */
+function sections(metrics: Metric[]): { group: Metric["group"]; items: Metric[] }[] {
+  const out: { group: Metric["group"]; items: Metric[] }[] = [];
+  for (const m of metrics) {
+    const last = out.at(-1);
+    if (last && last.group === m.group) last.items.push(m);
+    else out.push({ group: m.group, items: [m] });
+  }
+  return out;
+}
+
 /** Colours given to campuses in order. */
 const CAMPUS_TONES: Tone[] = ["blue", "purple", "orange", "green", "rose"];
 
@@ -476,32 +493,54 @@ function ChangeList({ tone, title, empty, items }: { tone: "good" | "bad"; title
 /** One colourful card per figure: the number now, and (when comparing) a before / now bar and the change. */
 function FigureCards({ metrics, now, before, beforeLabel }: { metrics: Metric[]; now: MetricValues; before?: MetricValues; beforeLabel?: string }) {
   return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-      {metrics.map((m) => {
-        const look = LOOK[m.key];
-        const b = now[m.key];
-        const a = before?.[m.key];
-        const max = Math.max(1, b, a ?? 0);
-        return (
-          <div key={m.key} className="flex flex-col gap-2.5 rounded-xl border border-border bg-card p-3.5 shadow-xs" title={m.description}>
-            <div className="flex items-start justify-between gap-2">
-              <IconTile icon={look.icon} tone={look.tone} size="sm" />
-              {a !== undefined && <ChangePill metric={m.key} change={b - a} />}
-            </div>
-            <div className="min-w-0">
-              <p className={cn("text-2xl font-bold leading-tight tabular-nums", b === 0 && "text-fg-subtle")}>{nf.format(b)}</p>
-              <p className="truncate text-[13px] font-medium">{m.label}</p>
-              <p className="truncate text-[11.5px] text-fg-muted">{m.label_kh}</p>
-            </div>
-            {a !== undefined && (
-              <div className="mt-auto flex flex-col gap-1" aria-label={`${beforeLabel}: ${a}, now: ${b}`}>
-                <Bar label={beforeLabel ?? "Before"} value={a} max={max} className="bg-chart-grey" />
-                <Bar label="Now" value={b} max={max} className={BAR[look.tone]} />
-              </div>
-            )}
+    <div className="flex flex-col gap-4">
+      {sections(metrics).map((section) => {
+        const cards = (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+            {section.items.map((m) => (
+              <FigureCard key={m.key} m={m} now={now} before={before} beforeLabel={beforeLabel} />
+            ))}
           </div>
         );
+        if (!section.group) return <div key={section.items[0].key}>{cards}</div>;
+        const look = GROUP_LOOK[section.group];
+        return (
+          <section key={section.group} className={cn("rounded-xl border border-l-4 border-border p-3", look.border, look.tint)}>
+            <h3 className="mb-2.5 flex flex-wrap items-baseline gap-x-2 text-[14px] font-semibold">
+              {look.title}
+              <span className="text-xs font-normal text-fg-muted">{look.hint}</span>
+            </h3>
+            {cards}
+          </section>
+        );
       })}
+    </div>
+  );
+}
+
+function FigureCard({ m, now, before, beforeLabel }: { m: Metric; now: MetricValues; before?: MetricValues; beforeLabel?: string }) {
+  const look = LOOK[m.key];
+  const b = now[m.key];
+  const a = before?.[m.key];
+  const max = Math.max(1, b, a ?? 0);
+  const groupTotal = m.group !== null && !m.part;
+  return (
+    <div className={cn("flex flex-col gap-2.5 rounded-xl border bg-card p-3.5 shadow-xs", groupTotal ? "border-2 border-fg/20" : "border-border")} title={m.description}>
+      <div className="flex items-start justify-between gap-2">
+        <IconTile icon={look.icon} tone={look.tone} size="sm" />
+        {a !== undefined && <ChangePill metric={m.key} change={b - a} />}
+      </div>
+      <div className="min-w-0">
+        <p className={cn("text-2xl font-bold leading-tight tabular-nums", b === 0 && "text-fg-subtle")}>{nf.format(b)}</p>
+        <p className={cn("truncate text-[13px]", groupTotal ? "font-bold" : "font-medium")}>{m.label}</p>
+        <p className="truncate text-[11.5px] text-fg-muted">{m.label_kh}</p>
+      </div>
+      {a !== undefined && (
+        <div className="mt-auto flex flex-col gap-1" aria-label={`${beforeLabel}: ${a}, now: ${b}`}>
+          <Bar label={beforeLabel ?? "Before"} value={a} max={max} className="bg-chart-grey" />
+          <Bar label="Now" value={b} max={max} className={BAR[look.tone]} />
+        </div>
+      )}
     </div>
   );
 }
@@ -547,7 +586,7 @@ function CampusCards({ metrics, compare }: { metrics: Metric[]; compare: Compare
                 {metrics
                   .filter((m) => m.key !== "total")
                   .map((m) => (
-                    <li key={m.key} className="flex items-center gap-2.5 px-4 py-2 text-sm">
+                    <li key={m.key} className={cn("flex items-center gap-2.5 py-2 pr-4 text-sm", m.part ? "pl-9" : "pl-4", m.group && !m.part && cn("font-semibold", GROUP_LOOK[m.group].tint))}>
                       <span className={cn("size-2 shrink-0 rounded-full", BAR[LOOK[m.key].tone])} aria-hidden="true" />
                       <span className="min-w-0 flex-1 truncate">{m.label}</span>
                       <span className="text-xs text-fg-muted tabular-nums">{nf.format(c.base[m.key])} →</span>
@@ -644,19 +683,26 @@ function MonthByMonthCard({ data }: { data: MonthlyReport }) {
             </thead>
             <tbody>
               {data.metrics.map((metric) => (
-                <tr key={metric.key} className={cn("border-b border-border last:border-0", metric.key === "total" && "bg-tile-blue/40")}>
-                  <td className="sticky left-0 bg-card px-4 py-2.5" title={metric.description}>
+                <tr
+                  key={metric.key}
+                  className={cn(
+                    "border-b border-border last:border-0",
+                    metric.key === "total" && "bg-tile-blue/40",
+                    metric.group && !metric.part && cn("border-t-2 border-t-border-strong", GROUP_LOOK[metric.group].tint),
+                  )}
+                >
+                  <td className={cn("sticky left-0 bg-card py-2.5 pr-4", metric.part ? "pl-10" : "pl-4", metric.group && cn("border-l-4", GROUP_LOOK[metric.group].border))} title={metric.description}>
                     <div className="flex items-center gap-2.5">
                       <IconTile icon={LOOK[metric.key].icon} tone={LOOK[metric.key].tone} size="sm" className="size-7" />
                       <div>
-                        <div className="font-medium">{metric.label}</div>
+                        <div className={metric.group && !metric.part ? "font-bold" : "font-medium"}>{metric.label}</div>
                         <div className="text-[11px] text-fg-subtle">{metric.label_kh}</div>
                       </div>
                     </div>
                   </td>
                   {months.map((m) => (
                     <td key={m.month} className="px-4 py-2 text-right align-middle">
-                      <div className={cn("tabular-nums", metric.key === "total" ? "text-base font-bold" : "font-semibold", m.values[metric.key] === 0 && "font-normal text-fg-subtle")}>{nf.format(m.values[metric.key])}</div>
+                      <div className={cn("tabular-nums", metric.key === "total" || (metric.group && !metric.part) ? "text-base font-bold" : "font-semibold", m.values[metric.key] === 0 && "font-normal text-fg-subtle")}>{nf.format(m.values[metric.key])}</div>
                       {m.prev && <ChangePill metric={metric.key} change={m.values[metric.key] - m.prev[metric.key]} className="mt-0.5" />}
                     </td>
                   ))}

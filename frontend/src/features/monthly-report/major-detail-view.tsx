@@ -36,17 +36,17 @@ const GROUPS: Partial<Record<MetricKey, { title: string; head: string; total: st
   unpaid: { title: "Unpaid", head: "#a0561c", total: "#8a4512" },
   campus_move_in: { title: "Move in", head: "#0e7490", total: "#0b5d73" },
   paid: { title: "Paid", head: "#166534", total: "#14532d" },
-  drop: { title: "Drop (total)", head: "#8b1a1a", total: "#701313" },
+  drop: { title: "Drop out (total)", head: "#8b1a1a", total: "#701313" },
   campus_move_out: { title: "Move out", head: "#9a3412", total: "#7c2d12" },
   deferred: { title: "Deferred", head: "#6b3e12", total: "#55310e" },
-  dropout: { title: "Dropout", head: "#b91c1c", total: "#991b1b" },
+  dropout: { title: "Dropped out", head: "#b91c1c", total: "#991b1b" },
   other: { title: "No status", head: "#52525b", total: "#3f3f46" },
   absent: { title: "Absence", head: "#6b21a8", total: "#581c87" },
   total: { title: "All students", head: "#334155", total: "#1e293b" },
 };
 
 /** Active and its parts, then Drop and its parts. */
-const DEFAULT_GROUPS: MetricKey[] = ["active", "re_enrolled", "transfer", "unpaid", "campus_move_in", "drop", "campus_move_out", "deferred", "dropout"];
+const DEFAULT_GROUPS: MetricKey[] = ["active", "re_enrolled", "transfer", "unpaid", "campus_move_in", "drop", "campus_move_out", "dropout", "deferred"];
 const DEGREE_COLORS = ["#b5651d", "#3f7d3a", "#1d4ed8", "#7c3aed", "#0e7490"];
 const BATCH_BG = ["#dbeafe", "#fef3c7", "#fce7e7", "#e0f2e9", "#ede9fe", "#fdf6d8"];
 
