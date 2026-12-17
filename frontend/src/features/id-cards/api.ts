@@ -20,6 +20,13 @@ export type IdCardData = {
   qr_value: string;
   /** YYYY-MM-DD, the day the card is generated. */
   issue_date: string;
+  /** Status code of the current semester (active, dropout, deferred...), or null when there is none. Not printed. */
+  term_status: string | null;
+  /**
+   * Whether the card may be printed and scans as valid: the student studies this semester (Active,
+   * Re-enrolled, Unpaid, Campus Move In). Dropped-out, deferred, moved-out or graduated: false.
+   */
+  card_valid: boolean;
 };
 
 export type IdCardFilters = {
@@ -32,6 +39,8 @@ export type IdCardFilters = {
   year_level?: string;
   semester?: string;
   has_photo?: string;
+  /** "1" valid cards only, "0" invalid only. */
+  card_valid?: string;
 };
 
 export type IdCardQuery = IdCardFilters & {

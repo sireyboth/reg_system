@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { Camera, Check, CircleCheck, Download, IdCard as IdCardIcon, LogOut, Upload } from "@/components/icons";
+import { Camera, Check, CircleCheck, Download, IdCard as IdCardIcon, LogOut, TriangleExclamationPoint, Upload } from "@/components/icons";
 import { firstErrorMessage, PublicCard, PublicPageHeader, usePublicLang } from "@/components/public";
 import { Button, Input, PasswordInput } from "@/components/ui";
 import { cn } from "@/lib/cn";
@@ -194,15 +194,31 @@ export function PhotoUploadView() {
               </p>
             </section>
 
-            {done && (
-              <p role="status" className="flex items-center gap-2.5 rounded-xl bg-success-soft px-3.5 py-3 text-sm font-medium text-success-soft-fg">
-                <CircleCheck size={18} aria-hidden="true" />{" "}
-                {t("Your photo was uploaded. You can now download your card.", "រូបថតរបស់អ្នកត្រូវបានបញ្ចូលរួចរាល់។ ឥឡូវអ្នកអាចទាញយកកាតរបស់អ្នកបាន។")}
+            {/* A dropped-out, deferred... student's card is not valid (decided by the server). */}
+            {!student.card_valid && (
+              <p role="status" className="flex items-start gap-2.5 rounded-xl bg-danger-soft px-3.5 py-3 text-sm text-danger-soft-fg">
+                <TriangleExclamationPoint size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
+                <span>
+                  <span className="font-semibold">{t("Your ID card is not valid this semester.", "កាតនិស្សិតរបស់អ្នកមិនមានសុពលភាពសម្រាប់ឆមាសនេះទេ។")}</span>{" "}
+                  {t(
+                    "Only students who are studying this semester get a card. If you have dropped out or deferred, please contact the registration office to re-enroll.",
+                    "មានតែនិស្សិតដែលកំពុងសិក្សាក្នុងឆមាសនេះប៉ុណ្ណោះទើបទទួលបានកាត។ ប្រសិនបើអ្នកបានបោះបង់ ឬពន្យារការសិក្សា សូមទាក់ទងការិយាល័យចុះឈ្មោះ ដើម្បីចុះឈ្មោះឡើងវិញ។",
+                  )}
+                </span>
               </p>
             )}
 
-            {/* Download only the card as saved, not while a new photo is waiting to be uploaded. */}
-            {student.photo_url && !file && <DownloadCard key={student.photo_url} student={student} credentials={credentials} onError={fail} />}
+            {done && (
+              <p role="status" className="flex items-center gap-2.5 rounded-xl bg-success-soft px-3.5 py-3 text-sm font-medium text-success-soft-fg">
+                <CircleCheck size={18} aria-hidden="true" />{" "}
+                {student.card_valid
+                  ? t("Your photo was uploaded. You can now download your card.", "រូបថតរបស់អ្នកត្រូវបានបញ្ចូលរួចរាល់។ ឥឡូវអ្នកអាចទាញយកកាតរបស់អ្នកបាន។")
+                  : t("Your photo was uploaded.", "រូបថតរបស់អ្នកត្រូវបានបញ្ចូលរួចរាល់។")}
+              </p>
+            )}
+
+            {/* Download only a valid card as saved, not while a new photo is waiting to be uploaded. */}
+            {student.card_valid && student.photo_url && !file && <DownloadCard key={student.photo_url} student={student} credentials={credentials} onError={fail} />}
 
             <section aria-labelledby="photo-heading" className="space-y-3">
               <h2 id="photo-heading" className="font-bold">

@@ -1,10 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect } from "react";
 import { idCardsApi, type IdCardData } from "./api";
-import { waitForImages } from "./card-image";
-import { CARD_BACKGROUND, CARD_HEIGHT_MM, CARD_WIDTH_MM, IdCard } from "./id-card";
+import { CARD_BACKGROUND } from "./id-card";
+import { CELL, drawPrintCard, loadPrintCardFont } from "./print-card";
 
 /** A4 portrait, in millimetres. */
 const PAGE = { width: 210, height: 297 };
@@ -34,30 +33,8 @@ const COLS = [
   { title: "Printed", width: 13, align: "center" as const },
 ];
 
-/**
- * Card pages for the print house, measured from the layout they already use (B21-MKT-E.pdf): US
- * Letter landscape, 4 cards (2 x 2), without the background (it is pre-printed on their stock).
- * The card content is printed 1.606 times real size, with each card's photo top-left at
- * 11.6 / 26.6 mm and the next card 139.7 mm across and 108 mm down.
- */
-const CARD_PAGE = {
-  format: "letter" as const,
-  scale: 1.606,
-  /** Top-left of the first card's photo, in mm from the page corner. */
-  photoLeft: 11.6,
-  photoTop: 26.6,
-  stepX: 139.7,
-  stepY: 108,
-  cols: 2,
-  rows: 2,
-};
-/** Where the photo sits inside the card at real size (IdCard). */
-const CARD_PHOTO = { left: 6.55, top: 9.75 };
-/**
- * Pixels per CSS pixel when capturing a card: about 300 dpi at the print size. Cards are drawn at
- * print size (scale) before capture, so small text keeps its true proportions.
- */
-const PIXEL_RATIO = 3.2;
+/** Card pages for the print house: US Letter landscape, 4 cards (2 x 2), as in their file. See print-card.ts. */
+const CARD_PAGE = { format: "letter" as const, cols: 2, rows: 2 };
 
 /** Students in list order: by English name. The list and the card pages share this order. */
 function byName(cards: IdCardData[]): IdCardData[] {
@@ -338,10 +315,9 @@ export async function buildStudentListPdf(cards: IdCardData[]) {
 }
 
 /**
- * The PDF sent to the print house: the student list (as above), then every card at real size,
- * without the background, 4 per US Letter landscape page at the print house's size, in list order. Cards are drawn out of sight and
- * captured as images, so the text prints exactly as on screen. Cards without a photo must be left out by
- * the caller.
+ * The PDF sent to the print house: the student list (as above), then every card drawn exactly like
+ * the print house's own file (print-card.ts), 4 per US Letter landscape page, in list order.
+ * Cards without a photo must be left out by the caller.
  */
 export function PdfExport({
   cards,
@@ -352,74 +328,40 @@ export function PdfExport({
   onDone: (count: number) => void;
   onError: (error: unknown) => void;
 }) {
-  const [host] = useState(() => (typeof document === "undefined" ? null : document.body));
-  const [ready, setReady] = useState<IdCardData[] | null>(null);
-  const sheet = useRef<HTMLDivElement>(null);
-
-  // 1. Swap each photo URL for a data URL the browser is allowed to draw.
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      // Swap each photo URL for a data URL the browser is allowed to draw, a few at a time.
       const sorted = byName(cards);
-      const withPhotos: IdCardData[] = [];
+      const ready: IdCardData[] = [];
       for (let i = 0; i < sorted.length; i += 6) {
         const batch = await Promise.all(
           sorted.slice(i, i + 6).map(async (card) => ({ ...card, photo_url: await idCardsApi.photoDataUrl(card.id) })),
         );
-        withPhotos.push(...batch);
+        if (cancelled) return;
+        ready.push(...batch);
       }
-      if (!cancelled) setReady(withPhotos);
-    })().catch((err) => !cancelled && onError(err));
-    return () => {
-      cancelled = true;
-    };
-  }, [cards, onError]);
 
-  // 2. Once drawn, write the list, then capture each card onto the card pages.
-  useEffect(() => {
-    if (!ready) return;
-    let cancelled = false;
-    (async () => {
-      const root = sheet.current;
-      if (!root) return;
-      // A QR code per card, plus a photo where one could be loaded.
-      await waitForImages(root, ready.length + ready.filter((c) => c.photo_url).length);
-      const [{ toPng }, { pdf, fileName }] = await Promise.all([import("html-to-image"), buildStudentListPdf(ready)]);
-
+      const [{ pdf, fileName }] = await Promise.all([buildStudentListPdf(ready), loadPrintCardFont()]);
       const perPage = CARD_PAGE.cols * CARD_PAGE.rows;
-      const width = CARD_WIDTH_MM * CARD_PAGE.scale;
-      const height = CARD_HEIGHT_MM * CARD_PAGE.scale;
-      const originX = CARD_PAGE.photoLeft - CARD_PHOTO.left * CARD_PAGE.scale;
-      const originY = CARD_PAGE.photoTop - CARD_PHOTO.top * CARD_PAGE.scale;
-
-      const elements = Array.from(root.querySelectorAll<HTMLElement>(".id-card"));
-      for (let i = 0; i < elements.length; i++) {
+      for (let i = 0; i < ready.length; i++) {
         if (cancelled) return;
         const slot = i % perPage;
         if (slot === 0) pdf.addPage(CARD_PAGE.format, "landscape");
-        const png = await toPng(elements[i], { pixelRatio: PIXEL_RATIO, cacheBust: false, style: { boxShadow: "none" } });
-        const x = originX + (slot % CARD_PAGE.cols) * CARD_PAGE.stepX;
-        const y = originY + Math.floor(slot / CARD_PAGE.cols) * CARD_PAGE.stepY;
-        pdf.addImage(png, "PNG", x, y, width, height, undefined, "FAST");
+        const png = await drawPrintCard(ready[i]);
+        const x = (slot % CARD_PAGE.cols) * CELL.width;
+        const y = Math.floor(slot / CARD_PAGE.cols) * CELL.height;
+        pdf.addImage(png, "PNG", x, y, CELL.width, CELL.height, undefined, "FAST");
       }
 
       if (cancelled) return;
       pdf.save(fileName);
-      onDone(elements.length);
+      onDone(ready.length);
     })().catch((err) => !cancelled && onError(err));
     return () => {
       cancelled = true;
     };
-  }, [ready, onDone, onError]);
+  }, [cards, onDone, onError]);
 
-  if (!host || !ready) return null;
-  return createPortal(
-    // Drawn off screen at real size; never visible.
-    <div ref={sheet} aria-hidden="true" style={{ position: "fixed", left: -10000, top: 0, display: "flex", flexWrap: "wrap", gap: 8, width: 2000 }}>
-      {ready.map((card) => (
-        <IdCard key={card.id} card={card} background={false} print scale={CARD_PAGE.scale} className="!shadow-none" />
-      ))}
-    </div>,
-    host,
-  );
+  return null;
 }
