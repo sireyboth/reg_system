@@ -215,7 +215,7 @@ export function StudentsView() {
     <PageContainer className={selected.size > 0 ? "pb-24" : undefined}>
       <PageHeader
         title="Students"
-        description="Every registration: one row per student ID, status and major."
+        description="Every registration: one row per student ID, major and batch."
         actions={
           <div className="flex flex-wrap gap-2">
             {can("students.import") && (

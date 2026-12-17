@@ -128,14 +128,14 @@ export function ImportModal({ onClose, onImported }: { onClose: () => void; onIm
 
             <div className="flex flex-col gap-3">
               <RadioGroup
-                legend="Rows that already exist (same ID + Status + Major)"
+                legend="Rows that already exist (same ID + Major + Batch)"
                 value={mode}
                 onChange={(v) => {
                   setMode(v as Mode);
                   resetPreview();
                 }}
                 options={[
-                  { value: "create", label: "Skip them and report", description: "Only new registrations are added." },
+                  { value: "create", label: "Add new semesters only", description: "New registrations are added; a new semester joins its existing registration. A semester already registered is reported." },
                   { value: "update", label: "Update them", description: "Existing registrations take the values in the file." },
                 ]}
               />

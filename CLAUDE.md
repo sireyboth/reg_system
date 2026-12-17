@@ -47,6 +47,7 @@ Defined in `backend/routes/console.php`:
 - `students:import`
 - `students:clear [--permanent]`
 - `students:photos-check [--clear-missing]`
+- `students:deploy-check [--limit=30]` (read-only: ID+Major+Batch clashes, what a permanent clear deletes, students changed after import)
 - `reports:snapshot`
 - `setup:export`
 - `setup:import`
@@ -62,16 +63,17 @@ Before running destructive commands, understand their consequences and confirm t
 These rules represent actual registrar business logic. Never change them based on assumptions.
 
 ### Student Registration
-- The same Student ID + Status + Major cannot be registered twice.
-- The same Student ID in another Major is allowed.
-- Preserve existing duplicate-detection behavior.
-- Consider database-level constraints where compatible with existing soft-delete and registration rules.
+- One registration = Student ID + Major + Batch (DB unique index, soft-deleted rows included). The Status column (New/Old) is NOT part of it.
+- Same ID in another Major, or in another Batch (re-joiner), is a separate registration.
+- Same ID + Major + Batch: compare semesters. A semester filled twice is rejected; different semesters are combined into the one record (in the same file, or a later file in create mode). Logic: `StudentDuplicates`, `StudentImporter::importRow`.
+- Preserve this duplicate-detection behavior.
 
 ### Unpaid / Paid Classification
 - A student is Unpaid only when their current semester status is `Unpaid`, matching the registrar's Excel data.
 - `PAID From ACC` represents the payment plan (Semester / Yearly), NOT the student's payment status.
 - A blank `PAID From ACC` does NOT mean Unpaid.
-- Active statuses: `active`, `re_enrolled`, `campus_move_in`, `unpaid`.
+- Active statuses: `active`, `re_enrolled`, `campus_move_in`, `unpaid`, `transferred`.
+- `Transferred` = transferred IN from another school, so it is Active (registrar confirmed 2026-12-17).
 - Paid = Active minus Unpaid.
 - Status codes are defined in `config/students.php`:
   - `monthly_report.active`

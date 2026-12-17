@@ -182,7 +182,7 @@ export type StudentFilters = {
   ids?: string;
 };
 
-/** What a bulk action did. `skipped` rows were refused (e.g. would duplicate ID + status + major). */
+/** What a bulk action did. `skipped` rows were refused (e.g. restoring would duplicate ID + major + batch). */
 export type BulkResult = {
   requested: number;
   done: number;

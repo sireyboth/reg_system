@@ -22,6 +22,8 @@ export type TabsProps<T extends string = string> = {
   /** "line" (default): underlined tabs. "segmented": pill switcher on a muted track. */
   variant?: "line" | "segmented";
   className?: string;
+  /** Extra classes for the tab strip, e.g. to make it sticky. */
+  listClassName?: string;
 };
 
 /** shadcn/ui (Radix) Tabs driven by an items array; arrow keys move between tabs. */
@@ -33,6 +35,7 @@ export function Tabs<T extends string = string>({
   label,
   variant = "line",
   className,
+  listClassName,
 }: TabsProps<T>) {
   const [internal, setInternal] = useState<T>(defaultValue ?? items[0]?.value);
   const selected = value ?? internal;
@@ -44,7 +47,7 @@ export function Tabs<T extends string = string>({
 
   return (
     <ShadTabs value={selected} onValueChange={select} className={className}>
-      <TabsList aria-label={label} variant={variant === "segmented" ? "default" : "line"}>
+      <TabsList aria-label={label} variant={variant === "segmented" ? "default" : "line"} className={listClassName}>
         {items.map((item) => (
           <TabsTrigger key={item.value} value={item.value} disabled={item.disabled}>
             {item.icon && <Icon icon={item.icon} size={16} motion="pop" />}

@@ -463,6 +463,7 @@ const STATUS_DOT: Record<string, string> = {
   campus_move_in: "var(--chart-blue)",
   re_enrolled: "var(--chart-purple)",
   unpaid: "var(--chart-orange)",
+  transferred: "var(--chart-rose)",
 };
 
 function ActiveStudentsCard({ data, listHref }: SectionProps) {

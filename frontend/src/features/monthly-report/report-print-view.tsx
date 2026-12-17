@@ -231,7 +231,7 @@ function Report({ overview, detail, signers, campusLabel }: { overview: MonthlyR
             </tbody>
           </table>
           <p className="mt-1 text-[10.5px] text-[#555]">
-            Total = Active + Drop + No status. Active = Active + Re-enrolled + Campus move in; transferred and unpaid students are counted among them. Drop = Campus move out + Deferred + Dropout. No status = no semester record yet, or Retake / Add Subject, Graduated, Other. Green = good news, red = needs attention.
+            Total = Active + Drop + No status. Active = Active + Re-enrolled + Campus move in + Transferred in; transferred and unpaid students are counted among them. Drop = Campus move out + Deferred + Dropout. No status = no semester record yet, or Retake / Add Subject, Graduated, Other. Green = good news, red = needs attention.
           </p>
           <ExcludedNote items={overview.excluded[compare.target] ?? []} counted={now.total} />
         </Section>
