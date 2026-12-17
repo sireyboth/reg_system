@@ -30,9 +30,9 @@ class MonthlyReport
     /** Report figures, in display order: key => [English, Khmer, how it is counted]. */
     public const METRICS = [
         'total' => ['Total students', 'និស្សិតសរុប', 'Every Bachelor and Associate registration in the main list that month.'],
-        'active' => ['Active', 'និស្សិតកំពុងសិក្សា', 'Studying: semester status Active, Re-enrolled, Campus Move In or Unpaid (includes the transferred and unpaid students below). A blank "PAID From ACC" is still Active.'],
+        'active' => ['Active', 'និស្សិតកំពុងសិក្សា', 'Studying: semester status Active, Re-enrolled, Campus Move In, Unpaid or Transferred (includes the transferred and unpaid students below). A blank "PAID From ACC" is still Active.'],
         're_enrolled' => ['Re-enrolled', 'ចុះឈ្មោះឡើងវិញ', 'Semester status Re-enrolled (part of Active).'],
-        'transfer' => ['Transferred in', 'ផ្ទេរចូលពីសាលាផ្សេង', 'Active students with transfer details, i.e. came from another school (part of Active).'],
+        'transfer' => ['Transferred in', 'ផ្ទេរចូលពីសាលាផ្សេង', 'Semester status Transferred, or active students with transfer details: came from another school (part of Active).'],
         'unpaid' => ['Unpaid', 'មិនទាន់បង់ប្រាក់', 'Semester status Unpaid (part of Active).'],
         'paid' => ['Paid', 'បានបង់ប្រាក់', 'Active students whose semester status is not Unpaid.'],
         'campus_move_in' => ['Campus move in', 'ផ្ទេរចូលសាខា', 'Semester status Campus Move In (part of Active).'],
@@ -223,6 +223,7 @@ class MonthlyReport
         };
         [$isActive, $activeCodes] = $in((array) $config['active']);
         [$isUnpaid, $unpaidCodes] = $in((array) ($config['unpaid'] ?? []));
+        [$isTransferred, $transferredCodes] = $in((array) ($config['transferred'] ?? []));
 
         $query = $this->rows($snapshotIds)
             ->select('student_snapshot_id', ...$groupBy)
@@ -231,7 +232,8 @@ class MonthlyReport
             // Unpaid / Paid split Active by the "Unpaid" semester status, not by "PAID From ACC".
             ->selectRaw("sum(case when {$isActive} and not ({$isUnpaid}) then 1 else 0 end) as paid", [...$activeCodes, ...$unpaidCodes])
             ->selectRaw("sum(case when {$isActive} and {$isUnpaid} then 1 else 0 end) as unpaid", [...$activeCodes, ...$unpaidCodes])
-            ->selectRaw("sum(case when {$isActive} and is_transfer = 1 then 1 else 0 end) as transfer", $activeCodes)
+            // Transferred in: the "Transferred" semester status or a transfer record on the student.
+            ->selectRaw("sum(case when {$isActive} and (is_transfer = 1 or {$isTransferred}) then 1 else 0 end) as transfer", [...$activeCodes, ...$transferredCodes])
             ->selectRaw('sum(case when is_absent = 1 then 1 else 0 end) as absent');
 
         [$isDrop, $dropCodes] = $in((array) $config['drop']);

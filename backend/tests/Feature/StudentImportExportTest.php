@@ -65,11 +65,13 @@ Dro/Deff/Move/Out/Graduate", null,
         $set(13, 'Toul Kork');
         $set(14, '096366503');
         $set(15, 969825260);                      // lost its leading 0
-        $set(17, $v['y1s1'] ?? 'Active');
+        $set(17, array_key_exists('y1s1', $v) ? $v['y1s1'] : 'Active');
+        $set(19, $v['y2s1'] ?? null);
         $set(27, 'A');
         $set(28, 1);
         $set(29, $v['status'] ?? 'New');
-        $set(30, 46210.33388024305);              // Y1S1 register date 2026-07-07 08:00
+        $set(30, array_key_exists('y1s1', $v) && $v['y1s1'] === null ? null : 46210.33388024305); // Y1S1 register date 2026-07-07 08:00
+        $set(32, isset($v['y2s1']) ? 46300.5 : null); // Y2S1 register date 2026-10-05 12:00
         $set(40, 46209);
         $set(41, 'Absent');
         $set(42, 'Semester');
@@ -183,7 +185,11 @@ Dro/Deff/Move/Out/Graduate", null,
 
         $message = $this->import($this->sheet([$this->row([])]))
             ->assertJsonPath('failed', 1)->json('errors.0.messages.0');
-        $this->assertStringContainsString('already registered with status "New" in major "Marketing"', $message);
+        $this->assertStringContainsString('already registered in major "Marketing", batch B24', $message);
+        $this->assertStringContainsString('Semester Y1S1 is already registered there.', $message);
+
+        // The Status column does not make it another registration.
+        $this->import($this->sheet([$this->row(['status' => 'Old'])]))->assertJsonPath('failed', 1);
 
         $this->import($this->sheet([$this->row(['en' => 'SOK DARA NEW', 'y1s1' => 'Retake Subject'])]), 'update')
             ->assertJsonPath('updated', 1)->assertJsonPath('failed', 0);
@@ -191,6 +197,58 @@ Dro/Deff/Move/Out/Graduate", null,
         $s = Student::with('termRecords')->sole();
         $this->assertSame('SOK DARA NEW', $s->name_en);
         $this->assertSame('retake_subject', $s->termRecords->sole()->status);
+    }
+
+    public function test_same_id_and_major_in_another_batch_is_a_new_registration(): void
+    {
+        // Left B21 (Dropout), came back in B22 (Re-enrolled): two registrations, each with its own history.
+        $this->import($this->sheet([
+            $this->row(['batch' => 'B21', 'y1s1' => 'Dropout']),
+            $this->row(['batch' => 'B22', 'y1s1' => 'Re-enrolled']),
+        ]))->assertOk()->assertJsonPath('created', 2)->assertJsonPath('failed', 0);
+
+        $rows = Student::with(['batch', 'termRecords'])->where('student_code', '22909')->get()->keyBy(fn ($s) => $s->batch->code);
+        $this->assertSame(['B21', 'B22'], $rows->keys()->sort()->values()->all());
+        $this->assertSame('dropout', $rows['B21']->termRecords->sole()->status);
+        $this->assertSame('re_enrolled', $rows['B22']->termRecords->sole()->status);
+    }
+
+    public function test_same_batch_rows_combine_by_semester_and_reject_a_semester_filled_twice(): void
+    {
+        $response = $this->import($this->sheet([
+            $this->row(['y1s1' => 'Active']),
+            $this->row(['y1s1' => null, 'y2s1' => 'Active']),     // other semester: joins row 2's registration
+            $this->row(['y1s1' => 'Dropout']),                    // Y1S1 again: refused, whatever the status
+        ]))->assertOk()
+            ->assertJsonPath('created', 1)
+            ->assertJsonPath('updated', 1)
+            ->assertJsonPath('failed', 1)
+            ->assertJsonPath('errors.0.row', 4);
+        $this->assertStringContainsString('row 2 of this file has the same ID, Major and Batch and also fills Y1S1', $response->json('errors.0.messages.0'));
+
+        $s = Student::with('termRecords')->sole();
+        $this->assertSame(['Y1S1' => 'active', 'Y2S1' => 'active'],
+            $s->termRecords->mapWithKeys(fn ($t) => ["Y{$t->year_level}S{$t->semester}" => $t->status])->all());
+        $this->assertSame([2, 1], [$s->current_year_level, $s->current_semester]);
+
+        // A later file with no semester for that registration has nothing to add.
+        $this->import($this->sheet([$this->row(['y1s1' => null])]))->assertJsonPath('failed', 1);
+        $this->assertSame(1, Student::count());
+    }
+
+    public function test_a_later_file_adds_a_new_semester_to_the_existing_registration(): void
+    {
+        $this->import($this->sheet([$this->row([])]))->assertJsonPath('created', 1);
+
+        // Create mode, same ID + Major + Batch, a new semester: joined to the record, its details untouched.
+        $response = $this->import($this->sheet([$this->row(['en' => 'CHANGED', 'y1s1' => null, 'y2s1' => 'Unpaid'])]))
+            ->assertOk()->assertJsonPath('failed', 0)->assertJsonPath('created', 0);
+        $this->assertStringContainsString('semester Y2S1 added to that registration', json_encode($response->json('warnings')));
+
+        $s = Student::with('termRecords')->sole();
+        $this->assertSame('SOK DARA', $s->name_en);
+        $this->assertSame(['active', 'unpaid'], $s->termRecords->sortBy('year_level')->pluck('status')->values()->all());
+        $this->assertSame([2, 1], [$s->current_year_level, $s->current_semester]);
     }
 
     public function test_bad_values_become_warnings_not_failures(): void

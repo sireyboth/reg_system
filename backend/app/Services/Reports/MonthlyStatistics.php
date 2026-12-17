@@ -24,7 +24,7 @@ use Illuminate\Support\Facades\DB;
  *
  * Definitions follow the Monthly Report (Bachelor and Associate only):
  *  - status: the student's current semester status (newest term record of their current year/semester);
- *  - Current = active statuses (Active, Re-enrolled, Campus Move In, Unpaid); Drop = drop statuses (move out, deferred, dropout);
+ *  - Current = active statuses (Active, Re-enrolled, Campus Move In, Unpaid, Transferred); Drop = drop statuses (move out, deferred, dropout);
  *  - Unpaid = semester status Unpaid; Paid = the other current students ("PAID From ACC" is not used);
  *  - In = re-enrolled, campus move in or transferred from another school;
  *  - New = registered (Date Register) in the month;
@@ -45,7 +45,7 @@ class MonthlyStatistics
         $activeCodes = (array) $config['active'];
         $dropCodes = (array) $config['drop'];
         $unpaidCodes = (array) ($config['unpaid'] ?? []);
-        $inCodes = ['re_enrolled', 'campus_move_in'];
+        $inCodes = ['re_enrolled', 'campus_move_in', ...(array) ($config['transferred'] ?? [])];
 
         $students = $this->students();
         $ids = $students->pluck('id')->all();

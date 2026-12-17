@@ -205,7 +205,7 @@ class StudentDashboard
 
     /**
      * ACTIVE students per batch, major, shift and degree. A registration is ACTIVE when its current
-     * semester status is one of `students.active_term_statuses` (Active, Campus Move In, Re-enrolled,
+     * semester status is one of `students.active_term_statuses` (Active, Campus Move In, Re-enrolled, Transferred,
      * Unpaid); each status is also counted on its own.
      */
     private function activeGroups(): array

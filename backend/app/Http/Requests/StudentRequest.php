@@ -90,19 +90,19 @@ class StudentRequest extends FormRequest
         ];
     }
 
-    /** Rule: the same Student ID + Status + Major cannot be registered twice. */
+    /** Rule: one registration per Student ID + Major + Batch (see StudentDuplicates). */
     public function after(): array
     {
         return [
             function (Validator $validator) {
-                if ($validator->errors()->hasAny(['student_code', 'status', 'major_id'])) {
+                if ($validator->errors()->hasAny(['student_code', 'major_id', 'batch_id'])) {
                     return;
                 }
 
                 $existing = StudentDuplicates::find(
                     trim((string) $this->input('student_code')),
-                    $this->input('status'),
                     (int) $this->input('major_id'),
+                    (int) $this->input('batch_id'),
                     $this->route('student')?->id,
                 );
 

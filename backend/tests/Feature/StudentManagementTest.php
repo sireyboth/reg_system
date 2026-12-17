@@ -91,7 +91,7 @@ class StudentManagementTest extends TestCase
 
     }
 
-    public function test_same_id_status_and_major_cannot_be_registered_twice(): void
+    public function test_same_id_major_and_batch_cannot_be_registered_twice(): void
     {
         $this->actingAs($this->admin)->postJson('/api/students', $this->payload())->assertCreated();
 
@@ -99,22 +99,28 @@ class StudentManagementTest extends TestCase
             ->assertUnprocessable()->assertJsonValidationErrors('student_code')
             ->json('errors.student_code.0');
         $this->assertStringContainsString('ST0001', $message);
-        $this->assertStringContainsString('"New"', $message);
         $this->assertStringContainsString('"Computer Science"', $message);
+        $this->assertStringContainsString('batch G12', $message);
 
-        // Same ID in another major, or with another status, is allowed (one person, two majors).
+        // The Status column (New / Old) does not decide duplicates: same ID + major + batch is still refused.
+        $this->actingAs($this->admin)->postJson('/api/students', $this->payload(['status' => 'old']))
+            ->assertUnprocessable()->assertJsonValidationErrors('student_code');
+
+        // Same ID in another major is allowed (one person, two majors) ...
         $other = Major::create(['code' => 'EN', 'name_en' => 'English', 'faculty_id' => $this->major->faculty_id]);
         $this->actingAs($this->admin)->postJson('/api/students', $this->payload(['major_id' => $other->id]))->assertCreated();
-        $id = $this->actingAs($this->admin)->postJson('/api/students', $this->payload(['status' => 'old']))->assertCreated()->json('data.id');
+        // ... and so is the same major in another batch (left one batch, came back in a later one).
+        $later = Batch::create(['code' => 'G13', 'name_en' => 'Generation 13']);
+        $id = $this->actingAs($this->admin)->postJson('/api/students', $this->payload(['batch_id' => $later->id]))->assertCreated()->json('data.id');
 
         // Editing a registration into a clash is refused too; editing it in place is fine.
-        $this->actingAs($this->admin)->putJson("/api/students/{$id}", $this->payload(['status' => 'new']))
+        $this->actingAs($this->admin)->putJson("/api/students/{$id}", $this->payload(['batch_id' => Batch::where('code', 'G12')->value('id')]))
             ->assertUnprocessable()->assertJsonValidationErrors('student_code');
-        $this->actingAs($this->admin)->putJson("/api/students/{$id}", $this->payload(['status' => 'old', 'phone' => '012']))->assertOk();
+        $this->actingAs($this->admin)->putJson("/api/students/{$id}", $this->payload(['batch_id' => $later->id, 'status' => 'old', 'phone' => '012']))->assertOk();
 
         // A deleted registration still holds its slot until restored.
         $this->actingAs($this->admin)->deleteJson("/api/students/{$id}")->assertOk();
-        $this->actingAs($this->admin)->postJson('/api/students', $this->payload(['status' => 'old']))
+        $this->actingAs($this->admin)->postJson('/api/students', $this->payload(['batch_id' => $later->id]))
             ->assertUnprocessable()->assertJsonValidationErrors('student_code');
         $this->actingAs($this->admin)->postJson("/api/students/{$id}/restore")->assertOk();
     }
@@ -290,24 +296,23 @@ class StudentManagementTest extends TestCase
             ->assertJsonPath('majors.0.faculty_id', $this->major->faculty_id);
     }
 
-    public function test_bulk_status_change_logs_history_and_skips_duplicates(): void
+    public function test_bulk_status_change_logs_history(): void
     {
         $a = $this->actingAs($this->admin)->postJson('/api/students', $this->payload(['student_code' => 'A1']))->json('data.id');
         $b = $this->postJson('/api/students', $this->payload(['student_code' => 'B1']))->json('data.id');
-        // B1 is already registered as "old" in this major, so moving the "new" one to "old" would clash.
-        $this->postJson('/api/students', $this->payload(['student_code' => 'B1', 'status' => 'old']))->assertCreated();
 
+        // Status is not part of a registration's identity (ID + Major + Batch), so nothing is skipped.
         $this->postJson('/api/students/bulk/status', ['ids' => [$a, $b, 999999], 'status' => 'old', 'reason' => 'Year end'])
             ->assertOk()
             ->assertJsonPath('requested', 3)
-            ->assertJsonPath('done', 1)
+            ->assertJsonPath('done', 2)
             ->assertJsonPath('not_found', 1)
-            ->assertJsonPath('skipped.0.student_code', 'B1');
+            ->assertJsonCount(0, 'skipped');
 
         $this->getJson("/api/students/{$a}")
             ->assertJsonPath('data.status', 'old')
             ->assertJsonPath('data.status_histories.0.reason', 'Year end');
-        $this->assertSame('new', Student::find($b)->status);
+        $this->assertSame('old', Student::find($b)->status);
 
         $this->postJson('/api/students/bulk/status', ['ids' => [$a], 'status' => 'nope'])
             ->assertUnprocessable()->assertJsonValidationErrors('status');

@@ -37,21 +37,13 @@ class StudentBulkController extends Controller
 
         $students = $this->students($data['ids']);
         $updated = 0;
-        $skipped = [];
-
-        DB::transaction(function () use ($students, $data, $userId, &$updated, &$skipped) {
+        DB::transaction(function () use ($students, $data, $userId, &$updated) {
             foreach ($students as $student) {
                 if ($student->status === $data['status']) {
                     continue; // Already there: nothing to log.
                 }
-
-                // The same ID + status + major may only exist once.
-                $clash = StudentDuplicates::find($student->student_code, $data['status'], $student->major_id, $student->id);
-                if ($clash) {
-                    $skipped[] = ['id' => $student->id, 'student_code' => $student->student_code, 'message' => StudentDuplicates::message($clash)];
-
-                    continue;
-                }
+                // No duplicate check here: the Status column is not part of a registration's identity
+                // (ID + Major + Batch), so changing it can never create a duplicate.
 
                 $oldStatus = $student->status;
                 $student->fill(['status' => $data['status'], 'updated_by' => $userId])->save();
@@ -60,7 +52,7 @@ class StudentBulkController extends Controller
             }
         });
 
-        return $this->result($data['ids'], $students, $updated, $skipped);
+        return $this->result($data['ids'], $students, $updated, []);
     }
 
     /** Soft delete, like the single delete: records stay and can be restored. */
@@ -84,7 +76,7 @@ class StudentBulkController extends Controller
 
         DB::transaction(function () use ($students, &$restored, &$skipped) {
             foreach ($students as $student) {
-                $clash = StudentDuplicates::find($student->student_code, $student->status, $student->major_id, $student->id);
+                $clash = StudentDuplicates::find($student->student_code, $student->major_id, $student->batch_id, $student->id);
                 if ($clash) {
                     $skipped[] = ['id' => $student->id, 'student_code' => $student->student_code, 'message' => StudentDuplicates::message($clash)];
 

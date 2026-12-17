@@ -354,8 +354,8 @@ class StudentCaseImporter
         // CampusScope applies: a user limited to some campuses only matches those students.
         $byCode = Student::query()
             ->whereIn('student_code', array_values(array_unique(array_filter($codes))))
-            ->with('major:id,name_en')
-            ->get(['id', 'student_code', 'major_id'])
+            ->with(['major:id,name_en', 'batch:id,code,name_en'])
+            ->get(['id', 'student_code', 'major_id', 'batch_id'])
             ->groupBy('student_code');
 
         $matched = [];
@@ -383,8 +383,13 @@ class StudentCaseImporter
             if ($candidates->count() > 1) {
                 $major = mb_strtolower((string) CellValue::text($row['fields']['major'] ?? null));
                 $candidates = $candidates->filter(fn ($s) => mb_strtolower((string) $s->major?->name_en) === $major);
+                // Same major in two batches (left and came back): the row's batch picks the registration.
+                if ($candidates->count() > 1) {
+                    $batch = mb_strtolower((string) CellValue::text($row['fields']['batch'] ?? null));
+                    $candidates = $candidates->filter(fn ($s) => in_array($batch, [mb_strtolower((string) $s->batch?->code), mb_strtolower((string) $s->batch?->name_en)], true));
+                }
                 if ($candidates->count() !== 1) {
-                    $this->reject($row, "Student ID {$row['code']} is registered in more than one major; the row's major does not pick one of them.");
+                    $this->reject($row, "Student ID {$row['code']} has more than one registration; the row's major and batch do not pick one of them.");
 
                     continue;
                 }

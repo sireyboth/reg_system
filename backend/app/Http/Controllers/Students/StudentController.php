@@ -152,10 +152,10 @@ class StudentController extends Controller
         return response()->json(['message' => 'Student deleted.']);
     }
 
-    /** Brings back a deleted student. Fails if the same ID + status + major has been registered since. */
+    /** Brings back a deleted student. Fails if the same ID + major + batch has been registered since. */
     public function restore(Student $student): StudentResource
     {
-        $clash = StudentDuplicates::find($student->student_code, $student->status, $student->major_id, $student->id);
+        $clash = StudentDuplicates::find($student->student_code, $student->major_id, $student->batch_id, $student->id);
         if ($clash) {
             throw ValidationException::withMessages(['student_code' => [StudentDuplicates::message($clash)]]);
         }

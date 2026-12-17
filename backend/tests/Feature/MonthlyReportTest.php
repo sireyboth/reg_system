@@ -62,6 +62,22 @@ class MonthlyReportTest extends TestCase
             ->assertJsonPath('months.0.values.other', 0);
     }
 
+    public function test_transferred_status_means_transferred_in_and_is_active(): void
+    {
+        $this->student($this->main, 'active');
+        $this->student($this->main, 'transferred');  // came from another school: studying here
+        $this->student($this->main, 'dropout');
+        $this->saveMonth('2026-11');
+
+        $this->actingAs($this->admin)->getJson('/api/monthly-report')->assertOk()
+            ->assertJsonPath('months.0.values.total', 3)
+            ->assertJsonPath('months.0.values.active', 2)
+            ->assertJsonPath('months.0.values.transfer', 1)
+            ->assertJsonPath('months.0.values.paid', 2)
+            ->assertJsonPath('months.0.values.drop', 1)
+            ->assertJsonPath('months.0.values.other', 0);
+    }
+
     public function test_saved_months_are_counted_and_compared(): void
     {
         $paid = LookupOption::where('type', 'paid_from_acc')->value('id');
