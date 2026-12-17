@@ -342,12 +342,16 @@ const SCORE_LIST_NOTES: [string, string][] = [
   ["សូមគោរពសាស្ត្រាចារ្យមេត្តាចុះហត្ថលេខាលើក្រដាសកំណែពិន្ទុជាមួយនិងឈ្មោះ", "Please sign with Name on score list"],
 ];
 
+/** Red warning on the score list (note 5) and the packet label notice: late score lists earn no grading fee. Same text on the server. */
+const LATE_SCORE_WARNING = "សូមគោរពជម្រាបជូនសាស្រ្តាចារ្យថា ការប្រគល់បញ្ជីពិន្ទុហួសកាលកំណត់របស់ការិយាល័យប្រឡង នឹងមិនទទួលបានប្រាក់កម្រៃកំណែកិច្ចការឡើយ។";
+const LATE_SCORE_WARNING_SCORE = "សូមជម្រាបថា ការប្រគល់បញ្ជីពិន្ទុហួសកាលកំណត់របស់ការិយាល័យប្រឡង នឹងមិនទទួលបានប្រាក់កម្រៃកំណែកិច្ចការឡើយ។";
+
 /** Index of the score list block the exam stamp goes under (the right one), as on the server. */
 const SCORE_STAMP_SIGNER = 3;
 
 /**
  * Score list for the lecturer: one A4 page per subject + lecturer + room + time, names A-Z, with a
- * "/100" score column to fill in, the hand-in notes (note 4 = saved deadline, in red) and up to four
+ * "/100" score column to fill in, the hand-in notes (notes 4-5 in red: saved deadline, late-fee warning) and up to four
  * signature blocks saved on the Print step. Laid out like the registrar's Excel sample.
  */
 function ScoreSheet({ title, termTitle, due, signers, rows, day }: { title: string; termTitle: string | null; due: string | null; signers: RosterSigner[]; rows: ScheduleRow[]; day?: RosterDay }) {
@@ -360,11 +364,16 @@ function ScoreSheet({ title, termTitle, due, signers, rows, day }: { title: stri
   const solar = (day?.solar_text ?? "").replace("ត្រូវនឹង", "");
   const women = sorted.filter((r) => r.gender === "F").length;
   const notes: { text: string; en: string; red?: boolean }[] = SCORE_LIST_NOTES.map(([text, en]) => ({ text, en }));
-  notes.splice(3, 0, {
-    text: `សូមគោរពសាស្ត្រាចារ្យមេត្តាសម្របសម្រួលប្រគល់ត្រឡប់មកវិញនៅ ${due || "...................................."}`,
-    en: "Deadline Return",
-    red: true,
-  });
+  notes.splice(
+    3,
+    0,
+    {
+      text: `សូមគោរពសាស្ត្រាចារ្យមេត្តាសម្របសម្រួលប្រគល់ត្រឡប់មកវិញនៅ ${due || "...................................."}`,
+      en: "Deadline Return",
+      red: true,
+    },
+    { text: LATE_SCORE_WARNING_SCORE, en: "Late Return, No Grading Fee", red: true },
+  );
   const info = (label: string, value: string) => (
     <p>
       <span>{label}៖</span> <span className="text-[#1f3864]">{value}</span>
@@ -553,12 +562,22 @@ function WriteIn({ label, unit }: { label: string; unit: string }) {
   );
 }
 
-function Signature({ role }: { role: string }) {
+/**
+ * Packet handover block, dated on the exam day (the packet changes hands that day).
+ * `stamp`: the exam office hands the packet over, so its block carries the office stamp instead of a hand signature.
+ */
+function Signature({ role, date, stamp = false }: { role: string; date: string; stamp?: boolean }) {
+  const [y, m, d] = date.split("-").map(Number);
   return (
     <div className="flex flex-col items-center text-[13px]">
-      <span>ថ្ងៃទី........ ខែ.............. ឆ្នាំ២០......</span>
+      <span>{khmerDigits(`ថ្ងៃទី${d} ខែ${KHMER_MONTHS[m - 1]} ឆ្នាំ${y}`)}</span>
       <span className={`${moul} text-[13px] text-[#1f3864]`}>{role}</span>
-      <span className="mt-10 w-48 border-b border-dotted border-[#555]" />
+      {stamp ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src="/stamp-exam.png" alt="" className="mt-1 h-[60px] w-auto" />
+      ) : (
+        <span className="mt-10 w-48 border-b border-dotted border-[#555]" />
+      )}
     </div>
   );
 }
@@ -621,8 +640,8 @@ function LabelSheet({ title, termTitle, due, campus, rows, day }: { title: strin
         </div>
 
         <div className="mt-4 grid grid-cols-2">
-          <Signature role="អ្នកប្រគល់វិញ្ញាសា" />
-          <Signature role="អ្នកទទួលវិញ្ញាសា" />
+          <Signature role="អ្នកប្រគល់វិញ្ញាសា" date={first.date} stamp />
+          <Signature role="អ្នកទទួលវិញ្ញាសា" date={first.date} />
         </div>
       </Frame>
 
@@ -664,9 +683,7 @@ function LabelSheet({ title, termTitle, due, campus, rows, day }: { title: strin
             <span className="mt-1 flex size-7 shrink-0 items-center justify-center rounded-full border-2 border-[#c00000] text-[13px] font-bold">
               {khmerDigits(notice.length + 2)}
             </span>
-            <span className="font-semibold">
-              សូមគោរពជម្រាបជូនសាស្រ្តាចារ្យថា ការប្រគល់បញ្ជីពិន្ទុហួសកាលកំណត់របស់ការិយាល័យប្រឡង នឹងមិនទទួលបានប្រាក់កម្រៃកំណែកិច្ចការឡើយ។
-            </span>
+            <span className="font-semibold">{LATE_SCORE_WARNING}</span>
           </li>
         </ol>
 
