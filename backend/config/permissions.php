@@ -42,6 +42,13 @@ return [
         ],
         // Kept apart from the student list: retakes / added subjects and problem notes are linked to a
         // student but are not registrations and are not counted in the reports.
+        // Bulk "next semester" for one batch + year + semester. view: open the page and preview,
+        // create: add the new semester to the students.
+        'student-moves' => [
+            'label' => 'Move Students',
+            'group' => 'Student Management',
+            'actions' => ['view', 'create'],
+        ],
         'retakes' => [
             'label' => 'Retake & Add Subject',
             'group' => 'Student Management',

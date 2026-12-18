@@ -18,6 +18,7 @@ use App\Http\Controllers\Setup\SetupTransferController;
 use App\Http\Controllers\Students\StudentBulkController;
 use App\Http\Controllers\Students\StudentController;
 use App\Http\Controllers\Students\StudentImportExportController;
+use App\Http\Controllers\Students\StudentMoveController;
 use App\Http\Controllers\Students\StudentPickerController;
 use App\Http\Controllers\Students\StudentProblemController;
 use App\Http\Controllers\Students\StudentRetakeController;
@@ -70,7 +71,11 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
 
     // All dropdown values for the student form and filters.
     Route::get('/lookups', [LookupController::class, 'index'])
-        ->middleware('permission:students.view|students.create|students.update|academic-setup.view|exam-periods.create|exam-periods.update|users.create|users.update|retakes.view|student-problems.view');
+        ->middleware('permission:students.view|students.create|students.update|academic-setup.view|exam-periods.create|exam-periods.update|users.create|users.update|retakes.view|student-problems.view|student-moves.view');
+
+    // "Move students": one batch + year + semester to the next semester, all at once.
+    Route::get('/student-moves/preview', [StudentMoveController::class, 'preview'])->middleware('permission:student-moves.view');
+    Route::post('/student-moves', [StudentMoveController::class, 'store'])->middleware('permission:student-moves.create');
 
     // Excel import / export (same column layout as the registration office's sheet).
     Route::get('/students/export', [StudentImportExportController::class, 'export'])->middleware('permission:students.export');

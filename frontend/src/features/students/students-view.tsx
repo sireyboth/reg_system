@@ -28,6 +28,7 @@ import { useAuth } from "@/providers/auth-provider";
 import { downloadFile, studentsApi, type StudentFilters, type StudentListItem } from "./api";
 import { BulkActionBar } from "./bulk-actions";
 import { ImportModal } from "./import-modal";
+import { StudentQuickView } from "./student-quick-view";
 import { ChoiceSelect, codeOptions, lookupLabel, optionName, StatusBadge, toOptions, useLookups } from "./shared";
 
 const PAGE_SIZE = 20;
@@ -60,6 +61,9 @@ export function StudentsView() {
   const [page, setPage] = useState(1);
   const [sort, setSort] = useState<SortState>(null);
   const [importing, setImporting] = useState(false);
+  // The student shown in the side panel. `open` turns false on close but the id stays,
+  // so the panel can slide out with its content still in place.
+  const [quick, setQuick] = useState<{ id: number; open: boolean } | null>(null);
   // Open from the start when a link arrives with one of the hidden filters set.
   const [moreOpen, setMoreOpen] = useState(() => MORE_FILTERS.some((key) => !!params.get(key)));
 
@@ -352,7 +356,7 @@ export function StudentsView() {
             setSort(next);
             setPage(1);
           }}
-          onRowClick={showingDeleted ? undefined : (row) => router.push(`/students/${row.id}`)}
+          onRowClick={showingDeleted ? undefined : (row) => setQuick({ id: row.id, open: true })}
           empty={
             <EmptyState
               compact
@@ -385,6 +389,17 @@ export function StudentsView() {
             setSelected(new Set());
             refetch();
           }}
+        />
+      )}
+
+      {quick && (
+        <StudentQuickView
+          key={quick.id}
+          studentId={quick.id}
+          open={quick.open}
+          lookups={L}
+          onClose={() => setQuick((q) => (q ? { ...q, open: false } : q))}
+          onSaved={refetch}
         />
       )}
 
