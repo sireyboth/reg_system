@@ -36,7 +36,10 @@ class AppServiceProvider extends ServiceProvider
     private function limitIdCardPortal(): void
     {
         RateLimiter::for('id-portal', function (Request $request) {
-            $code = mb_strtolower(trim((string) $request->input('student_code')));
+            // Not cast with (string): a student_code sent as a list would crash here with a 500 before
+            // validation could answer 422. A non-text ID shares one bucket; validation rejects it anyway.
+            $input = $request->input('student_code');
+            $code = is_string($input) ? mb_strtolower(trim($input)) : '';
             $tooMany = function (Request $request, array $headers) {
                 $message = $request->getPreferredLanguage(['en', 'km']) === 'km'
                     ? 'ការព្យាយាមច្រើនពេក។ សូមរង់ចាំមួយនាទី រួចព្យាយាមម្តងទៀត។'

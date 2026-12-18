@@ -26,8 +26,12 @@ class PublicPhotoController extends Controller
 {
     use SpeaksStudentLanguage;
 
-    /** 2 MB, JPG or PNG (the portal shrinks larger photos in the browser). Also used by the staff upload on the ID cards screen. */
-    public const PHOTO_RULES = ['required', 'file', 'mimes:jpg,jpeg,png', 'max:2048','dimensions:min_width=200,min_height=200'];
+    /**
+     * 2 MB, JPG or PNG, 200 to 5000 px a side (the portal shrinks photos in the browser first). Also used by
+     * the staff upload on the ID cards screen. The upper limit matters as much as the 2 MB: a small PNG can
+     * hold a 20000 x 20000 picture that takes over 1 GB to open, crashing the ID cards page and PDF export.
+     */
+    public const PHOTO_RULES = ['required', 'file', 'mimes:jpg,jpeg,png', 'max:2048', 'dimensions:min_width=200,min_height=200,max_width=5000,max_height=5000'];
 
     /** Sign in: returns the card so the student can check it. */
     public function login(Request $request): JsonResponse
@@ -41,9 +45,11 @@ class PublicPhotoController extends Controller
         $student = $this->signedInStudent($request);
         $request->validate(['photo' => self::PHOTO_RULES], [
             'photo.required' => $this->say($request, 'Please choose a photo.', 'សូមជ្រើសរើសរូបថត។'),
+            'photo.file' => $this->say($request, 'Please choose a photo.', 'សូមជ្រើសរើសរូបថត។'),
+            'photo.uploaded' => $this->say($request, 'The photo did not finish uploading. Please try again.', 'រូបថតបញ្ចូលមិនបានចប់ទេ។ សូមព្យាយាមម្តងទៀត។'),
             'photo.mimes' => $this->say($request, 'Please choose a JPG or PNG image.', 'សូមជ្រើសរើសរូបភាព JPG ឬ PNG។'),
             'photo.max' => $this->say($request, 'The image is larger than 2 MB. Choose a smaller one.', 'រូបភាពធំជាង 2 MB។ សូមជ្រើសរើសរូបភាពតូចជាងនេះ។'),
-            'photo.dimensions' => $this->say($request, 'The photo is too small. Use one at least 200 × 200 pixels.', 'រូបថតតូចពេក។ សូមប្រើរូបថតយ៉ាងតិច 200 × 200 ភីកសែល។'),
+            'photo.dimensions' => $this->say($request, 'The photo must be between 200 and 5000 pixels wide and high. Please choose another one.', 'រូបថតត្រូវមានទទឹង និងកម្ពស់ចន្លោះពី 200 ដល់ 5000 ភីកសែល។ សូមជ្រើសរើសរូបថតផ្សេង។'),
         ]);
 
         abort_unless($photos->store($student, $request->file('photo')), 503, $this->say(
@@ -63,7 +69,11 @@ class PublicPhotoController extends Controller
     {
         $student = $this->signedInStudent($request);
         $disk = StudentPhotos::disk();
-        abort_unless($student->photo_path && $disk->exists($student->photo_path), 404, 'You have not uploaded a photo yet.');
+        abort_unless($student->photo_path && $disk->exists($student->photo_path), 404, $this->say(
+            $request,
+            'Your photo was not found. Please upload it again.',
+            'រកមិនឃើញរូបថតរបស់អ្នកទេ។ សូមបញ្ចូលរូបថតម្តងទៀត។',
+        ));
 
         $mime = str_ends_with($student->photo_path, '.png') ? 'image/png' : 'image/jpeg';
 

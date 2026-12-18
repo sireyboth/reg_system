@@ -123,7 +123,7 @@ function SignIn({ onSignedIn }: { onSignedIn: (session: Session) => void }) {
       portalSession.save(attempt);
       onSignedIn({ student, credentials: attempt }); // this screen closes, so busy is not reset
     } catch (err) {
-      setError(firstErrorMessage(err));
+      setError(firstErrorMessage(err, t));
       setBusy(false);
     }
   }
@@ -204,7 +204,7 @@ function SignIn({ onSignedIn }: { onSignedIn: (session: Session) => void }) {
  * Laptop: the card on the left; everything else, buttons included, in a column on the right.
  */
 function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStudent; credentials: PortalCredentials; onSignOut: () => void }) {
-  const { t } = usePublicLang();
+  const { t, lang } = usePublicLang();
   const [student, setStudent] = useState(initial);
   const [file, setFile] = useState<File | null>(null);
   const [shrinking, setShrinking] = useState(false);
@@ -224,7 +224,11 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
     [preview],
   );
 
-  const fail = useCallback((err: unknown) => setError(firstErrorMessage(err)), []);
+  // Depends on the language, not on `t` (a new function every render): CardImagePreparer reloads when it changes.
+  const fail = useCallback(
+    (err: unknown) => setError(firstErrorMessage(err, (en, km) => (lang === "km" ? km : en))),
+    [lang],
+  );
   const onCardReady = useCallback((photo: string, png: Blob) => setCardImage({ photo, png }), []);
 
   /**
@@ -243,7 +247,7 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
     try {
       ready = await shrinkPhoto(picked);
     } catch (err) {
-      setError(err instanceof PhotoError ? err.message : t("This photo could not be opened. Please choose a JPG or PNG image.", "មិនអាចបើករូបថតនេះបានទេ។ សូមជ្រើសរើសរូបភាព JPG ឬ PNG។"));
+      setError(err instanceof PhotoError ? t(err.message, err.km) : t("This photo could not be opened. Please choose a JPG or PNG image.", "មិនអាចបើករូបថតនេះបានទេ។ សូមជ្រើសរើសរូបភាព JPG ឬ PNG។"));
       return;
     } finally {
       setShrinking(false);

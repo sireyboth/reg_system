@@ -297,6 +297,26 @@ class IdCardTest extends TestCase
         ], ['Accept' => 'application/json'])->assertUnprocessable();
     }
 
+    public function test_photo_with_huge_dimensions_is_refused(): void
+    {
+        // A small file can still be a giant picture that crashes the browser when the card is drawn.
+        $this->post('/api/public/id-photo/upload', [
+            'student_code' => 'ST0001', 'password' => '123',
+            'photo' => UploadedFile::fake()->image('wide.png', 5001, 300),
+        ], ['Accept' => 'application/json', 'Accept-Language' => 'km'])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.photo.0', 'រូបថតត្រូវមានទទឹង និងកម្ពស់ចន្លោះពី 200 ដល់ 5000 ភីកសែល។ សូមជ្រើសរើសរូបថតផ្សេង។');
+
+        $this->assertNull($this->student->refresh()->photo_path);
+    }
+
+    public function test_student_code_sent_as_a_list_is_refused_not_a_server_error(): void
+    {
+        $this->post('/api/public/id-photo/upload', [
+            'student_code' => ['ST0001'], 'password' => '123', 'photo' => $this->photo(),
+        ], ['Accept' => 'application/json'])->assertUnprocessable()->assertJsonValidationErrors('student_code');
+    }
+
     public function test_list_filters_by_ticked_ids_and_campus(): void
     {
         $admin = User::where('email', 'admin@example.com')->firstOrFail();

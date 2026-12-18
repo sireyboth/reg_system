@@ -108,7 +108,9 @@ export const publicPhotoApi = {
     body.append("student_code", credentials.student_code);
     body.append("password", credentials.password);
     body.append("photo", photo);
-    return api.post<{ data: PublicStudent }>("/public/id-photo/upload", body, portal()).then((r) => r.data);
+    // 90 s, not the usual 20 s: a slow phone connection, and the server may wait for another
+    // upload of the same student to finish first (StudentPhotos::store waits up to 20 s).
+    return api.post<{ data: PublicStudent }>("/public/id-photo/upload", body, { ...portal(), timeoutMs: 90_000 }).then((r) => r.data);
   },
 
   /** The student's photo as a data URL, so the card can be saved as an image. */
