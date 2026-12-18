@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { Camera, CircleExclamationPoint, ImageOff } from "@/components/icons";
+import { Camera, CalendarDays, CircleExclamationPoint, GraduationCap, ImageOff, MapPin, User, type IconComponent } from "@/components/icons";
 import { Button, Card, Checkbox, ErrorState, Input, PageContainer, PageHeader, PageSkeleton, useToast } from "@/components/ui";
+import { cn } from "@/lib/cn";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
@@ -11,6 +12,7 @@ import { useAuth } from "@/providers/auth-provider";
 import { idCardsApi } from "@/features/id-cards/api";
 import { PhotoError, shrinkPhoto } from "@/features/id-cards/shrink-photo";
 import { studentsApi, type Lookups, type StudentDetail } from "./api";
+import { SECTION_ID, type CertificateSection } from "./certificate-fields";
 import { ChoiceSelect, codeOptions, fixedOptions, Textarea, toOptions, useLookups } from "./shared";
 
 type Form = Record<string, string>;
@@ -31,6 +33,15 @@ const REQUIRED: Record<string, string> = {
   status: "Status",
   registered_at: "Register date",
 };
+
+/** The full names are built from surname + given name, so their error points at those fields. */
+const NAME_MESSAGE = "Fill in the surname and given name.";
+
+/** The four fields the full names are built from, and which full name each one feeds. */
+const NAME_PARTS = {
+  name_en: ["en_surname", "en_given_name"],
+  name_kh: ["kh_surname", "kh_given_name"],
+} as const;
 
 const EDUCATION = ["high_school", "track", "exam_result", "exam_year", "certificate_no", "grade", "overall_score"];
 const TRANSFER = ["from_school", "old_major", "new_major_id", "entry_year_level", "entry_semester", "note"];
@@ -66,11 +77,14 @@ function initialForm(student: StudentDetail | null, lookups: Lookups | undefined
 
   const form: Form = {};
   const fields = [
-    "student_code", "name_kh", "name_en", "gender", "date_of_birth", "batch_id", "degree_type_id", "shift_id", "major_id",
+    "student_code", "name_kh", "name_en", "en_surname", "en_given_name", "kh_surname", "kh_given_name", "academic_year", "gender", "date_of_birth", "batch_id", "degree_type_id", "shift_id", "major_id",
     "campus_id", "intake_id", "status", "registered_at", "class_group_id", "nationality", "phone", "father_phone",
-    "mother_phone", "place_of_birth", "address", "occupation", "marital_status", "absent_option_id", "paid_option_id", "account_approval_option_id", "account_approved_at", "note",
+    "mother_phone", "place_of_birth_en", "place_of_birth_kh", "current_address_en", "current_address_kh", "occupation", "marital_status", "absent_option_id", "paid_option_id", "account_approval_option_id", "account_approved_at", "note",
   ] as const;
   for (const f of fields) form[f] = str(student[f]);
+  // The old single-column names still count until staff retype them (same rule as the letter snapshot).
+  form.en_surname ||= str(student.surname);
+  form.en_given_name ||= str(student.given_name);
   form.faculty_id = str(student.faculty?.id);
   for (const f of EDUCATION) form[`previous_education.${f}`] = str(student.previous_education?.[f as keyof typeof student.previous_education]);
   for (const f of TRANSFER) form[`transfer.${f}`] = str(student.transfer?.[f as keyof typeof student.transfer]);
@@ -140,6 +154,14 @@ function StudentForm({ lookups, student }: { lookups: Lookups; student: StudentD
       if (key === "major_id" && value) {
         next.faculty_id = String(lookups.majors.find((m) => String(m.id) === value)?.faculty_id ?? f.faculty_id ?? "");
       }
+      // The full names follow surname + given name, so the name is typed once. If both parts are emptied
+      // the old full name is left alone rather than blanked.
+      for (const [full, parts] of Object.entries(NAME_PARTS)) {
+        if ((parts as readonly string[]).includes(key)) {
+          const joined = parts.map((p) => (next[p] ?? "").trim()).filter(Boolean).join(" ");
+          if (joined) next[full] = joined;
+        }
+      }
       return next;
     });
     setErrors((e) => ({ ...e, [key]: "" }));
@@ -152,6 +174,34 @@ function StudentForm({ lookups, student }: { lookups: Lookups; student: StudentD
   const select = (key: string) => ({ value: form[key] ?? "", onChange: set(key), error: errors[key] });
 
   const statusChanged = isEdit && (form.status ?? "") !== (student?.status ?? "");
+
+  // "Edit student" links from other pages arrive with ?focus=<input or section id>: scroll there once.
+  useEffect(() => {
+    const target = new URLSearchParams(window.location.search).get("focus");
+    const el = target ? document.getElementById(target) : null;
+    if (!el) return;
+    el.scrollIntoView({ block: "center" });
+    if (["INPUT", "TEXTAREA", "BUTTON"].includes(el.tagName)) el.focus({ preventScroll: true });
+  }, []);
+
+  // The bilingual detail fields stay on the student, but certificates are typed on the Certificates page now,
+  // so they no longer carry "needed for certificates" warnings. cert() / emptyWarn() keep the field markup unchanged.
+  const emptyWarn = (inputId: string): string | undefined => {
+    void inputId;
+    return undefined;
+  };
+  const cert = (inputId: string, text: string): ReactNode => {
+    void inputId;
+    return text;
+  };
+
+  const batch = lookups.batches.find((b) => String(b.id) === form.batch_id);
+  const degree = lookups.degree_types.find((d) => String(d.id) === form.degree_type_id);
+  // Bachelor runs 4 years, Associate 2: the degree type's own length wins when it is set.
+  const programYears = degree?.duration_years ?? (/associate/i.test(degree?.name_en ?? "") ? 2 : 4);
+  const fillAcademicYear = () => {
+    if (batch?.start_year) set("academic_year")(`${batch.start_year}-${batch.start_year + programYears}`);
+  };
 
   const majors = useMemo(
     () => lookups.majors.filter((m) => !form.faculty_id || String(m.faculty_id) === form.faculty_id),
@@ -203,7 +253,7 @@ function StudentForm({ lookups, student }: { lookups: Lookups; student: StudentD
     event.preventDefault();
     const missing: Record<string, string> = {};
     for (const [key, label] of Object.entries(REQUIRED)) {
-      if (!form[key]?.trim()) missing[key] = `${label} is required.`;
+      if (!form[key]?.trim()) missing[key] = key in NAME_PARTS ? NAME_MESSAGE : `${label} is required.`;
     }
     setErrors(missing);
     if (Object.keys(missing).length === 0) void run();
@@ -258,15 +308,9 @@ function StudentForm({ lookups, student }: { lookups: Lookups; student: StudentD
       )}
 
       <Section title="Student" description="Identity and registration.">
-        <Input id="f-student_code" label="ID" required autoFocus={!isEdit} {...input("student_code")} />
-        <ChoiceSelect id="f-batch_id" label="Batch" required options={(lookups.batches).map((b) => ({ value: String(b.id), label: b.code ?? b.name_en }))} {...select("batch_id")} />
+        <Input id="f-student_code" label={cert("f-student_code", "ID")} required autoFocus={!isEdit} {...input("student_code")} />
         <ChoiceSelect id="f-status" label="Status" required options={codeOptions(lookups, "student_status")} {...select("status")} />
-        <Input id="f-name_kh" label="Khmer name" required {...input("name_kh")} />
-        <Input id="f-name_en" label="English name" required {...input("name_en")} />
-        <ChoiceSelect id="f-gender" label="Sex" required options={fixedOptions(lookups.genders)} {...select("gender")} />
-        <Input id="f-date_of_birth" label="Date of birth" type="date" required max={today()} {...input("date_of_birth")} />
         <Input id="f-registered_at" label="Date register" type="date" required {...input("registered_at")} />
-        <Input id="f-nationality" label="Nationality" {...input("nationality")} />
         {statusChanged && (
           <>
             <Input id="f-status_reason" label="Reason for status change" containerClassName="sm:col-span-2" {...input("status_reason")} />
@@ -275,10 +319,64 @@ function StudentForm({ lookups, student }: { lookups: Lookups; student: StudentD
         )}
       </Section>
 
-      <Section title="Study" description="The same ID, status and major cannot be registered twice.">
-        <ChoiceSelect id="f-faculty_id" label="Faculty" emptyLabel="Any faculty" options={toOptions(lookups.faculties)} {...select("faculty_id")} />
-        <ChoiceSelect id="f-major_id" label="Major / skill" required options={toOptions(majors)} {...select("major_id")} />
-        <ChoiceSelect id="f-degree_type_id" label="Degree type" required options={toOptions(lookups.degree_types)} {...select("degree_type_id")} />
+      <CertSection section="name" title="Name" icon={User}>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Input id="f-en_surname" label={cert("f-en_surname", "Surname")} className={emptyWarn("f-en_surname")} {...input("en_surname")} />
+          <Input id="f-kh_surname" label={cert("f-kh_surname", "នាមត្រកូល")} className={emptyWarn("f-kh_surname")} {...input("kh_surname")} />
+          <Input id="f-en_given_name" label={cert("f-en_given_name", "Given name")} className={emptyWarn("f-en_given_name")} {...input("en_given_name")} />
+          <Input id="f-kh_given_name" label={cert("f-kh_given_name", "នាមខ្លួន")} className={emptyWarn("f-kh_given_name")} {...input("kh_given_name")} />
+        </div>
+        {/* The full names (kept for lists and search) are built from the four fields above, so they are not typed twice. */}
+        <div id="f-name_en" className="rounded-lg bg-surface-muted px-3 py-2 text-sm">
+          <span className="text-fg-muted">Full name: </span>
+          <span className="font-medium">{form.name_en || "—"}</span>
+          <span className="text-fg-muted"> · </span>
+          <span id="f-name_kh" className="font-medium">{form.name_kh || "—"}</span>
+          {(errors.name_en || errors.name_kh) && <p role="alert" className="mt-1 text-xs text-danger">{errors.name_en || errors.name_kh}</p>}
+        </div>
+      </CertSection>
+
+      <CertSection section="birth" title="Birth and identity" icon={CalendarDays}>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Input id="f-date_of_birth" label={cert("f-date_of_birth", "Date of birth")} type="date" required max={today()} className={emptyWarn("f-date_of_birth")} {...input("date_of_birth")} />
+          <ChoiceSelect id="f-gender" label={cert("f-gender", "Sex")} required options={fixedOptions(lookups.genders)} className={emptyWarn("f-gender")} {...select("gender")} />
+          <Input id="f-nationality" label={cert("f-nationality", "Nationality")} className={emptyWarn("f-nationality")} {...input("nationality")} />
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Input id="f-place_of_birth_en" label={cert("f-place_of_birth_en", "Place of birth")} className={emptyWarn("f-place_of_birth_en")} {...input("place_of_birth_en")} />
+          <Input id="f-place_of_birth_kh" label="ទីកន្លែងកំណើត" {...input("place_of_birth_kh")} />
+        </div>
+      </CertSection>
+
+      <CertSection section="address" title="Current address" icon={MapPin}>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Textarea id="f-current_address_en" label={cert("f-current_address_en", "Address")} rows={2} className={cn("min-h-[4.5rem]", emptyWarn("f-current_address_en"))} value={form.current_address_en ?? ""} onChange={(e) => set("current_address_en")(e.target.value)} error={errors.current_address_en} />
+          <Textarea id="f-current_address_kh" label="អាសយដ្ឋានបច្ចុប្បន្ន" rows={2} className="min-h-[4.5rem]" value={form.current_address_kh ?? ""} onChange={(e) => set("current_address_kh")(e.target.value)} error={errors.current_address_kh} />
+        </div>
+      </CertSection>
+
+      <CertSection section="study" title="Study" icon={GraduationCap}>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <ChoiceSelect id="f-batch_id" label={cert("f-batch_id", "Batch")} required options={lookups.batches.map((b) => ({ value: String(b.id), label: b.code ?? b.name_en }))} className={emptyWarn("f-batch_id")} {...select("batch_id")} />
+          <ChoiceSelect id="f-major_id" label={cert("f-major_id", "Major")} required options={toOptions(majors)} className={emptyWarn("f-major_id")} {...select("major_id")} />
+          <ChoiceSelect id="f-degree_type_id" label={cert("f-degree_type_id", "Degree")} required options={toOptions(lookups.degree_types)} className={emptyWarn("f-degree_type_id")} {...select("degree_type_id")} />
+        </div>
+        <div className="grid items-start gap-4 sm:grid-cols-[minmax(0,1fr)_auto]">
+          <Input
+            id="f-academic_year"
+            label={cert("f-academic_year", "Academic year")}
+            hint={batch && !batch.start_year ? "This batch has no start year, so it cannot be filled in automatically." : `For example 2022-2026. "Fill from batch" adds ${programYears} years to the batch start year.`}
+            className={emptyWarn("f-academic_year")}
+            {...input("academic_year")}
+          />
+          <Button type="button" variant="outline" className="sm:mt-[1.65rem]" onClick={fillAcademicYear} disabled={!batch?.start_year}>
+            Fill from batch
+          </Button>
+        </div>
+      </CertSection>
+
+      <Section title="Class and campus" description="The same ID, status and major cannot be registered twice.">
+        <ChoiceSelect id="f-faculty_id" label="Faculty" emptyLabel="Any faculty" hint="Narrows the majors in the Study section." options={toOptions(lookups.faculties)} {...select("faculty_id")} />
         <ChoiceSelect id="f-shift_id" label="Shift" required options={toOptions(lookups.shifts, true)} {...select("shift_id")} />
         <ChoiceSelect id="f-campus_id" label="Campus" required options={toOptions(lookups.campuses)} {...select("campus_id")} />
         <ChoiceSelect id="f-intake_id" label="Intake" required options={toOptions(lookups.intakes)} {...select("intake_id")} />
@@ -297,8 +395,6 @@ function StudentForm({ lookups, student }: { lookups: Lookups; student: StudentD
         <Input id="f-phone" label="Personal phone" inputMode="tel" {...input("phone")} />
         <Input id="f-father_phone" label="Father's phone" inputMode="tel" {...input("father_phone")} />
         <Input id="f-mother_phone" label="Mother's phone" inputMode="tel" {...input("mother_phone")} />
-        <Input id="f-place_of_birth" label="Place of birth · ទីកន្លែងកំណើត" {...input("place_of_birth")} />
-        <Input id="f-address" label="Address · អាសយដ្ឋាន" {...input("address")} />
         <Input id="f-occupation" label="Occupation · មុខរបរ" {...input("occupation")} />
         <ChoiceSelect id="f-marital_status" label="Family status · ស្ថានភាពគ្រួសារ" options={fixedOptions(lookups.marital_statuses)} {...select("marital_status")} />
         <ChoiceSelect id="f-absent_option_id" label="Absent" options={toOptions(lookups.options.absent)} {...select("absent_option_id")} />
@@ -443,6 +539,24 @@ function PhotoSection({
           {error && <p role="alert" className="text-xs text-danger">{error}</p>}
         </div>
       </div>
+    </Card>
+  );
+}
+
+/** One group of certificate fields: heading with icon, and an id so "Edit" links can scroll to it. */
+function CertSection({ section, title, icon: SectionIcon, children }: { section: CertificateSection; title: string; icon: IconComponent; children: ReactNode }) {
+  return (
+    <Card
+      id={SECTION_ID[section]}
+      className="scroll-mt-24"
+      title={
+        <span className="flex items-center gap-2">
+          <SectionIcon className="size-4 text-fg-muted" aria-hidden="true" />
+          {title}
+        </span>
+      }
+    >
+      <div className="flex flex-col gap-4">{children}</div>
     </Card>
   );
 }

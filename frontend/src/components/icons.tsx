@@ -86,6 +86,7 @@ export {
   Pencil,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   SearchX,
   Server,

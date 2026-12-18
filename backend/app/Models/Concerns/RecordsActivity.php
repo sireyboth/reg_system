@@ -32,6 +32,12 @@ trait RecordsActivity
         return $this;
     }
 
+    /** Extra words stored with each log row (e.g. the subject of a score), so the log reads without joins. */
+    protected function activityContext(): array
+    {
+        return [];
+    }
+
     public function recordActivity(string $event): void
     {
         $properties = null;
@@ -45,6 +51,10 @@ trait RecordsActivity
                 return;
             }
             $properties = ['old' => array_intersect_key($this->getRawOriginal(), $new), 'new' => $new];
+        }
+
+        if ($context = $this->activityContext()) {
+            $properties = [...($properties ?? []), 'context' => $context];
         }
 
         $subject = $this->activitySubject();

@@ -12,6 +12,7 @@ use App\Models\Intake;
 use App\Models\LookupModel;
 use App\Models\LookupOption;
 use App\Models\Major;
+use App\Models\Province;
 use App\Models\Shift;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -41,6 +42,7 @@ class AcademicSetupTransfer
         'faculties' => [Faculty::class, []],
         'degree_types' => [DegreeType::class, ['duration_years']],
         'shifts' => [Shift::class, []],
+        'provinces' => [Province::class, ['kind']],
         'batches' => [Batch::class, ['start_year']],
         'intakes' => [Intake::class, ['start_date']],
         'academic_years' => [AcademicYear::class, ['start_date', 'end_date', 'is_current']],
@@ -201,6 +203,9 @@ class AcademicSetupTransfer
         ];
         foreach ($extra as $column) {
             $value = $row[$column] ?? null;
+            if ($column === 'kind') {
+                $value = $value ?: 'province'; // a sheet without the Kind column
+            }
             $attributes[$column] = in_array($column, self::DATE_COLUMNS, true) && $value ? substr((string) $value, 0, 10) : $value;
         }
 

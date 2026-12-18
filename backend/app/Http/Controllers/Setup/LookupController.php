@@ -12,6 +12,7 @@ use App\Models\Faculty;
 use App\Models\Intake;
 use App\Models\LookupOption;
 use App\Models\Major;
+use App\Models\Province;
 use App\Models\Shift;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -36,6 +37,8 @@ class LookupController extends Controller
             'majors' => $list(Major::class, ['faculty_id']),
             'degree_types' => $list(DegreeType::class, ['duration_years']),
             'shifts' => $list(Shift::class),
+            // display_en / display_kh come from Province (the one display rule); the forms only show them.
+            'provinces' => $list(Province::class, ['kind']),
             'batches' => $list(Batch::class, ['start_year']),
             'intakes' => $list(Intake::class),
             'academic_years' => $list(AcademicYear::class, ['is_current']),

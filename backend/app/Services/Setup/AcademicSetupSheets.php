@@ -27,6 +27,7 @@ class AcademicSetupSheets
         'majors' => ['faculty' => 'Faculty'],
         'degree_types' => ['duration_years' => 'Years'],
         'shifts' => [],
+        'provinces' => ['kind' => 'Kind'],
         'batches' => ['start_year' => 'Start year'],
         'intakes' => ['start_date' => 'Start date'],
         'academic_years' => ['start_date' => 'Start date', 'end_date' => 'End date', 'is_current' => 'Current'],
@@ -42,6 +43,7 @@ class AcademicSetupSheets
         'class_groups' => 'Groups',
         'degree_types' => 'Degree types',
         'shifts' => 'Shifts',
+        'provinces' => 'Provinces',
         'campuses' => 'Campuses',
     ];
 
@@ -52,7 +54,7 @@ class AcademicSetupSheets
         'khmer name' => 'name_kh', 'name kh' => 'name_kh', 'name_kh' => 'name_kh', 'khmer' => 'name_kh',
         'active' => 'is_active', 'is_active' => 'is_active', 'is active' => 'is_active',
         'sort order' => 'sort_order', 'sort_order' => 'sort_order', 'order' => 'sort_order',
-        'faculty' => 'faculty', 'major' => 'major', 'majors' => 'major', 'shift' => 'shift', 'campus' => 'campus',
+        'kind' => 'kind', 'faculty' => 'faculty', 'major' => 'major', 'majors' => 'major', 'shift' => 'shift', 'campus' => 'campus',
         'years' => 'duration_years', 'duration' => 'duration_years', 'duration_years' => 'duration_years', 'duration years' => 'duration_years',
         'start year' => 'start_year', 'start_year' => 'start_year',
         'start date' => 'start_date', 'start_date' => 'start_date', 'start' => 'start_date',

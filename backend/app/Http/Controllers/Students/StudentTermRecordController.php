@@ -56,6 +56,7 @@ class StudentTermRecordController extends Controller
             'academic_year_id' => ['nullable', 'integer', 'exists:academic_years,id'],
             'class_group_id' => ['nullable', 'integer', 'exists:class_groups,id'],
             'status' => ['required', 'string', Rule::exists('lookup_options', 'code')->where('type', 'term_status')],
+            'is_paid' => ['sometimes', 'boolean'],
             'registered_at' => ['nullable', 'date'],
             'note' => ['nullable', 'string', 'max:255'],
         ]);

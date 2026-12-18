@@ -1,8 +1,9 @@
 "use client";
 
 import { useState, type FormEvent, type ReactNode } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Activity, BookOpen, GraduationCap, History, Pencil, Plus, Trash, User, Wallet } from "@/components/icons";
+import { Activity, BookOpen, GraduationCap, History, IdCard, Pencil, Plus, Trash, User, Wallet } from "@/components/icons";
 import {
   Badge,
   Button,
@@ -28,6 +29,7 @@ import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
 import { useAuth } from "@/providers/auth-provider";
+import { CertificateBadge, certificateProgress, readGroups, SECTION_ID } from "./certificate-fields";
 import { studentsApi, type ActivityEntry, type Lookups, type Scholarship, type StudentDetail, type TermRecord } from "./api";
 import {
   ChoiceSelect,
@@ -141,15 +143,11 @@ function Overview({ student: s, lookups: L }: { student: StudentDetail; lookups:
   const tr = s.transfer;
   return (
     <div className="grid gap-5 pt-4 xl:grid-cols-2">
-      <InfoCard title="Student" icon={User}>
+
+      <InfoCard title="Personal" icon={User}>
         <DetailItem label="Khmer name">{s.name_kh}</DetailItem>
         <DetailItem label="English name">{s.name_en}</DetailItem>
-        <DetailItem label="Sex">{s.gender === "F" ? "Female" : "Male"}</DetailItem>
-        <DetailItem label="Date of birth">{s.date_of_birth ? `${formatDate(s.date_of_birth)} (${s.age} yrs)` : null}</DetailItem>
-        <DetailItem label="Nationality">{s.nationality}</DetailItem>
         <DetailItem label="Date register">{formatDate(s.registered_at)}</DetailItem>
-        <DetailItem label="Place of birth">{s.place_of_birth}</DetailItem>
-        <DetailItem label="Address">{s.address}</DetailItem>
         <DetailItem label="Occupation">{s.occupation}</DetailItem>
         <DetailItem label="Family status">{fixedName(L.marital_statuses, s.marital_status)}</DetailItem>
         <DetailItem label="Personal phone">{s.phone}</DetailItem>
@@ -167,6 +165,10 @@ function Overview({ student: s, lookups: L }: { student: StudentDetail; lookups:
         <DetailItem label="Campus">{lookupLabel(s.campus)}</DetailItem>
         <DetailItem label="Group">{s.class_group?.code ?? lookupLabel(s.class_group)}</DetailItem>
         <DetailItem label="Current semester">{s.current_term}</DetailItem>
+        <DetailItem label="Scored through">{s.scoring.scored_through ? `Semester ${s.scoring.scored_through}` : null}</DetailItem>
+        <DetailItem label="Paid through">{s.scoring.paid_through ? `Semester ${s.scoring.paid_through}` : null}</DetailItem>
+        <DetailItem label="Cumulative GPA">{s.scoring.cumulative.gpa === null ? null : s.scoring.cumulative.gpa.toFixed(2)}</DetailItem>
+        <DetailItem label="Credits completed">{s.scoring.cumulative.subjects_entered ? s.scoring.cumulative.credits_completed.toFixed(2) : null}</DetailItem>
         <DetailItem label="Status">{optionName(L, "student_status", s.status)}</DetailItem>
         <DetailItem label="Absent">{lookupLabel(s.absent)}</DetailItem>
         <DetailItem label="PAID From ACC">{lookupLabel(s.paid_from_acc)}</DetailItem>
@@ -216,6 +218,61 @@ function Overview({ student: s, lookups: L }: { student: StudentDetail; lookups:
   );
 }
 
+/** English and Khmer values side by side: each row of the grid holds the English one, then the Khmer one. */
+/** The certificate details in the same 4 groups as the edit form, English and Khmer side by side. */
+// Not shown any more: certificate data is typed on the Certificates page. Kept for now with the student fields.
+export function CertificateCard({ student: s, canEdit }: { student: StudentDetail; canEdit: boolean }) {
+  const progress = certificateProgress(s);
+  return (
+    <Card
+      className="xl:col-span-2"
+      title={
+        <span className="flex flex-wrap items-center gap-2">
+          <IdCard className="size-4 text-fg-muted" aria-hidden="true" />
+          Certificate details
+          <CertificateBadge done={progress.done} total={progress.total} />
+        </span>
+      }
+    >
+      <div className="grid gap-x-8 gap-y-6 lg:grid-cols-2">
+        {readGroups(s).map((group) => (
+          <section key={group.section} aria-labelledby={`read-${group.section}`}>
+            <div className="mb-2 flex items-center justify-between gap-2 border-b border-border pb-1.5">
+              <h3 id={`read-${group.section}`} className="text-sm font-semibold">{group.title}</h3>
+              {canEdit && (
+                <Link href={`/students/${s.id}/edit?focus=${SECTION_ID[group.section]}`} className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
+                  <Pencil className="size-3" aria-hidden="true" />
+                  Edit
+                </Link>
+              )}
+            </div>
+            <dl className="flex flex-col gap-2.5">
+              {group.rows.map((r) => (
+                <div key={r.label} className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3 sm:grid-cols-[7.5rem_minmax(0,1fr)_minmax(0,1fr)]">
+                  <dt className="text-xs font-medium leading-6 text-fg-muted">{r.label}</dt>
+                  <dd className="min-w-0 break-words text-sm">
+                    <Value text={r.en} missing={r.missing} />
+                  </dd>
+                  {r.km !== undefined && (
+                    <dd className="col-start-2 min-w-0 break-words text-sm sm:col-start-auto">
+                      <Value text={r.km} missing={false} />
+                    </dd>
+                  )}
+                </div>
+              ))}
+            </dl>
+          </section>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+function Value({ text, missing }: { text: string; missing: boolean }) {
+  if (text) return <>{text}</>;
+  return <span className={missing ? "text-warning" : "text-fg-subtle"}>{missing ? "Missing" : "Not recorded"}</span>;
+}
+
 function InfoCard({ title, icon: IconComp, children }: { title: string; icon: typeof User; children: ReactNode }) {
   return (
     <Card
@@ -239,10 +296,49 @@ function StudyHistory({ student, lookups: L, onChanged }: { student: StudentDeta
   const [editing, setEditing] = useState<TermRecord | "new" | null>(null);
   const [deleting, setDeleting] = useState<TermRecord | null>(null);
   const canEdit = can("students.update");
+  const [togglingPaid, setTogglingPaid] = useState<number | null>(null);
+
+  /** The "paid" tick is copied by hand from the WU system; it feeds "Paid through" on the overview. */
+  const setPaid = async (t: TermRecord, isPaid: boolean) => {
+    setTogglingPaid(t.id);
+    try {
+      await studentsApi.saveTerm(
+        student.id,
+        {
+          year_level: t.year_level,
+          semester: t.semester,
+          academic_year_id: t.academic_year_id,
+          class_group_id: t.class_group_id,
+          status: t.status,
+          registered_at: t.registered_at,
+          note: t.note,
+          is_paid: isPaid,
+        },
+        t.id,
+      );
+      onChanged();
+    } catch (err) {
+      toast.error("Could not update paid", { description: getErrorMessage(err) });
+    } finally {
+      setTogglingPaid(null);
+    }
+  };
 
   const columns: DataTableColumn<TermRecord>[] = [
     { key: "label", header: "Semester", cell: (t) => <span className="font-medium">{t.label}</span> },
     { key: "status", header: "Status", cell: (t) => <StatusBadge code={t.status} label={optionName(L, "term_status", t.status)} /> },
+    {
+      key: "paid",
+      header: "Paid",
+      cell: (t) => (
+        <Checkbox
+          aria-label={`${t.label} paid`}
+          checked={t.is_paid}
+          disabled={!canEdit || togglingPaid === t.id}
+          onCheckedChange={(checked) => void setPaid(t, checked)}
+        />
+      ),
+    },
     { key: "academic_year", header: "Academic year", hideBelow: "md", cell: (t) => lookupLabel(t.academic_year) || "—" },
     { key: "group", header: "Group", hideBelow: "sm", cell: (t) => t.class_group?.code ?? (lookupLabel(t.class_group) || "—") },
     { key: "registered_at", header: "Registered", hideBelow: "md", cell: (t) => formatDate(t.registered_at, true) || "—" },
@@ -378,10 +474,11 @@ function TermModal({
     registered_at: record?.registered_at ? record.registered_at.slice(0, 16) : new Date().toISOString().slice(0, 16),
     note: record?.note ?? "",
   });
+  const [isPaid, setIsPaid] = useState(record?.is_paid ?? false);
   const set = (k: keyof typeof form) => (v: string) => setForm((f) => ({ ...f, [k]: v }));
 
   const { run, pending, error } = useAsyncAction(
-    () => studentsApi.saveTerm(studentId, Object.fromEntries(Object.entries(form).map(([k, v]) => [k, v || null])), record?.id),
+    () => studentsApi.saveTerm(studentId, { ...Object.fromEntries(Object.entries(form).map(([k, v]) => [k, v || null])), is_paid: isPaid }, record?.id),
     { onSuccess: onSaved },
   );
   const fieldError = (k: string) => (error instanceof ApiError ? error.fieldError(k) : undefined);
@@ -396,6 +493,7 @@ function TermModal({
       <ChoiceSelect label="Academic year" value={form.academic_year_id} onChange={set("academic_year_id")} options={toOptions(L.academic_years)} />
       <ChoiceSelect label="Group" value={form.class_group_id} onChange={set("class_group_id")} options={toOptions(L.class_groups)} />
       <Input label="Registered at" type="datetime-local" value={form.registered_at} onChange={(e) => set("registered_at")(e.target.value)} />
+      <Checkbox label="Paid" description="Tick when the WU system shows this semester as paid." checked={isPaid} onCheckedChange={setIsPaid} />
       <Input label="Note" containerClassName="sm:col-span-2" value={form.note} onChange={(e) => set("note")(e.target.value)} />
     </FormModal>
   );
@@ -598,6 +696,9 @@ const RECORD_NAMES: Record<string, string> = {
   StudentScholarship: "Scholarship",
   StudentPreviousEducation: "High school",
   StudentTransfer: "Transfer",
+  StudentSubjectResult: "Score",
+  Letter: "Letter",
+  LetterReissueRequest: "Letter reissue",
 };
 
 const FIELD_NAMES: Record<string, string> = {
@@ -607,6 +708,12 @@ const FIELD_NAMES: Record<string, string> = {
   father_phone: "Father's phone", mother_phone: "Mother's phone", absent_option_id: "Absent", paid_option_id: "PAID From ACC",
   account_approval_option_id: "Account Approved", account_approved_at: "Account approved date",
   year_level: "Year", semester: "Semester", academic_year_id: "Academic year", note: "Note",
+  given_name: "Given name", surname: "Surname", is_paid: "Paid", score: "Score", special_code: "Code", letter: "Letter",
+  grade_point: "Grade point", credits: "Credits", attempt_no: "Attempt",
+  letter_type: "Letter type", copy_of_type: "Copy of", urgent: "Urgent", language: "Language", cancel_reason: "Cancel reason", issue_date: "Issue date", printed_at: "Print list date", recipient: "Recipient", subject: "Subject", number: "Number", year: "Year",
+  en_surname: "English surname", en_given_name: "English given name", kh_surname: "Khmer surname", kh_given_name: "Khmer given name",
+  place_of_birth_en: "Place of birth (EN)", place_of_birth_kh: "Place of birth (KH)", current_address_en: "Address (EN)", current_address_kh: "Address (KH)", academic_year: "Academic year",
+  reason: "Reason", requested_by: "Requested by", requested_at: "Requested", decided_by: "Decided by", decided_at: "Decided", rejection_reason: "Rejection reason", new_letter_id: "New letter", replaces_letter_id: "Replaces letter",
 };
 
 function ChangeLog({ studentId, lookups: L }: { studentId: number; lookups: Lookups }) {
@@ -656,6 +763,13 @@ function ChangeLog({ studentId, lookups: L }: { studentId: number; lookups: Look
                       {entry.event}
                     </Badge>
                     <span className="font-medium">{RECORD_NAMES[entry.record_type] ?? entry.record_type}</span>
+                    {entry.context?.letter && <span className="font-mono text-[13px]">{entry.context.letter}</span>}
+                    {entry.context?.subject && (
+                      <span className="text-fg-muted">
+                        {entry.context.subject}
+                        {entry.context.attempt && entry.context.attempt > 1 ? ` (attempt ${entry.context.attempt})` : ""}
+                      </span>
+                    )}
                     <span className="text-xs text-fg-muted">
                       {formatDate(entry.created_at, true)}
                       {entry.causer ? ` · ${entry.causer}` : ""}

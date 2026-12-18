@@ -5,6 +5,7 @@ use App\Models\Permission;
 use App\Models\Role;
 use App\Models\Student;
 use App\Models\User;
+use App\Services\Letters\LetterRecordLinker;
 use App\Services\Setup\AcademicSetupTransfer;
 use App\Services\Students\StudentImporter;
 use App\Services\Students\StudentPhotos;
@@ -253,3 +254,33 @@ Artisan::command('reports:snapshot {month? : Month to save, as YYYY-MM (default:
     $snapshot = (new \App\Services\Reports\MonthlySnapshotTaker)->take($month);
     $this->info("Saved {$snapshot->row_count} registrations as {$month} for the monthly report.");
 })->purpose('Save the student list as it is now as one month of the monthly report');
+
+/*
+| letters:link-certificate-records
+| One-off. Letters taken before letters moved to certificate records only have a student_id. This links each to the
+| certificate record with the same Student ID. Order of use: create/import certificate records -> import the old
+| sheet -> run this for anything left over. --dry-run lists what would be linked and every letter it cannot match
+| (nothing is guessed). Safe to run again: letters already linked are not touched.
+*/
+Artisan::command('letters:link-certificate-records {--dry-run : Only list what would be linked}', function (LetterRecordLinker $linker) {
+    $plan = $linker->plan();
+
+    $this->info(count($plan['link']).' letter(s) can be linked.');
+    if ($plan['link']) {
+        $this->table(['Letter', 'Type', 'Student ID', 'Record #'], array_map(fn ($r) => [$r['reference'], $r['type'], $r['student_code'], $r['record_id']], $plan['link']));
+    }
+    if ($plan['unmatched']) {
+        $this->warn(count($plan['unmatched']).' letter(s) cannot be matched and stay as they are:');
+        $this->table(['Letter', 'Type', 'Student ID', 'Reason'], array_map(fn ($r) => [$r['reference'], $r['type'], $r['student_code'], $r['reason']], $plan['unmatched']));
+    }
+
+    if ($this->option('dry-run')) {
+        $this->line('Dry run: nothing was changed.');
+
+        return 0;
+    }
+
+    $this->info('Linked '.$linker->apply($plan).' letter(s).');
+
+    return 0;
+})->purpose('Link letters that only have a student_id to certificate records by Student ID (--dry-run to preview)');

@@ -1,0 +1,154 @@
+import { api } from "@/lib/api";
+
+export type LetterStatus = "in_progress" | "done" | "cancelled" | "reissue_pending" | "replaced";
+
+export type LetterPerson = {
+  name: string | null;
+  sex: string | null;
+  student_code: string | null;
+  batch: string | null;
+  major: string | null;
+  major_kh: string | null;
+  faculty: string | null;
+  phone: string | null;
+  name_kh: string | null;
+  en_surname: string | null;
+  en_given_name: string | null;
+  kh_surname: string | null;
+  kh_given_name: string | null;
+  date_of_birth: string | null;
+  place_of_birth_en: string | null;
+  place_of_birth_kh: string | null;
+  current_address_en: string | null;
+  current_address_kh: string | null;
+  academic_year: string | null;
+  nationality: string | null;
+  degree: string | null;
+};
+
+export type ReissueReason = "lost" | "damaged" | "mistake";
+
+export type ReissueRequest = {
+  id: number;
+  reason: ReissueReason;
+  reason_name: string;
+  note: string | null;
+  status: "pending" | "approved" | "rejected";
+  requested_by_id: number;
+  requested_by: string | null;
+  requested_at: string | null;
+  decided_by: string | null;
+  decided_at: string | null;
+  rejection_reason: string | null;
+  new_letter: { id: number; reference: string } | null;
+};
+
+export type Letter = {
+  id: number;
+  year: number;
+  number: number;
+  /** "1713/26" */
+  reference: string;
+  letter_type: string | null;
+  letter_type_name: { en: string; kh: string | null } | null;
+  copy_of_type: string | null;
+  copy_of_name: { en: string; kh: string | null } | null;
+  /** Old letters (before certificate records) may only have a student. */
+  student_id: number | null;
+  certificate_record_id: number | null;
+  /** The snapshot printed on the letter (never the certificate record's current values). */
+  person: LetterPerson;
+  recipient: string | null;
+  subject: string | null;
+  urgent: boolean;
+  language: "english" | "khmer" | null;
+  signer_position: string | null;
+  signer_position_name: string | null;
+  signer_name: string | null;
+  campus_id: number | null;
+  campus: { id: number; code: string | null; name_en: string } | null;
+  note: string | null;
+  status: LetterStatus;
+  cancel_reason: string | null;
+  cancelled_at: string | null;
+  issue_date: string | null;
+  printed_at: string | null;
+  created_by: string | null;
+  created_at: string | null;
+  /** Reissue chain: the letter this one replaced / the one that replaced it. */
+  replaces: { id: number; reference: string } | null;
+  replaced_by: { id: number; reference: string } | null;
+  pending_reissue: ReissueRequest | null;
+  /** Foundation, Pro. Certificate-AA/BA, Original Certificate: one per certificate record, reissued only with approval. */
+  is_one_time: boolean;
+  /** Only on a single letter's detail. */
+  reissue_requests?: ReissueRequest[];
+};
+
+/** Read-only preview of the one-time / copy rules for a certificate record and letter type (the real check runs when the number is taken). */
+export type OneTimeCheck = {
+  blocked: boolean;
+  code?: string;
+  message?: string;
+  offer_copy?: boolean;
+  existing?: { reference: string; issue_date: string | null; letter_type: string } | null;
+};
+
+export type Signer = { code: string; name_en: string; name_kh: string; last_name: string | null };
+export type Numbering = { year: number; last_number: number; next: string; next_number: number; signers: Signer[] };
+
+export type LetterPage = {
+  data: Letter[];
+  current_page: number;
+  last_page: number;
+  total: number;
+  numbering: Numbering;
+};
+
+export type LetterFilters = {
+  search?: string;
+  month?: string;
+  letter_type?: string;
+  status?: string;
+  campus_id?: string;
+  urgent?: string;
+  certificate_record_id?: string;
+};
+
+export type LetterImportReport = {
+  dry_run: boolean;
+  fatal: string | null;
+  total_rows: number;
+  created: number;
+  skipped: number;
+  ignored_empty: number;
+  records_matched: number;
+  records_unmatched: number;
+  created_types: string[];
+  counters: Record<string, string>;
+  problems: { row: number; message: string }[];
+  warnings: { row: number; message: string }[];
+};
+
+export const lettersApi = {
+  list: (query: LetterFilters & { page?: number }, signal?: AbortSignal) => api.get<LetterPage>("/letters", { query, signal }),
+  create: (input: Record<string, unknown>) => api.post<{ data: Letter }>("/letters", input).then((r) => r.data),
+  update: (id: number, input: Record<string, unknown>) => api.put<{ data: Letter }>(`/letters/${id}`, input).then((r) => r.data),
+  get: (id: number) => api.get<{ data: Letter }>(`/letters/${id}`).then((r) => r.data),
+  requestReissue: (id: number, reason: ReissueReason, note: string) => api.post<{ data: Letter }>(`/letters/${id}/reissue`, { reason, note: note || null }).then((r) => r.data),
+  approveReissue: (requestId: number) => api.post<{ data: Letter }>(`/letters/reissue-requests/${requestId}/approve`, {}).then((r) => r.data),
+  rejectReissue: (requestId: number, reason: string) => api.post<{ data: Letter }>(`/letters/reissue-requests/${requestId}/reject`, { reason }).then((r) => r.data),
+  setStatus: (id: number, status: "in_progress" | "done") => api.put<{ data: Letter }>(`/letters/${id}/status`, { status }).then((r) => r.data),
+  cancel: (id: number, reason: string) => api.post<{ data: Letter }>(`/letters/${id}/cancel`, { reason }).then((r) => r.data),
+  oneTimeCheck: (query: { certificate_record_id: number; letter_type: string; copy_of_type?: string }, signal?: AbortSignal) =>
+    api.get<{ data: OneTimeCheck }>("/letters/one-time-check", { query, signal }).then((r) => r.data),
+  numbering: (signal?: AbortSignal) => api.get<{ data: Numbering }>("/letters/numbering", { signal }).then((r) => r.data),
+  setStart: (year: number, start: number) => api.put<{ data: Numbering }>("/letters/numbering", { year, start }).then((r) => r.data),
+  import: (file: File, dryRun: boolean, createMissingTypes: boolean) => {
+    const body = new FormData();
+    body.append("file", file);
+    body.append("dry_run", dryRun ? "1" : "0");
+    body.append("create_missing_types", createMissingTypes ? "1" : "0");
+    return api.post<LetterImportReport>("/letters/import", body, { timeoutMs: 5 * 60_000 });
+  },
+};

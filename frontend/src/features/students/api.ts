@@ -7,7 +7,7 @@ export type Lookup = { id: number; code: string | null; name_en: string; name_kh
 export type Option = { id: number; type: string; code: string; name_en: string; name_kh: string | null };
 export type FixedOption = { value: string; en: string; kh: string };
 
-export type OptionType = "student_status" | "term_status" | "absent" | "paid_from_acc" | "account_approval";
+export type OptionType = "student_status" | "term_status" | "absent" | "paid_from_acc" | "account_approval" | "letter_type";
 
 export type Lookups = {
   campuses: Lookup[];
@@ -15,6 +15,8 @@ export type Lookups = {
   majors: (Lookup & { faculty_id: number })[];
   degree_types: (Lookup & { duration_years: number | null })[];
   shifts: Lookup[];
+  /** display_en / display_kh are built by the server (the one display rule): the forms only show them. */
+  provinces: (Lookup & { kind: "capital" | "province"; display_en: string; display_kh: string | null })[];
   batches: (Lookup & { start_year: number | null })[];
   intakes: Lookup[];
   academic_years: (Lookup & { is_current: boolean })[];
@@ -74,6 +76,7 @@ export type TermRecord = {
   class_group_id: number | null;
   class_group: Lookup | null;
   status: string;
+  is_paid: boolean;
   registered_at: string | null;
   note: string | null;
 };
@@ -111,6 +114,21 @@ export type Transfer = {
 };
 
 export type StudentDetail = StudentListItem & {
+  surname: string | null;
+  given_name: string | null;
+  /** Printed on certificates and transcripts (the Outgoing Letters "take number" form asks for them). */
+  en_surname: string | null;
+  en_given_name: string | null;
+  kh_surname: string | null;
+  kh_given_name: string | null;
+  place_of_birth_en: string | null;
+  place_of_birth_kh: string | null;
+  current_address_en: string | null;
+  current_address_kh: string | null;
+  /** e.g. "2022-2026" */
+  academic_year: string | null;
+  /** Calculated from results and paid ticks; never typed. */
+  scoring: ScoreSummary;
   /** ID card photo, or null. */
   photo_url: string | null;
   nationality: string | null;
@@ -152,9 +170,93 @@ export type ActivityEntry = {
   event: "created" | "updated" | "deleted" | "restored";
   old: Record<string, unknown> | null;
   new: Record<string, unknown> | null;
+  context: { subject?: string; attempt?: number; letter?: string } | null;
   causer: string | null;
   created_at: string | null;
 };
+
+// ---- Subjects and scores (Certificate Affair) --------------------------------------------------
+
+export type CurriculumSubject = {
+  id: number;
+  code: string;
+  name_en: string;
+  name_kh: string | null;
+  major_id: number;
+  degree_type_id: number;
+  semester: string;
+  semester_no: number;
+  display_order: number;
+  credits: number;
+  is_special: boolean;
+  from_batch_id: number | null;
+  to_batch_id: number | null;
+  is_active: boolean;
+  major?: Lookup;
+  degree_type?: Lookup;
+  from_batch?: Lookup | null;
+  to_batch?: Lookup | null;
+};
+
+export type SubjectImportReport = {
+  dry_run: boolean;
+  fatal: string | null;
+  total_rows: number;
+  created: number;
+  updated: number;
+  skipped: number;
+  problems: { row: number; message: string }[];
+};
+
+export type Totals = {
+  gpa: number | null;
+  credits_completed: number;
+  credits_graded: number;
+  subjects_entered: number;
+  total_score: number;
+  average_score: number | null;
+};
+
+export type ScoreSummary = {
+  semesters: ({ semester_no: number; label: string } & Totals)[];
+  cumulative: Totals;
+  scored_through: number;
+  paid_through: number;
+};
+
+export type ScoreAttempt = {
+  id: number;
+  attempt_no: number;
+  score: number | null;
+  special_code: string | null;
+  letter: string | null;
+  grade_point: number | null;
+  credits: number | null;
+  status: "passed" | "failed" | "satisfied" | "open" | "other" | "none";
+  updated_at: string | null;
+};
+
+export type ScoreSubject = {
+  id: number;
+  code: string;
+  name_en: string;
+  name_kh: string | null;
+  credits: number;
+  is_special: boolean;
+  result: ScoreAttempt | null;
+  attempts: ScoreAttempt[];
+  can_retake: boolean;
+};
+
+export type SemesterScores = {
+  semester_no: number;
+  semesters: { semester_no: number; label: string; subjects: number }[];
+  special_codes: string[];
+  subjects: ScoreSubject[];
+  summary: ScoreSummary;
+};
+
+export type ScoreRowInput = { subject_id: number; score: number | null; special_code: string | null; credits: number | null };
 
 export type Paginated<T> = {
   data: T[];
@@ -257,6 +359,27 @@ export const studentsApi = {
       ? api.put(`/students/${studentId}/term-records/${termId}`, input)
       : api.post(`/students/${studentId}/term-records`, input),
   deleteTerm: (studentId: number, termId: number) => api.delete(`/students/${studentId}/term-records/${termId}`),
+
+  scores: (studentId: number, semester: number, signal?: AbortSignal) =>
+    api.get<{ data: SemesterScores }>(`/students/${studentId}/scores?semester=${semester}`, { signal }).then((r) => r.data),
+  previewScores: (studentId: number, semester: number, rows: ScoreRowInput[]) =>
+    api.post<{ data: { rows: { subject_id: number; letter: string | null; grade_point: number | null }[]; semester: Totals; cumulative: Totals } }>(`/students/${studentId}/scores/preview`, { semester, rows }).then((r) => r.data),
+  saveScores: (studentId: number, semester: number, rows: ScoreRowInput[]) =>
+    api.put<{ data: SemesterScores }>(`/students/${studentId}/scores`, { semester, rows }).then((r) => r.data),
+  retakeScore: (studentId: number, input: Omit<ScoreRowInput, "credits"> & { credits?: number | null }) =>
+    api.post<{ data: SemesterScores }>(`/students/${studentId}/scores/retake`, input).then((r) => r.data),
+
+  subjects: (params: Record<string, string>, signal?: AbortSignal) =>
+    api.get<{ data: CurriculumSubject[] }>(`/curriculum-subjects?${new URLSearchParams(params)}`, { signal }).then((r) => r.data),
+  saveSubject: (input: Record<string, unknown>, id?: number) =>
+    id ? api.put(`/curriculum-subjects/${id}`, input) : api.post(`/curriculum-subjects`, input),
+  deleteSubject: (id: number) => api.delete(`/curriculum-subjects/${id}`),
+  importSubjects: (file: File, dryRun: boolean) => {
+    const body = new FormData();
+    body.append("file", file);
+    body.append("dry_run", dryRun ? "1" : "0");
+    return api.post<SubjectImportReport>("/curriculum-subjects/import", body, { timeoutMs: 5 * 60_000 });
+  },
 
   saveScholarship: (studentId: number, input: Record<string, unknown>, id?: number) =>
     id ? api.put(`/students/${studentId}/scholarships/${id}`, input) : api.post(`/students/${studentId}/scholarships`, input),

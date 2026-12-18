@@ -27,9 +27,10 @@ import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
 import { downloadFile, studentsApi, type Lookups, type SetupItem } from "./api";
 import { SetupImportModal } from "./setup-import-modal";
+import { SubjectsSetup } from "./subjects-setup";
 import { ChoiceSelect, formatDate, toOptions, useLookups } from "./shared";
 
-type FieldKind = "number" | "date" | "bool" | "faculty" | "major" | "year";
+type FieldKind = "number" | "date" | "bool" | "faculty" | "major" | "year" | "place_kind";
 type ExtraField = { key: string; label: string; kind: FieldKind; required?: boolean };
 type ListDef = {
   id: string;
@@ -73,13 +74,23 @@ const LISTS: ListDef[] = [
       { key: "year_level", label: "Year", kind: "year" },
     ],
   },
+  // Subjects have their own screen (subjects-setup.tsx): they are ordered and filtered differently from the lookups.
+  { id: "subjects", type: "curriculum-subjects", label: "Subjects", description: "The curriculum of each major, by semester." },
   { id: "degree-types", type: "degree-types", label: "Degree types", description: "Associate, Bachelor…", extra: [{ key: "duration_years", label: "Years", kind: "number" }] },
+  {
+    id: "provinces",
+    type: "provinces",
+    label: "Provinces",
+    description: "Place of birth and current address on certificates. Enter the bare Khmer name: ខេត្ត / រាជធានី and “Province” are added when printed.",
+    extra: [{ key: "kind", label: "Kind", kind: "place_kind", required: true }],
+  },
   { id: "shifts", type: "shifts", label: "Shifts", description: "Morning, Afternoon, Evening, Weekend." },
   { id: "campuses", type: "campuses", label: "Campuses", description: "Toul Kork…" },
   { id: "student_status", type: "options", optionType: "student_status", label: "Status", description: "Student status (New, Old…). Stored by code." },
   { id: "term_status", type: "options", optionType: "term_status", label: "Semester status", description: "Active, Retake Subject, Dropout… (Y1S1 … Y5S2)." },
   { id: "absent", type: "options", optionType: "absent", label: "Absent", description: "Values of the Absent column." },
   { id: "paid_from_acc", type: "options", optionType: "paid_from_acc", label: "PAID From ACC", description: "Payment plan: Semester, Yearly…" },
+  { id: "letter_type", type: "options", optionType: "letter_type", label: "Letter types", description: "Types of outgoing letter (Transcript, Copy…). Stored by code; the code \"copy\" marks a copy." },
   { id: "account_approval", type: "options", optionType: "account_approval", label: "Account Approved", description: "Accounting's decision on Dropout / Deferral / Move / Out / Graduate." },
 ];
 
@@ -91,6 +102,7 @@ export function SetupView() {
   const [importing, setImporting] = useState(false);
   const [version, setVersion] = useState(0);
   const list = LISTS.find((l) => l.id === active) ?? LISTS[0];
+  const isSubjects = list.id === "subjects";
   const lookups = useLookups();
   const toast = useToast();
   const exporting = useAsyncAction(
@@ -115,7 +127,7 @@ export function SetupView() {
               align="end"
               items={[
                 { id: "xlsx", label: "Excel (.xlsx)", icon: FileSpreadsheet, description: "Every list, one sheet each", onSelect: () => void exporting.run("xlsx") },
-                { id: "csv", label: "CSV", icon: FileSpreadsheet, description: `${list.label} only`, onSelect: () => void exporting.run("csv") },
+                { id: "csv", label: "CSV", icon: FileSpreadsheet, description: `${list.label} only`, disabled: isSubjects, onSelect: () => void exporting.run("csv") },
                 { id: "json", label: "JSON", icon: Download, description: "Every list, for another system", onSelect: () => void exporting.run("json") },
               ]}
               trigger={(props) => (
@@ -144,10 +156,14 @@ export function SetupView() {
             </button>
           ))}
         </nav>
-        <SetupList key={`${list.id}-${version}`} list={list} lookups={lookups.data} onChanged={lookups.refetch} />
+        {isSubjects ? (
+          <SubjectsSetup lookups={lookups.data} importing={importing} onCloseImport={() => setImporting(false)} />
+        ) : (
+          <SetupList key={`${list.id}-${version}`} list={list} lookups={lookups.data} onChanged={lookups.refetch} />
+        )}
       </div>
 
-      {importing && (
+      {importing && !isSubjects && (
         <SetupImportModal
           list={{ id: list.id, label: list.label }}
           onClose={() => setImporting(false)}
@@ -189,6 +205,8 @@ function SetupList({ list, lookups, onChanged }: { list: ListDef; lookups: Looku
         return lookups?.majors.find((m) => m.id === value)?.name_en ?? String(value);
       case "year":
         return `Year ${value}`;
+      case "place_kind":
+        return value === "capital" ? "Capital" : "Province";
       default:
         return String(value);
     }
@@ -322,7 +340,7 @@ function SetupItemModal({
     };
     for (const f of list.extra ?? []) {
       const v = item?.[f.key];
-      base[f.key] = v === null || v === undefined ? "" : f.kind === "date" ? String(v).slice(0, 10) : String(v);
+      base[f.key] = v === null || v === undefined ? (f.kind === "place_kind" ? "province" : "") : f.kind === "date" ? String(v).slice(0, 10) : String(v);
     }
     return base;
   });
@@ -396,6 +414,11 @@ function SetupItemModal({
               return <ChoiceSelect key={f.key} label={f.label} required={f.required} value={form[f.key]} onChange={set(f.key)} options={toOptions(lookups?.faculties)} error={fieldError(f.key)} />;
             case "major":
               return <ChoiceSelect key={f.key} label={f.label} value={form[f.key]} onChange={set(f.key)} options={toOptions(lookups?.majors)} error={fieldError(f.key)} />;
+            case "place_kind":
+              return (
+                <ChoiceSelect key={f.key} label={f.label} required value={form[f.key]} onChange={set(f.key)} error={fieldError(f.key)}
+                  options={[{ value: "province", label: "Province · ខេត្ត" }, { value: "capital", label: "Capital · រាជធានី" }]} />
+              );
             case "year":
               return (
                 <ChoiceSelect key={f.key} label={f.label} value={form[f.key]} onChange={set(f.key)} error={fieldError(f.key)}

@@ -78,6 +78,16 @@ class StudentSheet
             'Scholarship Type' => 'scholarship_type',
             'Year' => 'scholarship_year',
             'Semester' => 'scholarship_semester',
+            // Printed on certificates and transcripts (Outgoing Letters).
+            'English Surname' => 'en_surname',
+            'English Given Name' => 'en_given_name',
+            'Khmer Surname' => 'kh_surname',
+            'Khmer Given Name' => 'kh_given_name',
+            'Place of Birth (EN)' => 'place_of_birth_en',
+            'Place of Birth (KH)' => 'place_of_birth_kh',
+            'Current Address (EN)' => 'current_address_en',
+            'Current Address (KH)' => 'current_address_kh',
+            'Academic Year' => 'academic_year',
             // Accounting's approval of a dropout / deferral / move / out / graduation, then its date.
             'Account Approved Dro/Deff/Move/Out/Graduate' => 'account_approval',
             'Account Approved Date' => 'account_approved_at',
