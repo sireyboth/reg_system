@@ -6,12 +6,15 @@ use App\Models\Role;
 use App\Models\Student;
 use App\Models\User;
 use App\Services\Letters\LetterRecordLinker;
+use App\Services\Reports\MonthlySnapshotTaker;
 use App\Services\Setup\AcademicSetupTransfer;
 use App\Services\Students\StudentImporter;
 use App\Services\Students\StudentPhotos;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
@@ -38,7 +41,7 @@ Artisan::command('admin:create {email : Login email of the super admin}
         $password = $this->secret('Password (min 8 characters, leave empty to generate one)');
     }
     if (! $password) {
-        $password = Illuminate\Support\Str::password(16, symbols: false);
+        $password = Str::password(16, symbols: false);
         $generated = true;
     }
     if (strlen($password) < 8) {
@@ -64,7 +67,7 @@ Artisan::command('admin:create {email : Login email of the super admin}
 })->purpose('Create a super admin, or reset an existing one\'s password and make them super admin');
 
 Artisan::command('students:import {file : Path to the .xlsx or .csv student sheet}
-    {--update : Update registrations that already exist (same ID + Status + Major) instead of rejecting them}
+    {--update : Update registrations that already exist (same ID + Major + Batch) instead of only adding their new semesters}
     {--no-create : Reject rows whose faculty, major, batch... is not in Academic Setup yet}
     {--dry-run : Check the file and show the report without saving anything}
     {--user= : Email of the user recorded as the importer}', function () {
@@ -100,6 +103,37 @@ Artisan::command('students:import {file : Path to the .xlsx or .csv student shee
 
     return $report->failed > 0 ? 2 : 0;
 })->purpose('Import students from the registration Excel sheet');
+
+/**
+ * Permanently deletes the students the query selects, with their activity log and ID photos.
+ * Semesters, scholarships, high school, transfer and status history go with them (ON DELETE CASCADE).
+ * A photo file still used by a registration that stays is kept. Returns how many photo files were deleted.
+ *
+ * @param  Closure(): Builder  $query  returns a fresh query each call
+ */
+if (! function_exists('forceDeleteStudents')) {
+    function forceDeleteStudents(Closure $query): int
+    {
+        $ids = $query()->pluck('id');
+        $photos = $query()->whereNotNull('photo_path')->where('photo_path', '!=', '')->distinct()->pluck('photo_path');
+
+        DB::transaction(function () use ($ids) {
+            foreach ($ids->chunk(1000) as $chunk) {
+                ActivityLog::where('subject_type', (new Student)->getMorphClass())->whereIn('subject_id', $chunk)->delete();
+                Student::withoutGlobalScopes()->withTrashed()->whereIn('id', $chunk)->forceDelete();
+            }
+        });
+
+        // Files last: if the database step failed, the photos are still there.
+        $stillUsed = Student::withoutGlobalScopes()->withTrashed()->whereIn('photo_path', $photos)->pluck('photo_path');
+        $orphans = $photos->diff($stillUsed)->values()->all();
+        if ($orphans) {
+            StudentPhotos::disk()->delete($orphans);
+        }
+
+        return count($orphans);
+    }
+}
 
 /*
 | Empties the student list, e.g. before importing the real sheet again.
@@ -146,23 +180,71 @@ Artisan::command('students:clear
         return 0;
     }
 
-    $photos = $query()->whereNotNull('photo_path')->pluck('photo_path')->unique()->all();
-
-    DB::transaction(function () use ($query) {
-        // Semesters, scholarships, high school, transfer and status history go with the student (ON DELETE CASCADE).
-        ActivityLog::where('subject_type', (new Student)->getMorphClass())->delete();
-        $query()->forceDelete();
-    });
-
-    // Files last: if the database step failed, the photos are still there.
-    if ($photos) {
-        StudentPhotos::disk()->delete($photos);
-    }
-
-    $this->info("Permanently deleted {$count} students and ".count($photos).' ID photos.');
+    $photos = forceDeleteStudents($query);
+    $this->info("Permanently deleted {$count} students and {$photos} ID photos.");
 
     return 0;
 })->purpose('Delete every student (soft by default; --permanent removes them and their records for good)');
+
+/*
+| Deletes the students with the given IDs (student_code), e.g. a wrong import row.
+| One ID can have several registrations (another status or major): all of them are deleted.
+| Default: soft delete, the same as the Delete button. --permanent removes them for good, like students:clear --permanent.
+*/
+Artisan::command('students:delete
+    {codes* : Student IDs (student_code), separated by spaces}
+    {--permanent : Delete for good (cannot be undone) instead of moving to Deleted}
+    {--yes : Skip the confirmation (for scripts)}', function () {
+    $permanent = (bool) $this->option('permanent');
+    $codes = collect($this->argument('codes'))->map(fn ($c) => trim($c))->filter()->unique()->values();
+    $query = fn () => Student::withoutGlobalScopes()->when($permanent, fn ($q) => $q->withTrashed())->whereIn('student_code', $codes);
+
+    $students = $query()->orderBy('student_code')->get();
+    $missing = $codes->diff($students->pluck('student_code'));
+    if ($missing->isNotEmpty()) {
+        $this->warn('Not found'.($permanent ? '' : ' (or already in Deleted)').': '.$missing->implode(', '));
+    }
+    if ($students->isEmpty()) {
+        $this->info('Nothing to delete.');
+
+        return $missing->isNotEmpty() ? 1 : 0;
+    }
+
+    $this->table(['ID', 'Name (EN)', 'Name (KH)', 'Status', 'In Deleted'], $students->map(fn ($s) => [
+        $s->student_code, $s->name_en, $s->name_kh, $s->status, $s->trashed() ? 'yes' : '',
+    ])->all());
+
+    $count = $students->count();
+    $this->warn($permanent
+        ? "This PERMANENTLY deletes these {$count} registrations, with their semesters, scholarships, history and photos. It cannot be undone."
+        : "This moves these {$count} registrations to Deleted. They can be restored from the Students page (switch on \"Deleted\").");
+
+    if (! $this->option('yes')) {
+        if (! $this->input->isInteractive()) {
+            $this->error('Add --yes to run without a terminal.');
+
+            return 1;
+        }
+        if ($this->ask('Type DELETE to continue') !== 'DELETE') {
+            $this->line('Cancelled. Nothing was deleted.');
+
+            return 1;
+        }
+    }
+
+    if (! $permanent) {
+        // One by one so each delete is recorded in the activity log, like the Delete button.
+        $students->each->delete();
+        $this->info("Moved {$count} registrations to Deleted.");
+
+        return 0;
+    }
+
+    $photos = forceDeleteStudents($query);
+    $this->info("Permanently deleted {$count} registrations and {$photos} ID photos.");
+
+    return 0;
+})->purpose('Delete students by ID (soft by default; --permanent removes them and their records for good)');
 
 /*
 | students:photos-check
@@ -185,7 +267,7 @@ Artisan::command('students:photos-check {--clear-missing : Clear photo_path for 
     }
 
     $disk = StudentPhotos::disk();
-    $probe = 'student-photos/.write-test-'.Illuminate\Support\Str::random(8);
+    $probe = 'student-photos/.write-test-'.Str::random(8);
     try {
         $ok = $disk->put($probe, 'ok') && $disk->get($probe) === 'ok';
         $disk->delete($probe);
@@ -209,6 +291,101 @@ Artisan::command('students:photos-check {--clear-missing : Clear photo_path for 
 
     return 0;
 })->purpose('Check the ID photo disk and find students whose photo file is missing');
+
+/*
+| students:deploy-check
+| READ-ONLY. Run on production before deploying the "one registration = ID + Major + Batch" change
+| (migration 2026_12_17_120000) and before any students:clear --permanent + re-import. It shows:
+|  1. Clashes: registrations sharing ID + Major + Batch (deleted ones included). The migration
+|     refuses to run while any exist, so merge them first.
+|  2. What a permanent clear would remove (photos, semesters, scholarships...).
+|  3. Students changed after they were created (by hand on the site, or by an update-mode import):
+|     work a clear + re-import from Excel would undo.
+| Exit code 1 when there are clashes, so it can also gate a deploy script.
+*/
+Artisan::command('students:deploy-check {--limit=30 : How many clashes / changed students to list}', function () {
+    $limit = max(1, (int) $this->option('limit'));
+    $students = fn () => DB::table('students'); // query builder: no campus scope, deleted rows included
+
+    // 1. Clashes on the new key.
+    $groups = $students()->select('student_code', 'major_id', 'batch_id', DB::raw('count(*) as n'))
+        ->groupBy('student_code', 'major_id', 'batch_id')->havingRaw('count(*) > 1')
+        ->orderBy('student_code')->get();
+
+    $this->newLine();
+    $this->line('<options=bold>1. Same ID + Major + Batch registered more than once</>');
+    if ($groups->isEmpty()) {
+        $this->info('   None. The migration can run.');
+    } else {
+        $this->error("   {$groups->count()} group(s), ".$groups->sum('n').' registrations. Merge each group into one record before deploying.');
+        $shown = $groups->take($limit);
+        $rows = $students()->leftJoin('majors as m', 'm.id', '=', 'students.major_id')
+            ->leftJoin('batches as b', 'b.id', '=', 'students.batch_id')
+            ->whereIn('student_code', $shown->pluck('student_code'))
+            ->get(['students.id', 'students.student_code', 'students.name_en', 'students.status', 'students.major_id',
+                'students.batch_id', 'students.deleted_at', 'm.name_en as major', 'b.code as batch']);
+        $terms = DB::table('student_term_records')->whereIn('student_id', $rows->pluck('id'))
+            ->orderBy('year_level')->orderBy('semester')->get(['student_id', 'year_level', 'semester', 'status'])->groupBy('student_id');
+
+        $table = [];
+        foreach ($shown as $g) {
+            foreach ($rows->where('student_code', $g->student_code)->where('major_id', $g->major_id)->where('batch_id', $g->batch_id) as $r) {
+                $table[] = [$r->student_code, $r->id, $r->name_en, $r->major, $r->batch ?? '(none)', $r->status ?? '', $r->deleted_at ? 'yes' : '',
+                    ($terms[$r->id] ?? collect())->map(fn ($t) => "Y{$t->year_level}S{$t->semester}:{$t->status}")->implode(' ')];
+            }
+        }
+        $this->table(['ID', 'Record #', 'Name', 'Major', 'Batch', 'Status col', 'Deleted', 'Semesters'], $table);
+        if ($groups->count() > $limit) {
+            $this->line('   ...and '.($groups->count() - $limit).' more group(s). Use --limit to see them.');
+        }
+    }
+
+    // 2. What students:clear --permanent would remove (everything below cascades with the student).
+    $this->newLine();
+    $this->line('<options=bold>2. What "students:clear --permanent" would delete</>');
+    $count = fn (string $table) => DB::table($table)->count();
+    $this->table(['What', 'Count'], [
+        ['Registrations (in the list)', $students()->whereNull('deleted_at')->count()],
+        ['Registrations (in Deleted)', $students()->whereNotNull('deleted_at')->count()],
+        ['ID photos (files are deleted too)', $students()->whereNotNull('photo_path')->count()],
+        ['Semesters', $count('student_term_records')],
+        ['Scholarships', $count('student_scholarships')],
+        ['Transfer details', $count('student_transfers')],
+        ['Previous education', $count('student_previous_educations')],
+        ['Status history', $count('student_status_histories')],
+        ['Retake / Add Subject lines', $count('student_retakes')],
+        ['Student problems', $count('student_problems')],
+    ]);
+    $this->line('   Not deleted: exams, monthly report snapshots, users, Academic Setup.');
+
+    // 3. Changes after creation. An import logs one "created" entry per student and bulk-inserts the
+    // semesters, scholarships... without logging them. So any "updated" / "deleted" / "restored" entry,
+    // or a semester/scholarship/... "created" on its own, means the student was changed later
+    // (by hand, by an update-mode import, or a later file adding a semester).
+    $this->newLine();
+    $this->line('<options=bold>3. Students changed after they were created</>');
+    $changes = DB::table('activity_logs as a')->leftJoin('users as u', 'u.id', '=', 'a.causer_id')
+        ->where('a.subject_type', (new Student)->getMorphClass())
+        ->where(fn ($q) => $q->whereIn('a.event', ['updated', 'deleted', 'restored'])
+            ->orWhere(fn ($q) => $q->where('a.event', 'created')->where('a.record_type', '!=', 'Student')))
+        ->select('a.subject_id', DB::raw('count(*) as edits'), DB::raw('max(a.created_at) as last_at'), DB::raw('max(u.name) as who'))
+        ->groupBy('a.subject_id')->orderByDesc('last_at')->get();
+    if ($changes->isEmpty()) {
+        $this->info('   None. A clear + re-import loses no later changes.');
+    } else {
+        $this->warn("   {$changes->count()} student(s) changed after creation. A clear + re-import from Excel would undo these changes.");
+        $names = $students()->whereIn('id', $changes->take($limit)->pluck('subject_id'))->get(['id', 'student_code', 'name_en', 'photo_path'])->keyBy('id');
+        $this->table(['ID', 'Name', 'Changes', 'Last change', 'By', 'Photo'], $changes->take($limit)->map(fn ($c) => [
+            $names[$c->subject_id]->student_code ?? "(record #{$c->subject_id} gone)", $names[$c->subject_id]->name_en ?? '',
+            $c->edits, $c->last_at, $c->who ?? '(console / import)', ! empty($names[$c->subject_id]?->photo_path) ? 'yes' : '',
+        ])->all());
+    }
+
+    $this->newLine();
+    $this->line('Nothing was changed: this command only reads.');
+
+    return $groups->isEmpty() ? 0 : 1;
+})->purpose('READ-ONLY check before deploying the ID + Major + Batch rule or clearing students: clashes, what a clear deletes, later edits');
 
 Artisan::command('setup:export {--path= : Where to write the JSON (default: database/data/academic-setup.json)}', function () {
     $path = $this->option('path') ?: AcademicSetupTransfer::defaultPath();
@@ -251,7 +428,7 @@ Artisan::command('reports:snapshot {month? : Month to save, as YYYY-MM (default:
         return 1;
     }
 
-    $snapshot = (new \App\Services\Reports\MonthlySnapshotTaker)->take($month);
+    $snapshot = (new MonthlySnapshotTaker)->take($month);
     $this->info("Saved {$snapshot->row_count} registrations as {$month} for the monthly report.");
 })->purpose('Save the student list as it is now as one month of the monthly report');
 

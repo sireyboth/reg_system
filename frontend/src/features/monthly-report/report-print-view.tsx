@@ -29,8 +29,8 @@ const ROWS: { key: MetricKey; part?: boolean }[] = [
   { key: "campus_move_in", part: true },
   { key: "drop" },
   { key: "campus_move_out", part: true },
-  { key: "deferred", part: true },
   { key: "dropout", part: true },
+  { key: "deferred", part: true },
   { key: "other" },
   { key: "absent" },
 ];
@@ -231,7 +231,7 @@ function Report({ overview, detail, signers, campusLabel }: { overview: MonthlyR
             </tbody>
           </table>
           <p className="mt-1 text-[10.5px] text-[#555]">
-            Total = Active + Drop + No status. Active = Active + Re-enrolled + Campus move in; transferred and unpaid students are counted among them. Drop = Campus move out + Deferred + Dropout. No status = no semester record yet, or Retake / Add Subject, Graduated, Other. Green = good news, red = needs attention.
+            Total = Active + Drop out + No status. Active (total) = Active + Re-enrolled + Campus move in + Unpaid + Transferred; transferred in, unpaid and paid students are counted among them. Drop out (total) = Campus moved out + Dropped out + Deferred. No status = no semester record yet, or Retake / Add Subject, Graduated, Other. Green = good news, red = needs attention.
           </p>
           <ExcludedNote items={overview.excluded[compare.target] ?? []} counted={now.total} />
         </Section>
@@ -419,7 +419,7 @@ function ExcludedNote({ items, counted }: { items: { label: string; total: numbe
 
 /* Tables --------------------------------------------------------------------------------------- */
 
-const TABLE_FIGURES: MetricKey[] = ["active", "re_enrolled", "transfer", "unpaid", "campus_move_in", "drop", "campus_move_out", "deferred", "dropout"];
+const TABLE_FIGURES: MetricKey[] = ["active", "re_enrolled", "transfer", "unpaid", "campus_move_in", "drop", "campus_move_out", "dropout", "deferred"];
 const SHORT: Record<MetricKey, string> = {
   total: "Total",
   active: "Active",
@@ -428,10 +428,10 @@ const SHORT: Record<MetricKey, string> = {
   unpaid: "Unpaid",
   paid: "Paid",
   campus_move_in: "Move in",
-  drop: "Drop",
+  drop: "Drop out",
   campus_move_out: "Move out",
   deferred: "Deferred",
-  dropout: "Dropout",
+  dropout: "Dropped out",
   other: "No status",
   absent: "Absence",
 };

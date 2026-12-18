@@ -13,20 +13,22 @@ export function PublicShell({ children }: { children: ReactNode }) {
   return (
     // group/shell: a page that renders a `.public-wide` block widens the app bar and column on a
     // computer (lg+), so it can use two columns instead of a narrow strip in the middle of the screen.
-    <div data-accent="wu" className="group/shell relative isolate flex min-h-dvh flex-col">
+    // overflow-x-clip: nothing wider than the screen can make the page slide sideways on a phone
+    // (clip, not hidden, so the sticky app bar keeps working).
+    <div data-accent="wu" className="group/shell relative isolate flex min-h-dvh flex-col overflow-x-clip">
       <div className="public-backdrop" aria-hidden="true" />
 
       {/* App bar: sticks to the top like a phone app's title bar. */}
       <header className="public-appbar sticky top-0 z-30 print:hidden">
         <div className="public-gold-line" aria-hidden="true" />
-        <div className="mx-auto flex h-14 w-full max-w-lg items-center gap-3 px-4 lg:group-has-[.public-wide]/shell:max-w-6xl lg:group-has-[.public-wide]/shell:px-8">
+        <div className="mx-auto flex h-14 w-full max-w-lg items-center gap-3 px-4 landscape-phone:group-has-[.public-landscape-wide]/shell:max-w-4xl lg:group-has-[.public-wide]/shell:max-w-6xl lg:group-has-[.public-wide]/shell:px-8">
           {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
           <img src="/logo_wu.webp" alt="Western University logo" className="h-9 w-auto" />
           <div className="min-w-0 leading-tight">
             {/* The university name stays as on the logo; the office name follows the language. */}
             <p className="truncate text-sm font-bold tracking-tight">Western University</p>
             <p className="truncate text-xs text-fg-muted">
-              <T en="Registration Office" km="ការិយាល័យចុះឈ្មោះ" />
+              <T en="Registrar's Office" km="ការិយាល័យសិក្សា" />
             </p>
           </div>
           {/* Language, then the same light / dark switch as the staff app; both remembered on this device. */}
@@ -40,8 +42,9 @@ export function PublicShell({ children }: { children: ReactNode }) {
       </header>
 
       {/* Phone-width column, so every public page feels like the same app; a `.public-wide` page gets
-          a wide column on a computer (lg+). */}
-      <main className="mx-auto w-full max-w-lg flex-1 px-4 pt-6 pb-10 lg:has-[.public-wide]:max-w-6xl lg:has-[.public-wide]:px-8 lg:has-[.public-wide]:pt-12">
+          a wide column on a computer (lg+), and a `.public-landscape-wide` page on a phone held
+          sideways (globals.css variant), where it shows two columns. */}
+      <main className="mx-auto w-full max-w-lg flex-1 px-4 pt-6 pb-10 landscape-phone:has-[.public-landscape-wide]:max-w-4xl lg:has-[.public-wide]:max-w-6xl lg:has-[.public-wide]:px-8 lg:has-[.public-wide]:pt-12">
         {children}
       </main>
 

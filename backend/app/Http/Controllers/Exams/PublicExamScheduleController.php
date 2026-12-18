@@ -66,13 +66,13 @@ class PublicExamScheduleController extends Controller
                 'student_code' => $period
                     ? $this->say(
                         $request,
-                        'This ID is not in this exam. Check the ID, or contact the registration office.',
-                        'អត្តលេខនេះមិនមានក្នុងការប្រឡងនេះទេ។ សូមពិនិត្យអត្តលេខម្តងទៀត ឬទាក់ទងការិយាល័យចុះឈ្មោះ។',
+                        'This ID is not in this exam. Check the ID, or contact the Registrar\'s Office.',
+                        'អត្តលេខនេះមិនមានក្នុងការប្រឡងនេះទេ។ សូមពិនិត្យអត្តលេខម្តងទៀត ឬទាក់ទងការិយាល័យសិក្សា។',
                     )
                     : $this->say(
                         $request,
-                        'No published exam schedule was found for this ID. Check the ID, or contact the registration office.',
-                        'រកមិនឃើញកាលវិភាគប្រឡងសម្រាប់អត្តលេខនេះទេ។ សូមពិនិត្យអត្តលេខម្តងទៀត ឬទាក់ទងការិយាល័យចុះឈ្មោះ។',
+                        'No published exam schedule was found for this ID. Check the ID, or contact the Registrar\'s Office.',
+                        'រកមិនឃើញកាលវិភាគប្រឡងសម្រាប់អត្តលេខនេះទេ។ សូមពិនិត្យអត្តលេខម្តងទៀត ឬទាក់ទងការិយាល័យសិក្សា។',
                     ),
             ]);
         }

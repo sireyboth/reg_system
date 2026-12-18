@@ -29,8 +29,11 @@ use Throwable;
  * Imports the student Excel sheet (see StudentSheet for the layout).
  *
  * - Every row is checked first; a row with an error is skipped and reported, the rest are saved.
- * - Rule: the same ID + Status + Major cannot be registered twice. In "create" mode such a row is
- *   rejected with a clear message; in "update" mode it updates that registration instead.
+ * - Rule (StudentDuplicates): one registration per ID + Major + Batch; the Status column does not count.
+ *   Another batch = a new registration. Same ID + Major + Batch = the same registration, compared
+ *   semester by semester: a semester filled twice is rejected, other semesters are combined into it.
+ *   "create" mode only adds new semesters to an existing registration; "update" mode also overwrites
+ *   its details and semesters with the row.
  * - Faculties, majors, batches... that are not in Academic Setup yet are created (unless
  *   $createMissing is false, then the row is rejected).
  * - A dry run does the whole import inside a transaction and rolls it back, so the preview
@@ -43,7 +46,7 @@ class StudentImporter
 {
     private const CHUNK = 200;
 
-    /** @var array<string, int>|null "ID|status|major" => student id, every registration already saved (deleted ones too) */
+    /** @var array<string, int>|null "ID|major|batch" => student id, every registration already saved (deleted ones too) */
     private ?array $registered = null;
 
     /** @var list<array> new students checked and waiting to be written by flush() */
@@ -52,13 +55,16 @@ class StudentImporter
     /** @var array<string, array<string, LookupModel>> per list: normalized name/code => model */
     private array $index = [];
 
-    /** @var array<string, int> "ID|status|major" => first row number, to catch duplicates inside the file */
+    /** @var array<string, array{row:int, semesters:list<string>}> "ID|major|batch" => first row and the semesters the file has filled so far */
     private array $seenInFile = [];
 
     private ImportReport $report;
 
     /** @var list<?string> the current row's cells as text, returned with a rejected row */
     private array $rowValues = [];
+
+    /** @var array<int, int> row number => id of the student created from it */
+    private array $createdIds = [];
 
     public function __construct(
         private string $mode = 'create',
@@ -97,6 +103,27 @@ class StudentImporter
         }
 
         return $this->report;
+    }
+
+    /**
+     * Registers rows another sheet already read (the Student's Problem sheet uses the same columns),
+     * with every check of a normal import. Runs inside the caller's transaction: the caller commits,
+     * or rolls back for a dry run.
+     *
+     * @param  list<array{number:int, fields:array<string,mixed>, values:list<?string>}>  $rows
+     * @return array<int, int> row number => new student id, for the rows that were registered
+     */
+    public function importRows(array $rows, ImportReport $report): array
+    {
+        $this->report = $report;
+        foreach ($rows as $row) {
+            $this->rowValues = $row['values'];
+            $this->report->totalRows++;
+            $this->importRow($row['number'], $row['fields']);
+        }
+        $this->flush();
+
+        return $this->createdIds;
     }
 
     private function importSheet(iterable $rows): void
@@ -218,21 +245,45 @@ class StudentImporter
         $accountApproval = $this->option('account_approval', $f['account_approval'] ?? null, 'Account Approved', $errors);
 
         $label = $nameEn ?? $nameKh;
+        $terms = $this->terms($f, $errors);
+        $semesters = array_map(fn ($t) => "Y{$t['year_level']}S{$t['semester']}", $terms);
 
-        if ($errors === [] && $code && $major) {
-            $key = $code.'|'.($status?->code ?? '').'|'.$major->id;
-            if (isset($this->seenInFile[$key])) {
-                $errors[] = "Duplicate: row {$this->seenInFile[$key]} of this file already has the same ID, Status and Major.";
+        // Same ID + Major + Batch earlier in this file: the same registration, so compare semester by semester.
+        $combinesRow = null;
+        if ($errors === [] && $code && $major && $batch) {
+            $key = $this->registrationKey($code, $major->id, $batch->id);
+            $seen = $this->seenInFile[$key] ?? null;
+            if ($seen === null) {
+                $this->seenInFile[$key] = ['row' => $rowNumber, 'semesters' => $semesters];
+            } elseif ($shared = array_values(array_intersect($seen['semesters'], $semesters))) {
+                $errors[] = "Duplicate: row {$seen['row']} of this file has the same ID, Major and Batch and also fills "
+                    .implode(', ', $shared).'. The same semester cannot be registered twice.';
+            } elseif ($semesters === []) {
+                $errors[] = "Duplicate: row {$seen['row']} of this file has the same ID, Major and Batch, and this row adds no semester.";
             } else {
-                $this->seenInFile[$key] = $rowNumber;
+                $combinesRow = $seen['row'];
+                $this->seenInFile[$key]['semesters'] = [...$seen['semesters'], ...$semesters];
             }
         }
 
         $existing = null;
         if ($errors === []) {
-            $existing = $this->registration($code, $status?->code, $major->id);
-            if ($existing && ($this->mode === 'create' || $existing->trashed())) {
+            if ($combinesRow !== null) {
+                $this->flush(); // the earlier row may still be waiting to be written
+            }
+            $existing = $this->registration($code, $major->id, $batch->id);
+            if ($existing?->trashed()) {
                 $errors[] = StudentDuplicates::message($existing);
+            } elseif ($existing && $this->mode === 'create') {
+                // Already in the system (or written from an earlier row of this file): allowed only when
+                // the row brings semesters the registration does not have yet.
+                $have = $existing->termRecords()->get(['year_level', 'semester'])
+                    ->map(fn ($t) => "Y{$t->year_level}S{$t->semester}")->all();
+                $shared = array_values(array_intersect($have, $semesters));
+                if ($shared !== [] || $semesters === []) {
+                    $errors[] = StudentDuplicates::message($existing)
+                        .($shared !== [] ? ' Semester '.implode(', ', $shared).' is already registered there.' : '');
+                }
             }
         }
 
@@ -283,7 +334,6 @@ class StudentImporter
             'note' => $note->isEmpty() ? null : $note->implode("\n"),
         ];
 
-        $terms = $this->terms($f, $errors);
         $education = $this->previousEducation($f, $warnings);
         $transfer = $this->transfer($f, $warnings);
         $scholarship = $this->scholarship($f);
@@ -315,8 +365,24 @@ class StudentImporter
 
         // An existing registration (update mode) is saved inside its own savepoint: if the database
         // refuses it, only this row is undone and reported, and the rest of the file still imports.
+        // "create" mode reaching here = same ID + Major + Batch with only new semesters: combine them into
+        // the registration and leave its details as they are.
+        $addSemestersOnly = $this->mode === 'create';
         try {
-            DB::transaction(function () use ($existing, $attributes, $terms, $group, $education, $transfer, $scholarship) {
+            DB::transaction(function () use ($existing, $attributes, $terms, $group, $education, $transfer, $scholarship, $addSemestersOnly) {
+                if ($addSemestersOnly) {
+                    foreach ($terms as $term) {
+                        $existing->termRecords()->create([...$term, 'academic_year_id' => null, 'class_group_id' => $group?->id, 'created_by' => $this->userId]);
+                    }
+                    if ($scholarship) {
+                        $existing->scholarships()->updateOrCreate(
+                            ['source' => $scholarship['source'], 'year_level' => $scholarship['year_level'], 'semester' => $scholarship['semester']],
+                            $scholarship,
+                        );
+                    }
+
+                    return;
+                }
                 if ($existing) {
                     if ($this->mode === 'update' && array_key_exists('note', $attributes) && $attributes['note'] === null) {
                         unset($attributes['note']); // never wipe staff notes on re-import
@@ -367,33 +433,38 @@ class StudentImporter
 
         $this->report->updated++;
 
+        if ($addSemestersOnly) {
+            array_unshift($warnings, 'Same ID, Major and Batch as '.($combinesRow ? "row {$combinesRow}" : 'a registration already in the system')
+                .': semester '.implode(', ', $semesters).' added to that registration.');
+        }
         $this->report->addWarnings($rowNumber, $code, $label, $warnings);
     }
 
     // ---- Saving new students in chunks ------------------------------------------------------
 
     /**
-     * The registration with this ID + Status + Major (same rule as StudentDuplicates::find), from
-     * one query made at the start instead of one query per row.
+     * The registration with this ID + Major + Batch (same rule as StudentDuplicates::find), from
+     * one query made at the start instead of one query per row. Students this import writes are
+     * added as they are saved, so a later row of the file finds them too.
      */
-    private function registration(string $code, ?string $status, int $majorId): ?Student
+    private function registration(string $code, int $majorId, int $batchId): ?Student
     {
         if ($this->registered === null) {
             $this->registered = [];
-            $rows = Student::withTrashed()->withoutGlobalScopes()->toBase()->get(['id', 'student_code', 'status', 'major_id']);
+            $rows = Student::withTrashed()->withoutGlobalScopes()->toBase()->get(['id', 'student_code', 'major_id', 'batch_id']);
             foreach ($rows as $row) {
-                $this->registered[$this->registrationKey($row->student_code, $row->status, $row->major_id)] = $row->id;
+                $this->registered[$this->registrationKey($row->student_code, $row->major_id, $row->batch_id)] = $row->id;
             }
         }
 
-        $id = $this->registered[$this->registrationKey($code, $status, $majorId)] ?? null;
+        $id = $this->registered[$this->registrationKey($code, $majorId, $batchId)] ?? null;
 
         return $id ? Student::withTrashed()->withoutGlobalScopes()->find($id) : null;
     }
 
-    private function registrationKey(string $code, ?string $status, int|string $majorId): string
+    private function registrationKey(string $code, int|string $majorId, int|string $batchId): string
     {
-        return $code.'|'.($status ?? '').'|'.$majorId;
+        return $code.'|'.$majorId.'|'.$batchId;
     }
 
     /** Writes the waiting new students. A refused chunk is retried row by row so only the bad row fails. */
@@ -406,13 +477,13 @@ class StudentImporter
         $this->pending = [];
 
         try {
-            DB::transaction(fn () => $this->insertStudents($pending));
+            $this->createdIds += DB::transaction(fn () => $this->insertStudents($pending));
             $saved = $pending;
         } catch (Throwable) {
             $saved = [];
             foreach ($pending as $item) {
                 try {
-                    DB::transaction(fn () => $this->insertStudents([$item]));
+                    $this->createdIds += DB::transaction(fn () => $this->insertStudents([$item]));
                     $saved[] = $item;
                 } catch (Throwable $e) {
                     Log::warning('Student import: row could not be saved.', ['row' => $item['row'], 'student_code' => $item['code'], 'error' => $e->getMessage()]);
@@ -422,6 +493,9 @@ class StudentImporter
         }
 
         foreach ($saved as $item) {
+            // Saved for good: a later row of the file with the same ID + Major + Batch now finds it.
+            $a = $item['attributes'];
+            $this->registered[$this->registrationKey($a['student_code'], $a['major_id'], $a['batch_id'])] = $this->createdIds[$item['row']];
             $this->report->created++;
             $this->report->addWarnings($item['row'], $item['code'], $item['label'], $item['warnings']);
         }
@@ -431,8 +505,10 @@ class StudentImporter
      * One INSERT per table for the whole chunk. Same rows as Student::create() + logStatusChange()
      * + the related records would write; the only difference is the activity log, which gets the
      * student's "created" entry (with every value) but not a separate entry per semester/scholarship.
+     *
+     * @return array<int, int> row number => new student id
      */
-    private function insertStudents(array $items): void
+    private function insertStudents(array $items): array
     {
         $now = now()->toDateTimeString();
         $stamps = ['created_at' => $now, 'updated_at' => $now];
@@ -452,16 +528,18 @@ class StudentImporter
         // The new ids, matched back by the registration key (unique, checked above).
         $ids = [];
         $rows = DB::table('students')->whereIn('student_code', array_unique(array_column($items, 'code')))
-            ->get(['id', 'student_code', 'status', 'major_id']);
+            ->get(['id', 'student_code', 'major_id', 'batch_id']);
         foreach ($rows as $row) {
-            $ids[$this->registrationKey($row->student_code, $row->status, $row->major_id)] = $row->id;
+            $ids[$this->registrationKey($row->student_code, $row->major_id, $row->batch_id)] = $row->id;
         }
 
         $morph = (new Student)->getMorphClass();
         $tables = [];
+        $created = [];
         foreach ($items as $item) {
             $a = $item['attributes'];
-            $id = $ids[$this->registrationKey($a['student_code'], $a['status'], $a['major_id'])];
+            $id = $ids[$this->registrationKey($a['student_code'], $a['major_id'], $a['batch_id'])];
+            $created[$item['row']] = $id;
 
             $tables['activity_logs'][] = [
                 'subject_type' => $morph, 'subject_id' => $id, 'record_type' => 'Student', 'record_id' => $id,
@@ -491,6 +569,8 @@ class StudentImporter
                 DB::table($table)->insert($chunk);
             }
         }
+
+        return $created;
     }
 
     // ---- Sections -------------------------------------------------------------------------

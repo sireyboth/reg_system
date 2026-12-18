@@ -8,6 +8,7 @@ use App\Http\Resources\StudentResource;
 use App\Models\ActivityLog;
 use App\Models\Student;
 use App\Models\StudentPreviousEducation;
+use App\Models\StudentTermRecord;
 use App\Models\StudentTransfer;
 use App\Support\StudentDuplicates;
 use Illuminate\Http\JsonResponse;
@@ -34,6 +35,16 @@ class StudentController extends Controller
 
         $students = Student::query()
             ->with(Student::LIST_RELATIONS)
+            // The status of the student's current semester (Active, Unpaid, Dropout...), read
+            // in the same query so the list shows it without one query per row.
+            ->select('students.*')
+            ->addSelect(['current_term_status' => StudentTermRecord::query()
+                ->select('status')
+                ->whereColumn('student_id', 'students.id')
+                ->whereColumn('year_level', 'students.current_year_level')
+                ->whereColumn('semester', 'students.current_semester')
+                ->latest('id')
+                ->limit(1)])
             ->when($request->boolean('trashed'), fn ($q) => $q->onlyTrashed())
             ->filter($filters)
             ->when(
@@ -141,10 +152,10 @@ class StudentController extends Controller
         return response()->json(['message' => 'Student deleted.']);
     }
 
-    /** Brings back a deleted student. Fails if the same ID + status + major has been registered since. */
+    /** Brings back a deleted student. Fails if the same ID + major + batch has been registered since. */
     public function restore(Student $student): StudentResource
     {
-        $clash = StudentDuplicates::find($student->student_code, $student->status, $student->major_id, $student->id);
+        $clash = StudentDuplicates::find($student->student_code, $student->major_id, $student->batch_id, $student->id);
         if ($clash) {
             throw ValidationException::withMessages(['student_code' => [StudentDuplicates::message($clash)]]);
         }

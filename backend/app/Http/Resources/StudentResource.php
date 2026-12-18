@@ -50,6 +50,8 @@ class StudentResource extends JsonResource
             'current_year_level' => $this->current_year_level,
             'current_semester' => $this->current_semester,
             'current_term' => $this->current_year_level ? "Y{$this->current_year_level}S{$this->current_semester}" : null,
+            // Only the list query selects it; elsewhere it is null.
+            'current_term_status' => $this->current_term_status,
 
             'batch' => $this->whenLoaded('batch', fn () => self::lookup($this->batch)),
             'degree_type' => $this->whenLoaded('degreeType', fn () => self::lookup($this->degreeType)),

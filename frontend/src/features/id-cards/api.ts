@@ -20,6 +20,13 @@ export type IdCardData = {
   qr_value: string;
   /** YYYY-MM-DD, the day the card is generated. */
   issue_date: string;
+  /** Status code of the current semester (active, dropout, deferred...), or null when there is none. Not printed. */
+  term_status: string | null;
+  /**
+   * Whether the card may be printed and scans as valid: the student studies this semester (Active,
+   * Re-enrolled, Unpaid, Campus Move In). Dropped-out, deferred, moved-out or graduated: false.
+   */
+  card_valid: boolean;
 };
 
 export type IdCardFilters = {
@@ -32,6 +39,8 @@ export type IdCardFilters = {
   year_level?: string;
   semester?: string;
   has_photo?: string;
+  /** "1" valid cards only, "0" invalid only. */
+  card_valid?: string;
 };
 
 export type IdCardQuery = IdCardFilters & {
@@ -99,7 +108,9 @@ export const publicPhotoApi = {
     body.append("student_code", credentials.student_code);
     body.append("password", credentials.password);
     body.append("photo", photo);
-    return api.post<{ data: PublicStudent }>("/public/id-photo/upload", body, portal()).then((r) => r.data);
+    // 90 s, not the usual 20 s: a slow phone connection, and the server may wait for another
+    // upload of the same student to finish first (StudentPhotos::store waits up to 20 s).
+    return api.post<{ data: PublicStudent }>("/public/id-photo/upload", body, { ...portal(), timeoutMs: 90_000 }).then((r) => r.data);
   },
 
   /** The student's photo as a data URL, so the card can be saved as an image. */

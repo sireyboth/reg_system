@@ -284,6 +284,8 @@ class ExamPeriodController extends Controller
         return $this->summary($p) + [
             // Same subject registered by many students counts once.
             'subjects_count' => (int) $p->registrations()->distinct()->count('exam_subject_id'),
+            // A student with several paid subjects counts once (paid_count counts subjects).
+            'paid_students_count' => (int) $p->registrations()->where('is_paid', true)->distinct()->count('exam_candidate_id'),
             'time_slots' => $p->timeSlots()->get()->map(fn (ExamTimeSlot $s) => [
                 'id' => $s->id,
                 'start_time' => substr($s->start_time, 0, 5),

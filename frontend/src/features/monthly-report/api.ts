@@ -19,8 +19,9 @@ export type MonthlyReportFilters = {
 };
 
 /**
- * Report figures. Active = Active + Re-enrolled + Campus move in students (transfer, unpaid and paid are
- * counted among them). Drop = Campus move out + Deferred + Dropout.
+ * Report figures, in two groups. Active (total) = Active + Re-enrolled + Campus move in + Unpaid students
+ * (transferred in, unpaid and paid are counted among them). Drop out (total) = Campus moved out + Dropped
+ * out + Deferred.
  */
 export type MetricKey =
   | "total"
@@ -64,7 +65,8 @@ export type CampusCount = { id: number; label: string; total: number };
 /** GET /monthly-report */
 export type MonthlyReport = {
   generated_at: string;
-  metrics: { key: MetricKey; label: string; label_kh: string; description: string }[];
+  /** In display order. `group`: the group a figure belongs to; `part`: a part of that group's total (the total itself is not). */
+  metrics: { key: MetricKey; label: string; label_kh: string; description: string; group: "active" | "drop" | null; part: boolean }[];
   /** Every saved month, newest first. */
   snapshots: SavedMonth[];
   /** Saved months in the range, oldest first. `change` is against the month before (null for the first). */

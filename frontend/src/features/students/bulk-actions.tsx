@@ -119,7 +119,7 @@ export function BulkActionBar({ ids, deletedView, can, lookups, onClear, onDone 
         open={dialog === "restore"}
         onClose={() => setDialog(null)}
         title={`Restore ${noun}?`}
-        description="A student whose ID, status and major have been registered again since is skipped."
+        description="A student whose ID, major and batch have been registered again since is skipped."
         confirmLabel={`Restore ${noun}`}
         pendingLabel="Restoring…"
         onConfirm={async () => report("Restored", await studentsApi.bulkRestore(ids))}

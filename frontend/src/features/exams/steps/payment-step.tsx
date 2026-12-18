@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CircleCheck, Lock, Plus, Trash, UserPlus, Wallet } from "@/components/icons";
+import { CircleCheck, Lock, Pencil, Plus, Trash, UserPlus, Wallet } from "@/components/icons";
 import {
   Avatar,
   Badge,
@@ -24,6 +24,7 @@ import { getErrorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
 import { AddRegistrationDialog } from "../add-registration-dialog";
+import { EditCandidateDialog } from "../edit-candidate-dialog";
 import { examsApi, type Candidate, type CandidateSubject, type ExamPeriodDetail } from "../api";
 import { Callout, CardHeading, ProgressBar } from "../ui";
 
@@ -184,7 +185,11 @@ function PaymentDrawer({
   const toast = useToast();
   const [deleting, setDeleting] = useState<CandidateSubject | null>(null);
   const [addingSubject, setAddingSubject] = useState(false);
+  const [editingStudent, setEditingStudent] = useState(false);
+  const [deletingStudent, setDeletingStudent] = useState(false);
   const editable = can("exam-periods.update");
+  // Same rule as one subject: a student with a seat is taken out of the schedule before removal.
+  const hasSeat = candidate.subjects.some((s) => s.scheduled);
   const onError = (err: unknown) => toast.error("Not saved", { description: getErrorMessage(err) });
 
   const setPaid = useAsyncAction((registrationId: number, isPaid: boolean) => examsApi.setPayment(period.id, registrationId, isPaid), {
@@ -216,15 +221,36 @@ function PaymentDrawer({
             </div>
           </div>
         </div>
-        {editable && (
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button size="sm" variant="secondary" leftIcon={Plus} onClick={() => setAddingSubject(true)}>
-              Add subject
-            </Button>
-            {candidate.paid < candidate.total && (
-              <Button size="sm" variant="outline" leftIcon={CircleCheck} onClick={() => void payAll.run()} loading={payAll.pending} loadingText="Saving…">
-                Mark all Paid
+        {(editable || can("exam-periods.delete")) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {editable && (
+              <Button size="sm" variant="secondary" leftIcon={Pencil} onClick={() => setEditingStudent(true)}>
+                Edit student
               </Button>
+            )}
+            {can("exam-periods.delete") && (
+              <Button
+                size="sm"
+                variant="danger-soft"
+                leftIcon={Trash}
+                disabled={hasSeat}
+                title={hasSeat ? "This student has a seat. Remove it from the schedule first." : undefined}
+                onClick={() => setDeletingStudent(true)}
+              >
+                Delete student
+              </Button>
+            )}
+            {editable && (
+              <div className="ml-auto flex flex-wrap gap-2">
+                <Button size="sm" variant="secondary" leftIcon={Plus} onClick={() => setAddingSubject(true)}>
+                  Add subject
+                </Button>
+                {candidate.paid < candidate.total && (
+                  <Button size="sm" variant="outline" leftIcon={CircleCheck} onClick={() => void payAll.run()} loading={payAll.pending} loadingText="Saving…">
+                    Mark all Paid
+                  </Button>
+                )}
+              </div>
             )}
           </div>
         )}
@@ -293,6 +319,26 @@ function PaymentDrawer({
         confirmLabel="Remove"
         tone="danger"
       />
+      <ConfirmationDialog
+        open={deletingStudent}
+        onClose={() => setDeletingStudent(false)}
+        onConfirm={async () => {
+          try {
+            await examsApi.deleteCandidate(period.id, candidate.id);
+            toast.success("Student deleted", { description: `${candidate.full_name} · ${candidate.student_code}` });
+            onDeleted();
+          } catch (err) {
+            toast.error("Cannot delete", { description: getErrorMessage(err) });
+          }
+        }}
+        title={`Delete ${candidate.full_name}?`}
+        description={`${candidate.student_code} and all ${candidate.total} of their subjects and payments are removed from this exam. This cannot be undone.`}
+        confirmLabel="Delete student"
+        tone="danger"
+      />
+      {editingStudent && (
+        <EditCandidateDialog periodId={period.id} candidate={candidate} onClose={() => setEditingStudent(false)} onSaved={onUpdated} />
+      )}
       {addingSubject && <AddRegistrationDialog periodId={period.id} candidate={candidate} onClose={() => setAddingSubject(false)} onAdded={onUpdated} />}
     </Drawer>
   );

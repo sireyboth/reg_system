@@ -53,7 +53,7 @@ export function StudentIdSearchForm({
     try {
       await onSearch(value);
     } catch (err) {
-      setError(firstErrorMessage(err));
+      setError(firstErrorMessage(err, t));
     } finally {
       setBusy(false);
     }
@@ -127,8 +127,19 @@ export function StudentIdSearchForm({
   );
 }
 
-/** The first Laravel validation message if there is one, otherwise the general error message. */
-export function firstErrorMessage(err: unknown): string {
+/**
+ * The first Laravel validation message if there is one (the server writes it in the student's
+ * language), otherwise the general error message. Pass `t` to get no connection, timeouts, too large
+ * and server errors in Khmer too: those messages come from the browser or the API client, in English.
+ */
+export function firstErrorMessage(err: unknown, t?: (en: string, km: string) => string): string {
   const first = err instanceof ApiError ? Object.values(err.errors ?? {})[0]?.[0] : undefined;
-  return first ?? getErrorMessage(err);
+  if (first) return first;
+  if (t) {
+    const status = err instanceof ApiError ? err.status : -1;
+    if (status === 0) return t("Could not reach the server, or it took too long. Check your internet connection and try again.", "មិនអាចភ្ជាប់ទៅម៉ាស៊ីនមេបាន ឬយឺតពេក។ សូមពិនិត្យអ៊ីនធឺណិត រួចព្យាយាមម្តងទៀត។");
+    if (status === 413) return t("The photo is too large. Please choose a smaller one.", "រូបថតធំពេក។ សូមជ្រើសរើសរូបថតតូចជាងនេះ។");
+    if (status === -1 || status >= 500) return t("Something went wrong on our side. Please try again in a moment.", "មានបញ្ហាពីប្រព័ន្ធ។ សូមព្យាយាមម្តងទៀតបន្តិចទៀត។");
+  }
+  return getErrorMessage(err);
 }

@@ -25,13 +25,17 @@ const TONES: Record<StatTable["tone"], { head: string; sub: string }> = {
  * right. The tables of a row start at the same height, and three columns keep the page close to A4's
  * shape so it prints as large as possible.
  */
-const LAYOUT: [StatTableKey, StatTableKey, StatTableKey][] = [
+const LAYOUT: StatTableKey[][] = [
+  // Management summary first, each across the whole page.
+  ["movement"],
+  ["movement_compare"],
   ["current", "statistics", "monthly"],
   ["drop_month", "drop_yearly", "drop_faculty"],
   ["new_month", "in_faculty", "status"],
   ["unpaid_shift", "unpaid_faculty", "groups"],
   ["paid_shift", "active_faculty", "yearly"],
   ["absent_shift", "absent_faculty", "rooms"],
+  ["other_status"],
 ];
 
 /**
@@ -74,16 +78,23 @@ export function StatisticsSheet({ data }: { data: MonthlyStatistics }) {
 
       {/* Tables: one row per pair, both columns aligned at the top. */}
       <div className="mt-3 grid grid-cols-3 gap-x-4 gap-y-3">
-        {LAYOUT.flat().map((key) => (
-          <SheetTable key={key} table={data.tables[key]} />
-        ))}
+        {LAYOUT.flatMap((row) =>
+          row.map((key) => (
+            // A table alone on its row spans the page.
+            <div key={key} className={cn(row.length === 1 && "col-span-3")}>
+              <SheetTable table={data.tables[key]} />
+            </div>
+          )),
+        )}
       </div>
 
       {/* Signature and stamp */}
       <footer className="mt-5 grid grid-cols-[1fr_auto] items-end gap-6">
         <p className="max-w-[560px] text-[9.5px] leading-snug text-[#555]">
-          Counted live from the main list (Bachelor and Associate), by each student&apos;s current semester status. Current = Active, Re-enrolled, Campus move in; Out / Drop =
-          Campus move out, Deferred, Dropout; In = Re-enrolled, Campus move in, Transferred; New = registered this month; Unpaid = current without “PAID From ACC”.
+          Counted live from the main list (Bachelor and Associate), by each student&apos;s current semester status. Current / Active = Active, Unpaid, Re-enrolled, Transferred,
+          Campus move in; Out / Drop = Campus move out, Deferred, Dropout; only these are counted in a batch. Add subject, Retake subject, Other... (e.g. a student of an older batch
+          retaking a subject) are shown apart in Other registrations. In / Came in = Re-enrolled, Campus move in, Transferred (status or transfer record); New = registered this
+          month; Unpaid = semester status Unpaid (“PAID From ACC” is the payment plan, not the payment status).
           {data.previous_month ? ` Last month = saved month ${data.previous_month}.` : " Last month needs the previous month saved on the Monthly Report page (—)."} Rooms come from Students by Class.
         </p>
         <div className="flex flex-col items-center text-center">
@@ -127,8 +138,25 @@ function SheetTable({ table }: { table: StatTable }) {
 
   const cell = "border border-[#cfcfcf] px-1 py-[3px]";
   const head = "border border-white/25 px-1 py-[3px] font-semibold";
+  const highlight = new Set([...(table.highlight ?? []), ...(totalCol >= 0 ? [totalCol] : [])]);
+  const changeCols = new Set(table.change_columns ?? []);
+  const inverse = new Set(table.inverse_columns ?? []);
+  const isDropPct = (j: number) => table.columns[j] === "% Drop";
+  // Change: green when it is good news (more Active / more came in), red when bad (fewer Active, more Drop).
+  const changeColor = (v: number | string | null, j: number) => {
+    if (typeof v !== "number" || v === 0) return undefined;
+    return (v > 0) !== inverse.has(j) ? "text-[#15803d]" : "text-[#b91c1c]";
+  };
   const valueClass = (v: number | string | null, j: number) =>
-    cn(cell, j === totalCol && "bg-[#fdf3e1] font-bold", (v === 0 || v === null) && "text-[#9aa0a8]", typeof v === "string" && v.endsWith("%") && j === 5 && v !== "0%" && "text-[#b91c1c]");
+    cn(
+      cell,
+      highlight.has(j) && "bg-[#fdf3e1] font-bold",
+      changeCols.has(j) && "font-bold",
+      (v === 0 || v === null) && "text-[#9aa0a8]",
+      changeCols.has(j) && changeColor(v, j),
+      typeof v === "string" && isDropPct(j) && v !== "0%" && "text-[#b91c1c]",
+    );
+  const show = (v: number | string | null, j: number) => (changeCols.has(j) && typeof v === "number" && v > 0 ? `+${num(v)}` : num(v));
 
   return (
     <table className="keep w-full table-fixed border-collapse self-start text-center text-[10.5px] leading-tight tabular-nums">
@@ -138,11 +166,21 @@ function SheetTable({ table }: { table: StatTable }) {
             {table.title}
           </th>
         </tr>
+        {table.groups && (
+          <tr>
+            <th colSpan={lead} style={{ background: tone.sub }} className="border border-white/25" />
+            {table.groups.map((g) => (
+              <th key={g.label} colSpan={g.span} className="border border-white/25 px-1 py-[3px] text-[10px] font-bold uppercase tracking-wide" style={{ background: TONES[g.tone].head }}>
+                {g.label}
+              </th>
+            ))}
+          </tr>
+        )}
         <tr style={{ background: tone.sub }}>
           <th className={cn(head, "w-11")}>Batch</th>
           {lead === 2 && <th className={cn(head, isRooms ? "w-14" : "w-9")}>{isRooms ? "" : "Year"}</th>}
-          {table.columns.map((c) => (
-            <th key={c} className={head}>
+          {table.columns.map((c, j) => (
+            <th key={j} className={head}>
               {c}
             </th>
           ))}
@@ -170,7 +208,7 @@ function SheetTable({ table }: { table: StatTable }) {
               {lead === 2 && <td className={cn(cell, isRooms && "text-[9.5px] font-semibold uppercase text-[#555]")}>{isRooms ? (r.year === "Rooms" ? "Room" : "#Stu") : (r.year ?? "")}</td>}
               {r.values.map((v, j) => (
                 <td key={j} className={valueClass(v, j)}>
-                  {num(v)}
+                  {show(v, j)}
                 </td>
               ))}
             </tr>
@@ -185,8 +223,8 @@ function SheetTable({ table }: { table: StatTable }) {
                 Total
               </td>
               {table.total.map((v, j) => (
-                <td key={j} className={cn("border border-white/25 px-1 py-[3px]", j === totalCol && "text-[#fde047]")}>
-                  {num(v)}
+                <td key={j} className={cn("border border-white/25 px-1 py-[3px]", highlight.has(j) && "text-[#fde047]")}>
+                  {show(v, j)}
                 </td>
               ))}
             </tr>

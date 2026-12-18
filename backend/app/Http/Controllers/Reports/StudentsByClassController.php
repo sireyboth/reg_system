@@ -20,7 +20,7 @@ class StudentsByClassController extends Controller
             'semester' => ['nullable', 'integer', 'min:1', 'max:4'],
         ]);
 
-        return response()->json((new StudentsByClass($filters))->toArray());
+        return response()->json((new StudentsByClass($filters, $request->user()->campusIds()))->toArray());
     }
 
     /**

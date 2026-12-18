@@ -41,7 +41,7 @@ class MajorDetailReport
             'shifts' => Shift::query()->ordered()->get()->map(fn (Shift $s) => [
                 'id' => $s->id, 'label' => $s->name_en, 'short' => $s->code ?? mb_strtoupper(mb_substr($s->name_en, 0, 3)),
             ])->all(),
-            'metrics' => collect(MonthlyReport::METRICS)->map(fn ($m, $key) => ['key' => $key, 'label' => $m[0], 'label_kh' => $m[1], 'description' => $m[2]])->values()->all(),
+            'metrics' => MonthlyReport::metricList(),
             'colors' => ChartColor::query()->get(['subject_type', 'subject_id', 'shift_id', 'color'])->all(),
             'count_bands' => ChartCountBand::listed(),
         ];

@@ -71,14 +71,14 @@ class DashboardTest extends TestCase
         $cs = Major::create(['code' => 'CS', 'name_en' => 'Computer Science', 'faculty_id' => $faculty->id]);
         $b25 = Batch::create(['code' => 'B25', 'name_en' => 'Batch 25']);
 
-        foreach (['active', 'campus_move_in', 're_enrolled', 'unpaid', 'dropout', 'campus_move_out'] as $status) {
+        foreach (['active', 'campus_move_in', 're_enrolled', 'unpaid', 'transferred', 'dropout', 'campus_move_out'] as $status) {
             Student::factory()->create(['batch_id' => $b25->id, 'major_id' => $cs->id, 'current_year_level' => 1, 'current_semester' => 1])
                 ->termRecords()->create(['year_level' => 1, 'semester' => 1, 'status' => $status]);
         }
 
         $groups = $this->actingAs($this->admin)->getJson('/api/dashboard/students')->assertOk()->json('active_groups');
-        $this->assertSame(4, $groups['total'], 'Dropout and move-out are not ACTIVE.');
-        $this->assertSame(['active' => 1, 'campus_move_in' => 1, 're_enrolled' => 1, 'unpaid' => 1], $groups['totals']);
+        $this->assertSame(5, $groups['total'], 'Dropout and move-out are not ACTIVE; Transferred (in) is.');
+        $this->assertSame(['active' => 1, 'campus_move_in' => 1, 're_enrolled' => 1, 'unpaid' => 1, 'transferred' => 1], $groups['totals']);
         $this->assertSame('B25', $groups['rows'][0]['batch']);
 
         // Major filter: another major has none of them.
@@ -86,11 +86,11 @@ class DashboardTest extends TestCase
         $this->actingAs($this->admin)->getJson("/api/dashboard/students?major_id={$other->id}")
             ->assertOk()->assertJsonPath('active_groups.total', 0)->assertJsonPath('totals.registrations', 0);
         $this->actingAs($this->admin)->getJson("/api/dashboard/students?major_id={$cs->id}")
-            ->assertOk()->assertJsonPath('active_groups.total', 4);
+            ->assertOk()->assertJsonPath('active_groups.total', 5);
 
         // The Students list filter behind each row gives the same count.
         $this->actingAs($this->admin)->getJson("/api/students?term_status=active_group&batch_id={$b25->id}")
-            ->assertOk()->assertJsonPath('meta.total', 4);
+            ->assertOk()->assertJsonPath('meta.total', 5);
     }
 
     public function test_dashboard_needs_the_dashboard_permission(): void

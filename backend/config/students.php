@@ -74,6 +74,14 @@ return [
         'other' => ['en' => 'Other', 'kh' => 'ផ្សេងៗ', 'aliases' => []],
     ],
 
+    // Retake & Add Subject lines (student_retakes.type). A subject studied again with another batch's
+    // class is recorded here, never as a second registration, and is not counted in the reports.
+    // Year levels run 1..sheet_year_levels (Year 1-5), as in the registrar's sheet.
+    'retake_types' => [
+        'retake' => ['en' => 'Retake Subject', 'kh' => 'រៀនសងមុខវិជ្ជា'],
+        'add' => ['en' => 'Add Subject', 'kh' => 'បន្ថែមមុខវិជ្ជា'],
+    ],
+
     // Monthly report. A student is counted by the status of their current semester (term_status).
     // Codes are read when the report is shown, so a change here also applies to months already saved.
     'monthly_report' => [
@@ -82,7 +90,11 @@ return [
 
         // Active (accumulated): studying this month. Its parts are shown too: re-enrolled, campus move in,
         // and, of the active students, those transferred in and those unpaid.
-        'active' => ['active', 're_enrolled', 'campus_move_in', 'unpaid'],
+        // "Transferred" means transferred IN from another school (registrar confirmed 2026-12-17), so it is Active.
+        'active' => ['active', 're_enrolled', 'campus_move_in', 'unpaid', 'transferred'],
+
+        // Transferred in from another school: this semester status, or a transfer record on the student.
+        'transferred' => ['transferred'],
 
         // Unpaid = semester status "Unpaid" (part of Active), as in the registrar's Excel sheet.
         // "PAID From ACC" (the payment plan) does NOT decide this: a blank one is still a normal Active student.
@@ -103,7 +115,7 @@ return [
     ],
 
     // Semester statuses that count as one "ACTIVE" student on the dashboard (and the `term_status=active_group` filter).
-    'active_term_statuses' => ['active', 'campus_move_in', 're_enrolled', 'unpaid'],
+    'active_term_statuses' => ['active', 'campus_move_in', 're_enrolled', 'unpaid', 'transferred'],
 
     // Editable select lists stored in the lookup_options table, keyed by type.
     // `defaults` are seeded once; staff can rename, add or deactivate them afterwards.

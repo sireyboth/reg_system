@@ -6,12 +6,14 @@
  * screen's main actions; SharePublicLink on the staff screen that hands the link out.
  * See README "Public student pages".
  */
+export { GLASS_BUTTON, GLASS_CARD, GLASS_INPUT, KbachBackdrop } from "./kbach-backdrop";
 export { PublicBottomBar } from "./public-bottom-bar";
 export { PublicFooter } from "./public-footer";
 export { getPublicLang, PublicLanguageToggle, publicLangHeaders, T, usePublicLang, type PublicLang } from "./public-language";
 export { PublicCard, PublicShell } from "./public-shell";
 export { PublicChip, PublicPageHeader } from "./public-page-header";
 export { PublicStatus } from "./public-status";
+export { PublicSteps } from "./public-steps";
 export { StudentIdSearchForm, firstErrorMessage } from "./student-id-search-form";
 export { publicUrl, SharePublicLink } from "./share-public-link";
 export { PublicLinkQr } from "./public-link-qr";

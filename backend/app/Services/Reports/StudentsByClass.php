@@ -25,8 +25,12 @@ class StudentsByClass
 {
     public const FILTERS = ['campus_id', 'batch_id', 'year_level', 'semester'];
 
-    /** @param  array<string, mixed>  $filters  FILTERS */
-    public function __construct(private array $filters) {}
+    /**
+     * @param  array<string, mixed>  $filters  FILTERS
+     * @param  list<int>|null  $campusIds  the user's campuses (null = every campus). The student counts are
+     *                                     already limited by CampusScope; this limits the campus list and rooms.
+     */
+    public function __construct(private array $filters, private ?array $campusIds = null) {}
 
     public function toArray(): array
     {
@@ -51,13 +55,13 @@ class StudentsByClass
         return [
             'generated_at' => now()->toIso8601String(),
             'filters' => [
-                'campuses' => Campus::query()->ordered()->get()->map(fn (Campus $c) => ['id' => $c->id, 'label' => $c->name_en])->all(),
+                'campuses' => $this->campuses()->ordered()->get()->map(fn (Campus $c) => ['id' => $c->id, 'label' => $c->name_en])->all(),
                 'batches' => Batch::query()->ordered()->get()->map(fn (Batch $b) => ['id' => $b->id, 'label' => $b->code ?: $b->name_en])->all(),
                 'year_levels' => (int) config('students.max_year_level', 5),
                 'semesters_per_year' => (int) config('students.semesters_per_year', 2),
             ],
             'shifts' => Shift::query()->ordered()->get()->map(fn (Shift $s) => ['id' => $s->id, 'label' => $s->name_en])->all(),
-            'campuses' => Campus::query()->get()->mapWithKeys(fn (Campus $c) => [$c->id => $c->name_en])->all(),
+            'campuses' => $this->campuses()->get()->mapWithKeys(fn (Campus $c) => [$c->id => $c->name_en])->all(),
             'batches' => $batches->map(fn (Batch $b) => $b->code ?: $b->name_en)->all(),
             'faculties' => Faculty::query()->whereIn('id', $facultyIds)->ordered()->get()
                 ->map(fn (Faculty $f) => ['id' => $f->id, 'label' => $f->name_en, 'code' => $f->code ?: MajorDetailReport::initials($f->name_en)])->values()->all(),
@@ -78,10 +82,17 @@ class StudentsByClass
                 'unpaid' => (int) $r->unpaid,
             ])->values()->all(),
             'rooms' => ClassRoom::query()
+                ->when($this->campusIds !== null, fn ($q) => $q->whereIn('campus_id', $this->campusIds))
                 ->when(! empty($this->filters['campus_id']), fn ($q) => $q->where('campus_id', $this->filters['campus_id']))
                 ->when(! empty($this->filters['batch_id']), fn ($q) => $q->where('batch_id', $this->filters['batch_id']))
                 ->get(['campus_id', 'batch_id', 'shift_id', 'major_id', 'class_group_id', 'room'])->all(),
         ];
+    }
+
+    /** Campuses this user may see: a campus-limited user never gets the names of the other campuses. */
+    private function campuses()
+    {
+        return Campus::query()->when($this->campusIds !== null, fn ($q) => $q->whereIn('id', $this->campusIds));
     }
 
     /** Live counts per campus, batch, major, student group and shift. */

@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Building, CalendarCheck, CalendarDays, Clock, GraduationCap, Icon, IdCard, MapPin, Printer, RefreshCw, Search, Unlink } from "@/components/icons";
-import { PublicBottomBar, PublicCard, PublicChip, PublicPageHeader, PublicStatus, StudentIdSearchForm, usePublicLang } from "@/components/public";
+import { Building, CalendarCheck, CalendarDays, Clock, GraduationCap, IdCard, MapPin, Printer, RefreshCw, Search, Unlink } from "@/components/icons";
+import { PublicBottomBar, PublicCard, PublicChip, PublicPageHeader, PublicStatus, PublicSteps, StudentIdSearchForm, usePublicLang } from "@/components/public";
 import { Button, Skeleton } from "@/components/ui";
 import { useRequest } from "@/hooks/use-request";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
@@ -50,7 +50,7 @@ function PeriodLookup({ code }: { code: string }) {
           tone="danger"
           title={t("This link is not valid", "តំណនេះមិនត្រឹមត្រូវទេ")}
           description={t(
-            "Check that you opened the whole link, or ask the registration office for the right one.",
+            "Check that you opened the whole link, or ask the Registrar's Office for the right one.",
             "សូមពិនិត្យថាអ្នកបានបើកតំណពេញលេញ ឬសុំតំណត្រឹមត្រូវពីការិយាល័យសិក្សា។",
           )}
         />
@@ -84,7 +84,7 @@ function PeriodLookup({ code }: { code: string }) {
           icon={Clock}
           title={t("Schedule coming soon", "កាលវិភាគនឹងចេញឆាប់ៗនេះ")}
           description={t(
-            "Your room and seat will appear here once the registration office publishes the schedule. Please check back later.",
+            "Your room and seat will appear here once the Registrar's Office publishes the schedule. Please check back later.",
             "បន្ទប់ និងលេខតុរបស់អ្នកនឹងបង្ហាញនៅទីនេះ នៅពេលការិយាល័យសិក្សាជូនដំណឹងកាលវិភាគ។ សូមពិនិត្យម្តងទៀតនៅពេលក្រោយ។",
           )}
         />
@@ -198,7 +198,7 @@ function Lookup({ header, periodCode }: { header: React.ReactNode; periodCode?: 
   );
 }
 
-/** "How it works" under the hero: only on a computer, where the hero has a column of its own. */
+/** "How it works" under the hero (computer only, see PublicSteps). */
 function LookupSteps() {
   const { t } = usePublicLang();
   const steps = [
@@ -206,17 +206,5 @@ function LookupSteps() {
     { icon: MapPin, text: t("See your day, time, room and seat", "មើលថ្ងៃ ម៉ោង បន្ទប់ និងលេខតុ") },
     { icon: Printer, text: t("Save or print your timetable", "រក្សាទុក ឬបោះពុម្ពកាលវិភាគ") },
   ];
-  return (
-    <ol className="exam-rise mt-10 hidden max-w-md gap-3 lg:grid" style={{ animationDelay: "120ms" }}>
-      {steps.map((step, i) => (
-        <li key={step.text} className="flex items-center gap-4 rounded-2xl border border-border/70 bg-surface/50 px-4 py-3">
-          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary-soft-fg">
-            <Icon icon={step.icon} size={20} />
-          </span>
-          <span className="text-base font-medium">{step.text}</span>
-          <span className="ml-auto text-sm font-semibold text-fg-subtle tabular-nums">0{i + 1}</span>
-        </li>
-      ))}
-    </ol>
-  );
+  return <PublicSteps steps={steps} />;
 }

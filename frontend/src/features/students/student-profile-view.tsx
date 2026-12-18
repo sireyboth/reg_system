@@ -3,7 +3,32 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Activity, BookOpen, GraduationCap, History, IdCard, Pencil, Plus, Trash, User, Wallet } from "@/components/icons";
+import {
+  Activity,
+  BookOpen,
+  Building,
+  CalendarDays,
+  Clock,
+  Copy,
+  GraduationCap,
+  History,
+  Info,
+  Layers,
+  Icon,
+  MapPin,
+  MessageSquare,
+  Pencil,
+  Phone,
+  Plus,
+  Sun,
+  Tag,
+  Trash,
+  TriangleExclamationPoint,
+  User,
+  Users,
+  Wallet,
+  type IconComponent,
+} from "@/components/icons";
 import {
   Badge,
   Button,
@@ -14,10 +39,11 @@ import {
   DataTable,
   EmptyState,
   ErrorState,
+  getInitials,
+  IconButton,
   Input,
   Modal,
   PageContainer,
-  PageHeader,
   PageSkeleton,
   Pagination,
   RowActions,
@@ -29,12 +55,12 @@ import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
 import { useAuth } from "@/providers/auth-provider";
-import { CertificateBadge, certificateProgress, readGroups, SECTION_ID } from "./certificate-fields";
+import { Callout, CardHeading, Chip, ToneIcon, type Tone } from "@/features/exams/ui";
+import { cn } from "@/lib/cn";
 import { studentsApi, type ActivityEntry, type Lookups, type Scholarship, type StudentDetail, type TermRecord } from "./api";
 import {
   ChoiceSelect,
   codeOptions,
-  DetailItem,
   fixedName,
   fixedOptions,
   formatDate,
@@ -69,54 +95,69 @@ export function StudentProfileView({ id }: { id: number }) {
   }
 
   const L = lookups.data;
+  const canEdit = can("students.update");
+  const canDelete = can("students.delete");
 
   return (
-    <PageContainer>
-      <PageHeader
-        eyebrow={
-          <span className="flex flex-wrap items-center gap-2">
-            <span className="font-mono">ID {student.student_code}</span>
-            <StatusBadge code={student.status} label={optionName(L, "student_status", student.status)} />
-            {student.current_term && <Badge tone="info">{student.current_term}</Badge>}
-          </span>
-        }
-        title={student.name_en}
-        description={`${student.name_kh} · ${lookupLabel(student.major)} · ${lookupLabel(student.faculty)}`}
+    // On phones the Edit/Delete buttons move to a bar fixed at the bottom, so leave room for it.
+    <PageContainer className={cn((canEdit || canDelete) && "pb-28 md:pb-6")}>
+      <ProfileHeader
+        student={student}
+        lookups={L}
         actions={
-          <div className="flex gap-2">
-            {can("students.delete") && (
-              <Button variant="danger-soft" leftIcon={Trash} onClick={() => setDeleting(true)}>
-                Delete
-              </Button>
-            )}
-            {can("students.update") && (
+          <>
+            {canEdit && (
               <ButtonLink href={`/students/${student.id}/edit`} leftIcon={Pencil}>
                 Edit
               </ButtonLink>
             )}
-          </div>
+            {canDelete && (
+              <Button variant="danger-soft" leftIcon={Trash} onClick={() => setDeleting(true)}>
+                Delete
+              </Button>
+            )}
+          </>
         }
       />
 
+      <KeyFacts student={student} lookups={L} />
+
       <Tabs
         label="Student sections"
+        // Sticks right under the floating top bar while scrolling; scrolls sideways on narrow phones.
+        listClassName="sticky top-[calc(var(--topbar-height)+0.75rem)] z-20 -mx-4 w-[calc(100%+2rem)] bg-bg px-4 sm:mx-0 sm:w-full sm:px-0 [scrollbar-width:none]"
         items={[
           { value: "overview", label: "Overview", icon: User, content: <Overview student={student} lookups={L} /> },
           {
             value: "history",
-            label: `Study history (${student.term_records.length})`,
+            label: <TabLabel short="History" long="Study history" count={student.term_records.length} />,
             icon: History,
             content: <StudyHistory student={student} lookups={L} onChanged={refetch} />,
           },
           {
             value: "scholarships",
-            label: `Scholarships (${student.scholarships.length})`,
+            label: <TabLabel short="Scholarships" long="Scholarships" count={student.scholarships.length} />,
             icon: Wallet,
             content: <Scholarships student={student} lookups={L} onChanged={refetch} />,
           },
-          { value: "log", label: "Change log", icon: Activity, content: <ChangeLog studentId={student.id} lookups={L} /> },
+          { value: "log", label: <TabLabel short="Log" long="Change log" />, icon: Activity, content: <ChangeLog studentId={student.id} lookups={L} /> },
         ]}
       />
+
+      {(canEdit || canDelete) && (
+        <MobileActionBar>
+          {canEdit && (
+            <ButtonLink href={`/students/${student.id}/edit`} leftIcon={Pencil} size="lg" className="flex-1">
+              Edit student
+            </ButtonLink>
+          )}
+          {canDelete && (
+            <Button variant="danger-soft" leftIcon={Trash} size="lg" className={canEdit ? undefined : "flex-1"} onClick={() => setDeleting(true)}>
+              Delete
+            </Button>
+          )}
+        </MobileActionBar>
+      )}
 
       <ConfirmationDialog
         open={deleting}
@@ -136,154 +177,381 @@ export function StudentProfileView({ id }: { id: number }) {
   );
 }
 
-// ---- Overview ------------------------------------------------------------------------------
+// ---- Header & key facts ---------------------------------------------------------------------
 
-function Overview({ student: s, lookups: L }: { student: StudentDetail; lookups: Lookups }) {
-  const edu = s.previous_education;
-  const tr = s.transfer;
-  return (
-    <div className="grid gap-5 pt-4 xl:grid-cols-2">
-
-      <InfoCard title="Personal" icon={User}>
-        <DetailItem label="Khmer name">{s.name_kh}</DetailItem>
-        <DetailItem label="English name">{s.name_en}</DetailItem>
-        <DetailItem label="Date register">{formatDate(s.registered_at)}</DetailItem>
-        <DetailItem label="Occupation">{s.occupation}</DetailItem>
-        <DetailItem label="Family status">{fixedName(L.marital_statuses, s.marital_status)}</DetailItem>
-        <DetailItem label="Personal phone">{s.phone}</DetailItem>
-        <DetailItem label="Father's phone">{s.father_phone}</DetailItem>
-        <DetailItem label="Mother's phone">{s.mother_phone}</DetailItem>
-      </InfoCard>
-
-      <InfoCard title="Study" icon={GraduationCap}>
-        <DetailItem label="Faculty">{lookupLabel(s.faculty)}</DetailItem>
-        <DetailItem label="Major / skill">{lookupLabel(s.major)}</DetailItem>
-        <DetailItem label="Degree type">{lookupLabel(s.degree_type)}</DetailItem>
-        <DetailItem label="Batch">{s.batch?.code ?? lookupLabel(s.batch)}</DetailItem>
-        <DetailItem label="Intake">{lookupLabel(s.intake)}</DetailItem>
-        <DetailItem label="Shift">{lookupLabel(s.shift)}</DetailItem>
-        <DetailItem label="Campus">{lookupLabel(s.campus)}</DetailItem>
-        <DetailItem label="Group">{s.class_group?.code ?? lookupLabel(s.class_group)}</DetailItem>
-        <DetailItem label="Current semester">{s.current_term}</DetailItem>
-        <DetailItem label="Scored through">{s.scoring.scored_through ? `Semester ${s.scoring.scored_through}` : null}</DetailItem>
-        <DetailItem label="Paid through">{s.scoring.paid_through ? `Semester ${s.scoring.paid_through}` : null}</DetailItem>
-        <DetailItem label="Cumulative GPA">{s.scoring.cumulative.gpa === null ? null : s.scoring.cumulative.gpa.toFixed(2)}</DetailItem>
-        <DetailItem label="Credits completed">{s.scoring.cumulative.subjects_entered ? s.scoring.cumulative.credits_completed.toFixed(2) : null}</DetailItem>
-        <DetailItem label="Status">{optionName(L, "student_status", s.status)}</DetailItem>
-        <DetailItem label="Absent">{lookupLabel(s.absent)}</DetailItem>
-        <DetailItem label="PAID From ACC">{lookupLabel(s.paid_from_acc)}</DetailItem>
-        <DetailItem label="Account Approved">
-          {s.account_approval ? `${lookupLabel(s.account_approval)}${s.account_approved_at ? ` · ${formatDate(s.account_approved_at)}` : ""}` : null}
-        </DetailItem>
-      </InfoCard>
-
-      <InfoCard title="High school · មកពីវិទ្យាល័យ" icon={BookOpen}>
-        {edu ? (
-          <>
-            <DetailItem label="High school" className="col-span-2">{edu.high_school}</DetailItem>
-            <DetailItem label="Stream">{fixedName(L.high_school_tracks, edu.track)}</DetailItem>
-            <DetailItem label="Result">{fixedName(L.exam_results, edu.exam_result)}</DetailItem>
-            <DetailItem label="Exam year">{edu.exam_year}</DetailItem>
-            <DetailItem label="Certificate no.">{edu.certificate_no}</DetailItem>
-            <DetailItem label="Grade">{edu.grade}</DetailItem>
-            <DetailItem label="Overall score">{edu.overall_score}</DetailItem>
-          </>
-        ) : (
-          <p className="col-span-full text-sm text-fg-subtle">No high school information.</p>
-        )}
-      </InfoCard>
-
-      <InfoCard title="Transfer · ផ្ទេរ" icon={GraduationCap}>
-        {tr ? (
-          <>
-            <DetailItem label="From school">{tr.from_school}</DetailItem>
-            <DetailItem label="Old major">{tr.old_major}</DetailItem>
-            <DetailItem label="New major">{lookupLabel(tr.new_major)}</DetailItem>
-            <DetailItem label="Enters">{tr.entry_year_level ? `Year ${tr.entry_year_level}, semester ${tr.entry_semester ?? "?"}` : null}</DetailItem>
-            <DetailItem label="Note">{tr.note}</DetailItem>
-          </>
-        ) : (
-          <p className="col-span-full text-sm text-fg-subtle">Not a transfer student.</p>
-        )}
-      </InfoCard>
-
-      <Card title="Notes" className="xl:col-span-2">
-        <p className="whitespace-pre-wrap text-sm">{s.note || <span className="text-fg-subtle">No notes.</span>}</p>
-        <p className="mt-4 text-xs text-fg-subtle">
-          Added {formatDate(s.created_at, true)}
-          {s.created_by ? ` by ${s.created_by}` : ""} · last changed {formatDate(s.updated_at, true)}
-        </p>
-      </Card>
-    </div>
-  );
+/**
+ * The record for the student's current semester. Falls back to the latest record (they come
+ * sorted oldest first) when the current year/semester has no record of its own.
+ */
+function currentTermRecord(s: StudentDetail): TermRecord | null {
+  return s.term_records.find((t) => t.year_level === s.current_year_level && t.semester === s.current_semester) ?? s.term_records.at(-1) ?? null;
 }
 
-/** English and Khmer values side by side: each row of the grid holds the English one, then the Khmer one. */
-/** The certificate details in the same 4 groups as the edit form, English and Khmer side by side. */
-// Not shown any more: certificate data is typed on the Certificates page. Kept for now with the student fields.
-export function CertificateCard({ student: s, canEdit }: { student: StudentDetail; canEdit: boolean }) {
-  const progress = certificateProgress(s);
+const isBlank = (value: ReactNode) => value === null || value === undefined || value === "";
+
+function ProfileHeader({ student: s, lookups: L, actions }: { student: StudentDetail; lookups: Lookups; actions: ReactNode }) {
+  const toast = useToast();
+
+  const copyId = async () => {
+    try {
+      await navigator.clipboard.writeText(s.student_code);
+      toast.success("Student ID copied", { description: s.student_code });
+    } catch {
+      toast.error("Could not copy the ID");
+    }
+  };
+
+  // Where the student studies, at a glance. Empty values are skipped instead of showing "—".
+  const placement: { icon: IconComponent; label: string; value: string; tone?: Tone }[] = [
+    { icon: GraduationCap, label: "Major", value: lookupLabel(s.major), tone: "blue" },
+    { icon: Building, label: "Faculty", value: lookupLabel(s.faculty) },
+    { icon: Layers, label: "Batch", value: s.batch ? `Batch ${s.batch.code ?? s.batch.name_en}` : "" },
+    { icon: Sun, label: "Shift", value: lookupLabel(s.shift) },
+    { icon: MapPin, label: "Campus", value: lookupLabel(s.campus) },
+    { icon: Users, label: "Group", value: s.class_group ? `Group ${s.class_group.code ?? s.class_group.name_en}` : "" },
+  ];
+
   return (
-    <Card
-      className="xl:col-span-2"
-      title={
-        <span className="flex flex-wrap items-center gap-2">
-          <IdCard className="size-4 text-fg-muted" aria-hidden="true" />
-          Certificate details
-          <CertificateBadge done={progress.done} total={progress.total} />
-        </span>
-      }
-    >
-      <div className="grid gap-x-8 gap-y-6 lg:grid-cols-2">
-        {readGroups(s).map((group) => (
-          <section key={group.section} aria-labelledby={`read-${group.section}`}>
-            <div className="mb-2 flex items-center justify-between gap-2 border-b border-border pb-1.5">
-              <h3 id={`read-${group.section}`} className="text-sm font-semibold">{group.title}</h3>
-              {canEdit && (
-                <Link href={`/students/${s.id}/edit?focus=${SECTION_ID[group.section]}`} className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
-                  <Pencil className="size-3" aria-hidden="true" />
-                  Edit
-                </Link>
-              )}
-            </div>
-            <dl className="flex flex-col gap-2.5">
-              {group.rows.map((r) => (
-                <div key={r.label} className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3 sm:grid-cols-[7.5rem_minmax(0,1fr)_minmax(0,1fr)]">
-                  <dt className="text-xs font-medium leading-6 text-fg-muted">{r.label}</dt>
-                  <dd className="min-w-0 break-words text-sm">
-                    <Value text={r.en} missing={r.missing} />
-                  </dd>
-                  {r.km !== undefined && (
-                    <dd className="col-start-2 min-w-0 break-words text-sm sm:col-start-auto">
-                      <Value text={r.km} missing={false} />
-                    </dd>
-                  )}
-                </div>
+    <Card className="mb-4">
+      {/* Phones: a centred profile like a contacts app. Larger screens: photo on the left. */}
+      <div className="flex flex-col items-center gap-4 py-1 text-center sm:flex-row sm:items-start sm:gap-5 sm:text-left">
+        <StudentPhoto name={s.name_en} src={s.photo_url} />
+
+        <div className="flex w-full min-w-0 flex-1 flex-col items-center sm:items-start">
+          <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
+            <span className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-surface-muted py-0.5 pr-0.5 pl-2.5 font-mono text-sm font-semibold">
+              ID {s.student_code}
+              <IconButton icon={Copy} label="Copy student ID" size="sm" tooltip onClick={() => void copyId()} />
+            </span>
+            {s.current_term && <Badge tone="info">{s.current_term}</Badge>}
+            {s.status && <StatusBadge code={s.status} label={optionName(L, "student_status", s.status)} />}
+          </div>
+
+          <h1 className="mt-3 text-2xl font-bold leading-tight tracking-tight text-balance sm:text-[28px]">{s.name_en}</h1>
+          {s.name_kh && (
+            <p lang="km" className="mt-1 text-lg text-fg-muted">
+              {s.name_kh}
+            </p>
+          )}
+
+          <ul className="mt-4 flex flex-wrap justify-center gap-x-5 gap-y-2 sm:justify-start" aria-label="Study placement">
+            {placement
+              .filter((p) => p.value)
+              .map((p) => (
+                <li key={p.label} title={p.label}>
+                  <Chip icon={p.icon} tone={p.tone}>
+                    {p.value}
+                  </Chip>
+                </li>
               ))}
-            </dl>
-          </section>
-        ))}
+          </ul>
+
+          <div className="mt-5 grid w-full grid-cols-3 gap-2 md:hidden">
+            <QuickAction icon={Phone} label="Call" href={s.phone ? `tel:${dialable(s.phone)}` : undefined} />
+            <QuickAction icon={MessageSquare} label="Message" href={s.phone ? `sms:${dialable(s.phone)}` : undefined} />
+            <QuickAction icon={Copy} label="Copy ID" onClick={() => void copyId()} />
+          </div>
+        </div>
+
+        {/* On phones these live in the bottom action bar instead. */}
+        <div className="hidden shrink-0 gap-2 md:flex md:flex-col md:items-stretch">{actions}</div>
       </div>
     </Card>
   );
 }
 
-function Value({ text, missing }: { text: string; missing: boolean }) {
-  if (text) return <>{text}</>;
-  return <span className={missing ? "text-warning" : "text-fg-subtle"}>{missing ? "Missing" : "Not recorded"}</span>;
+/** Round icon + label button under the profile, like a phone's contact screen. Greyed out without a target. */
+function QuickAction({ icon, label, href, onClick }: { icon: IconComponent; label: string; href?: string; onClick?: () => void }) {
+  const look = "flex min-h-16 flex-col items-center justify-center gap-1 rounded-2xl bg-surface-muted text-xs font-medium transition-colors";
+  const content = (
+    <>
+      <Icon icon={icon} size={20} />
+      {label}
+    </>
+  );
+  if (href) {
+    return (
+      <a href={href} className={cn(look, "text-primary active:bg-surface-active")}>
+        {content}
+      </a>
+    );
+  }
+  if (onClick) {
+    return (
+      <button type="button" onClick={onClick} className={cn(look, "text-primary active:bg-surface-active")}>
+        {content}
+      </button>
+    );
+  }
+  return (
+    <span aria-disabled="true" title="No phone number" className={cn(look, "text-fg-subtle opacity-60")}>
+      {content}
+    </span>
+  );
 }
 
-function InfoCard({ title, icon: IconComp, children }: { title: string; icon: typeof User; children: ReactNode }) {
+/** Bar fixed to the bottom of the screen on phones, so the main actions stay under the thumb. */
+function MobileActionBar({ children }: { children: ReactNode }) {
   return (
-    <Card
-      title={
-        <span className="flex items-center gap-2">
-          <IconComp className="size-4 text-fg-muted" />
-          {title}
-        </span>
-      }
-    >
-      <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3">{children}</dl>
+    <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface/90 backdrop-blur-lg md:hidden print:hidden">
+      <div className="flex items-center gap-2 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">{children}</div>
+    </div>
+  );
+}
+
+/** Short tab name on phones, full name from sm up, with an optional count bubble. */
+function TabLabel({ short, long, count }: { short: string; long: string; count?: number }) {
+  return (
+    <>
+      <span className="sm:hidden">{short}</span>
+      <span className="hidden sm:inline">{long}</span>
+      {count !== undefined && (
+        <span className="min-w-5 rounded-full bg-surface-muted px-1.5 text-center text-[11px] font-semibold tabular-nums text-fg-muted">{count}</span>
+      )}
+    </>
+  );
+}
+
+/** Phone number as tel:/sms: wants it: digits and a leading +. */
+const dialable = (phone: string) => phone.replace(/[^\d+]/g, "");
+
+function StudentPhoto({ name, src }: { name: string; src: string | null }) {
+  // A broken storage link falls back to initials instead of a broken-image icon.
+  const [failed, setFailed] = useState(false);
+  const frame = "h-32 w-24 shrink-0 rounded-xl ring-1 ring-border";
+  if (src && !failed) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element -- photos come from the storage bucket's own URLs.
+      <img src={src} alt={`Photo of ${name}`} onError={() => setFailed(true)} className={cn(frame, "bg-surface-muted object-cover")} />
+    );
+  }
+  return (
+    <div className={cn(frame, "grid place-items-center bg-surface-muted text-center")} title="No photo">
+      <span className="text-2xl font-semibold text-fg-muted" aria-hidden="true">
+        {getInitials(name)}
+      </span>
+      <span className="sr-only">No photo</span>
+    </div>
+  );
+}
+
+/** The four things staff look up most, above the tabs so they're visible on every tab. */
+function KeyFacts({ student: s, lookups: L }: { student: StudentDetail; lookups: Lookups }) {
+  const term = currentTermRecord(s);
+  const scholarship = s.scholarships[0]; // newest first
+  // Unpaid comes only from the semester status, never from "PAID From ACC" (that is the payment plan).
+  const unpaid = term?.status === "unpaid";
+
+  return (
+    <div className="mb-5 flex flex-col gap-3">
+      {unpaid && term && (
+        <Callout tone="danger" icon={TriangleExclamationPoint} title="Unpaid this semester">
+          {term.label} is marked Unpaid in the semester records.
+        </Callout>
+      )}
+
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-4">
+        <FactTile icon={History} tone="blue" label="Current semester">
+          <span className="flex flex-wrap items-center gap-2">
+            {s.current_term ?? <Muted>Not set</Muted>}
+            {term && <StatusBadge code={term.status} label={optionName(L, "term_status", term.status)} />}
+          </span>
+        </FactTile>
+
+        <FactTile
+          icon={Wallet}
+          tone="green"
+          label="Scholarship"
+          hint={
+            scholarship &&
+            [scholarship.scholarship_type, scholarship.is_approved ? "Approved" : "Pending", s.scholarships.length > 1 ? `${s.scholarships.length} total` : null]
+              .filter(Boolean)
+              .join(" · ")
+          }
+        >
+          {scholarship ? (scholarship.discount ?? fixedName(L.scholarship_sources, scholarship.source)) : <Muted>None</Muted>}
+        </FactTile>
+
+        <FactTile icon={User} tone="purple" label="Phone">
+          {s.phone ? <PhoneLink phone={s.phone} /> : <Muted>Not recorded</Muted>}
+        </FactTile>
+
+        <FactTile icon={CalendarDays} tone="orange" label="Registered">
+          {formatDate(s.registered_at) || <Muted>Not recorded</Muted>}
+        </FactTile>
+      </div>
+    </div>
+  );
+}
+
+function FactTile({ icon, tone, label, hint, children }: { icon: IconComponent; tone: Tone; label: string; hint?: ReactNode; children: ReactNode }) {
+  return (
+    // Phones: icon above the text so two tiles fit side by side. Larger screens: icon on the left.
+    <div className="flex min-w-0 flex-col items-start gap-2 rounded-2xl border border-border bg-surface p-3 shadow-xs sm:flex-row sm:gap-3 sm:rounded-xl sm:p-4">
+      <ToneIcon icon={icon} tone={tone} size="sm" className="sm:size-10 sm:rounded-xl" />
+      <div className="w-full min-w-0 flex-1">
+        <p className="text-xs font-medium text-fg-muted">{label}</p>
+        <div className="mt-0.5 text-[15px] font-semibold wrap-break-word sm:mt-1 sm:text-base">{children}</div>
+        {hint && <p className="mt-0.5 truncate text-xs text-fg-muted">{hint}</p>}
+      </div>
+    </div>
+  );
+}
+
+const Muted = ({ children }: { children: ReactNode }) => <span className="font-normal text-fg-subtle">{children}</span>;
+
+function PhoneLink({ phone }: { phone: string }) {
+  return (
+    <a href={`tel:${dialable(phone)}`} className="tabular-nums hover:text-primary hover:underline">
+      {phone}
+    </a>
+  );
+}
+
+// ---- Overview ------------------------------------------------------------------------------
+
+type Field = { label: string; value: ReactNode; wide?: boolean };
+
+function Overview({ student: s, lookups: L }: { student: StudentDetail; lookups: Lookups }) {
+  const edu = s.previous_education;
+  const tr = s.transfer;
+
+  const study: Field[] = [
+    { label: "Major / skill", value: lookupLabel(s.major, true) },
+    { label: "Faculty", value: lookupLabel(s.faculty, true) },
+    { label: "Degree type", value: lookupLabel(s.degree_type) },
+    { label: "Batch", value: s.batch?.code ?? lookupLabel(s.batch) },
+    { label: "Intake", value: lookupLabel(s.intake) },
+    { label: "Shift", value: lookupLabel(s.shift) },
+    { label: "Campus", value: lookupLabel(s.campus) },
+    { label: "Group", value: s.class_group?.code ?? lookupLabel(s.class_group) },
+    { label: "Date register", value: formatDate(s.registered_at) },
+    { label: "Status", value: optionName(L, "student_status", s.status) },
+    { label: "Scored through", value: s.scoring.scored_through ? `Semester ${s.scoring.scored_through}` : null },
+    { label: "Paid through", value: s.scoring.paid_through ? `Semester ${s.scoring.paid_through}` : null },
+    { label: "Cumulative GPA", value: s.scoring.cumulative.gpa === null ? null : s.scoring.cumulative.gpa.toFixed(2) },
+    { label: "Credits completed", value: s.scoring.cumulative.subjects_entered ? s.scoring.cumulative.credits_completed.toFixed(2) : null },
+    { label: "Absent", value: lookupLabel(s.absent) },
+    // "PAID From ACC" is the payment plan (Semester / Yearly), not whether the student has paid.
+    { label: "PAID From ACC (plan)", value: lookupLabel(s.paid_from_acc) },
+    {
+      label: "Account approved",
+      value: s.account_approval ? `${lookupLabel(s.account_approval)}${s.account_approved_at ? ` · ${formatDate(s.account_approved_at)}` : ""}` : null,
+    },
+  ];
+
+  const personal: Field[] = [
+    { label: "English name", value: s.name_en },
+    { label: "Khmer name", value: s.name_kh },
+    { label: "Sex", value: s.gender === "F" ? "Female" : "Male" },
+    { label: "Date of birth", value: s.date_of_birth ? `${formatDate(s.date_of_birth)}${s.age ? ` (${s.age} yrs)` : ""}` : null },
+    { label: "Nationality", value: s.nationality },
+    { label: "Place of birth", value: s.place_of_birth },
+    { label: "Occupation", value: s.occupation },
+    { label: "Family status", value: fixedName(L.marital_statuses, s.marital_status) },
+    { label: "Address", value: s.address, wide: true },
+  ];
+
+  const highSchool: Field[] = edu
+    ? [
+        { label: "High school", value: edu.high_school, wide: true },
+        { label: "Stream", value: fixedName(L.high_school_tracks, edu.track) },
+        { label: "Result", value: fixedName(L.exam_results, edu.exam_result) },
+        { label: "Exam year", value: edu.exam_year },
+        { label: "Certificate no.", value: edu.certificate_no },
+        { label: "Grade", value: edu.grade },
+        { label: "Overall score", value: edu.overall_score },
+      ]
+    : [];
+
+  return (
+    <div className="grid items-start gap-5 pt-4 lg:grid-cols-3">
+      <div className="flex min-w-0 flex-col gap-5 lg:col-span-2">
+        <FieldSection title="Study" icon={GraduationCap} tone="blue" fields={study} />
+        <FieldSection title="Personal" icon={User} tone="purple" fields={personal} />
+        <FieldSection title="High school · មកពីវិទ្យាល័យ" icon={BookOpen} tone="green" fields={highSchool} emptyText="No high school information." />
+        {/* Only transfer students have this record, so the card is left out for everyone else. */}
+        {tr && (
+          <FieldSection
+            title="Transfer · ផ្ទេរ"
+            icon={Tag}
+            tone="orange"
+            fields={[
+              { label: "From school", value: tr.from_school },
+              { label: "Old major", value: tr.old_major },
+              { label: "New major", value: lookupLabel(tr.new_major) },
+              { label: "Enters", value: tr.entry_year_level ? `Year ${tr.entry_year_level}, semester ${tr.entry_semester ?? "?"}` : null },
+              { label: "Note", value: tr.note, wide: true },
+            ]}
+          />
+        )}
+      </div>
+
+      <div className="flex min-w-0 flex-col gap-5">
+        <Card title={<CardHeading icon={Users} tone="rose">Contact</CardHeading>}>
+          <dl className="flex flex-col divide-y divide-border">
+            {[
+              { label: "Personal phone", value: s.phone },
+              { label: "Father's phone", value: s.father_phone },
+              { label: "Mother's phone", value: s.mother_phone },
+            ].map((c) => (
+              <div key={c.label} className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
+                <dt className="text-sm text-fg-muted">{c.label}</dt>
+                <dd className="text-sm font-medium">{c.value ? <PhoneLink phone={c.value} /> : <Muted>—</Muted>}</dd>
+              </div>
+            ))}
+          </dl>
+        </Card>
+
+        <Card title={<CardHeading icon={Info} tone="blue">Notes</CardHeading>}>
+          {s.note ? <p className="text-sm leading-relaxed whitespace-pre-wrap">{s.note}</p> : <p className="text-sm text-fg-subtle">No notes.</p>}
+          <p className="mt-4 flex items-start gap-1.5 border-t border-border pt-3 text-xs text-fg-subtle">
+            <Clock className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+            <span>
+              Added {formatDate(s.created_at, true)}
+              {s.created_by ? ` by ${s.created_by}` : ""} · last changed {formatDate(s.updated_at, true)}
+            </span>
+          </p>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Card of label/value pairs that shows only the filled fields. Blank ones are listed in one line
+ * underneath, so staff can still see what's missing without reading a wall of "—".
+ */
+function FieldSection({ title, icon, tone, fields, emptyText = "Nothing recorded yet." }: { title: string; icon: IconComponent; tone: Tone; fields: Field[]; emptyText?: string }) {
+  const filled = fields.filter((f) => !isBlank(f.value));
+  const missing = fields.filter((f) => isBlank(f.value)).map((f) => f.label);
+
+  return (
+    <Card title={<CardHeading icon={icon} tone={tone}>{title}</CardHeading>}>
+      {filled.length === 0 ? (
+        <p className="text-sm text-fg-subtle">{emptyText}</p>
+      ) : (
+        // Phones: settings-app rows (label left, value right). Larger screens: a grid of label/value pairs.
+        <dl className="flex flex-col divide-y divide-border sm:grid sm:grid-cols-2 sm:gap-x-6 sm:gap-y-4 sm:divide-y-0 xl:grid-cols-3">
+          {filled.map((f) => (
+            <div
+              key={f.label}
+              className={cn(
+                "flex min-w-0 justify-between gap-4 py-2.5 first:pt-0 last:pb-0 sm:block sm:py-0",
+                f.wide ? "flex-col gap-1 sm:col-span-2 xl:col-span-3" : "items-baseline",
+              )}
+            >
+              <dt className="shrink-0 text-sm text-fg-muted sm:text-xs">{f.label}</dt>
+              <dd className={cn("min-w-0 text-sm font-medium wrap-break-word sm:mt-1 sm:text-left", !f.wide && "text-right")}>{f.value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {filled.length > 0 && missing.length > 0 && (
+        <p className="mt-4 border-t border-border pt-3 text-xs text-fg-subtle">
+          <span className="font-medium">Not recorded:</span> {missing.join(", ")}
+        </p>
+      )}
     </Card>
   );
 }
@@ -323,6 +591,15 @@ function StudyHistory({ student, lookups: L, onChanged }: { student: StudentDeta
       setTogglingPaid(null);
     }
   };
+  const actionsFor = (t: TermRecord) => (
+    <RowActions
+      subject={t.label}
+      actions={[
+        { id: "edit", label: "Edit", icon: Pencil, onSelect: () => setEditing(t) },
+        { id: "delete", label: "Delete", icon: Trash, danger: true, onSelect: () => setDeleting(t) },
+      ]}
+    />
+  );
 
   const columns: DataTableColumn<TermRecord>[] = [
     { key: "label", header: "Semester", cell: (t) => <span className="font-medium">{t.label}</span> },
@@ -349,15 +626,7 @@ function StudyHistory({ student, lookups: L, onChanged }: { student: StudentDeta
             key: "actions",
             header: <span className="sr-only">Actions</span>,
             align: "right" as const,
-            cell: (t: TermRecord) => (
-              <RowActions
-                subject={t.label}
-                actions={[
-                  { id: "edit", label: "Edit", icon: Pencil, onSelect: () => setEditing(t) },
-                  { id: "delete", label: "Delete", icon: Trash, danger: true, onSelect: () => setDeleting(t) },
-                ]}
-              />
-            ),
+            cell: actionsFor,
           },
         ]
       : []),
@@ -377,12 +646,26 @@ function StudyHistory({ student, lookups: L, onChanged }: { student: StudentDeta
           )
         }
       >
-        <DataTable
-          caption="Semester records"
-          columns={columns}
-          rows={student.term_records}
-          getRowId={(t) => t.id}
+        <div className="hidden md:block">
+          <DataTable
+            caption="Semester records"
+            columns={columns}
+            rows={student.term_records}
+            getRowId={(t) => t.id}
+            empty={<EmptyState compact icon={History} title="No semesters yet" />}
+          />
+        </div>
+        <MobileList
+          items={student.term_records}
           empty={<EmptyState compact icon={History} title="No semesters yet" />}
+          render={(t) => ({
+            key: t.id,
+            title: t.label,
+            badge: <StatusBadge code={t.status} label={optionName(L, "term_status", t.status)} />,
+            meta: [lookupLabel(t.academic_year), t.class_group ? `Group ${t.class_group.code ?? t.class_group.name_en}` : "", formatDate(t.registered_at)],
+            note: t.note,
+            actions: canEdit ? actionsFor(t) : null,
+          })}
         />
       </Card>
 
@@ -508,6 +791,17 @@ function Scholarships({ student, lookups: L, onChanged }: { student: StudentDeta
   const [deleting, setDeleting] = useState<Scholarship | null>(null);
   const canEdit = can("students.update");
   const roman = (n: number | null) => (n ? ["I", "II", "III", "IV", "V", "VI"][n - 1] : "—");
+  const actionsFor = (x: Scholarship) => (
+    <RowActions
+      subject="scholarship"
+      actions={[
+        { id: "edit", label: "Edit", icon: Pencil, onSelect: () => setEditing(x) },
+        { id: "delete", label: "Delete", icon: Trash, danger: true, onSelect: () => setDeleting(x) },
+      ]}
+    />
+  );
+  const approvedBadge = (x: Scholarship) =>
+    x.is_approved ? <Badge tone="success" dot>{x.approved_at ? formatDate(x.approved_at) : "Approved"}</Badge> : <Badge>Pending</Badge>;
 
   const columns: DataTableColumn<Scholarship>[] = [
     { key: "source", header: "From", cell: (x) => fixedName(L.scholarship_sources, x.source) },
@@ -517,7 +811,7 @@ function Scholarships({ student, lookups: L, onChanged }: { student: StudentDeta
     {
       key: "approved",
       header: "Approved",
-      cell: (x) => (x.is_approved ? <Badge tone="success" dot>{x.approved_at ? formatDate(x.approved_at) : "Approved"}</Badge> : <Badge>Pending</Badge>),
+      cell: approvedBadge,
     },
     ...(canEdit
       ? [
@@ -525,15 +819,7 @@ function Scholarships({ student, lookups: L, onChanged }: { student: StudentDeta
             key: "actions",
             header: <span className="sr-only">Actions</span>,
             align: "right" as const,
-            cell: (x: Scholarship) => (
-              <RowActions
-                subject="scholarship"
-                actions={[
-                  { id: "edit", label: "Edit", icon: Pencil, onSelect: () => setEditing(x) },
-                  { id: "delete", label: "Delete", icon: Trash, danger: true, onSelect: () => setDeleting(x) },
-                ]}
-              />
-            ),
+            cell: actionsFor,
           },
         ]
       : []),
@@ -546,12 +832,26 @@ function Scholarships({ student, lookups: L, onChanged }: { student: StudentDeta
         title="Scholarships · អាហារូបករណ៍"
         actions={canEdit && <Button size="sm" leftIcon={Plus} onClick={() => setEditing("new")}>Add scholarship</Button>}
       >
-        <DataTable
-          caption="Scholarships"
-          columns={columns}
-          rows={student.scholarships}
-          getRowId={(x) => x.id}
+        <div className="hidden md:block">
+          <DataTable
+            caption="Scholarships"
+            columns={columns}
+            rows={student.scholarships}
+            getRowId={(x) => x.id}
+            empty={<EmptyState compact icon={Wallet} title="No scholarships" />}
+          />
+        </div>
+        <MobileList
+          items={student.scholarships}
           empty={<EmptyState compact icon={Wallet} title="No scholarships" />}
+          render={(x) => ({
+            key: x.id,
+            title: x.discount ?? "—",
+            badge: approvedBadge(x),
+            meta: [fixedName(L.scholarship_sources, x.source), x.scholarship_type ?? "", x.year_level ? `Year ${roman(x.year_level)} / ${roman(x.semester)}` : ""],
+            note: x.note,
+            actions: canEdit ? actionsFor(x) : null,
+          })}
         />
       </Card>
 
@@ -685,6 +985,43 @@ function FormModal({
         <div className="grid gap-4 sm:grid-cols-2">{children}</div>
       </form>
     </Modal>
+  );
+}
+
+/**
+ * Phone version of a records table: one row per record with its title, a badge, a line of
+ * details and the row menu, instead of a table squeezed down to two columns.
+ */
+function MobileList<T>({
+  items,
+  empty,
+  render,
+}: {
+  items: T[];
+  empty: ReactNode;
+  render: (item: T) => { key: number; title: ReactNode; badge: ReactNode; meta: string[]; note?: string | null; actions: ReactNode };
+}) {
+  if (items.length === 0) return <div className="md:hidden">{empty}</div>;
+  return (
+    <ul className="divide-y divide-border md:hidden">
+      {items.map((item) => {
+        const row = render(item);
+        const meta = row.meta.filter(Boolean).join(" · ");
+        return (
+          <li key={row.key} className="flex items-start gap-3 px-4 py-3">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold">{row.title}</span>
+                {row.badge}
+              </div>
+              {meta && <p className="mt-1 text-xs text-fg-muted">{meta}</p>}
+              {row.note && <p className="mt-1 text-xs text-fg-subtle">{row.note}</p>}
+            </div>
+            {row.actions && <div className="-mr-1 shrink-0">{row.actions}</div>}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

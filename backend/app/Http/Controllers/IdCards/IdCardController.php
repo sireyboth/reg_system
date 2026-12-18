@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Students\StudentController;
 use App\Http\Resources\IdCardResource;
 use App\Models\Student;
+use App\Services\IdCards\CardValidity;
 use App\Services\IdCards\IdCardExporter;
 use App\Services\Students\StudentPhotos;
 use Illuminate\Database\Eloquent\Builder;
@@ -73,6 +74,8 @@ class IdCardController extends Controller
         return [
             ...StudentController::filterRules(),
             'has_photo' => ['nullable', 'boolean'],
+            // Valid / invalid card (CardValidity): dropped-out or deferred students are invalid.
+            'card_valid' => ['nullable', 'boolean'],
             'ids' => ['nullable', 'array', 'max:'.self::MAX_CARDS],
             'ids.*' => ['integer'],
             'sort' => ['nullable', Rule::in(self::SORTABLE)],
@@ -82,12 +85,13 @@ class IdCardController extends Controller
 
     private function query(Request $request, array $filters): Builder
     {
-        return Student::query()
+        return CardValidity::withCurrentStatus(Student::query())
             ->filter($filters)
             ->when($filters['ids'] ?? null, fn ($q, $ids) => $q->whereIn('id', $ids))
             ->when($request->filled('has_photo'), fn ($q) => $request->boolean('has_photo')
                 ? $q->whereNotNull('photo_path')
                 : $q->whereNull('photo_path'))
+            ->when($request->filled('card_valid'), fn ($q) => CardValidity::filter($q, $request->boolean('card_valid')))
             ->when($filters['sort'] ?? null, fn ($q, $sort) => $q->orderBy($sort, $filters['direction'] ?? 'asc'))
             ->orderBy('student_code')->orderBy('id');
     }
@@ -100,7 +104,7 @@ class IdCardController extends Controller
     public function uploadPhoto(Request $request, Student $student, StudentPhotos $photos): IdCardResource
     {
         $request->validate(['photo' => PublicPhotoController::PHOTO_RULES]);
-        $photos->store($student, $request->file('photo'));
+        abort_unless($photos->store($student, $request->file('photo')), 503, 'The photo could not be saved. Please try again in a moment.');
 
         return new IdCardResource($student->refresh()->load(Student::ID_CARD_RELATIONS));
     }

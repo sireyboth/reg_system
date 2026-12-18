@@ -3,13 +3,21 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Printer, RefreshCw } from "@/components/icons";
-import { Button, ButtonLink, Card, ErrorState, IconButton, Input, PageContainer, PageHeader, Skeleton } from "@/components/ui";
+import { ChevronDown, Download, FileSpreadsheet, Printer, RefreshCw } from "@/components/icons";
+import { Button, Card, Dropdown, ErrorState, IconButton, Input, PageContainer, PageHeader, Skeleton, useToast, type DropdownItem } from "@/components/ui";
+import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
+import { getErrorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { useAuth } from "@/providers/auth-provider";
 import { ChoiceSelect } from "@/features/students/shared";
 import { statisticsApi, type MonthlyStatistics, type StatisticsFilters } from "./api";
+import { SegmentedTabs } from "@/features/exams/ui";
+import { ByMonthTrend } from "./by-month-trend";
+import { StatisticsCharts } from "./statistics-charts";
 import { SHEET_WIDTH, StatisticsSheet } from "./statistics-sheet";
+
+type Tab = "batch" | "month" | "sheet";
 
 const thisMonth = () => new Date().toISOString().slice(0, 7);
 
@@ -31,21 +39,58 @@ function Filters({ data, filters, onChange }: { data?: MonthlyStatistics; filter
 
 const printHref = (f: StatisticsFilters) => `/monthly-report/statistics/print?${new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][])}`;
 
+/** Print / save as PDF (the A4 sheet) and, with the Export permission, the Excel workbook for management. */
+function ExportMenu({ filters }: { filters: StatisticsFilters }) {
+  const { can } = useAuth();
+  const toast = useToast();
+  const excel = useAsyncAction(() => statisticsApi.export(filters), {
+    onError: (err) => toast.error("Could not export the Excel file", { description: getErrorMessage(err) }),
+  });
+
+  const items: DropdownItem[] = [
+    {
+      id: "print",
+      label: "Print / PDF",
+      icon: Printer,
+      description: "The one-page A4 sheet with the Registrar's Office stamp",
+      onSelect: () => window.open(printHref(filters), "_blank", "noopener"),
+    },
+  ];
+  if (can("monthly-report.export")) {
+    items.push({
+      id: "excel",
+      label: "Excel (.xlsx)",
+      icon: FileSpreadsheet,
+      description: "Active & drop by batch, the comparison with the month before, and every table",
+      onSelect: () => void excel.run(),
+    });
+  }
+
+  return (
+    <Dropdown
+      align="end"
+      trigger={(props) => (
+        <Button leftIcon={Download} rightIcon={ChevronDown} loading={excel.pending} loadingText="Exporting…" {...props}>
+          Export
+        </Button>
+      )}
+      items={items}
+    />
+  );
+}
+
 /** The registrar's one-page monthly statistics, inside the app. */
 export function StatisticsView() {
   const [filters, setFilters] = useState<StatisticsFilters>({});
+  const [tab, setTab] = useState<Tab>("batch");
   const { data, loading, error, refetch } = useRequest((signal) => statisticsApi.get(filters, signal), filters);
 
   return (
     <PageContainer width="full">
       <PageHeader
         title="Monthly Statistics"
-        description="The registrar's one-page sheet: current, dropped, new, unpaid, paid and absent students by batch, shift and faculty, live from the main list."
-        actions={
-          <ButtonLink href={printHref(filters)} leftIcon={Printer} target="_blank">
-            Print sheet
-          </ButtonLink>
-        }
+        description="Active and drop by batch compared with the month before, then the registrar's one-page sheet: current, dropped, new, unpaid, paid and absent students by batch, shift and faculty, live from the main list."
+        actions={<ExportMenu filters={filters} />}
       />
       <div className="flex flex-col gap-5">
         <Card>
@@ -63,11 +108,26 @@ export function StatisticsView() {
         ) : !data ? (
           <Skeleton className="h-[900px] rounded-xl" />
         ) : (
-          // The sheet on a grey desk, as it prints.
-          <div className={cn("rounded-xl bg-[#d9d9d9] p-6 transition-opacity", loading && "opacity-60")}>
-            <FitWidth>
-              <StatisticsSheet data={data} />
-            </FitWidth>
+          <div className={cn("flex flex-col gap-5 transition-opacity", loading && "opacity-60")}>
+            <SegmentedTabs<Tab>
+              items={[
+                { id: "batch", label: "By batch" },
+                { id: "month", label: "Month by month" },
+                { id: "sheet", label: "Printed sheet" },
+              ]}
+              value={tab}
+              onChange={setTab}
+            />
+            {tab === "batch" && <StatisticsCharts data={data} />}
+            {tab === "month" && <ByMonthTrend data={data.by_month} />}
+            {tab === "sheet" && (
+              // The sheet on a grey desk, as it prints.
+              <div className="rounded-xl bg-[#d9d9d9] p-6">
+                <FitWidth>
+                  <StatisticsSheet data={data} />
+                </FitWidth>
+              </div>
+            )}
           </div>
         )}
       </div>

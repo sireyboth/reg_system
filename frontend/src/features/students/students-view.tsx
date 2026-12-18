@@ -28,12 +28,13 @@ import { useAuth } from "@/providers/auth-provider";
 import { downloadFile, studentsApi, type StudentFilters, type StudentListItem } from "./api";
 import { BulkActionBar } from "./bulk-actions";
 import { ImportModal } from "./import-modal";
+import { StudentQuickView } from "./student-quick-view";
 import { ChoiceSelect, codeOptions, lookupLabel, optionName, StatusBadge, toOptions, useLookups } from "./shared";
 
 const PAGE_SIZE = 20;
 
 /** Filters kept behind "More filters" so the list starts higher on the page. */
-const MORE_FILTERS = ["degree_type_id", "term_status", "year_level", "semester", "gender", "intake_id"] as const;
+const MORE_FILTERS = ["degree_type_id", "status", "year_level", "semester", "gender", "intake_id"] as const;
 
 const URL_FILTERS = [
   "search", "faculty_id", "major_id", "batch_id", "campus_id", "shift_id", "degree_type_id", "intake_id",
@@ -60,6 +61,9 @@ export function StudentsView() {
   const [page, setPage] = useState(1);
   const [sort, setSort] = useState<SortState>(null);
   const [importing, setImporting] = useState(false);
+  // The student shown in the side panel. `open` turns false on close but the id stays,
+  // so the panel can slide out with its content still in place.
+  const [quick, setQuick] = useState<{ id: number; open: boolean } | null>(null);
   // Open from the start when a link arrives with one of the hidden filters set.
   const [moreOpen, setMoreOpen] = useState(() => MORE_FILTERS.some((key) => !!params.get(key)));
 
@@ -193,7 +197,8 @@ export function StudentsView() {
     {
       key: "status",
       header: "Status",
-      cell: (row) => <StatusBadge code={row.status} label={optionName(L, "student_status", row.status)} />,
+      // The current semester's status (Active, Unpaid, Dropout...), not the New/Old column.
+      cell: (row) => <StatusBadge code={row.current_term_status} label={optionName(L, "term_status", row.current_term_status)} />,
     },
     ...(showingDeleted && can("students.delete")
       ? [
@@ -214,7 +219,7 @@ export function StudentsView() {
     <PageContainer className={selected.size > 0 ? "pb-24" : undefined}>
       <PageHeader
         title="Students"
-        description="Every registration: one row per student ID, status and major."
+        description="Every registration: one row per student ID, major and batch."
         actions={
           <div className="flex flex-wrap gap-2">
             {can("students.import") && (
@@ -287,7 +292,8 @@ export function StudentsView() {
             <ChoiceSelect label="Major" emptyLabel="All majors" value={filters.major_id ?? ""} onChange={(v) => setFilter("major_id", v)} options={toOptions(majors)} />
             <ChoiceSelect label="Batch" emptyLabel="All batches" value={filters.batch_id ?? ""} onChange={(v) => setFilter("batch_id", v)} options={(L?.batches ?? []).map((b) => ({ value: String(b.id), label: b.code ?? b.name_en }))} />
             <ChoiceSelect label="Shift" emptyLabel="All shifts" value={filters.shift_id ?? ""} onChange={(v) => setFilter("shift_id", v)} options={toOptions(L?.shifts)} />
-            <ChoiceSelect label="Status" emptyLabel="Any status" value={filters.status ?? ""} onChange={(v) => setFilter("status", v)} options={codeOptions(L, "student_status")} />
+            {/* Matches the Status column: the current semester's status, not New/Old. */}
+            <ChoiceSelect label="Status" emptyLabel="Any status" value={filters.term_status ?? ""} onChange={(v) => setFilter("term_status", v)} options={[{ value: "active_group", label: "ACTIVE (Active, Move In, Re-enrolled, Unpaid)" }, ...codeOptions(L, "term_status")]} />
             <Button
               variant={moreActive > 0 ? "secondary" : "outline"}
               rightIcon={moreOpen ? ChevronUp : ChevronDown}
@@ -302,7 +308,7 @@ export function StudentsView() {
 
           <div id="student-more-filters" hidden={!moreOpen} className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
             <ChoiceSelect label="Degree" emptyLabel="All degrees" value={filters.degree_type_id ?? ""} onChange={(v) => setFilter("degree_type_id", v)} options={toOptions(L?.degree_types)} />
-            <ChoiceSelect label="Semester status" emptyLabel="Any" value={filters.term_status ?? ""} onChange={(v) => setFilter("term_status", v)} options={[{ value: "active_group", label: "ACTIVE (Active, Move In, Re-enrolled, Unpaid)" }, ...codeOptions(L, "term_status")]} />
+            <ChoiceSelect label="New / Old" emptyLabel="Any" value={filters.status ?? ""} onChange={(v) => setFilter("status", v)} options={codeOptions(L, "student_status")} />
             <ChoiceSelect
               label="Year"
               emptyLabel="Any year"
@@ -350,7 +356,7 @@ export function StudentsView() {
             setSort(next);
             setPage(1);
           }}
-          onRowClick={showingDeleted ? undefined : (row) => router.push(`/students/${row.id}`)}
+          onRowClick={showingDeleted ? undefined : (row) => setQuick({ id: row.id, open: true })}
           empty={
             <EmptyState
               compact
@@ -383,6 +389,17 @@ export function StudentsView() {
             setSelected(new Set());
             refetch();
           }}
+        />
+      )}
+
+      {quick && (
+        <StudentQuickView
+          key={quick.id}
+          studentId={quick.id}
+          open={quick.open}
+          lookups={L}
+          onClose={() => setQuick((q) => (q ? { ...q, open: false } : q))}
+          onSaved={refetch}
         />
       )}
 

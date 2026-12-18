@@ -698,7 +698,10 @@ class ExamReports
 
     private const SCORE_HEADERS = ['ល.រ', 'គោត្តនាម-នាម', 'អត្តលេខ', 'មុខវិជ្ជាប្រឡង', 'សាស្ត្រាចារ្យ', 'ពិន្ទុ', 'ផ្សេងៗ'];
 
-    /** Notes 1-3 and 5-6 under the score list; note 4 is the period's saved score hand-in deadline. */
+    /** Note 5 under the score list, in red: a late score list earns no grading fee. Same text as the print view. */
+    private const LATE_SCORE_WARNING = 'សូមគោរពជម្រាបជូនសាស្រ្តាចារ្យថា ការប្រគល់បញ្ជីពិន្ទុហួសកាលកំណត់របស់ការិយាល័យប្រឡង នឹងមិនទទួលបានប្រាក់កម្រៃកំណែកិច្ចការឡើយ។';
+
+    /** Notes 1-3 and 6-7 under the score list; note 4 is the period's saved deadline and note 5 the late warning. */
     private const SCORE_NOTES = [
         'ពិន្ទុសម្រាប់កិច្ចការនីមួយៗគឺ ១០០/១០០ (Score must be 100/100)',
         'សូមគោរពអញ្ជើញសាស្ត្រាចារ្យមេត្តាពិនិត្យ និងចុះហត្ថលេខាពេលរួចរាល់ (Please Signature Score List After Done)',
@@ -715,8 +718,22 @@ class ExamReports
      */
     public function writeScoreXlsx(string $path, ExamPeriod $period, Collection $rows): void
     {
-        // Rows arrive Subject A-Z / Lecturer A-Z, so the sheets come out in that order.
-        $groups = $rows->groupBy('section_id')->values();
+        // Sheets follow the schedule, like the printed score lists and packet labels: exam day, then room
+        // (natural order, so 104 before 1001), then start time.
+        $groups = $rows->groupBy('section_id')
+            ->sort(function ($a, $b) {
+                $x = $a->first();
+                $y = $b->first();
+
+                // Same order as the printed labels and score lists: Room → Time (day, then start)
+                // → Subject → Lecturer.
+                return strnatcasecmp((string) $x['room'], (string) $y['room'])
+                    ?: strcmp($x['date'], $y['date'])
+                    ?: strcmp($x['start_time'], $y['start_time'])
+                    ?: strnatcasecmp((string) $x['subject'], (string) $y['subject'])
+                    ?: strnatcasecmp((string) $x['lecturer'], (string) $y['lecturer']);
+            })
+            ->values();
         $days = ExamDay::query()->whereIn('id', $rows->pluck('day_id')->unique()->all())->get()->keyBy('id');
         $lunar = fn (?array $r) => $r ? (($days[$r['day_id']] ?? null)?->lunar_date_text ?: $this->calendar->lunarText($r['date'])) : null;
         // "13:00" -> "1:00", as written on the printed list.
@@ -783,8 +800,13 @@ class ExamReports
         $pad = fn (array $cells) => array_pad($cells, count(self::SCORE_WIDTHS), null);
 
         $notes = self::SCORE_NOTES;
-        array_splice($notes, 3, 0, ['សូមគោរពសាស្ត្រាចារ្យមេត្តាសម្របសម្រួលប្រគល់ត្រឡប់មកវិញនៅ '
-            .($period->score_due_text ?: '....................................').' (Deadline Return)']);
+        // Notes 4 and 5, both in red: the saved deadline, then the warning that a late score list earns no grading fee.
+        array_splice($notes, 3, 0, [
+            'សូមគោរពសាស្ត្រាចារ្យមេត្តាសម្របសម្រួលប្រគល់ត្រឡប់មកវិញនៅ '
+                .($period->score_due_text ?: '....................................').' (Deadline Return)',
+            self::LATE_SCORE_WARNING.' (Late Return, No Grading Fee)',
+        ]);
+        $redNotes = [3, 4];
 
         $writer = new XlsxWriter($options);
         $writer->openToFile($path);
@@ -845,7 +867,7 @@ class ExamReports
             $writer->addRow(Row::fromValues([])->setHeight(10));
             $writer->addRow(Row::fromValues(['ចំណាំ៖'], $base()->setFontBold())->setHeight(22));
             foreach ($notes as $k => $text) {
-                $writer->addRow(Row::fromValues([KhmerCalendar::digits($k + 1).'. '.$text], $note($k === 3))->setHeight(30));
+                $writer->addRow(Row::fromValues([KhmerCalendar::digits($k + 1).'. '.$text], $note(in_array($k, $redNotes, true)))->setHeight(30));
             }
 
             $writer->addRow(Row::fromValues($pad([null, null, null, null, $lunar($first)]), $plainCenter)->setHeight(20));

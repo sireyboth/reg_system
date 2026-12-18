@@ -40,6 +40,25 @@ return [
             // view: open the page and preview cards, update: upload/remove a photo, export: print cards
             'actions' => ['view', 'update', 'export'],
         ],
+        // Kept apart from the student list: retakes / added subjects and problem notes are linked to a
+        // student but are not registrations and are not counted in the reports.
+        // Bulk "next semester" for one batch + year + semester. view: open the page and preview,
+        // create: add the new semester to the students.
+        'student-moves' => [
+            'label' => 'Move Students',
+            'group' => 'Student Management',
+            'actions' => ['view', 'create'],
+        ],
+        'retakes' => [
+            'label' => 'Retake & Add Subject',
+            'group' => 'Student Management',
+            'actions' => ['view', 'create', 'update', 'delete'],
+        ],
+        'student-problems' => [
+            'label' => "Student's Problem",
+            'group' => 'Student Management',
+            'actions' => ['view', 'create', 'update', 'delete'],
+        ],
         'monthly-report' => [
             'label' => 'Monthly Report',
             'group' => 'Reports',

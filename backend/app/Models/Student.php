@@ -138,6 +138,18 @@ class Student extends Model
         return $this->hasMany(StudentScholarship::class)->orderByDesc('approved_at')->orderByDesc('id');
     }
 
+    /** Retake / Add Subject lines (not registrations; not counted in reports). */
+    public function retakes(): HasMany
+    {
+        return $this->hasMany(StudentRetake::class);
+    }
+
+    /** Problem notes, newest first. */
+    public function problems(): HasMany
+    {
+        return $this->hasMany(StudentProblem::class)->latest('id');
+    }
+
     public function statusHistories(): HasMany
     {
         return $this->hasMany(StudentStatusHistory::class)->orderByDesc('effective_date')->orderByDesc('id');

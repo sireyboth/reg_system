@@ -375,7 +375,7 @@ function StudentForm({ lookups, student }: { lookups: Lookups; student: StudentD
         </div>
       </CertSection>
 
-      <Section title="Class and campus" description="The same ID, status and major cannot be registered twice.">
+      <Section title="Class and campus" description="The same ID, major and batch cannot be registered twice.">
         <ChoiceSelect id="f-faculty_id" label="Faculty" emptyLabel="Any faculty" hint="Narrows the majors in the Study section." options={toOptions(lookups.faculties)} {...select("faculty_id")} />
         <ChoiceSelect id="f-shift_id" label="Shift" required options={toOptions(lookups.shifts, true)} {...select("shift_id")} />
         <ChoiceSelect id="f-campus_id" label="Campus" required options={toOptions(lookups.campuses)} {...select("campus_id")} />

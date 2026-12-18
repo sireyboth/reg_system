@@ -21,6 +21,10 @@ use App\Http\Controllers\Setup\SetupTransferController;
 use App\Http\Controllers\Students\StudentBulkController;
 use App\Http\Controllers\Students\StudentController;
 use App\Http\Controllers\Students\StudentImportExportController;
+use App\Http\Controllers\Students\StudentMoveController;
+use App\Http\Controllers\Students\StudentPickerController;
+use App\Http\Controllers\Students\StudentProblemController;
+use App\Http\Controllers\Students\StudentRetakeController;
 use App\Http\Controllers\Students\StudentScholarshipController;
 use App\Http\Controllers\Students\StudentScoreController;
 use App\Http\Controllers\Students\StudentTermRecordController;
@@ -37,8 +41,9 @@ Route::get('/health', function () {
 });
 
 // Student ID card portal: students sign in with their student ID and the shared portal password,
-// check their card, upload a photo and download the card. No accounts. Rate limited per IP.
-Route::prefix('public/id-photo')->middleware('throttle:20,1')->group(function () {
+// check their card, upload a photo and download the card. No accounts. Rate limited per student ID
+// and per IP (the `id-portal` limiter, AppServiceProvider).
+Route::prefix('public/id-photo')->middleware('throttle:id-portal')->group(function () {
     Route::post('/login', [PublicPhotoController::class, 'login']);
     Route::post('/upload', [PublicPhotoController::class, 'upload']);
     Route::post('/photo', [PublicPhotoController::class, 'photo']);
@@ -70,7 +75,11 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
 
     // All dropdown values for the student form and filters.
     Route::get('/lookups', [LookupController::class, 'index'])
-        ->middleware('permission:students.view|students.create|students.update|academic-setup.view|exam-periods.create|exam-periods.update|users.create|users.update');
+        ->middleware('permission:students.view|students.create|students.update|academic-setup.view|exam-periods.create|exam-periods.update|users.create|users.update|retakes.view|student-problems.view|student-moves.view');
+
+    // "Move students": one batch + year + semester to the next semester, all at once.
+    Route::get('/student-moves/preview', [StudentMoveController::class, 'preview'])->middleware('permission:student-moves.view');
+    Route::post('/student-moves', [StudentMoveController::class, 'store'])->middleware('permission:student-moves.create');
 
     // Excel import / export (same column layout as the registration office's sheet).
     Route::get('/students/export', [StudentImportExportController::class, 'export'])->middleware('permission:students.export');
@@ -107,7 +116,26 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::post('/students/{student}/scholarships', [StudentScholarshipController::class, 'store'])->middleware('permission:students.update');
         Route::put('/students/{student}/scholarships/{scholarship}', [StudentScholarshipController::class, 'update'])->middleware('permission:students.update');
         Route::delete('/students/{student}/scholarships/{scholarship}', [StudentScholarshipController::class, 'destroy'])->middleware('permission:students.update');
+
+        // Retake & Add Subject and Student's Problem: separate menus, not counted in official reports.
+        Route::get('/students/{student}/retakes', [StudentRetakeController::class, 'forStudent'])->middleware('permission:retakes.view');
+        Route::post('/students/{student}/retakes', [StudentRetakeController::class, 'store'])->middleware('permission:retakes.create');
+        Route::put('/students/{student}/retakes/{retake}', [StudentRetakeController::class, 'update'])->middleware('permission:retakes.update');
+        Route::delete('/students/{student}/retakes/{retake}', [StudentRetakeController::class, 'destroy'])->middleware('permission:retakes.delete');
+
+        Route::get('/students/{student}/problems', [StudentProblemController::class, 'forStudent'])->middleware('permission:student-problems.view');
+        Route::post('/students/{student}/problems', [StudentProblemController::class, 'store'])->middleware('permission:student-problems.create');
+        Route::put('/students/{student}/problems/{problem}', [StudentProblemController::class, 'update'])->middleware('permission:student-problems.update');
+        Route::delete('/students/{student}/problems/{problem}', [StudentProblemController::class, 'destroy'])->middleware('permission:student-problems.delete');
     });
+
+    Route::get('/retakes', [StudentRetakeController::class, 'index'])->middleware('permission:retakes.view');
+    Route::get('/retakes/subjects', [StudentRetakeController::class, 'subjects'])->middleware('permission:retakes.create|retakes.update');
+    Route::post('/retakes/import', [StudentRetakeController::class, 'import'])->middleware('permission:retakes.create');
+    Route::get('/student-problems', [StudentProblemController::class, 'index'])->middleware('permission:student-problems.view');
+    Route::post('/student-problems/import', [StudentProblemController::class, 'import'])->middleware('permission:student-problems.create');
+    Route::get('/student-picker', [StudentPickerController::class, 'index'])
+        ->middleware('permission:retakes.create|retakes.update|student-problems.create|student-problems.update');
 
     // ---- ID cards ----------------------------------------------------------------------------
     Route::get('/id-cards', [IdCardController::class, 'index'])->middleware('permission:id-cards.view');
@@ -124,6 +152,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/monthly-report/detail', [MonthlyReportController::class, 'detail'])->middleware('permission:monthly-report.view');
     Route::get('/monthly-report/trends', [MonthlyReportController::class, 'trends'])->middleware('permission:monthly-report.view');
     Route::get('/reports/monthly-statistics', [\App\Http\Controllers\Reports\MonthlyStatisticsController::class, 'show'])->middleware('permission:monthly-report.view');
+    Route::get('/reports/monthly-statistics/export', [\App\Http\Controllers\Reports\MonthlyStatisticsController::class, 'export'])->middleware('permission:monthly-report.export');
     Route::get('/reports/students-by-class', [\App\Http\Controllers\Reports\StudentsByClassController::class, 'show'])->middleware('permission:monthly-report.view');
     Route::put('/reports/students-by-class/rooms', [\App\Http\Controllers\Reports\StudentsByClassController::class, 'saveRoom'])->middleware('permission:monthly-report.update');
     Route::put('/monthly-report/colors', [MonthlyReportController::class, 'saveColors'])->middleware('permission:monthly-report.update');
@@ -207,6 +236,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::get('/candidates', [ExamPaymentController::class, 'candidates'])->middleware('permission:exam-periods.view');
         Route::post('/registrations', [ExamPaymentController::class, 'storeRegistration'])->middleware('permission:exam-periods.update');
         Route::put('/registrations/{registration}/payment', [ExamPaymentController::class, 'setPayment'])->whereNumber('registration')->middleware('permission:exam-periods.update');
+        Route::put('/candidates/{candidate}', [ExamPaymentController::class, 'updateCandidate'])->whereNumber('candidate')->middleware('permission:exam-periods.update');
+        Route::delete('/candidates/{candidate}', [ExamPaymentController::class, 'destroyCandidate'])->whereNumber('candidate')->middleware('permission:exam-periods.delete');
         Route::post('/candidates/{candidate}/pay-all', [ExamPaymentController::class, 'payAll'])->whereNumber('candidate')->middleware('permission:exam-periods.update');
         Route::delete('/registrations/{registration}', [ExamPaymentController::class, 'destroyRegistration'])->whereNumber('registration')->middleware('permission:exam-periods.delete');
 

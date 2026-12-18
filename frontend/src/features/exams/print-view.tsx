@@ -98,6 +98,20 @@ function SchedulePages({ id, type, value, hide }: { id: number; type: PrintType;
     }
   }
 
+  // Packet labels and score lists are sorted Room → Time → Subject → Lecturer, so each room's
+  // packets come out together in time order. Room uses natural order (104 before 1001); "time" is
+  // the exam day then the start time, since the same hour repeats on other days. Subject and
+  // lecturer only break ties between sections sharing a room and time slot.
+  // The Excel score list (ExamReports::writeScoreXlsx) uses the same order.
+  if (type === "label" || type === "score") {
+    const text = (p: string | null | undefined, q: string | null | undefined) => (p ?? "").localeCompare(q ?? "", undefined, { numeric: true, sensitivity: "base" });
+    groups.sort((a, b) => {
+      const x = a.rows[0];
+      const y = b.rows[0];
+      return text(x.room, y.room) || x.date.localeCompare(y.date) || x.start_time.localeCompare(y.start_time) || text(x.subject, y.subject) || text(x.lecturer, y.lecturer);
+    });
+  }
+
   const landscape = type === "attendance";
   return (
     <div className="flex flex-col items-center gap-6 py-6 print:block print:p-0">
@@ -152,9 +166,12 @@ function CopiesSheet({ title, termTitle, rows }: { title: string; termTitle: str
     s.rooms.set(r.room, (s.rooms.get(r.room) ?? 0) + 1);
     s.count++;
   }
-  // In the order the papers are needed: day, time, then subject and lecturer A-Z.
+  // Subject A-Z so the office can find a paper by name; then lecturer, then the sitting's day and time.
   const list = [...sittings.values()].sort(
-    (a, b) => `${a.date} ${a.startTime}`.localeCompare(`${b.date} ${b.startTime}`) || a.subject.localeCompare(b.subject) || a.lecturer.localeCompare(b.lecturer),
+    (a, b) =>
+      a.subject.localeCompare(b.subject, undefined, { sensitivity: "base", numeric: true }) ||
+      a.lecturer.localeCompare(b.lecturer, undefined, { sensitivity: "base" }) ||
+      `${a.date} ${a.startTime}`.localeCompare(`${b.date} ${b.startTime}`),
   );
   return (
     <section className="print-page box-border w-[794px] bg-white px-8 py-7 shadow-lg print:w-auto print:p-0">
@@ -339,12 +356,16 @@ const SCORE_LIST_NOTES: [string, string][] = [
   ["សូមគោរពសាស្ត្រាចារ្យមេត្តាចុះហត្ថលេខាលើក្រដាសកំណែពិន្ទុជាមួយនិងឈ្មោះ", "Please sign with Name on score list"],
 ];
 
+/** Red warning on the score list (note 5) and the packet label notice: late score lists earn no grading fee. Same text on the server. */
+const LATE_SCORE_WARNING = "សូមគោរពជម្រាបជូនសាស្រ្តាចារ្យថា ការប្រគល់បញ្ជីពិន្ទុហួសកាលកំណត់របស់ការិយាល័យប្រឡង នឹងមិនទទួលបានប្រាក់កម្រៃកំណែកិច្ចការឡើយ។";
+const LATE_SCORE_WARNING_SCORE = "សូមជម្រាបថា ការប្រគល់បញ្ជីពិន្ទុហួសកាលកំណត់របស់ការិយាល័យប្រឡង នឹងមិនទទួលបានប្រាក់កម្រៃកំណែកិច្ចការឡើយ។";
+
 /** Index of the score list block the exam stamp goes under (the right one), as on the server. */
 const SCORE_STAMP_SIGNER = 3;
 
 /**
  * Score list for the lecturer: one A4 page per subject + lecturer + room + time, names A-Z, with a
- * "/100" score column to fill in, the hand-in notes (note 4 = saved deadline, in red) and up to four
+ * "/100" score column to fill in, the hand-in notes (notes 4-5 in red: saved deadline, late-fee warning) and up to four
  * signature blocks saved on the Print step. Laid out like the registrar's Excel sample.
  */
 function ScoreSheet({ title, termTitle, due, signers, rows, day }: { title: string; termTitle: string | null; due: string | null; signers: RosterSigner[]; rows: ScheduleRow[]; day?: RosterDay }) {
@@ -357,11 +378,16 @@ function ScoreSheet({ title, termTitle, due, signers, rows, day }: { title: stri
   const solar = (day?.solar_text ?? "").replace("ត្រូវនឹង", "");
   const women = sorted.filter((r) => r.gender === "F").length;
   const notes: { text: string; en: string; red?: boolean }[] = SCORE_LIST_NOTES.map(([text, en]) => ({ text, en }));
-  notes.splice(3, 0, {
-    text: `សូមគោរពសាស្ត្រាចារ្យមេត្តាសម្របសម្រួលប្រគល់ត្រឡប់មកវិញនៅ ${due || "...................................."}`,
-    en: "Deadline Return",
-    red: true,
-  });
+  notes.splice(
+    3,
+    0,
+    {
+      text: `សូមគោរពសាស្ត្រាចារ្យមេត្តាសម្របសម្រួលប្រគល់ត្រឡប់មកវិញនៅ ${due || "...................................."}`,
+      en: "Deadline Return",
+      red: true,
+    },
+    { text: LATE_SCORE_WARNING_SCORE, en: "Late Return, No Grading Fee", red: true },
+  );
   const info = (label: string, value: string) => (
     <p>
       <span>{label}៖</span> <span className="text-[#1f3864]">{value}</span>
@@ -389,8 +415,9 @@ function ScoreSheet({ title, termTitle, due, signers, rows, day }: { title: stri
           <col className="w-[36px]" />
           {/* Name and Subject are kept narrow so the score column gets room to write in; ផ្សេងៗ takes what is left. */}
           <col className="w-40" />
-          <col className="w-[62px]" />
-          <col className="w-[180px]" />
+          {/* Wide enough for a 7-digit padded ID (e.g. 0022904) on one line. */}
+          <col className="w-18" />
+          <col className="w-42.5" />
           <col className="w-[96px]" />
           <col className="w-27.5" />
           <col />
@@ -407,7 +434,7 @@ function ScoreSheet({ title, termTitle, due, signers, rows, day }: { title: stri
             <tr key={r.assignment_id} className="h-8">
               <td className={`${cell} text-center align-middle`}>{i + 1}</td>
               <td className={`${cell} align-middle`}><FitText>{r.full_name}</FitText></td>
-              <td className={`${cell} text-center align-middle`}>{r.student_code}</td>
+              <td className={`${cell} whitespace-nowrap text-center align-middle`}>{r.student_code}</td>
               <td className={`${cell} align-middle`}><FitText min={10}>{r.subject}</FitText></td>
               <td className={`${cell} align-middle`}><FitText>{r.lecturer ?? ""}</FitText></td>
               <td className={`${cell} text-right align-middle text-[14px] text-[#c00000]`}>/100</td>
@@ -420,7 +447,8 @@ function ScoreSheet({ title, termTitle, due, signers, rows, day }: { title: stri
         និស្សិតសរុបចំនួន៖ {khmerDigits(sorted.length)} នាក់ ក្នុងនោះស្រី {khmerDigits(women)} នាក់
       </p>
 
-      <div className="mt-3 break-inside-avoid text-[11.5px] leading-[1.9]">
+      {/* Kept compact so a normal room's list, notes and signatures fit on one A4 page. */}
+      <div className="mt-2 break-inside-avoid text-[11.5px] leading-[1.65]">
         <p className="font-semibold">ចំណាំ៖</p>
         <ol>
           {notes.map((n, i) => (
@@ -431,7 +459,7 @@ function ScoreSheet({ title, termTitle, due, signers, rows, day }: { title: stri
         </ol>
       </div>
 
-      <footer className="mt-3 break-inside-avoid text-[12px]">
+      <footer className="mt-2 break-inside-avoid text-[12px]">
         <div className="text-right">
           {day && <p>{day.lunar_text}</p>}
           {solar && <p>រាជធានីភ្នំពេញ, {solar}</p>}
@@ -440,13 +468,14 @@ function ScoreSheet({ title, termTitle, due, signers, rows, day }: { title: stri
         <div className="mt-1 grid gap-4 text-center" style={{ gridTemplateColumns: `repeat(${blocks.length || 1}, minmax(0, 1fr))` }}>
           {blocks.map(({ signer, stamp }, i) => (
             <div key={i} className="flex flex-col items-center">
-              <p className={`${moul} text-[12px]`}>{signer.heading || " "}</p>
-              <p className={`${moul} text-[12px]`}>{signer.position || " "}</p>
-              <div className="mt-1 h-21">
+              {/* Non-breaking space keeps an empty line's height, so every block's name lines up. */}
+              <p className={`${moul} text-[12px]`}>{signer.heading || " "}</p>
+              <p className={`${moul} text-[12px]`}>{signer.position || " "}</p>
+              <div className="mt-1 h-18">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                {stamp && <img src="/stamp-exam.png" alt="" className="mx-auto h-21 w-auto" />}
+                {stamp && <img src="/stamp-exam.png" alt="" className="mx-auto h-18 w-auto" />}
               </div>
-              <p className={`${moul} text-[12px]`}>{signer.name || " "}</p>
+              <p className={`${moul} text-[12px]`}>{signer.name || " "}</p>
             </div>
           ))}
         </div>
@@ -497,7 +526,7 @@ function Frame({ children, className = "" }: { children: React.ReactNode; classN
       <CornerBlock className="-right-[12px] -top-[12px]" />
       <CornerBlock className="-bottom-[12px] -left-[12px]" />
       <CornerBlock className="-bottom-[12px] -right-[12px]" />
-      <div className="relative border-[3px] border-double border-[#1f3864] px-8 py-5">
+      <div className="relative border-[3px] border-double border-[#1f3864] px-8 py-4">
         <Bracket className="left-1.5 top-1.5 border-l-2 border-t-2" />
         <Bracket className="right-1.5 top-1.5 border-r-2 border-t-2" />
         <Bracket className="bottom-1.5 left-1.5 border-b-2 border-l-2" />
@@ -511,7 +540,7 @@ function Frame({ children, className = "" }: { children: React.ReactNode; classN
 /** Thin rule with a diamond in the middle, under headings. */
 function Ornament() {
   return (
-    <div className="my-3 flex items-center justify-center gap-2" aria-hidden="true">
+    <div className="my-2 flex items-center justify-center gap-2" aria-hidden="true">
       <span className="h-px w-28 bg-[#1f3864]" />
       <span className="size-2 rotate-45 bg-[#1f3864]" />
       <span className="h-px w-28 bg-[#1f3864]" />
@@ -532,9 +561,9 @@ function Fact({ label, value }: { label: string; value: string }) {
 /** Label / value row with a dotted write-in line under the value. */
 function Field({ label, children }: { label: string; children?: React.ReactNode }) {
   return (
-    <div className="grid grid-cols-[150px_1fr] items-end gap-2 py-[3px] text-[15px]">
+    <div className="grid grid-cols-[150px_1fr] items-end gap-2 py-px text-[15px]">
       <span className="font-bold text-[#1f3864]">{label}</span>
-      <span className="min-h-[28px] border-b border-dotted border-[#555] pb-0.5">{children}</span>
+      <span className="min-h-[26px] border-b border-dotted border-[#555] pb-0.5">{children}</span>
     </div>
   );
 }
@@ -542,20 +571,30 @@ function Field({ label, children }: { label: string; children?: React.ReactNode 
 /** Short write-in field: label right next to a blank dotted line, the unit at the far end. */
 function WriteIn({ label, unit }: { label: string; unit: string }) {
   return (
-    <div className="flex items-end gap-2 py-[3px] text-[15px]">
+    <div className="flex items-end gap-2 py-px text-[15px]">
       <span className="shrink-0 font-bold text-[#1f3864]">{label}៖</span>
-      <span className="min-h-[28px] flex-1 border-b border-dotted border-[#555]" />
+      <span className="min-h-[26px] flex-1 border-b border-dotted border-[#555]" />
       <span className="shrink-0 text-[#555]">{unit}</span>
     </div>
   );
 }
 
-function Signature({ role }: { role: string }) {
+/**
+ * Packet handover block, dated on the exam day (the packet changes hands that day).
+ * `stamp`: the exam office hands the packet over, so its block carries the office stamp instead of a hand signature.
+ */
+function Signature({ role, date, stamp = false }: { role: string; date: string; stamp?: boolean }) {
+  const [y, m, d] = date.split("-").map(Number);
   return (
     <div className="flex flex-col items-center text-[13px]">
-      <span>ថ្ងៃទី........ ខែ.............. ឆ្នាំ២០......</span>
+      <span>{khmerDigits(`ថ្ងៃទី${d} ខែ${KHMER_MONTHS[m - 1]} ឆ្នាំ${y}`)}</span>
       <span className={`${moul} text-[13px] text-[#1f3864]`}>{role}</span>
-      <span className="mt-10 w-48 border-b border-dotted border-[#555]" />
+      {stamp ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src="/stamp-exam.png" alt="" className="mt-1 h-[50px] w-auto" />
+      ) : (
+        <span className="mt-10 w-48 border-b border-dotted border-[#555]" />
+      )}
     </div>
   );
 }
@@ -567,7 +606,7 @@ function Signature({ role }: { role: string }) {
 const SCORE_NOTICE: [string, string][] = [
   ["ការស្រង់ពិន្ទុ", "ពិន្ទុ/១០០ ដាក់ក្នុងតារាងពិន្ទុ (ភ្ជាប់ជាមួយបញ្ជីពិន្ទុ)"],
   ["ការរៀបចំ", "វិញ្ញាសាតាមលំដាប់បញ្ជីឈ្មោះ (ភ្ជាប់ជូន)"],
-  ["បញ្ជាក់", "សូមចុះហត្ថលេខា និងឈ្មោះអ្នកកំណែវិញ្ញាសា (បញ្ជីពិន្ទុភ្ជាប់ជូន)"],
+  ["បញ្ជាក់", "សូមចុះហត្ថលេខា និងឈ្មោះសាស្ដ្រាចារ្យកំណែវិញ្ញាសា (បញ្ជីពិន្ទុភ្ជាប់ជូន)"],
 ];
 
 /**
@@ -584,12 +623,14 @@ function LabelSheet({ title, termTitle, due, campus, rows, day }: { title: strin
   const women = rows.filter((r) => r.gender === "F").length;
   const title1 = `${moul} text-center text-[19px] text-[#1f3864]`;
   return (
-    <section className="print-page box-border flex w-[794px] flex-col gap-7 bg-white px-10 py-9 text-[#111] shadow-lg print:w-auto print:p-3">
+    // Both frames must fit on one A4 page: each frame refuses to split, so any overflow pushes the
+    // whole notice onto its own page (doubling the page count). Keep spacing tight when adding lines.
+    <section className="print-page box-border flex w-[794px] flex-col gap-8 bg-white px-10 py-9 text-[#111] shadow-lg print:w-auto print:p-3">
       {/* ---- Packet card ---- */}
       <Frame>
         <header className="grid grid-cols-[80px_1fr_80px] items-center">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo_wu.webp" alt="" className="h-[74px] w-auto" />
+          <img src="/logo_wu.webp" alt="" className="h-[64px] w-auto" />
           <div>
             <h2 className={title1}>ការ{title}</h2>
             {termTitle && <p className={`${title1} text-[16px]`}>{termTitle}</p>}
@@ -617,9 +658,9 @@ function LabelSheet({ title, termTitle, due, campus, rows, day }: { title: strin
           </div>
         </div>
 
-        <div className="mt-4 grid grid-cols-2">
-          <Signature role="អ្នកប្រគល់វិញ្ញាសា" />
-          <Signature role="អ្នកទទួលវិញ្ញាសា" />
+        <div className="mt-3 grid grid-cols-2">
+          <Signature role="អ្នកប្រគល់វិញ្ញាសា" date={first.date} stamp />
+          <Signature role="អ្នកទទួលវិញ្ញាសា" date={first.date} />
         </div>
       </Frame>
 
@@ -637,7 +678,7 @@ function LabelSheet({ title, termTitle, due, campus, rows, day }: { title: strin
           )}
         </p>
 
-        <div className="mt-4 flex items-center gap-4 border-2 border-[#c00000] border-l-[8px] bg-[#fff1f1] px-4 py-2.5">
+        <div className="mt-3 flex items-center gap-4 border-2 border-[#c00000] border-l-[8px] bg-[#fff1f1] px-4 py-2">
           <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[#c00000] text-[15px] font-bold text-white">១</span>
           <div className="flex flex-col">
             <span className="text-[13px] font-bold text-[#c00000]">កាលបរិច្ឆេទប្រគល់ពិន្ទុ</span>
@@ -645,9 +686,9 @@ function LabelSheet({ title, termTitle, due, campus, rows, day }: { title: strin
           </div>
         </div>
 
-        <ol className="mt-3 flex flex-col gap-1.5">
+        <ol className="mt-2 flex flex-col gap-1">
           {notice.map(([topic, detail], i) => (
-            <li key={topic} className="flex items-start gap-4 px-4 text-[15px] leading-[1.9]">
+            <li key={topic} className="flex items-start gap-4 px-4 text-[15px] leading-[1.75]">
               <span className="mt-1 flex size-7 shrink-0 items-center justify-center rounded-full border-2 border-[#1f3864] text-[13px] font-bold text-[#1f3864]">
                 {khmerDigits(i + 2)}
               </span>
@@ -656,9 +697,16 @@ function LabelSheet({ title, termTitle, due, campus, rows, day }: { title: strin
               </span>
             </li>
           ))}
+          {/* Late-submission warning: in red so lecturers don't miss that late scores lose the grading fee. */}
+          <li className="flex items-start gap-4 px-4 text-[15px] leading-[1.75] text-[#c00000]">
+            <span className="mt-1 flex size-7 shrink-0 items-center justify-center rounded-full border-2 border-[#c00000] text-[13px] font-bold">
+              {khmerDigits(notice.length + 2)}
+            </span>
+            <span className="font-semibold">{LATE_SCORE_WARNING}</span>
+          </li>
         </ol>
 
-        <p className="mt-3 border-t border-[#1f3864]/40 pt-2 text-center text-[12px] italic text-[#555]">
+        <p className="mt-2 border-t border-[#1f3864]/40 pt-1.5 text-center text-[12px] italic text-[#555]">
           សូមអរគុណចំពោះការសហការ · កិច្ចការប្រឡង
         </p>
       </Frame>

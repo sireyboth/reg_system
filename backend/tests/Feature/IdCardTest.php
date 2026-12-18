@@ -11,6 +11,7 @@ use App\Models\Student;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -37,6 +38,84 @@ class IdCardTest extends TestCase
         ]);
     }
 
+    /** Puts the student in Year 1 Semester 1 with this semester status (a newer record wins). */
+    private function studying(string $status, ?Student $student = null): Student
+    {
+        $student ??= $this->student;
+        $student->forceFill(['current_year_level' => 1, 'current_semester' => 1])->save();
+        $student->termRecords()->create(['year_level' => 1, 'semester' => 1, 'status' => $status]);
+
+        return $student;
+    }
+
+    /** Another student in the same major, shift and campus. */
+    private function otherStudent(string $code): Student
+    {
+        return Student::create([
+            'student_code' => $code, 'batch_id' => $this->student->batch_id, 'name_kh' => 'ស', 'name_en' => 'Other '.$code,
+            'gender' => 'F', 'date_of_birth' => '2005-01-01', 'shift_id' => $this->student->shift_id,
+            'major_id' => $this->student->major_id, 'campus_id' => $this->student->campus_id, 'status' => 'new',
+        ]);
+    }
+
+    private function listCard(string $code): array
+    {
+        $admin = User::where('email', 'admin@example.com')->firstOrFail();
+
+        return $this->actingAs($admin)->getJson('/api/id-cards?search='.$code)->assertOk()->json('data.0');
+    }
+
+    public function test_dropped_out_or_deferred_student_has_an_invalid_card(): void
+    {
+        $this->studying('active');
+        $card = $this->listCard('ST0001');
+        $this->assertTrue($card['card_valid']);
+        $this->assertSame('active', $card['term_status']);
+
+        foreach (['dropout', 'deferred', 'campus_move_out', 'graduated'] as $status) {
+            $this->studying($status); // newest record of the current semester decides
+            $card = $this->listCard('ST0001');
+            $this->assertFalse($card['card_valid'], $status);
+            $this->assertSame($status, $card['term_status']);
+
+            // The printed QR code then scans as expired, and the portal knows too.
+            $token = basename(parse_url($card['qr_value'], PHP_URL_PATH));
+            $this->getJson('/api/public/id-card/'.$token)->assertOk()->assertJsonPath('data.status', 'expired');
+            $this->postJson('/api/public/id-photo/login', ['student_code' => 'ST0001', 'password' => '123'])
+                ->assertOk()->assertJsonPath('data.card_valid', false);
+        }
+    }
+
+    public function test_active_re_enrolled_unpaid_and_moved_in_students_have_a_valid_card(): void
+    {
+        foreach (['active', 're_enrolled', 'unpaid', 'campus_move_in'] as $status) {
+            $this->studying($status);
+            $this->assertTrue($this->listCard('ST0001')['card_valid'], $status);
+        }
+    }
+
+    public function test_student_without_a_current_semester_has_an_invalid_card(): void
+    {
+        $card = $this->listCard('ST0001');
+        $this->assertFalse($card['card_valid']);
+        $this->assertNull($card['term_status']);
+    }
+
+    public function test_list_filters_valid_and_invalid_cards(): void
+    {
+        $admin = User::where('email', 'admin@example.com')->firstOrFail();
+        $this->studying('active');
+        $this->studying('dropout', $this->otherStudent('ST0002'));
+        $this->otherStudent('ST0003'); // no current semester
+
+        $codes = fn (string $query) => collect($this->actingAs($admin)->getJson('/api/id-cards?'.$query)->assertOk()->json('data'))
+            ->pluck('student_code')->sort()->values()->all();
+
+        $this->assertSame(['ST0001'], $codes('card_valid=1'));
+        $this->assertSame(['ST0002', 'ST0003'], $codes('card_valid=0'));
+        $this->assertSame(['ST0001', 'ST0002', 'ST0003'], $codes(''));
+    }
+
     private function photo(): UploadedFile
     {
         return UploadedFile::fake()->image('me.jpg', 400, 500);
@@ -50,7 +129,7 @@ class IdCardTest extends TestCase
             ->assertOk()->json('data.0');
 
         $this->assertSame(
-            ['id', 'student_code', 'name_en', 'name_kh', 'major', 'faculty', 'shift', 'campus', 'batch', 'year_level', 'semester', 'photo_url', 'qr_value', 'issue_date'],
+            ['id', 'student_code', 'name_en', 'name_kh', 'major', 'faculty', 'shift', 'campus', 'batch', 'year_level', 'semester', 'photo_url', 'qr_value', 'issue_date', 'term_status', 'card_valid'],
             array_keys($card),
         );
         $this->assertSame('Science', $card['faculty']['name_en']);
@@ -73,6 +152,62 @@ class IdCardTest extends TestCase
         $path = $this->student->refresh()->photo_path;
         $this->assertNotNull($path);
         Storage::disk('public')->assertExists($path);
+    }
+
+    public function test_new_photo_replaces_the_old_file(): void
+    {
+        $credentials = ['student_code' => 'ST0001', 'password' => '123'];
+        $this->post('/api/public/id-photo/upload', [...$credentials, 'photo' => $this->photo()], ['Accept' => 'application/json'])->assertOk();
+        $first = $this->student->refresh()->photo_path;
+
+        $this->post('/api/public/id-photo/upload', [...$credentials, 'photo' => $this->photo()], ['Accept' => 'application/json'])->assertOk();
+        $second = $this->student->refresh()->photo_path;
+
+        $this->assertNotSame($first, $second);
+        Storage::disk('public')->assertMissing($first);
+        Storage::disk('public')->assertExists($second);
+        $this->assertCount(1, Storage::disk('public')->files('student-photos'));
+    }
+
+    public function test_upload_while_another_is_running_keeps_the_old_photo(): void
+    {
+        // Another upload for this ID holds the lock for longer than this one waits.
+        $lock = \Mockery::mock(\Illuminate\Contracts\Cache\Lock::class);
+        $lock->shouldReceive('block')->andThrow(new \Illuminate\Contracts\Cache\LockTimeoutException);
+        Cache::partialMock()->shouldReceive('lock')->with('student-photo:ST0001', 60)->andReturn($lock);
+
+        $this->post('/api/public/id-photo/upload', [
+            'student_code' => 'ST0001', 'password' => '123', 'photo' => $this->photo(),
+        ], ['Accept' => 'application/json', 'Accept-Language' => 'km'])
+            ->assertStatus(503)
+            ->assertJsonPath('message', 'មិនអាចរក្សាទុករូបថតរបស់អ្នកបានទេ។ សូមព្យាយាមម្តងទៀតបន្តិចទៀត។');
+
+        $this->assertNull($this->student->refresh()->photo_path);
+        $this->assertSame([], Storage::disk('public')->files('student-photos'));
+    }
+
+    public function test_many_students_on_one_network_are_not_blocked(): void
+    {
+        // A campus Wi-Fi: every student comes from the same IP.
+        foreach (range(1, 60) as $n) {
+            $this->postJson('/api/public/id-photo/login', ['student_code' => 'S'.$n, 'password' => '123'])
+                ->assertUnprocessable(); // unknown ID, but not rate limited
+        }
+        $this->postJson('/api/public/id-photo/login', ['student_code' => 'ST0001', 'password' => '123'])->assertOk();
+    }
+
+    public function test_one_student_id_cannot_hammer_the_portal(): void
+    {
+        foreach (range(1, 30) as $n) {
+            $this->postJson('/api/public/id-photo/login', ['student_code' => 'ST0001', 'password' => 'guess'.$n]);
+        }
+
+        $this->postJson('/api/public/id-photo/login', ['student_code' => 'ST0001', 'password' => '123'], ['Accept-Language' => 'km'])
+            ->assertTooManyRequests()
+            ->assertJsonPath('errors.student_code.0', 'ការព្យាយាមច្រើនពេក។ សូមរង់ចាំមួយនាទី រួចព្យាយាមម្តងទៀត។');
+
+        // Another student is not affected.
+        $this->postJson('/api/public/id-photo/login', ['student_code' => 'NOPE', 'password' => '123'])->assertUnprocessable();
     }
 
     public function test_login_shows_the_card_fields_for_review(): void
@@ -160,6 +295,26 @@ class IdCardTest extends TestCase
             'student_code' => 'ST0001', 'password' => '123',
             'photo' => UploadedFile::fake()->create('x.pdf', 10, 'application/pdf'),
         ], ['Accept' => 'application/json'])->assertUnprocessable();
+    }
+
+    public function test_photo_with_huge_dimensions_is_refused(): void
+    {
+        // A small file can still be a giant picture that crashes the browser when the card is drawn.
+        $this->post('/api/public/id-photo/upload', [
+            'student_code' => 'ST0001', 'password' => '123',
+            'photo' => UploadedFile::fake()->image('wide.png', 5001, 300),
+        ], ['Accept' => 'application/json', 'Accept-Language' => 'km'])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.photo.0', 'រូបថតត្រូវមានទទឹង និងកម្ពស់ចន្លោះពី 200 ដល់ 5000 ភីកសែល។ សូមជ្រើសរើសរូបថតផ្សេង។');
+
+        $this->assertNull($this->student->refresh()->photo_path);
+    }
+
+    public function test_student_code_sent_as_a_list_is_refused_not_a_server_error(): void
+    {
+        $this->post('/api/public/id-photo/upload', [
+            'student_code' => ['ST0001'], 'password' => '123', 'photo' => $this->photo(),
+        ], ['Accept' => 'application/json'])->assertUnprocessable()->assertJsonValidationErrors('student_code');
     }
 
     public function test_list_filters_by_ticked_ids_and_campus(): void
