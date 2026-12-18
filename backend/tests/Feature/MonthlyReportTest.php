@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Batch;
 use App\Models\Campus;
+use App\Models\ClassRoom;
 use App\Models\DegreeType;
 use App\Models\LookupOption;
 use App\Models\Student;
@@ -188,8 +189,10 @@ class MonthlyReportTest extends TestCase
 
     public function test_campus_limited_users_see_only_their_campuses(): void
     {
-        $this->student($this->main);
+        $main = $this->student($this->main);
         $this->student($this->north);
+        ClassRoom::create(['campus_id' => $this->main->id, 'batch_id' => $main->batch_id, 'shift_id' => $main->shift_id,
+            'major_id' => $main->major_id, 'room' => 'A101']);
         $this->saveMonth('2026-12');
 
         $limited = User::factory()->create(['is_active' => true]);
@@ -200,6 +203,18 @@ class MonthlyReportTest extends TestCase
             ->assertJsonPath('months.0.values.total', 1)
             ->assertJsonCount(1, 'campuses')
             ->assertJsonCount(1, 'filters.campuses');
+
+        // Monthly Statistics and Students by Class: only their campus in the list, counts and rooms.
+        $this->actingAs($limited)->getJson('/api/reports/monthly-statistics?month=2026-12')->assertOk()
+            ->assertJsonPath('campuses', [['id' => $this->north->id, 'label' => 'North']]);
+        $byClass = $this->actingAs($limited)->getJson('/api/reports/students-by-class')->assertOk();
+        $this->assertSame([$this->north->id], array_column($byClass->json('filters.campuses'), 'id'));
+        $this->assertSame([(string) $this->north->id], array_map('strval', array_keys($byClass->json('campuses'))));
+        $this->assertSame([], $byClass->json('rooms'));
+        $this->assertSame([$this->north->id], array_values(array_unique(array_column($byClass->json('cells'), 'campus_id'))));
+
+        // A user with every campus still sees both.
+        $this->actingAs($this->admin)->getJson('/api/reports/students-by-class')->assertOk()->assertJsonCount(1, 'rooms');
     }
 
     public function test_statistics_split_active_and_drop_by_batch_and_compare_with_the_month_before(): void

@@ -209,7 +209,10 @@ class MonthlyStatistics
             'academic_year' => $academicYear?->name_en,
             'previous_month' => $previous?->month,
             'reported_at' => now()->toIso8601String(),
-            'campuses' => Campus::query()->ordered()->get()->map(fn (Campus $c) => ['id' => $c->id, 'label' => $c->name_en])->all(),
+            // A campus-limited user only gets their own campuses to pick from.
+            'campuses' => Campus::query()->ordered()
+                ->when($this->campusIds !== null, fn ($q) => $q->whereIn('id', $this->campusIds))
+                ->get()->map(fn (Campus $c) => ['id' => $c->id, 'label' => $c->name_en])->all(),
             'tables' => $tables,
             'trend' => $this->trend($rows, $month, $activeCodes, $dropCodes, $transferredCodes, $parts),
             'by_month' => $this->monthlyFigures($allRows, $month, $config),
