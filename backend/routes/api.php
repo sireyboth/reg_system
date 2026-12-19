@@ -215,6 +215,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::get('/export/room', [ExamScheduleController::class, 'exportRoom'])->middleware('permission:exam-periods.export');
         Route::get('/export/score', [ExamScheduleController::class, 'exportScore'])->middleware('permission:exam-periods.export');
         Route::get('/export/roster', [ExamScheduleController::class, 'exportRoster'])->middleware('permission:exam-periods.export');
+        Route::get('/export/attendance-results', [ExamScheduleController::class, 'exportAttendanceResults'])->middleware('permission:exam-periods.export');
+        Route::get('/export/students', [ExamPaymentController::class, 'export'])->middleware('permission:exam-periods.export');
 
         // Attendance and the graders roster.
         Route::get('/sections', [ExamScheduleController::class, 'sections'])->middleware('permission:exam-periods.view');
@@ -226,6 +228,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::put('/roster-signers', [ExamScheduleController::class, 'saveRosterSigners'])->middleware('permission:exam-periods.update');
         Route::put('/score-due', [ExamScheduleController::class, 'saveScoreDue'])->middleware('permission:exam-periods.update');
         Route::put('/score-signers', [ExamScheduleController::class, 'saveScoreSigners'])->middleware('permission:exam-periods.update');
+        Route::put('/payment-signers', [ExamScheduleController::class, 'savePaymentSigners'])->middleware('permission:exam-periods.update');
     });
 
     Route::prefix('admin')->group(function () {

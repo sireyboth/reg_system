@@ -8,12 +8,15 @@ use App\Models\Exam\ExamCandidate;
 use App\Models\Exam\ExamPeriod;
 use App\Models\Exam\ExamRegistration;
 use App\Services\Exams\ExamCandidateImporter;
+use App\Services\Exams\ExamReports;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 /**
  * The exam student file import and payment verification (Paid / No per subject).
@@ -47,27 +50,12 @@ class ExamPaymentController extends Controller
     /** Students of the period with their subjects. Filters: search, batch, payment (paid | partial | none). */
     public function candidates(Request $request, ExamPeriod $period): JsonResponse
     {
-        $filters = $request->validate([
-            'search' => ['nullable', 'string', 'max:100'],
-            'batch' => ['nullable', 'string', 'max:60'],
-            'payment' => ['nullable', 'in:paid,partial,none'],
+        $filters = $request->validate($this->candidateFilterRules() + [
             'page' => ['nullable', 'integer', 'min:1'],
             'per_page' => ['nullable', 'integer', 'between:10,200'],
         ]);
 
-        $paid = fn ($q) => $q->where('is_paid', true);
-        $unpaid = fn ($q) => $q->where('is_paid', false);
-
-        $page = ExamCandidate::where('exam_period_id', $period->id)
-            ->when($filters['search'] ?? null, fn ($q, $s) => $q->where(fn ($q) => $q
-                ->where('student_code', 'like', "%{$s}%")->orWhere('full_name', 'like', "%{$s}%")->orWhere('phone', 'like', "%{$s}%")))
-            ->when($filters['batch'] ?? null, fn ($q, $b) => $q->where('batch', $b))
-            ->when(($filters['payment'] ?? null) === 'paid', fn ($q) => $q->whereDoesntHave('registrations', $unpaid))
-            ->when(($filters['payment'] ?? null) === 'none', fn ($q) => $q->whereDoesntHave('registrations', $paid))
-            ->when(($filters['payment'] ?? null) === 'partial', fn ($q) => $q->whereHas('registrations', $paid)->whereHas('registrations', $unpaid))
-            ->with(['registrations' => fn ($q) => $q->with(['subject', 'lecturer', 'assignment'])])
-            ->orderBy('student_code')
-            ->paginate($filters['per_page'] ?? 50);
+        $page = $this->candidateQuery($period, $filters)->paginate($filters['per_page'] ?? 50);
 
         return response()->json([
             'data' => collect($page->items())->map(fn (ExamCandidate $c) => $this->candidate($c))->values(),
@@ -79,6 +67,48 @@ class ExamPaymentController extends Controller
                 'paid' => ExamRegistration::where('exam_period_id', $period->id)->where('is_paid', true)->count(),
             ],
         ]);
+    }
+
+    /**
+     * GET /exam-periods/{period}/export/students: the payment list as Excel, one row per student x subject,
+     * with the same filters as the screen, so it can be checked against the Customer Service invoices.
+     */
+    public function export(Request $request, ExamPeriod $period, ExamReports $reports): BinaryFileResponse
+    {
+        $filters = $request->validate($this->candidateFilterRules());
+
+        $path = tempnam(sys_get_temp_dir(), 'cand');
+        $reports->writeCandidatesXlsx($path, $period, $this->candidateQuery($period, $filters)->get());
+
+        return response()->download($path, 'exam-students-'.now()->format('Y-m-d').'.xlsx', [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ])->deleteFileAfterSend();
+    }
+
+    private function candidateFilterRules(): array
+    {
+        return [
+            'search' => ['nullable', 'string', 'max:100'],
+            'batch' => ['nullable', 'string', 'max:60'],
+            'payment' => ['nullable', 'in:paid,partial,none'],
+        ];
+    }
+
+    /** Students of the period with their subjects loaded. Payment: paid = every subject paid, none = no subject paid. */
+    private function candidateQuery(ExamPeriod $period, array $filters): Builder
+    {
+        $paid = fn ($q) => $q->where('is_paid', true);
+        $unpaid = fn ($q) => $q->where('is_paid', false);
+
+        return ExamCandidate::where('exam_period_id', $period->id)
+            ->when($filters['search'] ?? null, fn ($q, $s) => $q->where(fn ($q) => $q
+                ->where('student_code', 'like', "%{$s}%")->orWhere('full_name', 'like', "%{$s}%")->orWhere('phone', 'like', "%{$s}%")))
+            ->when($filters['batch'] ?? null, fn ($q, $b) => $q->where('batch', $b))
+            ->when(($filters['payment'] ?? null) === 'paid', fn ($q) => $q->whereDoesntHave('registrations', $unpaid))
+            ->when(($filters['payment'] ?? null) === 'none', fn ($q) => $q->whereDoesntHave('registrations', $paid))
+            ->when(($filters['payment'] ?? null) === 'partial', fn ($q) => $q->whereHas('registrations', $paid)->whereHas('registrations', $unpaid))
+            ->with(['registrations' => fn ($q) => $q->with(['subject', 'lecturer', 'assignment'])])
+            ->orderBy('student_code');
     }
 
     /** Mark one subject Paid or No. A subject that already has a seat cannot be set back to No. */

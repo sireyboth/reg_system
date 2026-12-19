@@ -14,6 +14,7 @@ use App\Models\Exam\ExamSubject;
 use App\Models\Exam\ExamTimeSlot;
 use App\Models\Exam\Lecturer;
 use App\Models\User;
+use App\Services\Exports\ExcelFormat;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Tests\TestCase;
@@ -188,6 +189,82 @@ class ExamWorkflowTest extends TestCase
 
         $this->postJson($this->url("/candidates/{$reg->exam_candidate_id}/pay-all"))->assertOk()->assertJsonPath('data.paid', 2);
         $this->getJson($this->url('/candidates?payment=paid'))->assertOk()->assertJsonCount(1, 'data');
+    }
+
+    private function sheetXml(\Illuminate\Testing\TestResponse $response): string
+    {
+        $zip = new \ZipArchive;
+        $this->assertTrue($zip->open($response->baseResponse->getFile()->getPathname()));
+        $sheet = $zip->getFromName('xl/worksheets/sheet1.xml');
+        $zip->close();
+
+        return $sheet;
+    }
+
+    public function test_payment_list_exports_one_row_per_subject_with_the_screen_filters(): void
+    {
+        $this->import(self::FILE);
+        $reg = ExamRegistration::whereHas('candidate', fn ($q) => $q->where('student_code', 'WU23-0145'))->first();
+        $this->putJson($this->url("/registrations/{$reg->id}/payment"), ['is_paid' => true])->assertOk();
+
+        $all = $this->sheetXml($this->get($this->url('/export/students'))->assertOk());
+        foreach (['WU23-0145', 'WU23-0188', 'WU23-0203', 'Principles of Accounting', 'Paid', 'Not paid', 'In schedule', 'Subjects paid', 'Total subjects'] as $text) {
+            $this->assertStringContainsString($text, $all);
+        }
+        // Header block like the roster: country heading, student-list title with the round from the period title.
+        foreach (['ព្រះរាជាណាចក្រកម្ពុជា', 'បញ្ជីរាយនាមនិស្សិតប្រឡងសងលើកទី១', 'ឆ្នាំទី១ ឆមាសទី២ ជំនាន់២៣', '<mergeCell ref="A5:M5"', 'orientation="landscape"'] as $text) {
+            $this->assertStringContainsString($text, $all);
+        }
+        // Table header on row 9; WU23-0145 paid 1 of 2 subjects: both of their rows carry 1 and 2 in columns G and H.
+        $this->assertMatchesRegularExpression('/<c r="G10"[^>]*><v>1<\/v><\/c><c r="H10"[^>]*><v>2<\/v>/', $all);
+        $this->assertMatchesRegularExpression('/<c r="G11"[^>]*><v>1<\/v><\/c><c r="H11"[^>]*><v>2<\/v>/', $all);
+        // 5 subjects (the duplicate line and the line without a student are not registrations) on rows 10-14.
+        $this->assertStringContainsString('<c r="A14"', $all);
+        $this->assertStringNotContainsString('<c r="A15"', $all);
+
+        // Signature blocks: defaults until saved, then the saved ones; a blank block is left out.
+        $this->assertStringContainsString('ការិយាល័យហិរញ្ញវត្ថុ', $all);
+        $signers = $this->getJson($this->url())->assertOk()->json('data.payment_signers');
+        $this->assertCount(4, $signers);
+        $signers[1] = ['heading' => '', 'position' => '', 'name' => ''];
+        $signers[3]['name'] = 'សុខ ចាន់';
+        $this->putJson($this->url('/payment-signers'), ['signers' => $signers])->assertOk()->assertJsonPath('data.3.name', 'សុខ ចាន់');
+        $signed = $this->sheetXml($this->get($this->url('/export/students'))->assertOk());
+        $this->assertStringContainsString('សុខ ចាន់', $signed);
+        $this->assertStringNotContainsString('ការិយាល័យហិរញ្ញវត្ថុ', $signed);
+        $this->putJson($this->url('/payment-signers'), ['signers' => array_slice($signers, 0, 3)])->assertUnprocessable();
+
+        $partial = $this->sheetXml($this->get($this->url('/export/students?payment=partial'))->assertOk());
+        $this->assertStringContainsString('WU23-0145', $partial);
+        $this->assertStringNotContainsString('WU23-0188', $partial);
+
+        $this->getJson($this->url('/export/students?payment=bogus'))->assertUnprocessable();
+        $staff = User::where('email', 'staff@example.com')->firstOrFail();
+        $this->actingAs($staff)->get($this->url('/export/students'))->assertForbidden();
+    }
+
+    public function test_attendance_results_export_shows_marks_only_for_saved_rooms(): void
+    {
+        $this->importPaid();
+        $room = ExamRoom::create(['campus_id' => $this->period['campus_id'], 'code' => 'A101', 'capacity' => 40]);
+        $this->place('Principles of Accounting', 0, [$room->id]);
+
+        $before = $this->sheetXml($this->get($this->url('/export/attendance-results'))->assertOk());
+        $this->assertStringContainsString('Not recorded', $before);
+        $this->assertStringNotContainsString('>Present<', $before);
+
+        $sectionId = $this->getJson($this->url('/sections'))->json('data.0.id');
+        $students = $this->getJson($this->url("/sections/{$sectionId}/attendance"))->json('data.students');
+        $this->putJson($this->url("/sections/{$sectionId}/attendance"), ['attendance' => [
+            $students[0]['assignment_id'] => 'reject',
+            $students[1]['assignment_id'] => 'present',
+        ]])->assertOk();
+
+        $after = $this->sheetXml($this->get($this->url('/export/attendance-results?day_id='.$this->day()))->assertOk());
+        $this->assertStringContainsString('Reject', $after);
+        $this->assertStringContainsString('Present', $after);
+        $this->assertStringNotContainsString('Not recorded', $after);
+        $this->assertStringContainsString('A101', $after);
     }
 
     public function test_a_student_or_subject_can_be_added_by_hand(): void
@@ -553,6 +630,11 @@ class ExamWorkflowTest extends TestCase
         $roster = $this->getJson($this->url('/roster'))->json('data');
         $this->assertSame(1, $roster['days'][0]['rows'][0]['sheets'], 'Delay counts, Reject does not.');
 
+        // The stepper's Print + Attendance checks: 1 of 2 rooms saved, then Finalize saves the other one.
+        $this->getJson($this->url())->assertJsonPath('data.sections_count', 2)->assertJsonPath('data.attendance_saved_count', 1);
+        $this->postJson($this->url('/sections/finalize-attendance'))->assertOk()->assertJsonPath('data.finalized', 1);
+        $this->getJson($this->url())->assertJsonPath('data.attendance_saved_count', 2);
+
         // Signers: defaults first, then the saved ones, which a new period also starts from.
         // Four blocks; the third starts blank and the preparer is last.
         $this->assertCount(4, $roster['signers']);
@@ -618,6 +700,12 @@ class ExamWorkflowTest extends TestCase
         $this->assertMatchesRegularExpression('/<pageMargins[^>]*left="0.25"/', $sheet);
         $this->assertStringContainsString('ចំនួនកិច្ចការប្រឡងទទួលបាន', $sheet);
         $zip->close();
+
+        // Every exam export uses Khmer OS Siemreap only (registrar's rule, see ExcelFormat).
+        foreach (['schedule', 'attendance', 'room', 'score', 'roster', 'attendance-results', 'students'] as $export) {
+            $file = $this->get($this->url("/export/{$export}"))->assertOk()->baseResponse->getFile()->getPathname();
+            $this->assertSame([ExcelFormat::FONT], $this->fontsInXlsx($file), "{$export} export");
+        }
         $board = $this->getJson($this->url('/board'))->assertOk()->json('data');
         $this->assertSame(4, collect($board['cells'])->where('room_id', $room->id)->sum('used'));
         $this->assertSame(['Microeconomics'], array_column($board['waiting'], 'subject'));

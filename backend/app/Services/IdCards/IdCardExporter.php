@@ -5,10 +5,9 @@ namespace App\Services\IdCards;
 use App\Http\Resources\IdCardResource;
 use App\Models\LookupOption;
 use App\Models\Student;
+use App\Services\Exports\ExcelFormat;
+use App\Services\Exports\ExcelSheet;
 use Illuminate\Database\Eloquent\Builder;
-use OpenSpout\Common\Entity\Row;
-use OpenSpout\Common\Entity\Style\Style;
-use OpenSpout\Writer\XLSX\Writer;
 
 /** The ID card list as .xlsx: what each card prints, whether it is valid, and whether the student has a photo yet. */
 class IdCardExporter
@@ -20,9 +19,9 @@ class IdCardExporter
 
     public function write(Builder $query, string $path): int
     {
-        $writer = new Writer;
+        $writer = ExcelFormat::writer();
         $writer->openToFile($path);
-        $writer->addRow(Row::fromValues(self::HEADERS, (new Style)->setFontBold()));
+        $sheet = ExcelSheet::first($writer, 'ID cards')->header(self::HEADERS);
 
         // Semester status names (Active, Dropout...), read once for the whole file.
         $statusNames = LookupOption::query()->where('type', 'term_status')->pluck('name_en', 'code');
@@ -30,7 +29,7 @@ class IdCardExporter
         $count = 0;
         // lazy() pages by offset, so the order the table is sorted in is kept.
         foreach ($query->with(Student::ID_CARD_RELATIONS)->lazy(500) as $s) {
-            $writer->addRow(Row::fromValues([
+            $sheet->row([
                 ++$count,
                 $s->student_code,
                 mb_strtoupper((string) $s->name_en), // as printed on the card
@@ -45,9 +44,10 @@ class IdCardExporter
                 ($status = CardValidity::currentStatus($s)) ? ($statusNames[$status] ?? $status) : null,
                 $s->photo_path ? 'Uploaded' : 'Missing',
                 $s->photo_uploaded_at?->format('Y-m-d H:i'),
-            ]));
+            ]);
         }
 
+        $sheet->finish();
         $writer->close();
 
         return $count;

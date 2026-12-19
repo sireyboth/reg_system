@@ -286,6 +286,10 @@ class ExamPeriodController extends Controller
             'subjects_count' => (int) $p->registrations()->distinct()->count('exam_subject_id'),
             // A student with several paid subjects counts once (paid_count counts subjects).
             'paid_students_count' => (int) $p->registrations()->where('is_paid', true)->distinct()->count('exam_candidate_id'),
+            // Rooms (room + subject + time) and how many have saved attendance. When every room is saved
+            // (Finalize does the rest), printing and attendance are finished: the stepper marks both done.
+            'sections_count' => (int) $p->sections()->count(),
+            'attendance_saved_count' => (int) $p->sections()->whereNotNull('attendance_saved_at')->count(),
             'time_slots' => $p->timeSlots()->get()->map(fn (ExamTimeSlot $s) => [
                 'id' => $s->id,
                 'start_time' => substr($s->start_time, 0, 5),
@@ -299,6 +303,7 @@ class ExamPeriodController extends Controller
                 'in_use' => in_array($d->id, $usedDays, true),
             ])->values(),
             'score_signers' => app(ExamReports::class)->scoreSigners($p),
+            'payment_signers' => app(ExamReports::class)->paymentSigners($p),
             'default_time_slots' => collect(ExamPeriod::DEFAULT_SLOTS)->map(fn ($s) => ['start_time' => $s[0], 'end_time' => $s[1]]),
         ];
     }

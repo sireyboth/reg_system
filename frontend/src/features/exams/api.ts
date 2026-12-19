@@ -82,11 +82,17 @@ export type ExamPeriodDetail = ExamPeriodSummary & {
   subjects_count: number;
   /** Students with at least one paid subject; each student counts once. */
   paid_students_count: number;
+  /** Rooms (room + subject + time) in the schedule. */
+  sections_count: number;
+  /** Rooms whose attendance was saved; equals sections_count once Finalize has run. */
+  attendance_saved_count: number;
   time_slots: ExamTimeSlot[];
   days: ExamDay[];
   default_time_slots: { start_time: string; end_time: string }[];
   /** The four signature blocks under the score list, left to right (blank block = not printed). */
   score_signers: RosterSigner[];
+  /** The four signature blocks under the payment list Excel, left to right (blank block = not printed). */
+  payment_signers: RosterSigner[];
 };
 
 export type ExamPeriodInput = {
@@ -391,6 +397,8 @@ export const examsApi = {
     api.put<{ data: { score_due_text: string | null } }>(`${p(id)}/score-due`, { score_due_text: text }).then((r) => r.data),
   saveScoreSigners: (id: number, signers: RosterSigner[]) =>
     api.put<{ data: RosterSigner[] }>(`${p(id)}/score-signers`, { signers }).then((r) => r.data),
+  savePaymentSigners: (id: number, signers: RosterSigner[]) =>
+    api.put<{ data: RosterSigner[] }>(`${p(id)}/payment-signers`, { signers }).then((r) => r.data),
   saveRosterSigners: (id: number, signers: RosterSigner[]) =>
     api.put<{ data: RosterSigner[] }>(`${p(id)}/roster-signers`, { signers }).then((r) => r.data),
 };
@@ -402,6 +410,8 @@ export const examDownloads = {
   attendance: (id: number) => `${p(id)}/export/attendance`,
   room: (id: number) => `${p(id)}/export/room`,
   score: (id: number) => `${p(id)}/export/score`,
+  students: (id: number) => `${p(id)}/export/students`,
+  attendanceResults: (id: number) => `${p(id)}/export/attendance-results`,
 };
 
 // ---- Public "find my exam" page (no login) ---------------------------------------------------

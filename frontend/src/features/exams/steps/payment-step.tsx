@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CircleCheck, Lock, Pencil, Plus, Trash, UserPlus, Wallet } from "@/components/icons";
+import { CircleCheck, Download, Lock, Pencil, Plus, Trash, UserPlus, Wallet } from "@/components/icons";
 import {
   Avatar,
   Badge,
@@ -17,6 +17,7 @@ import {
   useToast,
   type DataTableColumn,
 } from "@/components/ui";
+import { downloadFile } from "@/features/students/api";
 import { ChoiceSelect } from "@/features/students/shared";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
@@ -25,7 +26,8 @@ import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
 import { AddRegistrationDialog } from "../add-registration-dialog";
 import { EditCandidateDialog } from "../edit-candidate-dialog";
-import { examsApi, type Candidate, type CandidateSubject, type ExamPeriodDetail } from "../api";
+import { SignersEditor } from "../signers-editor";
+import { examDownloads, examsApi, type Candidate, type CandidateSubject, type ExamPeriodDetail } from "../api";
 import { Callout, CardHeading, ProgressBar } from "../ui";
 
 /** One row per student; each subject is marked Paid / No in the side panel. */
@@ -40,6 +42,13 @@ export function PaymentStep({ period, onChanged }: { period: ExamPeriodDetail; o
   const [override, setOverride] = useState<Record<number, Candidate>>({});
   const query = { search: search || undefined, batch: batch || undefined, payment: payment || undefined, page };
   const { data, loading, error, refetch } = useRequest((s) => examsApi.candidates(period.id, query, s), [period.id, query]);
+  const toast = useToast();
+  const [signers, setSigners] = useState(period.payment_signers);
+  // Same filters as the list on screen, but every page.
+  const excel = useAsyncAction(
+    () => downloadFile(examDownloads.students(period.id), { search: search || undefined, batch: batch || undefined, payment: payment || undefined }, "exam-students.xlsx"),
+    { onError: (err) => toast.error("Export failed", { description: getErrorMessage(err) }) },
+  );
 
   const rows = (data?.data ?? []).map((c) => override[c.id] ?? c);
   // A student just added by hand may be on another page of the list; the saved copy still opens.
@@ -80,87 +89,116 @@ export function PaymentStep({ period, onChanged }: { period: ExamPeriodDetail; o
   ];
 
   return (
-    <Card
-      flush
-      className="exam-accent-top"
-      title={<CardHeading icon={Wallet} tone="green">Payment verification</CardHeading>}
-      description="Open a student to mark each subject from the Customer Service invoice. Only Paid subjects can be scheduled."
-      actions={
-        can("exam-periods.update") && (
-          <Button leftIcon={UserPlus} onClick={() => setAdding(true)}>
-            Add student
-          </Button>
-        )
-      }
-    >
-      <div className="flex flex-wrap items-end gap-3 border-b border-border p-4">
-        <SearchInput className="sm:max-w-xs" placeholder="Search ID, name, phone…" onSearch={(v) => { setSearch(v); setPage(1); }} />
-        <ChoiceSelect
-          label="Batch"
-          emptyLabel="All batches"
-          value={batch}
-          onChange={(v) => { setBatch(v); setPage(1); }}
-          options={(data?.batches ?? []).map((b) => ({ value: b, label: b }))}
-          containerClassName="w-40"
+    <div className="flex flex-col gap-5">
+      <Card
+        flush
+        className="exam-accent-top"
+        title={<CardHeading icon={Wallet} tone="green">Payment verification</CardHeading>}
+        description="Open a student to mark each subject from the Customer Service invoice. Only Paid subjects can be scheduled."
+        actions={
+          <div className="flex flex-wrap gap-2">
+            {can("exam-periods.export") && (
+              <Button
+                variant="outline"
+                leftIcon={Download}
+                onClick={() => void excel.run()}
+                loading={excel.pending}
+                loadingText="Exporting…"
+                disabled={data?.meta.total === 0}
+                title="Every student and subject matching the filters, with Paid / Not paid"
+              >
+                Excel
+              </Button>
+            )}
+            {can("exam-periods.update") && (
+              <Button leftIcon={UserPlus} onClick={() => setAdding(true)}>
+                Add student
+              </Button>
+            )}
+          </div>
+        }
+      >
+        <div className="flex flex-wrap items-end gap-3 border-b border-border p-4">
+          <SearchInput className="sm:max-w-xs" placeholder="Search ID, name, phone…" onSearch={(v) => { setSearch(v); setPage(1); }} />
+          <ChoiceSelect
+            label="Batch"
+            emptyLabel="All batches"
+            value={batch}
+            onChange={(v) => { setBatch(v); setPage(1); }}
+            options={(data?.batches ?? []).map((b) => ({ value: b, label: b }))}
+            containerClassName="w-40"
+          />
+          <ChoiceSelect
+            label="Payment"
+            emptyLabel="All"
+            value={payment}
+            onChange={(v) => { setPayment(v); setPage(1); }}
+            options={[
+              { value: "paid", label: "All paid" },
+              { value: "partial", label: "Partly paid" },
+              { value: "none", label: "Not paid" },
+            ]}
+            containerClassName="w-40"
+          />
+          {data && (
+            <div className="ml-auto flex w-full min-w-56 flex-col gap-1.5 rounded-xl border border-border bg-surface-muted px-3 py-2 sm:w-64">
+              <p className="flex items-center justify-between text-xs text-fg-muted">
+                <span>Subjects paid</span>
+                <span>
+                  <span className="font-semibold text-success tabular-nums">{data.totals.paid}</span> / <span className="tabular-nums">{data.totals.registrations}</span>
+                </span>
+              </p>
+              <ProgressBar value={data.totals.paid} max={data.totals.registrations} tone="green" label="Subjects paid" />
+            </div>
+          )}
+        </div>
+        <DataTable
+          caption="Students and payment"
+          columns={columns}
+          rows={rows}
+          getRowId={(c) => c.id}
+          onRowClick={(c) => setOpenId(c.id)}
+          loading={loading}
+          error={error}
+          onRetry={refetch}
+          empty={<EmptyState compact icon={Wallet} title={search || batch || payment ? "No matches" : "No students yet"} description={search || batch || payment ? undefined : "Import the student file, or add a student by hand."} />}
         />
-        <ChoiceSelect
-          label="Payment"
-          emptyLabel="All"
-          value={payment}
-          onChange={(v) => { setPayment(v); setPage(1); }}
-          options={[
-            { value: "paid", label: "All paid" },
-            { value: "partial", label: "Partly paid" },
-            { value: "none", label: "Not paid" },
-          ]}
-          containerClassName="w-40"
-        />
-        {data && (
-          <div className="ml-auto flex w-full min-w-56 flex-col gap-1.5 rounded-xl border border-border bg-surface-muted px-3 py-2 sm:w-64">
-            <p className="flex items-center justify-between text-xs text-fg-muted">
-              <span>Subjects paid</span>
-              <span>
-                <span className="font-semibold text-success tabular-nums">{data.totals.paid}</span> / <span className="tabular-nums">{data.totals.registrations}</span>
-              </span>
-            </p>
-            <ProgressBar value={data.totals.paid} max={data.totals.registrations} tone="green" label="Subjects paid" />
+        {data && data.meta.last_page > 1 && (
+          <div className="border-t border-border p-3">
+            <Pagination page={page} pageCount={data.meta.last_page} onPageChange={setPage} total={data.meta.total} pageSize={data.meta.per_page} disabled={loading} />
           </div>
         )}
-      </div>
-      <DataTable
-        caption="Students and payment"
-        columns={columns}
-        rows={rows}
-        getRowId={(c) => c.id}
-        onRowClick={(c) => setOpenId(c.id)}
-        loading={loading}
-        error={error}
-        onRetry={refetch}
-        empty={<EmptyState compact icon={Wallet} title={search || batch || payment ? "No matches" : "No students yet"} description={search || batch || payment ? undefined : "Import the student file, or add a student by hand."} />}
-      />
-      {data && data.meta.last_page > 1 && (
-        <div className="border-t border-border p-3">
-          <Pagination page={page} pageCount={data.meta.last_page} onPageChange={setPage} total={data.meta.total} pageSize={data.meta.per_page} disabled={loading} />
-        </div>
-      )}
 
-      {open && <PaymentDrawer period={period} candidate={open} onClose={() => setOpenId(null)} onUpdated={updated} onDeleted={() => { setOpenId(null); refetch(); onChanged(); }} />}
-      {adding && (
-        <AddRegistrationDialog
-          periodId={period.id}
-          onClose={() => setAdding(false)}
-          onAdded={(c) => {
-            // Reload the list (the new student may land on another page), then open them to mark payment.
-            setOverride((o) => ({ ...o, [c.id]: c }));
-            refetch();
-            onChanged();
-            setOpenId(c.id);
-          }}
+        {open && <PaymentDrawer period={period} candidate={open} onClose={() => setOpenId(null)} onUpdated={updated} onDeleted={() => { setOpenId(null); refetch(); onChanged(); }} />}
+        {adding && (
+          <AddRegistrationDialog
+            periodId={period.id}
+            onClose={() => setAdding(false)}
+            onAdded={(c) => {
+              // Reload the list (the new student may land on another page), then open them to mark payment.
+              setOverride((o) => ({ ...o, [c.id]: c }));
+              refetch();
+              onChanged();
+              setOpenId(c.id);
+            }}
+          />
+        )}
+      </Card>
+      {can("exam-periods.export") && (
+        <SignersEditor
+          signers={signers}
+          labels={SIGNER_LABELS}
+          description="Printed under the Excel payment list. Leave a block empty to hide it. The right block also gets the export day's lunar and solar date."
+          editable={can("exam-periods.update")}
+          save={(s) => examsApi.savePaymentSigners(period.id, s)}
+          onSaved={setSigners}
         />
       )}
-    </Card>
+    </div>
   );
 }
+
+const SIGNER_LABELS = ["1st: approved by", "2nd: checked by", "3rd: optional", "Right: prepared by"];
 
 function PaymentBadge({ c }: { c: Candidate }) {
   if (c.total > 0 && c.paid === c.total) return <Badge tone="success" dot>All paid</Badge>;

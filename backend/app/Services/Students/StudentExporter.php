@@ -5,10 +5,9 @@ namespace App\Services\Students;
 use App\Models\LookupOption;
 use App\Models\Student;
 use App\Models\StudentTermRecord;
+use App\Services\Exports\ExcelFormat;
+use App\Services\Exports\ExcelSheet;
 use Illuminate\Database\Eloquent\Builder;
-use OpenSpout\Common\Entity\Row;
-use OpenSpout\Common\Entity\Style\Style;
-use OpenSpout\Writer\XLSX\Writer;
 
 /**
  * Writes students to .xlsx in the registration office's sheet layout (StudentSheet), so an exported
@@ -27,21 +26,23 @@ class StudentExporter
         $this->optionNames = LookupOption::query()->get(['type', 'code', 'name_en'])
             ->groupBy('type')->map(fn ($options) => $options->pluck('name_en', 'code')->all())->all();
 
-        $writer = new Writer;
+        $writer = ExcelFormat::writer();
         $writer->openToFile($path);
-        $writer->addRow(Row::fromValues(array_keys(StudentSheet::columns()), (new Style)->setFontBold()));
+        // The header stays row 1 and the columns keep their order: an exported file is imported back as is.
+        $sheet = ExcelSheet::first($writer, 'Students')->header(array_keys(StudentSheet::columns()));
 
         $count = 0;
         $query?->with([
             ...Student::LIST_RELATIONS,
             'absentOption', 'paidOption', 'accountApprovalOption', 'previousEducation', 'transfer.newMajor',
             'termRecords', 'scholarships',
-        ])->chunkById(500, function ($students) use ($writer, &$count) {
+        ])->chunkById(500, function ($students) use ($sheet, &$count) {
             foreach ($students as $student) {
-                $writer->addRow(Row::fromValues($this->values($student, ++$count)));
+                $sheet->row($this->values($student, ++$count));
             }
         });
 
+        $sheet->finish();
         $writer->close();
 
         return $count;

@@ -1,14 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { Building, Clock, UserCheck } from "@/components/icons";
+import { Building, Clock, Download, UserCheck } from "@/components/icons";
 import { Avatar, Badge, Button, Card, EmptyState, ErrorState, LoadingSpinner, SearchInput, useToast } from "@/components/ui";
+import { downloadFile } from "@/features/students/api";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
-import { examsApi, type Attendance, type ExamPeriodDetail } from "../api";
+import { examDownloads, examsApi, type Attendance, type ExamPeriodDetail } from "../api";
 import { formatDay, matches } from "../shared";
 import { CardHeading, DayTabs, ProgressBar, ProgressRing, subjectTone, toneStyle } from "../ui";
 
@@ -19,7 +20,7 @@ const OPTIONS: { value: Attendance; label: string; on: string }[] = [
 ];
 
 /** Pick a room + time, then mark each student Present (default), Reject or Delay. */
-export function AttendanceStep({ period }: { period: ExamPeriodDetail }) {
+export function AttendanceStep({ period, onChanged }: { period: ExamPeriodDetail; onChanged: () => void }) {
   const [dayId, setDayId] = useState<number | null>(period.days[0]?.id ?? null);
   const [sectionId, setSectionId] = useState<number | null>(null);
   const sections = useRequest((s) => examsApi.sections(period.id, dayId, s), [period.id, dayId]);
@@ -30,10 +31,15 @@ export function AttendanceStep({ period }: { period: ExamPeriodDetail }) {
   const [version, setVersion] = useState(0);
   const total = sections.data?.length ?? 0;
   const pending = (sections.data ?? []).filter((s) => !s.attendance_saved_at).length;
+  const excel = useAsyncAction(
+    () => downloadFile(examDownloads.attendanceResults(period.id), { day_id: dayId ? String(dayId) : undefined }, "attendance-results.xlsx"),
+    { onError: (err) => toast.error("Export failed", { description: getErrorMessage(err) }) },
+  );
   const finalize = useAsyncAction(() => examsApi.finalizeAttendance(period.id, dayId), {
     onSuccess: (r) => {
       setVersion((v) => v + 1); // reload the open room so it shows as saved
       sections.refetch();
+      onChanged(); // the stepper marks Print + Attendance done once every room is saved
       toast.success("Attendance finalized", { description: `${r.finalized} room${r.finalized === 1 ? "" : "s"} saved with everyone Present.` });
     },
     onError: (err) => toast.error("Not finalized", { description: getErrorMessage(err) }),
@@ -44,6 +50,22 @@ export function AttendanceStep({ period }: { period: ExamPeriodDetail }) {
       <Card
         title={<CardHeading icon={Building} tone="rose">Rooms</CardHeading>}
         description="Choose the exam day, then a room and time."
+        actions={
+          can("exam-periods.export") && (
+            <Button
+              size="sm"
+              variant="outline"
+              leftIcon={Download}
+              onClick={() => void excel.run()}
+              loading={excel.pending}
+              loadingText="Exporting…"
+              disabled={total === 0}
+              title="Present / Delay / Reject of every student on this day"
+            >
+              Excel
+            </Button>
+          )
+        }
         className="xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:self-start xl:overflow-y-auto"
       >
         <DayTabs
@@ -109,7 +131,15 @@ export function AttendanceStep({ period }: { period: ExamPeriodDetail }) {
       </Card>
 
       {sectionId ? (
-        <AttendanceSheet key={`${sectionId}-${version}`}periodId={period.id} sectionId={sectionId} onSaved={sections.refetch} />
+        <AttendanceSheet
+          key={`${sectionId}-${version}`}
+          periodId={period.id}
+          sectionId={sectionId}
+          onSaved={() => {
+            sections.refetch();
+            onChanged();
+          }}
+        />
       ) : (
         <Card className="border-dashed">
           <EmptyState icon={UserCheck} title="Choose a room" description="Everyone starts as Present. Change only the students marked Reject or Delay." />

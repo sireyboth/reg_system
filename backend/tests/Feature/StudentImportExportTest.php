@@ -303,6 +303,7 @@ Dro/Deff/Move/Out/Graduate", null,
 
         $response = $this->actingAs($this->admin)->get('/api/students/export')->assertOk();
         $path = $response->getFile()->getPathname();
+        $this->assertSame(['Khmer OS Siemreap'], $this->fontsInXlsx($path));
         $copy = tempnam(sys_get_temp_dir(), 'exp').'.xlsx';
         copy($path, $copy);
 

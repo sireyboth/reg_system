@@ -3,11 +3,14 @@
 namespace App\Services\Exams;
 
 use App\Models\Exam\ExamAssignment;
+use App\Models\Exam\ExamCandidate;
 use App\Models\Exam\ExamDay;
 use App\Models\Exam\ExamPeriod;
 use App\Models\Exam\ExamRoom;
 use App\Models\Exam\ExamSection;
 use App\Models\Exam\ExamTimeSlot;
+use App\Services\Exports\ExcelFormat;
+use App\Services\Exports\ExcelSheet;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use OpenSpout\Common\Entity\Cell;
@@ -18,7 +21,6 @@ use OpenSpout\Common\Entity\Style\CellAlignment;
 use OpenSpout\Common\Entity\Style\CellVerticalAlignment;
 use OpenSpout\Common\Entity\Style\Color;
 use OpenSpout\Common\Entity\Style\Style;
-use OpenSpout\Writer\XLSX\Options as XlsxOptions;
 use OpenSpout\Writer\XLSX\Options\PageMargin;
 use OpenSpout\Writer\XLSX\Options\PageOrientation;
 use OpenSpout\Writer\XLSX\Options\PageSetup;
@@ -132,6 +134,8 @@ class ExamReports
                 'room' => $a->section->room->code,
                 'seat' => $a->seat_no,
                 'attendance' => $a->attendance,
+                // Every seat starts as Present; the mark only counts once the room's attendance was saved.
+                'attendance_saved' => $a->section->attendance_saved_at !== null,
                 'added_after_lock' => $a->added_after_lock,
             ]);
 
@@ -285,6 +289,30 @@ class ExamReports
         );
     }
 
+    /**
+     * The four signature blocks under the payment list Excel, left to right. Like the roster, the right block
+     * (the preparer) sits under the export date; the others get a blank date line. A blank block is not printed.
+     */
+    public const DEFAULT_PAYMENT_SIGNERS = [
+        ['heading' => 'បានឃើញ និង ឯកភាព', 'position' => 'ការិយាល័យសិក្សា', 'name' => ''],
+        ['heading' => 'ពិនិត្យដោយ', 'position' => 'ការិយាល័យហិរញ្ញវត្ថុ', 'name' => ''],
+        ['heading' => '', 'position' => '', 'name' => ''],
+        ['heading' => 'រៀបចំដោយ', 'position' => 'កិច្ចការប្រឡង', 'name' => ''],
+    ];
+
+    /** This period's payment list signers; a period that has none yet reuses the most recently saved ones, then the defaults. */
+    public function paymentSigners(ExamPeriod $period): array
+    {
+        $saved = $period->payment_signers
+            ?? ExamPeriod::query()->whereNotNull('payment_signers')->latest('updated_at')->value('payment_signers');
+        $saved = is_string($saved) ? json_decode($saved, true) : $saved;
+
+        return array_map(
+            fn (array $default, int $i) => array_map(fn ($key) => (string) ($saved[$i][$key] ?? $default[$key]), ['heading' => 'heading', 'position' => 'position', 'name' => 'name']),
+            self::DEFAULT_PAYMENT_SIGNERS, array_keys(self::DEFAULT_PAYMENT_SIGNERS),
+        );
+    }
+
     /** Score list footer column spans [first, last] (0-based, columns A..G) for 1 to 4 signature blocks. */
     private const SCORE_SIGN_BLOCKS = [
         1 => [[4, 6]],
@@ -345,6 +373,175 @@ class ExamReports
             ]));
     }
 
+    /** Column widths (characters) of the payment list, A..M: 13 columns, so the roster's signature spans fit. */
+    private const PAYMENT_WIDTHS = [5, 12, 24, 12, 16, 7, 9, 9, 28, 20, 10, 12, 10];
+
+    /**
+     * Payment list: one row per student x subject (registrations must be loaded with subject, lecturer, assignment),
+     * laid out like the roster: logo, country heading, student-list title, term, the export day's lunar and solar
+     * date, the table, then the period's payment signature blocks. A4 landscape, fitted to one page wide.
+     *
+     * @param  Collection<int, ExamCandidate>  $candidates
+     */
+    public function writeCandidatesXlsx(string $path, ExamPeriod $period, Collection $candidates): void
+    {
+        // The export day in Cambodia: the app clock is UTC, so an export before 7am would otherwise show yesterday.
+        $today = now('Asia/Phnom_Penh')->toDateString();
+        $lunarText = $this->calendar->lunarText($today);
+        $solarText = $this->calendar->solarText($today);
+        $signers = $this->visibleRosterSigners($this->paymentSigners($period));
+        $blocks = self::ROSTER_SIGN_BLOCKS[count($signers)] ?? [];
+
+        // The student's own count (paid of total) is repeated on each of their rows, as plain numbers so Excel can filter and sum.
+        $rows = $candidates->flatMap(fn (ExamCandidate $c) => $c->registrations
+            ->sortBy(fn ($r) => mb_strtolower($r->subject->name_en))
+            ->map(fn ($r) => [
+                $c->student_code, $c->full_name, $c->phone, $c->major, $c->batch,
+                $c->registrations->where('is_paid', true)->count(), $c->registrations->count(),
+                $r->subject->name_en, $r->lecturer?->name_en,
+                $r->is_paid ? 'Paid' : 'Not paid',
+                $r->is_paid ? $r->paid_marked_at?->toDateString() : null,
+                $r->assignment ? 'Yes' : 'No',
+            ]));
+
+        $rows = $rows->values();
+
+        // Rows (1-based): 1-2 country heading, 3 blank, 4 room for the logo, 5-8 titles, 9 table header, then the
+        // subject rows, a blank row and the footer (2 date lines, heading, position, blank date line, 3 signing rows, name).
+        $lastCol = count(self::PAYMENT_WIDTHS) - 1;
+        $footer = 9 + max(1, $rows->count()) + 2;
+        $options = ExcelFormat::options();
+        $options->setPageSetup(new PageSetup(PageOrientation::LANDSCAPE, PaperSize::A4, 0, 1));
+        $options->setPageMargin(new PageMargin(0.25, 0.25, 0.25, 0.25, 0, 0));
+        foreach ([1, 2] as $r) {
+            $options->mergeCells(9, $r, $lastCol, $r);
+        }
+        foreach ([5, 6, 7, 8] as $r) {
+            $options->mergeCells(0, $r, $lastCol, $r);
+        }
+        if ($rows->isEmpty()) {
+            $options->mergeCells(0, 10, $lastCol, 10);
+        }
+        $options->mergeCells(6, $footer, $lastCol, $footer);
+        $options->mergeCells(6, $footer + 1, $lastCol, $footer + 1);
+        foreach ([2, 3, 4, 8] as $offset) {
+            foreach ($blocks as [$from, $to]) {
+                $options->mergeCells($from, $footer + $offset, $to, $footer + $offset);
+            }
+        }
+
+        $thin = fn (string $side) => new BorderPart($side, Color::BLACK, Border::WIDTH_THIN, Border::STYLE_SOLID);
+        $box = new Border($thin(Border::TOP), $thin(Border::RIGHT), $thin(Border::BOTTOM), $thin(Border::LEFT));
+        $base = fn () => (new Style)->setFontName(ExcelFormat::FONT)->setFontSize(10)->setShouldWrapText(false)
+            ->setCellVerticalAlignment(CellVerticalAlignment::CENTER);
+        $muol = fn (int $size) => $base()->setFontBold()->setFontSize($size)->setCellAlignment(CellAlignment::CENTER);
+        $header = $base()->setFontBold()->setFontSize(9)->setBackgroundColor('8FD0EE')->setBorder($box)
+            ->setCellAlignment(CellAlignment::CENTER)->setShouldWrapText(true);
+        $cell = $base()->setBorder($box)->setShouldShrinkToFit(true);
+        $center = $base()->setBorder($box)->setCellAlignment(CellAlignment::CENTER);
+        // Paid green, Not paid light red, so unpaid subjects stand out on the printed page.
+        $paid = $base()->setBorder($box)->setCellAlignment(CellAlignment::CENTER)->setBackgroundColor('C6EFCE');
+        $unpaid = $base()->setBorder($box)->setCellAlignment(CellAlignment::CENTER)->setBackgroundColor('FFC7CE');
+        $dateRight = $base()->setCellAlignment(CellAlignment::RIGHT);
+        $blankDate = $base()->setFontBold()->setCellAlignment(CellAlignment::CENTER);
+        $at = fn (int $col, ?string $text) => array_fill(0, $col, null) + [$col => $text];
+        $footerRow = function (array $texts) use ($blocks) {
+            $cells = array_fill(0, count(self::PAYMENT_WIDTHS), null);
+            foreach ($blocks as $b => [$from]) {
+                $cells[$from] = $texts[$b] ?? null;
+            }
+
+            return $cells;
+        };
+
+        $writer = new XlsxWriter($options);
+        $writer->openToFile($path);
+        $sheet = $writer->getCurrentSheet();
+        $sheet->setName('Students');
+        foreach (self::PAYMENT_WIDTHS as $col => $w) {
+            $sheet->setColumnWidth($w, $col + 1);
+        }
+
+        $writer->addRow(Row::fromValues($at(9, 'ព្រះរាជាណាចក្រកម្ពុជា'), $muol(12))->setHeight(26));
+        $writer->addRow(Row::fromValues($at(9, 'ជាតិ សាសនា ព្រះមហាក្សត្រ'), $muol(11))->setHeight(26));
+        $writer->addRow(Row::fromValues([])->setHeight(16));
+        $writer->addRow(Row::fromValues([])->setHeight(40)); // room for the logo (rows 1-4)
+        $writer->addRow(Row::fromValues([$this->studentListTitle($period)], $muol(13))->setHeight(28));
+        $writer->addRow(Row::fromValues([$period->term_title], $muol(12))->setHeight(28));
+        $writer->addRow(Row::fromValues([$lunarText], $muol(11))->setHeight(26));
+        $writer->addRow(Row::fromValues([$solarText], $muol(11))->setHeight(26));
+        $writer->addRow(Row::fromValues(
+            ['No', 'Student ID', 'Full Name', 'Phone', 'Major', 'Batch', 'Subjects paid', 'Total subjects', 'Subject', 'Lecturer', 'Payment', 'Marked paid on', 'In schedule'],
+            $header,
+        )->setHeight(34));
+
+        foreach ($rows as $i => $r) {
+            $writer->addRow((new Row([
+                Cell::fromValue($i + 1, $center),
+                Cell::fromValue($r[0], $center),
+                Cell::fromValue($r[1], $cell),
+                Cell::fromValue($r[2] ?? '', $center),
+                Cell::fromValue($r[3] ?? '', $cell),
+                Cell::fromValue($r[4] ?? '', $center),
+                Cell::fromValue($r[5], $center),
+                Cell::fromValue($r[6], $center),
+                Cell::fromValue($r[7], $cell),
+                Cell::fromValue($r[8] ?? '', $cell),
+                Cell::fromValue($r[9], $r[9] === 'Paid' ? $paid : $unpaid),
+                Cell::fromValue($r[10] ?? '', $center),
+                Cell::fromValue($r[11], $center),
+            ]))->setHeight(22));
+        }
+        if ($rows->isEmpty()) {
+            $writer->addRow(Row::fromValues(['No students match these filters.'], $center)->setHeight(22));
+        }
+
+        // Footer: the filled signature blocks; the date lines on the right belong to the preparer (right block).
+        $blank = 'ថ្ងៃ          ទី          ខែ          ឆ្នាំ២០';
+        $writer->addRow(Row::fromValues([])->setHeight(12));
+        $writer->addRow(Row::fromValues($at(6, $lunarText), $dateRight)->setHeight(20));
+        $writer->addRow(Row::fromValues($at(6, $solarText), $dateRight)->setHeight(20));
+        $writer->addRow(Row::fromValues($footerRow(array_column($signers, 'heading')), $muol(10))->setHeight(24));
+        $writer->addRow(Row::fromValues($footerRow(array_column($signers, 'position')), $muol(10))->setHeight(24));
+        $writer->addRow(Row::fromValues($footerRow(array_map(fn ($s) => $s['date_line'] ? $blank : null, $signers)), $blankDate)->setHeight(22));
+        foreach ([1, 2, 3] as $_) {
+            $writer->addRow(Row::fromValues([])->setHeight(20));
+        }
+        $writer->addRow(Row::fromValues($footerRow(array_column($signers, 'name')), $muol(10))->setHeight(26));
+        $writer->close();
+        $this->addLogo($path, 1);
+    }
+
+    /**
+     * "បញ្ជីរាយនាមនិស្សិតប្រឡងសងលើកទី១": the student list title, with the retake round (លើកទី…) taken from the
+     * period title, which names the graders' roster. Falls back to the title without a round number.
+     */
+    private function studentListTitle(ExamPeriod $period): string
+    {
+        $title = 'បញ្ជីរាយនាមនិស្សិតប្រឡងសង';
+        if (preg_match('/លើកទី\s*([0-9០-៩]+)/u', (string) $period->title, $m)) {
+            $title .= 'លើកទី'.KhmerCalendar::digits($m[1]);
+        }
+
+        return $title;
+    }
+
+    /** Attendance results (Present / Delay / Reject) per student, in exam order: date, time, room, seat. */
+    public function writeAttendanceResultsXlsx(string $path, Collection $rows): void
+    {
+        $labels = ['present' => 'Present', 'delay' => 'Delay', 'reject' => 'Reject'];
+        $rows = $rows->sort(fn ($a, $b) => [$a['date'], $a['start_time'], $a['room'], $a['seat']] <=> [$b['date'], $b['start_time'], $b['room'], $b['seat']]);
+
+        $this->writeXlsx($path, 'Attendance',
+            ['No', 'Date', 'Time', 'Room', 'Subject', 'Lecturer', 'Seat', 'Student ID', 'Full Name', 'Batch', 'Attendance', 'Note'],
+            $rows->values()->map(fn ($r, $i) => [
+                $i + 1, $r['date'], $r['time'], $r['room'], $r['subject'], $r['lecturer'], $r['seat'],
+                $r['student_code'], $r['full_name'], $r['batch'],
+                $r['attendance_saved'] ? ($labels[$r['attendance']] ?? $r['attendance']) : 'Not recorded',
+                $r['added_after_lock'] ? 'Added after lock' : null,
+            ]));
+    }
+
     /** Column widths (characters) of the roster, A..M, in the printed page's proportions. */
     private const ROSTER_WIDTHS = [5, 22, 17, 8, 13, 10, 11, 11, 11, 11, 11, 13, 10];
 
@@ -365,7 +562,7 @@ class ExamReports
         $bodyRows = fn ($day) => $day ? max(1, count($day['rows'])) : 0;
         $footerStart = fn ($day) => 9 + $bodyRows($day) + 2;
 
-        $options = new XlsxOptions;
+        $options = ExcelFormat::options();
         $options->setPageSetup(new PageSetup(PageOrientation::LANDSCAPE, PaperSize::A4, 0, 1));
         $options->setPageMargin(new PageMargin(0.25, 0.25, 0.25, 0.25, 0, 0));
         for ($i = 0; $i < $count; $i++) {
@@ -391,9 +588,9 @@ class ExamReports
 
         $thin = fn (string $side) => new BorderPart($side, Color::BLACK, Border::WIDTH_THIN, Border::STYLE_SOLID);
         $box = new Border($thin(Border::TOP), $thin(Border::RIGHT), $thin(Border::BOTTOM), $thin(Border::LEFT));
-        $base = fn () => (new Style)->setFontName('Khmer OS Battambang')->setFontSize(10)->setShouldWrapText(false)
+        $base = fn () => (new Style)->setFontName(ExcelFormat::FONT)->setFontSize(10)->setShouldWrapText(false)
             ->setCellVerticalAlignment(CellVerticalAlignment::CENTER);
-        $muol = fn (int $size) => $base()->setFontName('Khmer OS Muol Light')->setFontSize($size)->setCellAlignment(CellAlignment::CENTER);
+        $muol = fn (int $size) => $base()->setFontBold()->setFontSize($size)->setCellAlignment(CellAlignment::CENTER);
         $heading = fn (int $size) => $base()->setFontBold()->setFontSize($size)->setCellAlignment(CellAlignment::CENTER);
         $header = $base()->setFontBold()->setFontSize(9)->setBackgroundColor('8FD0EE')->setBorder($box)
             ->setCellAlignment(CellAlignment::CENTER)->setShouldWrapText(true);
@@ -499,7 +696,7 @@ class ExamReports
             ->orderBy('id')->get(['student_code', 'name_kh', 'name_en', 'gender'])->unique('student_code')->keyBy('student_code');
 
         $lunar = fn (string $date) => $this->calendar->lunarText($date);
-        $options = new XlsxOptions;
+        $options = ExcelFormat::options();
         $options->setPageSetup(new PageSetup(PageOrientation::LANDSCAPE, PaperSize::A4, 0, 1));
         $lastCol = count(self::ATT_WIDTHS) - 1;
         $count = max(1, $groups->count());
@@ -513,9 +710,9 @@ class ExamReports
 
         $thin = fn (string $side) => new BorderPart($side, Color::BLACK, Border::WIDTH_THIN, Border::STYLE_SOLID);
         $box = new Border($thin(Border::TOP), $thin(Border::RIGHT), $thin(Border::BOTTOM), $thin(Border::LEFT));
-        $base = fn () => (new Style)->setFontName('Khmer OS Battambang')->setFontSize(11)->setShouldWrapText(false)
+        $base = fn () => (new Style)->setFontName(ExcelFormat::FONT)->setFontSize(11)->setShouldWrapText(false)
             ->setShouldShrinkToFit(false)->setCellVerticalAlignment(CellVerticalAlignment::CENTER);
-        $muol = fn () => $base()->setFontName('Khmer OS Muol Light')->setFontSize(14)->setCellAlignment(CellAlignment::CENTER);
+        $muol = fn () => $base()->setFontBold()->setFontSize(14)->setCellAlignment(CellAlignment::CENTER);
         $header = $base()->setFontBold()->setBackgroundColor('C6EFCE')->setBorder($box)->setCellAlignment(CellAlignment::CENTER);
         $cell = $base()->setBorder($box);
         $center = $base()->setBorder($box)->setCellAlignment(CellAlignment::CENTER);
@@ -538,7 +735,7 @@ class ExamReports
             $sheet->setName($names[$name] > 1 ? $name.' ('.$names[$name].')' : $name);
 
             $pad = fn (array $cells) => array_pad($cells, count(self::ATT_WIDTHS), null);
-            $right = $base()->setFontName('Khmer OS Muol Light')->setFontSize(11)->setCellAlignment(CellAlignment::CENTER);
+            $right = $base()->setFontBold()->setFontSize(11)->setCellAlignment(CellAlignment::CENTER);
             // Rows 1-4: logo on the left (added after saving), country heading on the right.
             $writer->addRow(Row::fromValues($pad([null, null, null, null, null, null, 'ព្រះរាជាណាចក្រកម្ពុជា']), $right)->setHeight(27));
             $writer->addRow(Row::fromValues($pad([null, null, null, null, null, null, 'ជាតិ សាសនា ព្រះមហាក្សត្រ']), $right)->setHeight(27));
@@ -592,7 +789,7 @@ class ExamReports
         $days = ExamDay::query()->whereIn('id', $rows->pluck('day_id')->unique()->all())->get()->keyBy('id');
         $lunar = fn (?array $r) => $r ? (($days[$r['day_id']] ?? null)?->lunar_date_text ?: $this->calendar->lunarText($r['date'])) : null;
 
-        $options = new XlsxOptions;
+        $options = ExcelFormat::options();
         $options->setPageSetup(new PageSetup(PageOrientation::PORTRAIT, PaperSize::A4, 0, 1));
         $options->setPageMargin(new PageMargin(0.25, 0.25, 0.25, 0.25, 0, 0));
         $lastCol = count(self::ROOM_WIDTHS) - 1;
@@ -619,9 +816,9 @@ class ExamReports
 
         $thin = fn (string $side) => new BorderPart($side, Color::BLACK, Border::WIDTH_THIN, Border::STYLE_SOLID);
         $box = new Border($thin(Border::TOP), $thin(Border::RIGHT), $thin(Border::BOTTOM), $thin(Border::LEFT));
-        $base = fn () => (new Style)->setFontName('Khmer OS Battambang')->setFontSize(10)->setShouldWrapText(false)
+        $base = fn () => (new Style)->setFontName(ExcelFormat::FONT)->setFontSize(10)->setShouldWrapText(false)
             ->setCellVerticalAlignment(CellVerticalAlignment::CENTER);
-        $muol = fn (int $size) => $base()->setFontName('Khmer OS Muol Light')->setFontSize($size)->setCellAlignment(CellAlignment::CENTER);
+        $muol = fn (int $size) => $base()->setFontBold()->setFontSize($size)->setCellAlignment(CellAlignment::CENTER);
         $header = $base()->setFontBold()->setBackgroundColor('C0EFC9')->setBorder($box)->setCellAlignment(CellAlignment::CENTER);
         $cell = $base()->setBorder($box)->setShouldShrinkToFit(true);
         $center = $base()->setBorder($box)->setCellAlignment(CellAlignment::CENTER);
@@ -739,7 +936,7 @@ class ExamReports
         // "13:00" -> "1:00", as written on the printed list.
         $clock = fn (string $t) => (((int) substr($t, 0, 2)) % 12 ?: 12).substr($t, 2, 3);
 
-        $options = new XlsxOptions;
+        $options = ExcelFormat::options();
         $options->setPageSetup(new PageSetup(PageOrientation::PORTRAIT, PaperSize::A4, 0, 1));
         $options->setPageMargin(new PageMargin(0.25, 0.25, 0.25, 0.25, 0, 0));
         $lastCol = count(self::SCORE_WIDTHS) - 1;
@@ -786,9 +983,9 @@ class ExamReports
 
         $thin = fn (string $side) => new BorderPart($side, Color::BLACK, Border::WIDTH_THIN, Border::STYLE_SOLID);
         $box = new Border($thin(Border::TOP), $thin(Border::RIGHT), $thin(Border::BOTTOM), $thin(Border::LEFT));
-        $base = fn () => (new Style)->setFontName('Khmer OS Battambang')->setFontSize(10)->setShouldWrapText(false)
+        $base = fn () => (new Style)->setFontName(ExcelFormat::FONT)->setFontSize(10)->setShouldWrapText(false)
             ->setCellVerticalAlignment(CellVerticalAlignment::CENTER);
-        $muol = fn (int $size) => $base()->setFontName('Khmer OS Muol Light')->setFontSize($size)->setCellAlignment(CellAlignment::CENTER);
+        $muol = fn (int $size) => $base()->setFontBold()->setFontSize($size)->setCellAlignment(CellAlignment::CENTER);
         $header = $base()->setFontBold()->setBackgroundColor('C0EFC9')->setBorder($box)->setCellAlignment(CellAlignment::CENTER);
         $cell = $base()->setBorder($box)->setShouldShrinkToFit(true);
         $center = $base()->setBorder($box)->setCellAlignment(CellAlignment::CENTER);
@@ -959,13 +1156,13 @@ class ExamReports
 
     private function writeXlsx(string $path, string $sheet, array $headers, iterable $rows): void
     {
-        $writer = new XlsxWriter;
+        $writer = ExcelFormat::writer();
         $writer->openToFile($path);
-        $writer->getCurrentSheet()->setName($sheet);
-        $writer->addRow(Row::fromValues($headers, (new Style)->setFontBold()));
+        $table = ExcelSheet::first($writer, $sheet)->header($headers);
         foreach ($rows as $row) {
-            $writer->addRow(Row::fromValues($row));
+            $table->row($row);
         }
+        $table->finish();
         $writer->close();
     }
 

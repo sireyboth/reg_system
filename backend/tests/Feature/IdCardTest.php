@@ -337,6 +337,7 @@ class IdCardTest extends TestCase
         $response = $this->actingAs($admin)->get('/api/id-cards/export?search=ST0001')->assertOk();
         $this->assertStringContainsString('id-cards-', $response->headers->get('content-disposition'));
         $this->assertGreaterThan(0, filesize($response->getFile()->getPathname()));
+        $this->assertSame(['Khmer OS Siemreap'], $this->fontsInXlsx($response->getFile()->getPathname()));
     }
 
     public function test_photo_is_served_through_the_api_for_pdf_export(): void

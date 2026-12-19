@@ -5,10 +5,10 @@ namespace App\Services\Exams;
 use App\Models\Exam\ExamRoom;
 use App\Models\Exam\ExamSubject;
 use App\Models\Exam\Lecturer;
+use App\Services\Exports\ExcelFormat;
+use App\Services\Exports\ExcelSheet;
 use OpenSpout\Common\Entity\Row;
-use OpenSpout\Common\Entity\Style\Style;
 use OpenSpout\Writer\CSV\Writer as CsvWriter;
-use OpenSpout\Writer\XLSX\Writer as XlsxWriter;
 
 /**
  * Exam Setup lists as Excel (one sheet per list) or CSV (one list). The lecturer columns match
@@ -21,23 +21,20 @@ class ExamSetupExporter
 
     public function writeXlsx(string $path): void
     {
-        $writer = new XlsxWriter;
+        $writer = ExcelFormat::writer();
         $writer->openToFile($path);
-        $bold = (new Style)->setFontBold();
 
         $first = true;
         foreach (self::LISTS as $list => $title) {
-            if (! $first) {
-                $writer->addNewSheetAndMakeItCurrent();
-            }
+            $sheet = $first ? ExcelSheet::first($writer, $title) : ExcelSheet::next($writer, $title);
             $first = false;
-            $writer->getCurrentSheet()->setName($title);
 
             [$headers, $rows] = $this->table($list);
-            $writer->addRow(Row::fromValues($headers, $bold));
+            $sheet->header($headers);
             foreach ($rows as $row) {
-                $writer->addRow(Row::fromValues($row));
+                $sheet->row($row);
             }
+            $sheet->finish();
         }
 
         $writer->close();

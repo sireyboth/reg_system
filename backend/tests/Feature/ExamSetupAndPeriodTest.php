@@ -114,8 +114,9 @@ class ExamSetupAndPeriodTest extends TestCase
         ExamRoom::create(['campus_id' => $this->campus()->id, 'code' => 'A101', 'building' => 'Building A', 'capacity' => 40]);
         $this->actingAs($this->admin());
 
-        $this->get('/api/exam-setup-export?format=xlsx')->assertOk()
+        $setup = $this->get('/api/exam-setup-export?format=xlsx')->assertOk()
             ->assertHeader('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        $this->assertSame(['Khmer OS Siemreap'], $this->fontsInXlsx($setup->baseResponse->getFile()->getPathname()));
         $this->getJson('/api/exam-setup-export?format=csv')->assertUnprocessable()->assertJsonValidationErrors('list');
 
         $csv = $this->get('/api/exam-setup-export?format=csv&list=lecturers')->assertOk();

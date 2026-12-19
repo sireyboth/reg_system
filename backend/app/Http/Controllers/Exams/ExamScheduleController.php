@@ -151,6 +151,17 @@ class ExamScheduleController extends Controller
         ])->deleteFileAfterSend();
     }
 
+    /** Attendance results (Present / Delay / Reject per student) as Excel; rooms not yet saved show "Not recorded". */
+    public function exportAttendanceResults(Request $request, ExamPeriod $period): BinaryFileResponse
+    {
+        $path = tempnam(sys_get_temp_dir(), 'attr');
+        $this->reports->writeAttendanceResultsXlsx($path, $this->reports->scheduleRows($period, $this->rowFilters($request)));
+
+        return response()->download($path, 'attendance-results-'.now()->format('Y-m-d').'.xlsx', [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ])->deleteFileAfterSend();
+    }
+
     // ---- Attendance ---------------------------------------------------------------------------------
 
     public function sections(Request $request, ExamPeriod $period): JsonResponse
@@ -249,6 +260,14 @@ class ExamScheduleController extends Controller
         $period->update(['score_signers' => $this->validatedSigners($request)]);
 
         return response()->json(['data' => $this->reports->scoreSigners($period->refresh())]);
+    }
+
+    /** The four signature blocks under the payment list Excel (Payment step). */
+    public function savePaymentSigners(Request $request, ExamPeriod $period): JsonResponse
+    {
+        $period->update(['payment_signers' => $this->validatedSigners($request)]);
+
+        return response()->json(['data' => $this->reports->paymentSigners($period->refresh())]);
     }
 
     /** signers: exactly four {heading, position, name} blocks, trimmed. */

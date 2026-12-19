@@ -75,6 +75,10 @@ const MILESTONES = ["setup", "import", "payment", "schedule"] as const;
 function stepInfo(p: ExamPeriodDetail): Record<StepId, { state: StepState; note: string }> {
   // Some students never pay, so "all paid" rarely happens; locking the schedule is what closes payment.
   const paymentClosed = p.status !== "draft";
+  // Print, Attendance and Roster are finished together, when every room's attendance is saved (Finalize saves the rest).
+  const rooms = p.sections_count;
+  const saved = p.attendance_saved_count;
+  const attendanceDone = rooms > 0 && saved === rooms;
   return {
     setup: { state: p.days.length > 0 && p.time_slots.length > 0 ? "done" : "idle", note: `${p.days.length} days · ${p.time_slots.length} slots` },
     import: { state: p.candidates_count > 0 ? "done" : "idle", note: p.candidates_count > 0 ? `${p.candidates_count} students` : "Not yet" },
@@ -86,9 +90,13 @@ function stepInfo(p: ExamPeriodDetail): Record<StepId, { state: StepState; note:
       state: p.status !== "draft" ? "done" : p.assignments_count > 0 ? "partial" : "idle",
       note: p.status !== "draft" ? "Locked" : p.assignments_count > 0 ? `${p.assignments_count} seated` : "Not yet",
     },
-    print: { state: "idle", note: "Lists & labels" },
-    attendance: { state: "idle", note: "Per room" },
-    roster: { state: "idle", note: "Graders" },
+    print: { state: attendanceDone ? "done" : "idle", note: "Lists & labels" },
+    attendance: {
+      state: attendanceDone ? "done" : saved > 0 ? "partial" : "idle",
+      note: rooms > 0 ? `${saved}/${rooms} rooms saved` : "Per room",
+    },
+    // The roster's Sheets numbers come from attendance, so it is ready exactly when every room is saved.
+    roster: { state: attendanceDone ? "done" : "idle", note: attendanceDone ? "Ready" : rooms > 0 ? "Waiting for attendance" : "Graders" },
   };
 }
 
@@ -253,7 +261,7 @@ export function ExamPeriodView({ id }: { id: number }) {
         {step === "payment" && <PaymentStep period={current} onChanged={reload} />}
         {step === "schedule" && <ScheduleStep period={current} onChanged={reload} />}
         {step === "print" && <PrintStep period={current} />}
-        {step === "attendance" && <AttendanceStep period={current} />}
+        {step === "attendance" && <AttendanceStep period={current} onChanged={reload} />}
         {step === "roster" && <RosterStep period={current} />}
 
         {step === "setup" && (

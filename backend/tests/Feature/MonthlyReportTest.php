@@ -258,7 +258,8 @@ class MonthlyReportTest extends TestCase
         $this->assertSame(['NOV 2026', 'DEC 2026', 'Change'], array_slice($compare['columns'], 0, 3));
         $this->assertSame([3, 4, 1, 0, 3, 3, 1, 3, 2], $compare['rows'][0]['values']);
 
-        $this->actingAs($this->admin)->get('/api/reports/monthly-statistics/export?month=2026-12')->assertOk()->assertDownload('monthly-statistics-all-campuses-2026-12.xlsx');
+        $stats = $this->actingAs($this->admin)->get('/api/reports/monthly-statistics/export?month=2026-12')->assertOk()->assertDownload('monthly-statistics-all-campuses-2026-12.xlsx');
+        $this->assertSame(['Khmer OS Siemreap'], $this->fontsInXlsx($stats->baseResponse->getFile()->getPathname()));
         $viewer = User::factory()->create(['is_active' => true]);
         $this->actingAs($viewer)->get('/api/reports/monthly-statistics/export')->assertForbidden();
     }
@@ -325,7 +326,8 @@ class MonthlyReportTest extends TestCase
         $this->saveMonth('2026-11');
         $this->saveMonth('2026-12');
 
-        $this->actingAs($this->admin)->get('/api/monthly-report/export')->assertOk()->assertDownload();
+        $report = $this->actingAs($this->admin)->get('/api/monthly-report/export')->assertOk()->assertDownload();
+        $this->assertSame(['Khmer OS Siemreap'], $this->fontsInXlsx($report->baseResponse->getFile()->getPathname()));
 
         $this->actingAs($this->admin)->deleteJson('/api/monthly-report/snapshots/2026-11')->assertNoContent();
         $this->assertSame(['2026-12'], StudentSnapshot::pluck('month')->all());
