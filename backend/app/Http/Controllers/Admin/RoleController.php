@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Http\Resources\RoleResource;
+use App\Models\ActivityLog;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Support\AccessControl;
@@ -50,6 +51,7 @@ class RoleController extends Controller
         $role = DB::transaction(function () use ($data) {
             $role = Role::create(['name' => $data['name'], 'description' => $data['description'] ?? null]);
             $role->permissions()->sync(Permission::whereIn('key', $data['permissions'])->pluck('id'));
+            $this->logPermissionChange($role, []);
 
             return $role;
         });
@@ -68,9 +70,10 @@ class RoleController extends Controller
         // Only newly added keys need checking; keeping what is already there is allowed.
         AccessControl::assertCanGrantPermissions($request->user(), array_values(array_diff($data['permissions'], $current)));
 
-        DB::transaction(function () use ($role, $data) {
+        DB::transaction(function () use ($role, $data, $current) {
             $role->update(['name' => $data['name'], 'description' => $data['description'] ?? null]);
             $role->permissions()->sync(Permission::whereIn('key', $data['permissions'])->pluck('id'));
+            $this->logPermissionChange($role, $current);
         });
 
         return new RoleResource($role->load('permissions')->loadCount('users'));
@@ -85,6 +88,20 @@ class RoleController extends Controller
         $role->delete();
 
         return response()->json(['message' => 'Role deleted.']);
+    }
+
+    /** Permissions are saved with sync(), which fires no model event, so the change is logged here. */
+    private function logPermissionChange(Role $role, array $before): void
+    {
+        $before = collect($before)->sort()->values()->all();
+        $after = $role->permissions()->pluck('key')->sort()->values()->all();
+
+        if ($before !== $after) {
+            ActivityLog::record($role, 'RolePermissions', $role->id, 'updated', [
+                'old' => ['permissions' => $before],
+                'new' => ['permissions' => $after],
+            ]);
+        }
     }
 
     private function validated(Request $request, ?Role $role = null): array

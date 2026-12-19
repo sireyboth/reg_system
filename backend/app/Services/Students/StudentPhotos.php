@@ -2,6 +2,7 @@
 
 namespace App\Services\Students;
 
+use App\Models\ActivityLog;
 use App\Models\Student;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Filesystem\FilesystemAdapter;
@@ -89,6 +90,9 @@ class StudentPhotos
         }
 
         self::disk()->delete($old->all());
+        // Not the file path: its random name is what keeps the public photo URL unguessable.
+        // No signed-in user = the student uploaded it on the public ID photo page.
+        ActivityLog::record($student, 'StudentPhoto', null, $old->isEmpty() ? 'created' : 'updated');
 
         return $path;
     }
@@ -102,5 +106,6 @@ class StudentPhotos
             ->update(['photo_path' => null, 'photo_uploaded_at' => null]);
 
         self::disk()->delete($old->all());
+        ActivityLog::record($student, 'StudentPhoto', null, 'deleted');
     }
 }

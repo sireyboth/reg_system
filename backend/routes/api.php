@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\AuditLogController;
 use App\Http\Controllers\Admin\RoleController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\DashboardController;
@@ -71,7 +72,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
 
     // All dropdown values for the student form and filters.
     Route::get('/lookups', [LookupController::class, 'index'])
-        ->middleware('permission:students.view|students.create|students.update|academic-setup.view|exam-periods.create|exam-periods.update|users.create|users.update|retakes.view|student-problems.view|student-moves.view');
+        ->middleware('permission:students.view|students.create|students.update|academic-setup.view|exam-periods.create|exam-periods.update|users.create|users.update|retakes.view|student-problems.view|student-moves.view|audit-log.view');
 
     // "Move students": one batch + year + semester to the next semester, all at once.
     Route::get('/student-moves/preview', [StudentMoveController::class, 'preview'])->middleware('permission:student-moves.view');
@@ -239,5 +240,9 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::post('/roles', [RoleController::class, 'store'])->middleware('permission:roles.create');
         Route::put('/roles/{role}', [RoleController::class, 'update'])->middleware('permission:roles.update');
         Route::delete('/roles/{role}', [RoleController::class, 'destroy'])->middleware('permission:roles.delete');
+
+        // Audit log: read only. Lines are written by the app itself and cannot be changed here.
+        Route::get('/audit-logs', [AuditLogController::class, 'index'])->middleware('permission:audit-log.view');
+        Route::get('/audit-logs/summary', [AuditLogController::class, 'summary'])->middleware('permission:audit-log.view');
     });
 });

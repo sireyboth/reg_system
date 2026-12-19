@@ -49,6 +49,7 @@ Defined in `backend/routes/console.php`:
 - `students:photos-check [--clear-missing]`
 - `students:deploy-check [--limit=30]` (read-only: ID+Major+Batch clashes, what a permanent clear deletes, students changed after import)
 - `reports:snapshot`
+- `logs:prune [--days=365] [--all] [--dry-run]` (sign-in lines only by default; `--all` also removes students' Change log history)
 - `setup:export`
 - `setup:import`
 - `permissions:sync`

@@ -3,6 +3,7 @@
 namespace App\Models\Exam;
 
 use App\Models\Campus;
+use App\Models\Concerns\RecordsActivity;
 use App\Models\Scopes\CampusScope;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Attributes\ScopedBy;
@@ -19,6 +20,8 @@ use Illuminate\Support\Str;
 #[ScopedBy([CampusScope::class])]
 class ExamPeriod extends Model
 {
+    use RecordsActivity;
+
     public const STATUS_DRAFT = 'draft';
 
     public const STATUS_LOCKED = 'locked';

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Students;
 
 use App\Http\Controllers\Controller;
+use App\Models\ActivityLog;
 use App\Models\Student;
 use App\Services\Students\StudentExporter;
 use App\Services\Students\StudentImporter;
@@ -21,6 +22,13 @@ class StudentImportExportController extends Controller
         $query = Student::query()
             ->when($request->boolean('trashed'), fn ($q) => $q->onlyTrashed())
             ->filter($filters);
+
+        // Who took a copy of the student list out of the system, and which part of it.
+        ActivityLog::record($request->user(), 'StudentExport', null, 'exported', ['new' => [
+            'rows' => (clone $query)->count(),
+            'filters' => array_filter($filters, fn ($v) => $v !== null && $v !== '' && $v !== []),
+            'trashed' => $request->boolean('trashed'),
+        ]]);
 
         $path = $this->tempPath();
         $exporter->write($query, $path);
@@ -62,6 +70,16 @@ class StudentImportExportController extends Controller
         @set_time_limit(600);
 
         $report = $importer->import($file->getRealPath(), $request->boolean('dry_run'), $file->getClientOriginalExtension());
+
+        // One summary line per saved import. Each created/updated student also gets its own line.
+        if (! $report->dryRun && ! $report->fatal) {
+            $summary = $report->toArray();
+            ActivityLog::record($request->user(), 'StudentImport', null, 'imported', ['new' => [
+                'file' => $file->getClientOriginalName(),
+                'mode' => $data['mode'],
+                ...array_intersect_key($summary, array_flip(['total_rows', 'created', 'updated', 'failed'])),
+            ]]);
+        }
 
         return response()->json($report->toArray(), $report->fatal ? 422 : 200);
     }

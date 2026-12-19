@@ -56,6 +56,7 @@ import { ApiError, getErrorMessage } from "@/lib/api/errors";
 import { useAuth } from "@/providers/auth-provider";
 import { Callout, CardHeading, Chip, ToneIcon, type Tone } from "@/features/exams/ui";
 import { cn } from "@/lib/cn";
+import { RECORD_NAMES, fieldName, formatValue } from "@/features/audit-log/labels";
 import { studentsApi, type ActivityEntry, type Lookups, type Scholarship, type StudentDetail, type TermRecord } from "./api";
 import {
   ChoiceSelect,
@@ -981,47 +982,11 @@ function MobileList<T>({
 
 // ---- Change log --------------------------------------------------------------------------------
 
-const RECORD_NAMES: Record<string, string> = {
-  Student: "Student",
-  StudentTermRecord: "Semester",
-  StudentScholarship: "Scholarship",
-  StudentPreviousEducation: "High school",
-  StudentTransfer: "Transfer",
-};
-
-const FIELD_NAMES: Record<string, string> = {
-  student_code: "ID", name_kh: "Khmer name", name_en: "English name", gender: "Sex", date_of_birth: "Date of birth",
-  batch_id: "Batch", degree_type_id: "Degree type", shift_id: "Shift", major_id: "Major", campus_id: "Campus",
-  intake_id: "Intake", class_group_id: "Group", status: "Status", registered_at: "Registered", phone: "Phone",
-  father_phone: "Father's phone", mother_phone: "Mother's phone", absent_option_id: "Absent", paid_option_id: "PAID From ACC",
-  account_approval_option_id: "Account Approved", account_approved_at: "Account approved date",
-  year_level: "Year", semester: "Semester", academic_year_id: "Academic year", note: "Note",
-};
-
 function ChangeLog({ studentId, lookups: L }: { studentId: number; lookups: Lookups }) {
   const [page, setPage] = useState(1);
   const { data, loading, error, refetch } = useRequest((signal) => studentsApi.activity(studentId, page, signal), [studentId, page]);
 
-  /** Shows ids as names where we know the list. */
-  const show = (field: string, value: unknown): string => {
-    if (value === null || value === undefined || value === "") return "blank";
-    const id = Number(value);
-    const find = (items: { id: number; name_en: string; code: string | null }[]) => items.find((i) => i.id === id);
-    const named: Record<string, () => string | undefined> = {
-      batch_id: () => find(L.batches)?.code ?? undefined,
-      major_id: () => find(L.majors)?.name_en,
-      shift_id: () => find(L.shifts)?.name_en,
-      campus_id: () => find(L.campuses)?.name_en,
-      intake_id: () => find(L.intakes)?.name_en,
-      degree_type_id: () => find(L.degree_types)?.name_en,
-      class_group_id: () => find(L.class_groups)?.name_en,
-      academic_year_id: () => find(L.academic_years)?.name_en,
-      absent_option_id: () => L.options.absent.find((o) => o.id === id)?.name_en,
-      paid_option_id: () => L.options.paid_from_acc.find((o) => o.id === id)?.name_en,
-      account_approval_option_id: () => L.options.account_approval.find((o) => o.id === id)?.name_en,
-    };
-    return named[field]?.() ?? String(value);
-  };
+  const show = (field: string, value: unknown) => formatValue(field, value, L);
 
   return (
     <div className="pt-4">
@@ -1054,7 +1019,7 @@ function ChangeLog({ studentId, lookups: L }: { studentId: number; lookups: Look
                     <ul className="flex flex-col gap-0.5 pl-1 text-[13px]">
                       {changes.map((field) => (
                         <li key={field}>
-                          <span className="text-fg-muted">{FIELD_NAMES[field] ?? field}:</span>{" "}
+                          <span className="text-fg-muted">{fieldName(field)}:</span>{" "}
                           <span className="line-through decoration-fg-subtle">{show(field, entry.old?.[field])}</span> →{" "}
                           <span className="font-medium">{show(field, entry.new?.[field])}</span>
                         </li>

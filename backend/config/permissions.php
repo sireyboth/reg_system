@@ -88,6 +88,12 @@ return [
             'group' => 'Administration',
             'actions' => ['view', 'create', 'update', 'delete'],
         ],
+        // Read-only: nobody can edit or delete audit log lines through the app.
+        'audit-log' => [
+            'label' => 'Audit Log',
+            'group' => 'Administration',
+            'actions' => ['view'],
+        ],
         'ui-library' => [
             'label' => 'UI Library',
             'group' => 'System',

@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Models\ActivityLog;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -45,6 +47,11 @@ class AuthenticatedSessionController extends Controller
 
         if (! Auth::guard('web')->attempt($attempt, $request->boolean('remember'))) {
             RateLimiter::hit($throttleKey, self::DECAY_SECONDS);
+            // Logged only for a real account: that is what shows someone guessing a staff password.
+            // Unknown emails are not logged (anyone can type anything; the rate limit handles them).
+            if ($target = User::where('email', $credentials['email'])->first()) {
+                ActivityLog::record($target, 'Session', null, 'login_failed');
+            }
             // One message for unknown email and wrong password, so accounts cannot be enumerated.
             throw ValidationException::withMessages([
                 'email' => ['These credentials do not match our records.'],
@@ -54,6 +61,7 @@ class AuthenticatedSessionController extends Controller
         $user = Auth::guard('web')->user();
 
         if (! $user->is_active) {
+            ActivityLog::record($user, 'Session', null, 'login_failed', ['new' => ['reason' => 'Account disabled']], $user->id);
             Auth::guard('web')->logout();
             throw ValidationException::withMessages([
                 'email' => ['This account has been disabled. Contact an administrator.'],
@@ -66,12 +74,16 @@ class AuthenticatedSessionController extends Controller
         $request->session()->regenerate();
 
         $user->forceFill(['last_login_at' => now()])->save();
+        ActivityLog::record($user, 'Session', null, 'login', null, $user->id);
 
         return response()->json(['message' => 'Signed in.']);
     }
 
     public function destroy(Request $request): JsonResponse
     {
+        if ($user = $request->user()) {
+            ActivityLog::record($user, 'Session', null, 'logout', null, $user->id);
+        }
         Auth::guard('web')->logout();
 
         $request->session()->invalidate();

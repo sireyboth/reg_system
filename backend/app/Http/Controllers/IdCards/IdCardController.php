@@ -5,6 +5,7 @@ namespace App\Http\Controllers\IdCards;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Students\StudentController;
 use App\Http\Resources\IdCardResource;
+use App\Models\ActivityLog;
 use App\Models\Student;
 use App\Services\IdCards\CardValidity;
 use App\Services\IdCards\IdCardExporter;
@@ -50,8 +51,15 @@ class IdCardController extends Controller
     {
         $filters = $request->validate($this->filterRules());
 
+        $query = $this->query($request, $filters);
+        ActivityLog::record($request->user(), 'IdCardExport', null, 'exported', ['new' => [
+            'rows' => (clone $query)->count(),
+            // The ticked students' ids can be hundreds long; the row count says enough.
+            'filters' => array_filter(array_diff_key($filters, ['ids' => true]), fn ($v) => $v !== null && $v !== '' && $v !== []),
+        ]]);
+
         $path = tempnam(sys_get_temp_dir(), 'id-cards').'.xlsx';
-        $exporter->write($this->query($request, $filters), $path);
+        $exporter->write($query, $path);
 
         return response()->download($path, 'id-cards-'.now()->format('Y-m-d-His').'.xlsx', [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

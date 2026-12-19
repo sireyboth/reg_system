@@ -10,6 +10,8 @@ use Illuminate\Support\Arr;
  * Writes an activity_logs row whenever the model is created, updated or deleted.
  * Related records (term records, scholarships...) override activitySubject() so their
  * changes are logged against the student they belong to.
+ *
+ * Hidden attributes ($hidden, e.g. a password) are never written: the log only says they changed.
  */
 trait RecordsActivity
 {
@@ -32,32 +34,43 @@ trait RecordsActivity
         return $this;
     }
 
+    /** Extra columns a model does not want logged (e.g. a sign-in timestamp). */
+    protected function activityIgnoredColumns(): array
+    {
+        return [];
+    }
+
     public function recordActivity(string $event): void
     {
+        $ignored = [...static::$activityIgnored, ...$this->activityIgnoredColumns()];
         $properties = null;
 
         if ($event === 'created') {
-            $properties = ['new' => Arr::except($this->getAttributes(), static::$activityIgnored)];
+            $properties = ['new' => $this->maskHidden(Arr::except($this->getAttributes(), $ignored))];
         } elseif ($event === 'updated') {
-            $new = Arr::except($this->getChanges(), static::$activityIgnored);
+            $new = Arr::except($this->getChanges(), $ignored);
             // An update that only touched ignored columns (timestamps, soft delete) is not logged.
             if ($new === []) {
                 return;
             }
-            $properties = ['old' => array_intersect_key($this->getRawOriginal(), $new), 'new' => $new];
+            $properties = [
+                'old' => $this->maskHidden(array_intersect_key($this->getRawOriginal(), $new)),
+                'new' => $this->maskHidden($new),
+            ];
+        } elseif ($event === 'deleted') {
+            // What the record was, so the audit log can still name it once the row is gone.
+            $properties = ['old' => $this->maskHidden(Arr::except($this->getRawOriginal(), $ignored))];
         }
 
-        $subject = $this->activitySubject();
+        ActivityLog::record($this->activitySubject(), class_basename($this), $this->getKey(), $event, $properties);
+    }
 
-        ActivityLog::create([
-            'subject_type' => $subject->getMorphClass(),
-            'subject_id' => $subject->getKey(),
-            'record_type' => class_basename($this),
-            'record_id' => $this->getKey(),
-            'event' => $event,
-            'properties' => $properties,
-            'causer_id' => auth()->id(),
-            'created_at' => now(),
-        ]);
+    private function maskHidden(array $values): array
+    {
+        foreach (array_intersect(array_keys($values), $this->getHidden()) as $key) {
+            $values[$key] = ActivityLog::HIDDEN_VALUE;
+        }
+
+        return $values;
     }
 }
