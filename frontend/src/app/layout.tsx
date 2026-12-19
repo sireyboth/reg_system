@@ -21,7 +21,7 @@ const kantumruy = Kantumruy_Pro({
   display: "swap",
 });
 
-/** Moul is used only for the titles on printed exam papers (it matches the registrar's paper forms). */
+/** Moul is used only for formal Khmer titles: printed exam papers and the university's Khmer name on public pages (it matches the registrar's paper forms). */
 const moul = Moul({
   subsets: ["khmer"],
   weight: "400",

@@ -117,10 +117,10 @@ group in `backend/routes/api.php`, under `/api/public/...`, and **always rate li
 | Page             | What the student does                                     | Backend                                    | Staff share button          |
 | ---------------- | --------------------------------------------------------- | ------------------------------------------ | --------------------------- |
 | `/id-photo`      | Signs in (student ID + portal password), checks their card, uploads a photo, downloads the card | `PublicPhotoController`                    | ID Cards screen             |
-| `/card/{token}` | Opened by scanning an ID card's QR code: green "Valid" with the card, or red "Not valid" for a dropped-out / deferred student (`CardValidity`) | `PublicCardController` | Printed on every card (QR) |
+| `/card/{token}` | Opened by scanning an ID card's QR code: university logo, the student's current photo, a green "VALID" seal and the student's details, or red "Not valid" for a dropped-out / deferred student (`CardValidity`) | `PublicCardController` | Printed on every card (QR) |
 | `/exam-schedule/{code}` | One exam period only (each term has its own link): day, time, room, seat | `PublicExamScheduleController` → `StudentExamSchedule` service | "Copy student link" on the exam period screen |
-| `/attend/{code}?t=…` | Opened by scanning the lecturer's rotating QR (changes every 30 s): signs in once with student ID + portal password (that phone is then the only one for the ID), allows location, gets P or L. Refused off campus, with an old QR, or from another phone | `PublicAttendanceController` → `AttendanceScanner` service, `throttle:attendance` | Session screen in Class Attendance (QR on screen, never printed) |
 | `/exam-schedule`  | Fallback: every recent published period for their ID       | same                                       | (none, share only if needed) |
+| `/attend/{code}?t=…` | Opened by scanning the lecturer's rotating QR (changes every 30 s): signs in once with student ID + portal password (that phone is then the only one for the ID), allows location, gets P or L. Refused off campus, with an old QR, or from another phone | `PublicAttendanceController` → `AttendanceScanner` service, `throttle:attendance` | Session screen in Class Attendance (QR on screen, never printed) |
 
 Each exam period has a random `public_code` (made automatically), so its link is
 `/exam-schedule/{public_code}` and cannot be guessed by counting ids. Students only see a period once

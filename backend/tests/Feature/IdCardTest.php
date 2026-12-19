@@ -243,6 +243,9 @@ class IdCardTest extends TestCase
         $this->assertSame('ST0001', $card['student_code']);
         $this->assertSame('SOK DARA', $card['name_en']); // stored as "Sok Dara", printed in capitals
         $this->assertArrayNotHasKey('date_of_birth', $card);
+        // The photo is shown so the face can be compared; the QR link is not needed on the page.
+        $this->assertArrayHasKey('photo_url', $card);
+        $this->assertArrayNotHasKey('qr_value', $card);
 
         // Right id with a forged signature, or a bare id, finds nothing.
         $this->getJson('/api/public/id-card/'.$this->student->id.'-0000000000000000')->assertNotFound();

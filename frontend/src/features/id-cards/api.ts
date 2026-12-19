@@ -120,7 +120,10 @@ export const publicPhotoApi = {
 
 /** What a scanned ID card QR code opens: the card, by the signed token in the link. */
 /** What a scanned QR code returns: the card while the student is active, otherwise only "expired". */
-export type CardScanResult = { status: "active"; card: PublicStudent } | { status: "expired"; student_code: string };
+/** A scanned card's details: everything printed except the QR link (PublicCardController). */
+export type ScannedCard = Omit<IdCardData, "qr_value">;
+
+export type CardScanResult = { status: "active"; card: ScannedCard } | { status: "expired"; student_code: string };
 
 export const publicCardApi = {
   get: (token: string) => api.get<{ data: CardScanResult }>(`/public/id-card/${encodeURIComponent(token)}`, portal()).then((r) => r.data),

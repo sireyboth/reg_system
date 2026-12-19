@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { PublicFooter } from "./public-footer";
-import { PublicLanguageToggle, T } from "./public-language";
+import { PublicLanguageToggle } from "./public-language";
 
 /**
  * Frame of every public (no-login) student page: backdrop, app bar (logo, language, theme), centered
@@ -24,12 +24,12 @@ export function PublicShell({ children }: { children: ReactNode }) {
         <div className="mx-auto flex h-14 w-full max-w-lg items-center gap-3 px-4 landscape-phone:group-has-[.public-landscape-wide]/shell:max-w-4xl lg:group-has-[.public-wide]/shell:max-w-6xl lg:group-has-[.public-wide]/shell:px-8">
           {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
           <img src="/logo_wu.webp" alt="Western University logo" className="h-9 w-auto" />
-          <div className="min-w-0 leading-tight">
-            {/* The university name stays as on the logo; the office name follows the language. */}
-            <p className="truncate text-sm font-bold tracking-tight">Western University</p>
-            <p className="truncate text-xs text-fg-muted">
-              <T en="Registrar's Office" km="ការិយាល័យសិក្សា" />
-            </p>
+          {/* Both lines centred on each other, so the English name sits under the middle of the Khmer one. */}
+          <div className="flex min-w-0 flex-col items-center text-center leading-tight">
+            {/* The university's official name, Khmer above English, the same in both page languages. */}
+            {/* Moul, the formal Khmer title face (as on the registrar's paper forms). */}
+            <p className="max-w-full truncate font-[family-name:var(--font-moul)] text-sm font-normal leading-[1.9]">សាកលវិទ្យាល័យវេស្ទើន</p>
+            <p className="max-w-full truncate text-xs font-semibold uppercase tracking-[0.18em] text-fg-muted">Western University</p>
           </div>
           {/* Language, then the same light / dark switch as the staff app; both remembered on this device. */}
           <div className="ml-auto flex items-center gap-2">
