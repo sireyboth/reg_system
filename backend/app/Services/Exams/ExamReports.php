@@ -224,6 +224,126 @@ class ExamReports
     }
 
     /**
+     * Attendance overview for the Roster screen (on screen only, never printed): how many exams were taken,
+     * missed or not recorded yet, and who was absent. Counted per exam (student x subject) of paid subjects, so a
+     * student with two subjects counts twice; *_students are the distinct people. Marks only count once the
+     * room's attendance is saved; until then the exam is "not recorded". Absent = Reject.
+     */
+    public function attendanceSummary(ExamPeriod $period, ?int $dayId = null): array
+    {
+        $saved = 'exam_sections.attendance_saved_at IS NOT NULL';
+        $base = fn () => ExamAssignment::query()->paid()
+            ->join('exam_sections', 'exam_sections.id', '=', 'exam_assignments.exam_section_id')
+            ->where('exam_assignments.exam_period_id', $period->id)
+            ->when($dayId, fn ($q) => $q->where('exam_assignments.exam_day_id', $dayId));
+
+        // The same five counts for the whole scope and for each subject.
+        $counts = fn ($q) => $q->selectRaw('COUNT(*) AS total')
+            ->selectRaw('COUNT(DISTINCT exam_assignments.exam_candidate_id) AS total_students')
+            ->selectRaw("SUM(CASE WHEN {$saved} AND exam_assignments.attendance = 'present' THEN 1 ELSE 0 END) AS present")
+            ->selectRaw("SUM(CASE WHEN {$saved} AND exam_assignments.attendance = 'delay' THEN 1 ELSE 0 END) AS delay")
+            ->selectRaw("SUM(CASE WHEN {$saved} AND exam_assignments.attendance = ? THEN 1 ELSE 0 END) AS absent", [ExamAssignment::ABSENT])
+            ->selectRaw("SUM(CASE WHEN {$saved} THEN 0 ELSE 1 END) AS not_recorded");
+        $int = fn ($row) => [
+            'total' => (int) $row->total,
+            'present' => (int) $row->present,
+            'delay' => (int) $row->delay,
+            'absent' => (int) $row->absent,
+            'not_recorded' => (int) $row->not_recorded,
+        ];
+
+        $c = $counts($base())->first();
+        $bySubject = $counts($base()->join('exam_subjects', 'exam_subjects.id', '=', 'exam_sections.exam_subject_id')
+            ->select('exam_subjects.name_en AS subject')->groupBy('exam_subjects.id', 'exam_subjects.name_en'))
+            ->get()
+            ->map(fn ($row) => ['subject' => $row->subject] + $int($row))
+            ->sortBy(fn ($r) => mb_strtolower($r['subject']))
+            ->values();
+
+        $absent = $base()->whereNotNull('exam_sections.attendance_saved_at')
+            ->where('exam_assignments.attendance', ExamAssignment::ABSENT)
+            ->select('exam_assignments.*')
+            ->with(['candidate', 'section.subject', 'section.lecturer', 'section.room', 'section.day', 'section.timeSlot'])
+            ->get()
+            ->map(fn (ExamAssignment $a) => [
+                'assignment_id' => $a->id,
+                'student_code' => $a->candidate->student_code,
+                'full_name' => $a->candidate->full_name,
+                'phone' => $a->candidate->phone,
+                'major' => $a->candidate->major,
+                'batch' => $a->candidate->batch,
+                'subject' => $a->section->subject->name_en,
+                'lecturer' => $a->section->lecturer?->name_en,
+                'date' => $a->section->day->exam_date->toDateString(),
+                'time' => $a->section->timeSlot->label(),
+                'start_time' => substr($a->section->timeSlot->start_time, 0, 5),
+                'room' => $a->section->room->code,
+                'seat' => $a->seat_no,
+            ])
+            ->sort(fn ($a, $b) => [$a['date'], $a['start_time'], $a['room'], $a['seat']] <=> [$b['date'], $b['start_time'], $b['room'], $b['seat']])
+            ->values();
+
+        return [
+            'total' => (int) $c->total,
+            'total_students' => (int) $c->total_students,
+            'present' => (int) $c->present,
+            'delay' => (int) $c->delay,
+            'absent' => (int) $c->absent,
+            'absent_students' => $absent->unique('student_code')->count(),
+            'not_recorded' => (int) $c->not_recorded,
+            'by_subject' => $bySubject,
+            'absent_list' => $absent,
+        ];
+    }
+
+    /**
+     * Attendance overview as Excel, separate from the roster: sheet 1 "Summary" (the overall counts and one row
+     * per subject), sheet 2 "Absent students" (who missed which exam, with phone numbers for follow-up).
+     */
+    public function writeAttendanceSummaryXlsx(string $path, ExamPeriod $period, array $summary, ?string $scope): void
+    {
+        $pct = fn (int $n, int $of) => $of > 0 ? round($n * 100 / $of, 1).'%' : '';
+        $writer = ExcelFormat::writer();
+        $writer->openToFile($path);
+
+        $sheet = ExcelSheet::first($writer, 'Summary')
+            ->title($period->title)
+            ->note(trim(($period->term_title ? $period->term_title.' · ' : '').($scope ?? 'All exam days')))
+            ->note('Counted per exam (a student with 2 subjects counts twice), paid subjects only. Absent = Reject, Late = Delay.')
+            ->blank()
+            ->section('Overall')
+            ->header(['', 'Exams', '% of total'], main: false)
+            ->row(['Total exams', $summary['total'], ''])
+            ->row(['Present', $summary['present'], $pct($summary['present'], $summary['total'])])
+            ->row(['Late (Delay)', $summary['delay'], $pct($summary['delay'], $summary['total'])])
+            ->row(['Absent (Reject)', $summary['absent'], $pct($summary['absent'], $summary['total'])])
+            ->row(['Attendance not saved', $summary['not_recorded'], $pct($summary['not_recorded'], $summary['total'])])
+            ->blank()
+            ->row(['Students', $summary['total_students'], ''])
+            ->row(['Students absent from at least one exam', $summary['absent_students'], $pct($summary['absent_students'], $summary['total_students'])])
+            ->blank()
+            ->section('By subject')
+            ->header(['Subject', 'Total', 'Present', 'Late', 'Absent', 'Not saved', 'Absent %'], main: false);
+        foreach ($summary['by_subject'] as $s) {
+            $sheet->row([$s['subject'], $s['total'], $s['present'], $s['delay'], $s['absent'], $s['not_recorded'], $pct($s['absent'], $s['total'])]);
+        }
+        $sheet->total(['All subjects', $summary['total'], $summary['present'], $summary['delay'], $summary['absent'], $summary['not_recorded'], $pct($summary['absent'], $summary['total'])]);
+        $sheet->finish();
+
+        $absent = ExcelSheet::next($writer, 'Absent students')
+            ->header(['No', 'Date', 'Time', 'Room', 'Seat', 'Student ID', 'Full Name', 'Phone', 'Major', 'Batch', 'Subject', 'Lecturer']);
+        foreach ($summary['absent_list'] as $i => $a) {
+            $absent->row([$i + 1, $a['date'], $a['time'], $a['room'], $a['seat'], $a['student_code'], $a['full_name'], $a['phone'], $a['major'], $a['batch'], $a['subject'], $a['lecturer']]);
+        }
+        if ($summary['absent_list']->isEmpty()) {
+            $absent->note('Nobody was marked absent'.($summary['not_recorded'] > 0 ? ' in the rooms with saved attendance.' : '.'));
+        }
+        $absent->finish();
+
+        $writer->close();
+    }
+
+    /**
      * The Roster of Examination Graders: one page per exam day, one row per subject + lecturer + room + time.
      * Sheets = students marked Present or Delay; empty until the room's attendance is saved.
      */

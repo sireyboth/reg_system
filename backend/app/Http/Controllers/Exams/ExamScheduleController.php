@@ -298,6 +298,28 @@ class ExamScheduleController extends Controller
         return response()->json(['data' => $this->reports->roster($period, $dayId)]);
     }
 
+    /** Total / Present / Late / Absent counts and the absent students, for the Roster screen (not printed). */
+    public function attendanceSummary(Request $request, ExamPeriod $period): JsonResponse
+    {
+        $dayId = $request->validate(['day_id' => ['nullable', 'integer']])['day_id'] ?? null;
+
+        return response()->json(['data' => $this->reports->attendanceSummary($period, $dayId)]);
+    }
+
+    /** The attendance overview as Excel: a Summary sheet and an Absent students sheet. Not part of the roster. */
+    public function exportAttendanceSummary(Request $request, ExamPeriod $period): BinaryFileResponse
+    {
+        $dayId = $request->validate(['day_id' => ['nullable', 'integer']])['day_id'] ?? null;
+        $day = $dayId ? $period->days()->whereKey($dayId)->first() : null;
+        $path = tempnam(sys_get_temp_dir(), 'atts');
+        $this->reports->writeAttendanceSummaryXlsx($path, $period, $this->reports->attendanceSummary($period, $dayId),
+            $day ? 'Exam day '.$day->exam_date->toDateString() : null);
+
+        return response()->download($path, 'absent-students-'.now()->format('Y-m-d').'.xlsx', [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ])->deleteFileAfterSend();
+    }
+
     public function exportRoster(Request $request, ExamPeriod $period): BinaryFileResponse
     {
         $dayId = $request->validate(['day_id' => ['nullable', 'integer']])['day_id'] ?? null;

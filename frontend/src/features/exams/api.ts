@@ -333,6 +333,36 @@ export type RosterDay = {
   rows: { no: number; section_id: number; subject: string; lecturer: string | null; lecturer_code: string | null; room: string; time: string; students: number; sheets: number | null }[];
 };
 
+/**
+ * Attendance overview for the Roster screen (not printed). Counts are per exam (student x subject) of paid
+ * subjects; *_students are distinct people. Marks count only once a room's attendance is saved.
+ */
+export type AttendanceSummary = {
+  total: number;
+  total_students: number;
+  present: number;
+  delay: number;
+  absent: number;
+  absent_students: number;
+  not_recorded: number;
+  /** The same counts per subject, A-Z. */
+  by_subject: { subject: string; total: number; present: number; delay: number; absent: number; not_recorded: number }[];
+  absent_list: {
+    assignment_id: number;
+    student_code: string;
+    full_name: string;
+    phone: string | null;
+    major: string | null;
+    batch: string | null;
+    subject: string;
+    lecturer: string | null;
+    date: string;
+    time: string;
+    room: string;
+    seat: number;
+  }[];
+};
+
 /** One signature block under the roster: left (approves), middle (receives), right (prepares). */
 export type RosterSigner = { heading: string; position: string; name: string };
 
@@ -470,6 +500,8 @@ export const examsApi = {
     api.put<{ data: RosterSigner[] }>(`${p(id)}/score-signers`, { signers }).then((r) => r.data),
   savePaymentSigners: (id: number, signers: RosterSigner[]) =>
     api.put<{ data: RosterSigner[] }>(`${p(id)}/payment-signers`, { signers }).then((r) => r.data),
+  attendanceSummary: (id: number, dayId: number | null, signal?: AbortSignal) =>
+    api.get<{ data: AttendanceSummary }>(`${p(id)}/attendance-summary`, { query: { day_id: dayId ?? undefined }, signal }).then((r) => r.data),
   lecturerPay: (id: number, dayId: number | null, signal?: AbortSignal) =>
     api.get<{ data: LecturerPay }>(`${p(id)}/lecturer-pay`, { query: { day_id: dayId ?? undefined }, signal }).then((r) => r.data),
   saveLecturerPayPrice: (id: number, price: number | null) =>
@@ -494,6 +526,8 @@ export const examDownloads = {
   attendanceResults: (id: number) => `${p(id)}/export/attendance-results`,
   scoreResults: (id: number) => `${p(id)}/export/score-results`,
   lecturerPay: (id: number) => `${p(id)}/export/lecturer-pay`,
+  /** Summary sheet + Absent students sheet; not part of the roster. */
+  attendanceSummary: (id: number) => `${p(id)}/export/attendance-summary`,
 };
 
 // ---- Public "find my exam" page (no login) ---------------------------------------------------

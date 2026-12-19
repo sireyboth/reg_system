@@ -788,6 +788,45 @@ class ExamWorkflowTest extends TestCase
         $this->getJson($this->url())->assertJsonPath('data.lecturer_pay_price', 0.5);
     }
 
+    public function test_attendance_summary_counts_present_late_absent_and_lists_the_absent(): void
+    {
+        $this->importPaid();
+        $room = ExamRoom::create(['campus_id' => $this->period['campus_id'], 'code' => 'A101', 'capacity' => 40]);
+        $this->place('Principles of Accounting', 0, [$room->id]);
+        $this->place('Microeconomics', 1, [$room->id]);
+
+        // Nothing saved yet: every exam is "not recorded", nobody is absent.
+        $this->getJson($this->url('/attendance-summary'))->assertOk()
+            ->assertJsonPath('data.total', 3)->assertJsonPath('data.total_students', 3)
+            ->assertJsonPath('data.not_recorded', 3)->assertJsonPath('data.absent', 0);
+
+        $sectionId = collect($this->getJson($this->url('/sections'))->json('data'))->firstWhere('subject', 'Principles of Accounting')['id'];
+        [$first, $second] = $this->getJson($this->url("/sections/{$sectionId}/attendance"))->json('data.students');
+        $this->putJson($this->url("/sections/{$sectionId}/attendance"), ['attendance' => [
+            $first['assignment_id'] => 'reject', $second['assignment_id'] => 'delay',
+        ]])->assertOk();
+
+        $summary = $this->getJson($this->url('/attendance-summary?day_id='.$this->day()))->assertOk()->json('data');
+        $this->assertSame([3, 0, 1, 1, 1, 1], [$summary['total'], $summary['present'], $summary['delay'], $summary['absent'], $summary['absent_students'], $summary['not_recorded']]);
+        $this->assertSame($first['student_code'], $summary['absent_list'][0]['student_code']);
+        $this->assertSame('Principles of Accounting', $summary['absent_list'][0]['subject']);
+        $accounting = collect($summary['by_subject'])->firstWhere('subject', 'Principles of Accounting');
+        $this->assertSame([2, 0, 1, 1, 0], [$accounting['total'], $accounting['present'], $accounting['delay'], $accounting['absent'], $accounting['not_recorded']]);
+
+        // Excel, separate from the roster: a Summary sheet and an Absent students sheet.
+        $zip = new \ZipArchive;
+        $this->assertTrue($zip->open($this->get($this->url('/export/attendance-summary'))->assertOk()->baseResponse->getFile()->getPathname()));
+        $workbook = $zip->getFromName('xl/workbook.xml');
+        $this->assertStringContainsString('name="Summary"', $workbook);
+        $this->assertStringContainsString('name="Absent students"', $workbook);
+        $absentSheet = $zip->getFromName('xl/worksheets/sheet2.xml').($zip->getFromName('xl/sharedStrings.xml') ?: '');
+        $this->assertStringContainsString($first['student_code'], $absentSheet);
+        $zip->close();
+
+        // Another day has none of these exams.
+        $this->getJson($this->url('/attendance-summary?day_id='.$this->day(1)))->assertJsonPath('data.total', 0);
+    }
+
     public function test_print_rows_are_sorted_and_filterable_and_exports_download(): void
     {
         $this->importPaid();
@@ -815,7 +854,7 @@ class ExamWorkflowTest extends TestCase
         $zip->close();
 
         // Every exam export uses Khmer OS Siemreap only (registrar's rule, see ExcelFormat).
-        foreach (['schedule', 'attendance', 'room', 'score', 'roster', 'attendance-results', 'score-results', 'students'] as $export) {
+        foreach (['schedule', 'attendance', 'room', 'score', 'roster', 'attendance-results', 'attendance-summary', 'score-results', 'students'] as $export) {
             $file = $this->get($this->url("/export/{$export}"))->assertOk()->baseResponse->getFile()->getPathname();
             $this->assertSame([ExcelFormat::FONT], $this->fontsInXlsx($file), "{$export} export");
         }

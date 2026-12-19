@@ -215,6 +215,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::get('/export/room', [ExamScheduleController::class, 'exportRoom'])->middleware('permission:exam-periods.export');
         Route::get('/export/score', [ExamScheduleController::class, 'exportScore'])->middleware('permission:exam-periods.export');
         Route::get('/export/roster', [ExamScheduleController::class, 'exportRoster'])->middleware('permission:exam-periods.export');
+        Route::get('/export/attendance-summary', [ExamScheduleController::class, 'exportAttendanceSummary'])->middleware('permission:exam-periods.export');
         Route::get('/export/score-results', [ExamScheduleController::class, 'exportScoreResults'])->middleware('permission:exam-periods.export');
         Route::get('/export/attendance-results', [ExamScheduleController::class, 'exportAttendanceResults'])->middleware('permission:exam-periods.export');
         Route::get('/export/students', [ExamPaymentController::class, 'export'])->middleware('permission:exam-periods.export');
@@ -227,6 +228,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::put('/sections/{section}/scores', [ExamScheduleController::class, 'saveScores'])->whereNumber('section')->middleware('permission:exam-periods.update');
         Route::post('/sections/finalize-attendance',[ExamScheduleController::class, 'finalizeAttendance'])->middleware('permission:exam-periods.update');
         Route::get('/roster', [ExamScheduleController::class, 'roster'])->middleware('permission:exam-periods.view');
+        Route::get('/attendance-summary', [ExamScheduleController::class, 'attendanceSummary'])->middleware('permission:exam-periods.view');
         Route::get('/lecturer-pay', [ExamScheduleController::class, 'lecturerPay'])->middleware('permission:exam-periods.view');
         Route::put('/lecturer-pay/price', [ExamScheduleController::class, 'saveLecturerPayPrice'])->middleware('permission:exam-periods.update');
         Route::put('/lecturer-pay/rate', [ExamScheduleController::class, 'saveLecturerPayRate'])->middleware('permission:exam-periods.update');
