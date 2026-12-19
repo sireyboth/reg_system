@@ -724,6 +724,70 @@ class ExamWorkflowTest extends TestCase
         $this->assertStringNotContainsString($present['student_code'], $this->sheetXml($this->get($this->url('/export/score-results'))->assertOk()));
     }
 
+    public function test_lecturer_payment_pays_present_and_delay_papers_at_the_chosen_price(): void
+    {
+        $this->importPaid();
+        $a101 = ExamRoom::create(['campus_id' => $this->period['campus_id'], 'code' => 'A101', 'capacity' => 1]);
+        $a102 = ExamRoom::create(['campus_id' => $this->period['campus_id'], 'code' => 'A102', 'capacity' => 40]);
+        // Principles of Accounting (2 students) is split over two rooms: one row, both rooms added together.
+        $this->place('Principles of Accounting', 0, [$a101->id, $a102->id]);
+        $this->place('Microeconomics', 1, [$a102->id]);
+        $accounting = ExamSubject::where('name_en', 'Principles of Accounting')->first();
+        $chanSophea = Lecturer::where('name_en', 'Chan Sophea')->first();
+
+        // Attendance not saved: no papers and no total yet, even with a price.
+        $this->putJson($this->url('/lecturer-pay/price'), ['price' => 0.5])->assertOk();
+        $day = $this->getJson($this->url('/lecturer-pay?day_id='.$this->day()))->assertOk()->json('data.days.0');
+        $this->assertCount(2, $day['rows']);
+        $this->assertNull($day['rows'][0]['papers']);
+        $this->assertSame(2, $day['incomplete_rows']);
+
+        // One Present + one Reject in Accounting -> 1 paper; Microeconomics finalized (Present) -> 1 paper.
+        $sections = $this->getJson($this->url('/sections'))->json('data');
+        foreach ($sections as $section) {
+            $students = $this->getJson($this->url("/sections/{$section['id']}/attendance"))->json('data.students');
+            $marks = [];
+            foreach ($students as $st) {
+                $marks[$st['assignment_id']] = $st['student_code'] === 'WU23-0203' && $section['subject'] === 'Principles of Accounting' ? 'reject' : 'delay';
+            }
+            $this->putJson($this->url("/sections/{$section['id']}/attendance"), ['attendance' => $marks])->assertOk();
+        }
+
+        $pay = $this->getJson($this->url('/lecturer-pay'))->json('data');
+        $rows = collect($pay['days'][0]['rows'])->keyBy('subject');
+        $this->assertSame(1, $rows['Principles of Accounting']['papers'], 'Delay is paid, Reject is not.');
+        $this->assertSame(2, $rows['Principles of Accounting']['rooms']);
+        $this->assertEquals(0.5, $rows['Principles of Accounting']['total']);
+        $this->assertEquals(1.0, $pay['amount']);
+        $this->assertSame('USD', $pay['currency']);
+
+        // A subject + lecturer's own price wins over the period's price; clearing both removes it.
+        $this->putJson($this->url('/lecturer-pay/rate'), [
+            'subject_id' => $accounting->id, 'lecturer_id' => $chanSophea->id, 'price' => 2.25, 'note' => 'Long paper',
+        ])->assertOk();
+        $rows = collect($this->getJson($this->url('/lecturer-pay'))->json('data.days.0.rows'))->keyBy('subject');
+        $this->assertEquals(2.25, $rows['Principles of Accounting']['total']);
+        $this->assertSame('Long paper', $rows['Principles of Accounting']['note']);
+        $this->assertEquals(0.5, $rows['Microeconomics']['price']);
+
+        $this->putJson($this->url('/lecturer-pay/price'), ['price' => 1.234])->assertUnprocessable();
+        $this->putJson($this->url('/lecturer-pay/rate'), ['subject_id' => $accounting->id, 'lecturer_id' => Lecturer::where('name_en', 'Keo Vanna')->first()->id, 'price' => 1])
+            ->assertUnprocessable();
+        // Price changes are in the period's change log.
+        $log = \App\Models\ActivityLog::where('subject_type', (new ExamPeriod)->getMorphClass())->where('subject_id', $this->period['id']);
+        $this->assertSame(1, (clone $log)->where('record_type', 'ExamLecturerPayRate')->count());
+        $this->assertSame(1, (clone $log)->where('record_type', 'ExamPeriod')->where('properties', 'like', '%lecturer_pay_price%')->count());
+
+        // Excel: the dollar amounts and the Khmer headers; then the override is removed.
+        $sheet = $this->sheetXml($this->get($this->url('/export/lecturer-pay'))->assertOk());
+        foreach (['តម្លៃសរុប', 'ចំនួនច្បាប់វិញ្ញាសា', 'Long paper', 'សរុប'] as $text) {
+            $this->assertStringContainsString($text, $sheet);
+        }
+        $this->putJson($this->url('/lecturer-pay/rate'), ['subject_id' => $accounting->id, 'lecturer_id' => $chanSophea->id, 'price' => null, 'note' => ''])->assertOk();
+        $this->assertSame(0, \App\Models\Exam\ExamLecturerPayRate::count());
+        $this->getJson($this->url())->assertJsonPath('data.lecturer_pay_price', 0.5);
+    }
+
     public function test_print_rows_are_sorted_and_filterable_and_exports_download(): void
     {
         $this->importPaid();

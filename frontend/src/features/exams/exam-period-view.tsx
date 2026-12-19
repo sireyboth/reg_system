@@ -6,6 +6,7 @@ import {
   ArrowRight,
   Building,
   CalendarDays,
+  DollarSign,
   Check,
   ChevronLeft,
   ClipboardList,
@@ -51,6 +52,7 @@ import { PeriodFormModal } from "./period-form-modal";
 import { datesBetween, formatRange, StatusBadge } from "./shared";
 import { AttendanceStep } from "./steps/attendance-step";
 import { ImportStep } from "./steps/import-step";
+import { LecturerPayStep } from "./steps/lecturer-pay-step";
 import { PaymentStep } from "./steps/payment-step";
 import { PrintStep } from "./steps/print-step";
 import { RosterStep } from "./steps/roster-step";
@@ -58,7 +60,7 @@ import { ScheduleStep } from "./steps/schedule-step";
 import { ScoreStep } from "./steps/score-step";
 import { campusTone, CardHeading, Chip, ExamHero, ProgressRing, StatCard, toneColor, toneStyle, useExamAccent, type Tone } from "./ui";
 
-type StepId = "setup" | "import" | "payment" | "schedule" | "print" | "attendance" | "roster" | "scores";
+type StepId = "setup" | "import" | "payment" | "schedule" | "print" | "attendance" | "roster" | "scores" | "lecturer-pay";
 type StepState = "done" | "partial" | "idle";
 
 const STEPS: { id: StepId; label: string; icon: IconComponent; tone: Tone }[] = [
@@ -70,6 +72,7 @@ const STEPS: { id: StepId; label: string; icon: IconComponent; tone: Tone }[] = 
   { id: "attendance", label: "Attendance", icon: UserCheck, tone: "rose" },
   { id: "roster", label: "Roster", icon: ClipboardList, tone: "cyan" },
   { id: "scores", label: "Scores", icon: PenLine, tone: "indigo" },
+  { id: "lecturer-pay", label: "Lecturer pay", icon: DollarSign, tone: "green" },
 ];
 
 const MILESTONES = ["setup", "import", "payment", "schedule"] as const;
@@ -103,6 +106,11 @@ function stepInfo(p: ExamPeriodDetail): Record<StepId, { state: StepState; note:
     scores: {
       state: rooms > 0 && p.scores_saved_count === rooms ? "done" : p.scores_saved_count > 0 ? "partial" : "idle",
       note: rooms > 0 ? `${p.scores_saved_count}/${rooms} rooms saved` : "Paid, present only",
+    },
+    // Totals are final once every room's attendance is saved (papers known) and a price per paper is set.
+    "lecturer-pay": {
+      state: attendanceDone && p.lecturer_pay_price !== null ? "done" : p.lecturer_pay_price !== null ? "partial" : "idle",
+      note: p.lecturer_pay_price !== null ? `$${p.lecturer_pay_price.toFixed(2)} / paper` : "Set a price",
     },
   };
 }
@@ -271,6 +279,7 @@ export function ExamPeriodView({ id }: { id: number }) {
         {step === "attendance" && <AttendanceStep period={current} onChanged={reload} />}
         {step === "roster" && <RosterStep period={current} />}
         {step === "scores" && <ScoreStep period={current} onChanged={reload} />}
+        {step === "lecturer-pay" && <LecturerPayStep period={current} onChanged={reload} />}
 
         {step === "setup" && (
           <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">

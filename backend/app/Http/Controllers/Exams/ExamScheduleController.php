@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Exams;
 use App\Http\Controllers\Controller;
 use App\Models\Exam\ExamAssignment;
 use App\Models\Exam\ExamDay;
+use App\Models\Exam\ExamLecturerPayRate;
 use App\Models\Exam\ExamPeriod;
 use App\Models\Exam\ExamSection;
 use App\Services\Exams\ExamReports;
@@ -307,6 +308,79 @@ class ExamScheduleController extends Controller
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         ])->deleteFileAfterSend();
     }
+
+    // ---- Lecturer payment (step 08) -------------------------------------------------------------------
+
+    public function lecturerPay(Request $request, ExamPeriod $period): JsonResponse
+    {
+        $dayId = $request->validate(['day_id' => ['nullable', 'integer']])['day_id'] ?? null;
+
+        return response()->json(['data' => $this->reports->lecturerPay($period, $dayId)]);
+    }
+
+    public function exportLecturerPay(Request $request, ExamPeriod $period): BinaryFileResponse
+    {
+        $dayId = $request->validate(['day_id' => ['nullable', 'integer']])['day_id'] ?? null;
+        $path = tempnam(sys_get_temp_dir(), 'lpay');
+        $this->reports->writeLecturerPayXlsx($path, $this->reports->lecturerPay($period, $dayId));
+
+        return response()->download($path, 'lecturer-payment-'.now()->format('Y-m-d').'.xlsx', [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ])->deleteFileAfterSend();
+    }
+
+    /** The period's price per paper (US dollars), used by every subject + lecturer without its own price. */
+    public function saveLecturerPayPrice(Request $request, ExamPeriod $period): JsonResponse
+    {
+        $price = $request->validate(['price' => self::PRICE_RULE])['price'] ?? null;
+        $period->update(['lecturer_pay_price' => $price]); // logged by the period's change log
+
+        return response()->json(['data' => $this->reports->lecturerPay($period->refresh())]);
+    }
+
+    /**
+     * One subject + lecturer's own price and note. A blank price falls back to the period's price; with both
+     * blank the override is removed. Only a subject + lecturer that is in this period's schedule can be priced.
+     */
+    public function saveLecturerPayRate(Request $request, ExamPeriod $period): JsonResponse
+    {
+        $data = $request->validate([
+            'subject_id' => ['required', 'integer'],
+            'lecturer_id' => ['required', 'integer'],
+            'price' => self::PRICE_RULE,
+            'note' => ['nullable', 'string', 'max:255'],
+        ]);
+        $scheduled = ExamSection::where('exam_period_id', $period->id)
+            ->where('exam_subject_id', $data['subject_id'])->where('lecturer_id', $data['lecturer_id'])->exists();
+        abort_unless($scheduled, 422, 'This subject and lecturer are not in this exam schedule.');
+
+        $key = ['exam_period_id' => $period->id, 'exam_subject_id' => $data['subject_id'], 'lecturer_id' => $data['lecturer_id']];
+        $price = $data['price'] ?? null;
+        $note = trim($data['note'] ?? '') ?: null;
+
+        // Each create / change / removal is logged against the period by the rate model.
+        DB::transaction(function () use ($key, $price, $note) {
+            if ($price === null && $note === null) {
+                ExamLecturerPayRate::where($key)->first()?->delete();
+            } else {
+                ExamLecturerPayRate::updateOrCreate($key, ['price' => $price, 'note' => $note]);
+            }
+        });
+
+        return response()->json(['data' => $this->reports->lecturerPay($period)]);
+    }
+
+    /** The four signature blocks under the lecturer payment list. */
+    public function saveLecturerPaySigners(Request $request, ExamPeriod $period): JsonResponse
+    {
+        $period->update(['lecturer_pay_signers' => $this->validatedSigners($request)]);
+
+        return response()->json(['data' => $this->reports->lecturerPaySigners($period->refresh())]);
+    }
+
+    /** US dollars per paper, at most 2 decimals; blank = no price. */
+    private const PRICE_RULE = ['nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:999999.99'];
+
 
     /** Correct the calculated Khmer lunar date of one exam day (blank = use the calculated one). */
     public function saveLunarDate(Request $request, ExamPeriod $period, ExamDay $day): JsonResponse

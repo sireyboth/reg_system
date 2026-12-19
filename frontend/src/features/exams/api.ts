@@ -88,6 +88,8 @@ export type ExamPeriodDetail = ExamPeriodSummary & {
   attendance_saved_count: number;
   /** Rooms whose scores were saved at least once (step 07). */
   scores_saved_count: number;
+  /** Lecturer payment (step 08): price per paper in US dollars; null = not set yet. */
+  lecturer_pay_price: number | null;
   time_slots: ExamTimeSlot[];
   days: ExamDay[];
   default_time_slots: { start_time: string; end_time: string }[];
@@ -336,6 +338,51 @@ export type RosterSigner = { heading: string; position: string; name: string };
 
 export type Roster = { title: string; term_title: string | null; signers: RosterSigner[]; days: RosterDay[] };
 
+// ---- Lecturer payment (step 08) ----------------------------------------------------------------------------
+
+/**
+ * One subject + lecturer on one exam day. papers = paid students marked Present or Delay; null while a room of
+ * this row has no saved attendance. price = custom_price ?? the period's price. total = papers x price, or null.
+ */
+export type LecturerPayRow = {
+  no: number;
+  subject_id: number;
+  subject: string;
+  lecturer_id: number;
+  lecturer: string;
+  lecturer_code: string | null;
+  rooms: number;
+  pending_rooms: number;
+  papers: number | null;
+  price: number | null;
+  custom_price: number | null;
+  note: string | null;
+  total: number | null;
+};
+
+export type LecturerPayDay = {
+  day_id: number;
+  date: string;
+  lunar_text: string;
+  solar_text: string;
+  rows: LecturerPayRow[];
+  papers: number;
+  amount: number;
+  incomplete_rows: number;
+  no_lecturer_rooms: number;
+};
+
+export type LecturerPay = {
+  title: string;
+  term_title: string | null;
+  currency: "USD";
+  default_price: number | null;
+  signers: RosterSigner[];
+  days: LecturerPayDay[];
+  papers: number;
+  amount: number;
+};
+
 const p = (id: number) => `/exam-periods/${id}`;
 
 export const examsApi = {
@@ -423,6 +470,15 @@ export const examsApi = {
     api.put<{ data: RosterSigner[] }>(`${p(id)}/score-signers`, { signers }).then((r) => r.data),
   savePaymentSigners: (id: number, signers: RosterSigner[]) =>
     api.put<{ data: RosterSigner[] }>(`${p(id)}/payment-signers`, { signers }).then((r) => r.data),
+  lecturerPay: (id: number, dayId: number | null, signal?: AbortSignal) =>
+    api.get<{ data: LecturerPay }>(`${p(id)}/lecturer-pay`, { query: { day_id: dayId ?? undefined }, signal }).then((r) => r.data),
+  saveLecturerPayPrice: (id: number, price: number | null) =>
+    api.put<{ data: LecturerPay }>(`${p(id)}/lecturer-pay/price`, { price }).then((r) => r.data),
+  /** price null = use the period's price; price and note both null removes the override. */
+  saveLecturerPayRate: (id: number, input: { subject_id: number; lecturer_id: number; price: number | null; note: string | null }) =>
+    api.put<{ data: LecturerPay }>(`${p(id)}/lecturer-pay/rate`, input).then((r) => r.data),
+  saveLecturerPaySigners: (id: number, signers: RosterSigner[]) =>
+    api.put<{ data: RosterSigner[] }>(`${p(id)}/lecturer-pay/signers`, { signers }).then((r) => r.data),
   saveRosterSigners: (id: number, signers: RosterSigner[]) =>
     api.put<{ data: RosterSigner[] }>(`${p(id)}/roster-signers`, { signers }).then((r) => r.data),
 };
@@ -437,6 +493,7 @@ export const examDownloads = {
   students: (id: number) => `${p(id)}/export/students`,
   attendanceResults: (id: number) => `${p(id)}/export/attendance-results`,
   scoreResults: (id: number) => `${p(id)}/export/score-results`,
+  lecturerPay: (id: number) => `${p(id)}/export/lecturer-pay`,
 };
 
 // ---- Public "find my exam" page (no login) ---------------------------------------------------
