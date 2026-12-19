@@ -14,6 +14,7 @@ import {
   GraduationCap,
   Lock,
   Pencil,
+  PenLine,
   Plus,
   Printer,
   RefreshCw,
@@ -54,9 +55,10 @@ import { PaymentStep } from "./steps/payment-step";
 import { PrintStep } from "./steps/print-step";
 import { RosterStep } from "./steps/roster-step";
 import { ScheduleStep } from "./steps/schedule-step";
+import { ScoreStep } from "./steps/score-step";
 import { campusTone, CardHeading, Chip, ExamHero, ProgressRing, StatCard, toneColor, toneStyle, useExamAccent, type Tone } from "./ui";
 
-type StepId = "setup" | "import" | "payment" | "schedule" | "print" | "attendance" | "roster";
+type StepId = "setup" | "import" | "payment" | "schedule" | "print" | "attendance" | "roster" | "scores";
 type StepState = "done" | "partial" | "idle";
 
 const STEPS: { id: StepId; label: string; icon: IconComponent; tone: Tone }[] = [
@@ -67,6 +69,7 @@ const STEPS: { id: StepId; label: string; icon: IconComponent; tone: Tone }[] = 
   { id: "print", label: "Print", icon: Printer, tone: "purple" },
   { id: "attendance", label: "Attendance", icon: UserCheck, tone: "rose" },
   { id: "roster", label: "Roster", icon: ClipboardList, tone: "cyan" },
+  { id: "scores", label: "Scores", icon: PenLine, tone: "indigo" },
 ];
 
 const MILESTONES = ["setup", "import", "payment", "schedule"] as const;
@@ -97,6 +100,10 @@ function stepInfo(p: ExamPeriodDetail): Record<StepId, { state: StepState; note:
     },
     // The roster's Sheets numbers come from attendance, so it is ready exactly when every room is saved.
     roster: { state: attendanceDone ? "done" : "idle", note: attendanceDone ? "Ready" : rooms > 0 ? "Waiting for attendance" : "Graders" },
+    scores: {
+      state: rooms > 0 && p.scores_saved_count === rooms ? "done" : p.scores_saved_count > 0 ? "partial" : "idle",
+      note: rooms > 0 ? `${p.scores_saved_count}/${rooms} rooms saved` : "Paid, present only",
+    },
   };
 }
 
@@ -263,6 +270,7 @@ export function ExamPeriodView({ id }: { id: number }) {
         {step === "print" && <PrintStep period={current} />}
         {step === "attendance" && <AttendanceStep period={current} onChanged={reload} />}
         {step === "roster" && <RosterStep period={current} />}
+        {step === "scores" && <ScoreStep period={current} onChanged={reload} />}
 
         {step === "setup" && (
           <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">

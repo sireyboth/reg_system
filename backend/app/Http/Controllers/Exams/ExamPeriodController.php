@@ -290,6 +290,8 @@ class ExamPeriodController extends Controller
             // (Finalize does the rest), printing and attendance are finished: the stepper marks both done.
             'sections_count' => (int) $p->sections()->count(),
             'attendance_saved_count' => (int) $p->sections()->whereNotNull('attendance_saved_at')->count(),
+            // Score entry (step 07) is done when every room's scores have been saved at least once.
+            'scores_saved_count' => (int) $p->sections()->whereNotNull('scores_saved_at')->count(),
             'time_slots' => $p->timeSlots()->get()->map(fn (ExamTimeSlot $s) => [
                 'id' => $s->id,
                 'start_time' => substr($s->start_time, 0, 5),

@@ -215,6 +215,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::get('/export/room', [ExamScheduleController::class, 'exportRoom'])->middleware('permission:exam-periods.export');
         Route::get('/export/score', [ExamScheduleController::class, 'exportScore'])->middleware('permission:exam-periods.export');
         Route::get('/export/roster', [ExamScheduleController::class, 'exportRoster'])->middleware('permission:exam-periods.export');
+        Route::get('/export/score-results', [ExamScheduleController::class, 'exportScoreResults'])->middleware('permission:exam-periods.export');
         Route::get('/export/attendance-results', [ExamScheduleController::class, 'exportAttendanceResults'])->middleware('permission:exam-periods.export');
         Route::get('/export/students', [ExamPaymentController::class, 'export'])->middleware('permission:exam-periods.export');
 
@@ -222,7 +223,9 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::get('/sections', [ExamScheduleController::class, 'sections'])->middleware('permission:exam-periods.view');
         Route::get('/sections/{section}/attendance', [ExamScheduleController::class, 'attendance'])->whereNumber('section')->middleware('permission:exam-periods.view');
         Route::put('/sections/{section}/attendance', [ExamScheduleController::class, 'saveAttendance'])->whereNumber('section')->middleware('permission:exam-periods.update');
-        Route::post('/sections/finalize-attendance', [ExamScheduleController::class, 'finalizeAttendance'])->middleware('permission:exam-periods.update');
+        Route::get('/sections/{section}/scores', [ExamScheduleController::class, 'scores'])->whereNumber('section')->middleware('permission:exam-periods.view');
+        Route::put('/sections/{section}/scores', [ExamScheduleController::class, 'saveScores'])->whereNumber('section')->middleware('permission:exam-periods.update');
+        Route::post('/sections/finalize-attendance',[ExamScheduleController::class, 'finalizeAttendance'])->middleware('permission:exam-periods.update');
         Route::get('/roster', [ExamScheduleController::class, 'roster'])->middleware('permission:exam-periods.view');
         Route::put('/days/{day}/lunar-date', [ExamScheduleController::class, 'saveLunarDate'])->whereNumber('day')->middleware('permission:exam-periods.update');
         Route::put('/roster-signers', [ExamScheduleController::class, 'saveRosterSigners'])->middleware('permission:exam-periods.update');

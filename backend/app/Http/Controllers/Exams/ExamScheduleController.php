@@ -13,6 +13,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 /**
@@ -162,6 +163,17 @@ class ExamScheduleController extends Controller
         ])->deleteFileAfterSend();
     }
 
+    /** Score results (paid students only; absent students marked "Absent") as Excel, same filters as the print screen. */
+    public function exportScoreResults(Request $request, ExamPeriod $period): BinaryFileResponse
+    {
+        $path = tempnam(sys_get_temp_dir(), 'scr');
+        $this->reports->writeScoreResultsXlsx($path, $this->reports->scheduleRows($period, $this->rowFilters($request)));
+
+        return response()->download($path, 'score-results-'.now()->format('Y-m-d').'.xlsx', [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ])->deleteFileAfterSend();
+    }
+
     // ---- Attendance ---------------------------------------------------------------------------------
 
     public function sections(Request $request, ExamPeriod $period): JsonResponse
@@ -191,7 +203,9 @@ class ExamScheduleController extends Controller
             $ids = $section->assignments()->pluck('id')->all();
             foreach ($data['attendance'] ?? [] as $id => $value) {
                 if (in_array((int) $id, $ids, true)) {
-                    ExamAssignment::whereKey($id)->update(['attendance' => $value]);
+                    // An absent student handed in no paper, so a score entered earlier no longer stands.
+                    $changes = ['attendance' => $value] + ($value === ExamAssignment::ABSENT ? ['score' => null] : []);
+                    ExamAssignment::whereKey($id)->update($changes);
                 }
             }
             $section->update(['attendance_saved_at' => now(), 'attendance_saved_by' => $request->user()->id]);
@@ -214,6 +228,64 @@ class ExamScheduleController extends Controller
             ->update(['attendance_saved_at' => now(), 'attendance_saved_by' => $request->user()->id]);
 
         return response()->json(['data' => ['finalized' => $count]]);
+    }
+
+    // ---- Scores ---------------------------------------------------------------------------------------
+
+    public function scores(ExamPeriod $period, ExamSection $section): JsonResponse
+    {
+        abort_unless($section->exam_period_id === $period->id, 404);
+
+        return response()->json(['data' => $this->reports->scores($section)]);
+    }
+
+    /**
+     * scores: {assignment_id: number 0-100 | null}. Students not listed keep their score; null clears one.
+     * Refused for a room whose attendance is not saved yet (absence is not known), for a student marked
+     * Reject (absent), and for a seat whose subject is not paid.
+     */
+    public function saveScores(Request $request, ExamPeriod $period, ExamSection $section): JsonResponse
+    {
+        abort_unless($section->exam_period_id === $period->id, 404);
+        abort_if($section->attendance_saved_at === null, 422, "Save this room's attendance first, so absent students are known.");
+
+        $data = $request->validate([
+            'scores' => ['present', 'array'],
+            'scores.*' => ['nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:'.ExamAssignment::MAX_SCORE],
+        ], [
+            'scores.*.max' => 'A score is out of '.ExamAssignment::MAX_SCORE.'.',
+            'scores.*.decimal' => 'Use at most 2 decimal places.',
+        ]);
+
+        DB::transaction(function () use ($section, $data, $request) {
+            // Lock the room's rows so a parallel attendance save cannot mark someone absent mid-way.
+            $seats = $section->assignments()->with('registration')->lockForUpdate()->get()->keyBy('id');
+
+            $errors = [];
+            foreach ($data['scores'] ?? [] as $id => $score) {
+                $seat = $seats->get((int) $id);
+                if (! $seat || $score === null) {
+                    continue;
+                }
+                if (! $seat->registration->is_paid) {
+                    $errors["scores.{$id}"] = 'This subject is not paid, so it cannot have a score.';
+                } elseif ($seat->attendance === ExamAssignment::ABSENT) {
+                    $errors["scores.{$id}"] = 'This student was absent (Reject), so a score cannot be entered.';
+                }
+            }
+            if ($errors) {
+                throw ValidationException::withMessages($errors);
+            }
+
+            foreach ($data['scores'] ?? [] as $id => $score) {
+                if ($seats->has((int) $id)) {
+                    ExamAssignment::whereKey($id)->update(['score' => $score]);
+                }
+            }
+            $section->update(['scores_saved_at' => now(), 'scores_saved_by' => $request->user()->id]);
+        });
+
+        return response()->json(['data' => $this->reports->scores($section->fresh())]);
     }
 
     // ---- Roster ---------------------------------------------------------------------------------------

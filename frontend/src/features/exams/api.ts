@@ -86,6 +86,8 @@ export type ExamPeriodDetail = ExamPeriodSummary & {
   sections_count: number;
   /** Rooms whose attendance was saved; equals sections_count once Finalize has run. */
   attendance_saved_count: number;
+  /** Rooms whose scores were saved at least once (step 07). */
+  scores_saved_count: number;
   time_slots: ExamTimeSlot[];
   days: ExamDay[];
   default_time_slots: { start_time: string; end_time: string }[];
@@ -294,7 +296,24 @@ export type SectionInfo = {
   lecturer_code: string | null;
 };
 
-export type SectionSummary = SectionInfo & { students: number; sheets: number | null; attendance_saved_at: string | null };
+export type SectionSummary = SectionInfo & {
+  students: number;
+  sheets: number | null;
+  attendance_saved_at: string | null;
+  /** Paid students who were not absent (Reject): the ones who can get a score. */
+  scorable: number;
+  scored: number;
+  scores_saved_at: string | null;
+};
+
+/** Score entry for one room. can_score is false for an absent (Reject) student; the server refuses their score too. */
+export type SectionScores = {
+  section: SectionInfo;
+  attendance_saved_at: string | null;
+  saved_at: string | null;
+  max_score: number;
+  students: { assignment_id: number; seat: number; student_code: string; full_name: string; batch: string | null; attendance: Attendance; can_score: boolean; score: number | null }[];
+};
 
 export type SectionAttendance = {
   section: SectionInfo;
@@ -386,6 +405,11 @@ export const examsApi = {
   saveAttendance: (id: number, sectionId: number, attendance: Record<number, Attendance>) =>
     api.put<{ data: SectionAttendance }>(`${p(id)}/sections/${sectionId}/attendance`, { attendance }).then((r) => r.data),
 
+  scores: (id: number, sectionId: number, signal?: AbortSignal) =>
+    api.get<{ data: SectionScores }>(`${p(id)}/sections/${sectionId}/scores`, { signal }).then((r) => r.data),
+  saveScores: (id: number, sectionId: number, scores: Record<number, number | null>) =>
+    api.put<{ data: SectionScores }>(`${p(id)}/sections/${sectionId}/scores`, { scores }).then((r) => r.data),
+
   finalizeAttendance: (id: number, dayId: number | null) =>
     api.post<{ data: { finalized: number } }>(`${p(id)}/sections/finalize-attendance`, { day_id: dayId ?? undefined }).then((r) => r.data),
 
@@ -412,6 +436,7 @@ export const examDownloads = {
   score: (id: number) => `${p(id)}/export/score`,
   students: (id: number) => `${p(id)}/export/students`,
   attendanceResults: (id: number) => `${p(id)}/export/attendance-results`,
+  scoreResults: (id: number) => `${p(id)}/export/score-results`,
 };
 
 // ---- Public "find my exam" page (no login) ---------------------------------------------------

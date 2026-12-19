@@ -101,7 +101,7 @@ class ExamReports
             ->when($filters['batch'] ?? null, fn ($q, $v) => $q->whereHas('candidate', fn ($c) => $c->where('batch', $v)))
             ->when($filters['search'] ?? null, fn ($q, $v) => $q->whereHas('candidate', fn ($c) => $c
                 ->where('student_code', 'like', "%{$v}%")->orWhere('full_name', 'like', "%{$v}%")))
-            ->with(['candidate', 'section.subject', 'section.lecturer', 'section.room', 'section.day', 'section.timeSlot'])
+            ->with(['candidate', 'registration', 'section.subject', 'section.lecturer', 'section.room', 'section.day', 'section.timeSlot'])
             ->get();
 
         // Exam candidates are imported on their own; gender comes from the student record with the same ID
@@ -137,6 +137,9 @@ class ExamReports
                 // Every seat starts as Present; the mark only counts once the room's attendance was saved.
                 'attendance_saved' => $a->section->attendance_saved_at !== null,
                 'added_after_lock' => $a->added_after_lock,
+                'paid' => $a->registration->is_paid,
+                'score' => $a->score,
+                'scores_saved' => $a->section->scores_saved_at !== null,
             ]);
 
         return $rows->sort(fn ($a, $b) => [$this->subjectLecturerKey($a['subject'], $a['lecturer']), $a['date'], $a['start_time'], $a['room'], $a['seat']]
@@ -164,7 +167,35 @@ class ExamReports
         ];
     }
 
-    /** Every section of a day (or the period), for the attendance picker. */
+    /**
+     * Students of one room-section for score entry, in seat order. Only paid subjects are listed (a seat is
+     * only ever given to a paid subject, but this keeps the rule in one visible place). A student marked
+     * Reject is absent: listed so the room adds up, but can_score is false and the server refuses a score.
+     */
+    public function scores(ExamSection $section): array
+    {
+        $section->load(['subject', 'lecturer', 'room', 'day', 'timeSlot']);
+        $rows = $section->assignments()->paid()->with('candidate')->orderBy('seat_no')->get();
+
+        return [
+            'section' => $this->sectionInfo($section),
+            'attendance_saved_at' => $section->attendance_saved_at?->toIso8601String(),
+            'saved_at' => $section->scores_saved_at?->toIso8601String(),
+            'max_score' => ExamAssignment::MAX_SCORE,
+            'students' => $rows->map(fn (ExamAssignment $a) => [
+                'assignment_id' => $a->id,
+                'seat' => $a->seat_no,
+                'student_code' => $a->candidate->student_code,
+                'full_name' => $a->candidate->full_name,
+                'batch' => $a->candidate->batch,
+                'attendance' => $a->attendance,
+                'can_score' => $a->attendance !== ExamAssignment::ABSENT,
+                'score' => $a->score,
+            ])->values(),
+        ];
+    }
+
+    /** Every section of a day (or the period), for the attendance and score pickers. */
     public function sections(ExamPeriod $period, ?int $dayId = null): Collection
     {
         return ExamSection::where('exam_period_id', $period->id)
@@ -173,12 +204,18 @@ class ExamReports
             ->withCount([
                 'assignments',
                 'assignments as sheets_count' => fn ($q) => $q->whereIn('attendance', ExamAssignment::SHEET_ATTENDANCE),
+                // Score entry: paid students who sat the exam, and how many of them already have a score.
+                'assignments as scorable_count' => fn ($q) => $q->paid()->where('attendance', '!=', ExamAssignment::ABSENT),
+                'assignments as scored_count' => fn ($q) => $q->paid()->where('attendance', '!=', ExamAssignment::ABSENT)->whereNotNull('score'),
             ])
             ->get()
             ->map(fn (ExamSection $s) => $this->sectionInfo($s) + [
                 'students' => (int) $s->assignments_count,
                 'sheets' => $s->attendance_saved_at ? (int) $s->sheets_count : null,
                 'attendance_saved_at' => $s->attendance_saved_at?->toIso8601String(),
+                'scorable' => (int) $s->scorable_count,
+                'scored' => (int) $s->scored_count,
+                'scores_saved_at' => $s->scores_saved_at?->toIso8601String(),
             ])
             ->sort(fn ($a, $b) => [$a['date'], $a['start_time'], $a['room'], $this->subjectLecturerKey($a['subject'], $a['lecturer'])]
                 <=> [$b['date'], $b['start_time'], $b['room'], $this->subjectLecturerKey($b['subject'], $b['lecturer'])])
@@ -539,6 +576,31 @@ class ExamReports
                 $r['student_code'], $r['full_name'], $r['batch'],
                 $r['attendance_saved'] ? ($labels[$r['attendance']] ?? $r['attendance']) : 'Not recorded',
                 $r['added_after_lock'] ? 'Added after lock' : null,
+            ]));
+    }
+
+    /**
+     * Score results (step 07): one row per paid student per subject, in the schedule order (subject, lecturer,
+     * day, time, room, seat). Result: the score; "Absent" for Reject (no paper, never a score); "Attendance
+     * not saved" while absence is not known; blank when the student sat the exam but has no score yet.
+     */
+    public function writeScoreResultsXlsx(string $path, Collection $rows): void
+    {
+        $rows = $rows->where('paid', true)->values();
+
+        $this->writeXlsx($path, 'Scores',
+            ['No', 'Subject', 'Lecturer', 'Date', 'Time', 'Room', 'Seat', 'Student ID', 'Full Name', 'Major', 'Batch', 'Score / '.ExamAssignment::MAX_SCORE, 'Note'],
+            $rows->map(fn ($r, $i) => [
+                $i + 1, $r['subject'], $r['lecturer'], $r['date'], $r['time'], $r['room'], $r['seat'],
+                $r['student_code'], $r['full_name'], $r['major'], $r['batch'],
+                // A number stays a number so the registrar can sum and average it in Excel.
+                $r['score'],
+                match (true) {
+                    ! $r['attendance_saved'] => 'Attendance not saved',
+                    $r['attendance'] === ExamAssignment::ABSENT => 'Absent',
+                    $r['attendance'] === 'delay' => 'Came late',
+                    default => null,
+                },
             ]));
     }
 

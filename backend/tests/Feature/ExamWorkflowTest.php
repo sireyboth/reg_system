@@ -675,6 +675,55 @@ class ExamWorkflowTest extends TestCase
             ->assertJsonPath('data.days.0.lunar_text', 'ថ្ងៃសៅរ៍ ៨រោច');
     }
 
+    public function test_scores_are_entered_only_for_paid_students_who_sat_the_exam(): void
+    {
+        $this->importPaid();
+        $room = ExamRoom::create(['campus_id' => $this->period['campus_id'], 'code' => 'A101', 'capacity' => 40]);
+        $this->place('Principles of Accounting', 0, [$room->id]);
+        $sectionId = $this->getJson($this->url('/sections'))->json('data.0.id');
+        [$absent, $present] = $this->getJson($this->url("/sections/{$sectionId}/scores"))->assertOk()->json('data.students');
+
+        // Absence is unknown until the room's attendance is saved, so no score can be entered yet.
+        $this->putJson($this->url("/sections/{$sectionId}/scores"), ['scores' => [$present['assignment_id'] => 80]])->assertUnprocessable();
+
+        $this->putJson($this->url("/sections/{$sectionId}/attendance"), ['attendance' => [$absent['assignment_id'] => 'reject']])->assertOk();
+        $students = $this->getJson($this->url("/sections/{$sectionId}/scores"))->json('data.students');
+        $this->assertSame([false, true], array_column($students, 'can_score'));
+
+        // An absent student is refused, and nothing in that save is stored.
+        $this->putJson($this->url("/sections/{$sectionId}/scores"), ['scores' => [
+            $absent['assignment_id'] => 50, $present['assignment_id'] => 80,
+        ]])->assertUnprocessable()->assertJsonValidationErrors("scores.{$absent['assignment_id']}");
+        $this->assertNull(ExamAssignment::find($present['assignment_id'])->score);
+
+        // Out of 100, at most 2 decimals.
+        $this->putJson($this->url("/sections/{$sectionId}/scores"), ['scores' => [$present['assignment_id'] => 101]])->assertUnprocessable();
+        $this->putJson($this->url("/sections/{$sectionId}/scores"), ['scores' => [$present['assignment_id'] => 7.555]])->assertUnprocessable();
+
+        $this->putJson($this->url("/sections/{$sectionId}/scores"), ['scores' => [$present['assignment_id'] => 87.5, $absent['assignment_id'] => null]])
+            ->assertOk()->assertJsonPath('data.students.1.score', 87.5);
+        $this->getJson($this->url('/sections'))->assertJsonPath('data.0.scorable', 1)->assertJsonPath('data.0.scored', 1);
+        $this->getJson($this->url())->assertJsonPath('data.scores_saved_count', 1);
+
+        // Score results Excel: the score as a number, the absent student marked Absent with no score.
+        $sheet = $this->sheetXml($this->get($this->url('/export/score-results?section_id='.$sectionId))->assertOk());
+        $this->assertStringContainsString('87.5', $sheet);
+        $this->assertStringContainsString('Absent', $sheet);
+        $this->assertStringContainsString($present['student_code'], $sheet);
+
+        // Marking a scored student absent afterwards clears their score.
+        $this->putJson($this->url("/sections/{$sectionId}/attendance"), ['attendance' => [$present['assignment_id'] => 'reject']])->assertOk();
+        $this->assertNull(ExamAssignment::find($present['assignment_id'])->score);
+
+        // A seat whose subject is not paid (only possible by a direct data change) is neither listed nor scored.
+        $this->putJson($this->url("/sections/{$sectionId}/attendance"), ['attendance' => [$present['assignment_id'] => 'present']])->assertOk();
+        ExamAssignment::find($present['assignment_id'])->registration->update(['is_paid' => false]);
+        $this->assertCount(1, $this->getJson($this->url("/sections/{$sectionId}/scores"))->json('data.students'));
+        $this->putJson($this->url("/sections/{$sectionId}/scores"), ['scores' => [$present['assignment_id'] => 60]])
+            ->assertUnprocessable()->assertJsonValidationErrors("scores.{$present['assignment_id']}");
+        $this->assertStringNotContainsString($present['student_code'], $this->sheetXml($this->get($this->url('/export/score-results'))->assertOk()));
+    }
+
     public function test_print_rows_are_sorted_and_filterable_and_exports_download(): void
     {
         $this->importPaid();
@@ -702,7 +751,7 @@ class ExamWorkflowTest extends TestCase
         $zip->close();
 
         // Every exam export uses Khmer OS Siemreap only (registrar's rule, see ExcelFormat).
-        foreach (['schedule', 'attendance', 'room', 'score', 'roster', 'attendance-results', 'students'] as $export) {
+        foreach (['schedule', 'attendance', 'room', 'score', 'roster', 'attendance-results', 'score-results', 'students'] as $export) {
             $file = $this->get($this->url("/export/{$export}"))->assertOk()->baseResponse->getFile()->getPathname();
             $this->assertSame([ExcelFormat::FONT], $this->fontsInXlsx($file), "{$export} export");
         }
