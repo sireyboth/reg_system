@@ -21,6 +21,7 @@ export const RECORD_NAMES: Record<string, string> = {
   StudentImport: "Student import",
   StudentExport: "Student export",
   IdCardExport: "ID card export",
+  IdCardSettings: "ID card settings",
   ExamPeriod: "Exam period",
   ExamCandidate: "Exam student",
   ExamRegistration: "Exam subject",

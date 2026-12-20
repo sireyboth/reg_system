@@ -39,6 +39,7 @@ import {
 } from "@/components/ui";
 import { useRequest } from "@/hooks/use-request";
 import { cn } from "@/lib/cn";
+import { dayStart } from "@/lib/utils";
 import type { Lookups } from "@/features/students/api";
 import { useLookups } from "@/features/students/shared";
 import { Chip, ExamHero, StatCard, ToneIcon, type Tone } from "@/features/exams/ui";
@@ -81,13 +82,6 @@ const EMPTY_FILTERS: AuditFilters = { search: "", user_id: "", area: "", event: 
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 const dayFormat = new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 const fullFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "full", timeStyle: "medium" });
-
-/** "2026-12-19" (a local day) → the ISO instant it starts at; `next` gives the start of the day after. */
-function dayStart(day: string, next = false): string {
-  const date = new Date(`${day}T00:00:00`);
-  if (next) date.setDate(date.getDate() + 1);
-  return date.toISOString();
-}
 
 function dayHeading(iso: string): string {
   const date = new Date(iso);

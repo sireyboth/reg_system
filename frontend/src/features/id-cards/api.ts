@@ -41,6 +41,18 @@ export type IdCardFilters = {
   has_photo?: string;
   /** "1" valid cards only, "0" invalid only. */
   card_valid?: string;
+  /** Photo submitted on or after this instant (ISO); see dayStart. */
+  uploaded_from?: string;
+  /** Photo submitted before this instant (ISO): the start of the day after the last picked day. */
+  uploaded_to?: string;
+};
+
+/** Whether students may upload photos on the public portal (backend PhotoUploadWindow). */
+export type IdCardSettings = {
+  student_uploads_open: boolean;
+  /** When and by whom it was last switched; null while it was never changed (open by default). */
+  updated_at: string | null;
+  updated_by: string | null;
 };
 
 export type IdCardQuery = IdCardFilters & {
@@ -81,6 +93,11 @@ export const idCardsApi = {
     });
   },
 
+  settings: (signal?: AbortSignal) => api.get<{ data: IdCardSettings }>("/id-cards/settings", { signal }).then((r) => r.data),
+
+  updateSettings: (studentUploadsOpen: boolean) =>
+    api.put<{ data: IdCardSettings }>("/id-cards/settings", { student_uploads_open: studentUploadsOpen }).then((r) => r.data),
+
   uploadPhoto: (studentId: number, file: File) => {
     const body = new FormData();
     body.append("photo", file);
@@ -90,8 +107,11 @@ export const idCardsApi = {
 
 // ---- Student ID card portal (student ID + shared password, no accounts) ----------------------
 
-/** The portal gets exactly the card fields, for the student to review. */
-export type PublicStudent = IdCardData;
+/** The portal gets exactly the card fields, for the student to review, and whether it takes photos now. */
+export type PublicStudent = IdCardData & {
+  /** False while the registrar has closed photo uploads (e.g. while cards are printed). */
+  uploads_open: boolean;
+};
 
 /** Sent again with every portal request; the server keeps no session. */
 export type PortalCredentials = { student_code: string; password: string };

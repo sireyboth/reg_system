@@ -2,13 +2,14 @@
 
 import { useCallback, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ChevronDown, Download, Eye, FileSpreadsheet, FileText, IdCard as IdCardIcon, Maximize2, Pencil, Printer, Search, X } from "@/components/icons";
+import { Camera, ChevronDown, Download, Eye, FileSpreadsheet, FileText, IdCard as IdCardIcon, Lock, Maximize2, Pencil, Printer, Search, X } from "@/components/icons";
 import {
   Avatar,
   Badge,
   Button,
   Card,
   Checkbox,
+  Input,
   DataTable,
   Dropdown,
   EmptyState,
@@ -18,6 +19,7 @@ import {
   RowActions,
   SearchInput,
   Skeleton,
+  Switch,
   Tabs,
   useToast,
   type DataTableColumn,
@@ -27,9 +29,10 @@ import { SharePublicLink } from "@/components/public";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api/errors";
+import { dayStart } from "@/lib/utils";
 import { useAuth } from "@/providers/auth-provider";
 import { ChoiceSelect, optionName, toOptions, useLookups } from "@/features/students/shared";
-import { idCardsApi, MAX_PRINT_CARDS, PUBLIC_PHOTO_PATH, type IdCardData, type IdCardFilters } from "./api";
+import { idCardsApi, MAX_PRINT_CARDS, PUBLIC_PHOTO_PATH, type IdCardData, type IdCardFilters, type IdCardSettings } from "./api";
 import { CardPreview, CardReviewModal, InvalidCardNotice, isPrintable, MissingPhotoNotice } from "./card-preview";
 import { formatCardId, PrintSheet } from "./id-card";
 import { PdfExport } from "./pdf-export";
@@ -113,6 +116,8 @@ export function IdCardsView() {
         }
       />
 
+      <StudentUploadSwitch canChange={can("id-cards.update")} />
+
       <Tabs<Mode>
         variant="segmented"
         label="How to export ID cards"
@@ -142,6 +147,87 @@ export function IdCardsView() {
         <PdfExport cards={pdfCards} onDone={pdfDone} onError={pdfFailed} />
       )}
     </PageContainer>
+  );
+}
+
+// ---- Student photo uploads on / off -------------------------------------------------------------
+
+const changedFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+/**
+ * Opens or closes the public photo upload page. Closed: students can still sign in and download their
+ * card but cannot send a new photo (staff still can, on the student form). Close it before a print run
+ * so photos do not change after the list is made.
+ */
+function StudentUploadSwitch({ canChange }: { canChange: boolean }) {
+  const toast = useToast();
+  const { data, loading, error, refetch } = useRequest((signal) => idCardsApi.settings(signal), "id-card-settings");
+  const [saved, setSaved] = useState<IdCardSettings | null>(null);
+  const settings = saved ?? data;
+
+  const update = useAsyncAction((open: boolean) => idCardsApi.updateSettings(open), {
+    onSuccess: (next) => {
+      setSaved(next);
+      toast.success(next.student_uploads_open ? "Student photo uploads opened" : "Student photo uploads closed", {
+        description: next.student_uploads_open ? "Students can upload their photo on the public page again." : "Students can still view and download their card, but cannot change their photo.",
+      });
+    },
+    onError: (err) => toast.error("Could not change photo uploads", { description: getErrorMessage(err) }),
+  });
+
+  if (error) {
+    return (
+      <Card className="mb-5 flex items-center justify-between gap-3">
+        <p className="text-sm text-fg-muted">Could not load the photo upload setting. {getErrorMessage(error)}</p>
+        <Button size="sm" variant="outline" onClick={refetch}>
+          Try again
+        </Button>
+      </Card>
+    );
+  }
+  if (loading && !settings) return <Skeleton className="mb-5 h-[76px] w-full rounded-xl" />;
+  if (!settings) return null;
+
+  const open = settings.student_uploads_open;
+  const Icon = open ? Camera : Lock;
+  return (
+    <Card className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex min-w-0 items-start gap-3">
+        <span className={open ? "grid size-10 shrink-0 place-items-center rounded-xl bg-success-soft text-success-soft-fg" : "grid size-10 shrink-0 place-items-center rounded-xl bg-warning-soft text-warning-soft-fg"}>
+          <Icon size={20} aria-hidden="true" />
+        </span>
+        <div className="min-w-0">
+          <p className="flex flex-wrap items-center gap-2 font-semibold">
+            Student photo uploads
+            <Badge tone={open ? "success" : "warning"} dot>
+              {open ? "Open" : "Closed"}
+            </Badge>
+          </p>
+          <p className="text-sm text-fg-muted">
+            {open
+              ? "Students can upload or change their photo on the public page."
+              : "Students cannot upload or change their photo. Staff can still change photos on the student form."}
+          </p>
+          {settings.updated_at && (
+            <p className="mt-0.5 text-xs text-fg-muted">
+              {open ? "Opened" : "Closed"} {changedFormat.format(new Date(settings.updated_at))}
+              {settings.updated_by ? ` by ${settings.updated_by}` : ""}
+            </p>
+          )}
+        </div>
+      </div>
+      {canChange ? (
+        <Switch
+          className="shrink-0"
+          label={<span className="sr-only">Allow students to upload photos</span>}
+          checked={open}
+          loading={update.pending}
+          onChange={(next) => void update.run(next)}
+        />
+      ) : (
+        <p className="shrink-0 text-xs text-fg-muted">Only staff who may update ID cards can change this.</p>
+      )}
+    </Card>
   );
 }
 
@@ -312,8 +398,20 @@ function BySetup({
   const [search, setSearch] = useState(params.get("search") ?? "");
   const [page, setPage] = useState(1);
   const [sort, setSort] = useState<SortState>(null);
+  // Photo submission days as picked ("2026-12-19"); the API gets the exact instants in this browser's time zone.
+  const [days, setDays] = useState({ from: "", to: "" });
+  const setDay = (key: "from" | "to", value: string) => {
+    setDays((d) => ({ ...d, [key]: value }));
+    setPage(1);
+  };
+  const submitted: IdCardFilters = {
+    uploaded_from: days.from ? dayStart(days.from) : undefined,
+    uploaded_to: days.to ? dayStart(days.to, true) : undefined,
+  };
+  // Every filter the list, print-all, PDF and Excel share.
+  const allFilters: IdCardFilters = { ...filters, ...submitted, search: search || undefined };
 
-  const query = { ...filters, search: search || undefined, page, per_page: PAGE_SIZE, sort: sort?.key, direction: sort?.direction };
+  const query = { ...allFilters, page, per_page: PAGE_SIZE, sort: sort?.key, direction: sort?.direction };
   const { data, loading, error, refetch } = useRequest((signal) => idCardsApi.list(query, signal), query);
 
   // Row actions: review, print, edit. The photo is changed on the student form (Edit student).
@@ -361,7 +459,7 @@ function BySetup({
   );
 
   const total = data?.meta.total ?? 0;
-  const active = Object.values(filters).filter(Boolean).length + (search ? 1 : 0);
+  const active = Object.values(filters).filter(Boolean).length + (search ? 1 : 0) + (days.from ? 1 : 0) + (days.to ? 1 : 0);
 
   // Everything that matches the filters, for "print all" / "PDF of all": only students with a photo.
   const loadAll = useAsyncAction(
@@ -384,7 +482,7 @@ function BySetup({
 
   const excel = useAsyncAction(
     (ids?: number[]) =>
-      idCardsApi.exportExcel(ids ? { ids } : { ...filters, search: search || undefined, sort: sort?.key, direction: sort?.direction }),
+      idCardsApi.exportExcel(ids ? { ids } : { ...allFilters, sort: sort?.key, direction: sort?.direction }),
     { onError: (err) => toast.error("Excel export failed", { description: getErrorMessage(err) }) },
   );
 
@@ -511,7 +609,7 @@ function BySetup({
           <SearchInput className="w-full sm:max-w-sm" placeholder="Search student ID or name…" defaultValue={search} onSearch={(v) => { setSearch(v); setPage(1); }} />
           <div className="flex flex-wrap items-center gap-2 sm:justify-end">
             {active > 0 && (
-              <Button variant="ghost" size="sm" leftIcon={X} onClick={() => { setFilters({}); setSearch(""); setPage(1); }}>
+              <Button variant="ghost" size="sm" leftIcon={X} onClick={() => { setFilters({}); setSearch(""); setDays({ from: "", to: "" }); setPage(1); }}>
                 Clear filters
               </Button>
             )}
@@ -628,6 +726,9 @@ function BySetup({
               { value: "0", label: "Missing" },
             ]}
           />
+          {/* Photo submission date: e.g. print only the photos sent since the last print run. */}
+          <Input label="Photo submitted from" type="date" value={days.from} max={days.to || undefined} onChange={(e) => setDay("from", e.target.value)} />
+          <Input label="Photo submitted to" type="date" value={days.to} min={days.from || undefined} onChange={(e) => setDay("to", e.target.value)} />
         </div>
       </div>
 
