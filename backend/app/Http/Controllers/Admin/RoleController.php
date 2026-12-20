@@ -114,6 +114,13 @@ class RoleController extends Controller
         ]);
         $data['permissions'] = array_values(array_unique($data['permissions'] ?? []));
 
+        // A menu added to config/permissions.php only reaches the permissions table through
+        // `permissions:sync`. If that was not run after a deploy, sync() below would silently drop the
+        // new keys and the role would look "not saved": add the missing keys first.
+        if (Permission::query()->whereIn('key', $data['permissions'])->count() < count($data['permissions'])) {
+            Permission::syncCatalog();
+        }
+
         return $data;
     }
 }

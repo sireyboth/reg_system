@@ -25,7 +25,8 @@ import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
 import { adminApi, type PermissionCatalog, type Role, type RoleInput } from "./api";
 
-const ACTION_ORDER = ["view", "create", "update", "delete"];
+/** Every action in config/permissions.php, in column order. A menu without one shows "–". */
+const ACTION_ORDER = ["view", "create", "update", "delete", "import", "export"];
 
 export function RolesView() {
   const { can } = useAuth();
@@ -300,7 +301,7 @@ function RoleFormModal({
         </div>
 
         <div className="overflow-x-auto rounded-xl border border-border">
-          <table className="w-full min-w-[520px] text-sm">
+          <table className="w-full min-w-[640px] text-sm">
             <caption className="sr-only">Menu permissions</caption>
             <thead>
               <tr className="border-b border-border bg-surface-muted text-left text-xs text-fg-muted">

@@ -122,6 +122,20 @@ class AuthAndPermissionTest extends TestCase
         $this->deleteJson("/api/admin/users/{$user['id']}")->assertForbidden();
     }
 
+    public function test_new_permissions_are_saved_even_before_permissions_sync(): void
+    {
+        // A deploy added the Contracts menu to config, but `permissions:sync` was not run yet.
+        Permission::query()->where('key', 'like', 'contracts.%')->delete();
+        $role = Role::where('is_super', false)->firstOrFail();
+
+        $this->actingAs($this->admin())->putJson("/api/admin/roles/{$role->id}", [
+            'name' => $role->name,
+            'permissions' => ['dashboard.view', 'contracts.view', 'contracts.export'],
+        ])->assertOk()->assertJsonPath('data.permissions', ['contracts.export', 'contracts.view', 'dashboard.view']);
+
+        $this->assertEqualsCanonicalizing(['dashboard.view', 'contracts.view', 'contracts.export'], $role->permissions()->pluck('key')->all());
+    }
+
     public function test_privilege_escalation_is_blocked(): void
     {
         $staffRole = Role::where('name', 'Staff')->first();
