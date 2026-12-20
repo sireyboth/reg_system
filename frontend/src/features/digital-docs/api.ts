@@ -2,7 +2,7 @@ import { publicLangHeaders } from "@/components/public/public-language";
 import { appConfig } from "@/config/app";
 import { api } from "@/lib/api";
 import { ApiError } from "@/lib/api/errors";
-import type { Lookup } from "@/features/students/api";
+import { downloadFile, type Lookup } from "@/features/students/api";
 
 export type RequestType = "drop_out" | "long_leave";
 export type RequestStatus = "pending" | "approved" | "rejected";
@@ -164,13 +164,17 @@ export const staffRequestsApi = {
 
   /** Opens the attachment in a new tab, through the API (the file itself is private). */
   openAttachment: (id: number) => openBlob(`/digital-docs/requests/${id}/attachment`),
+
+  /** Downloads the list as .xlsx with the same type, tab and search as on screen. */
+  export: ({ type, status, search }: Pick<StaffRequestQuery, "type" | "status" | "search">) =>
+    downloadFile("/digital-docs/requests/export", { type, status, search }, "requests.xlsx"),
 };
 
 /**
  * Fetches a private file through the API and opens it in a new tab. The tab is opened first, from the
  * click itself, so pop-up blockers allow it; it is closed again if the file cannot be loaded.
  */
-async function openBlob(path: string, headers: Record<string, string> = {}): Promise<void> {
+export async function openBlob(path: string, headers: Record<string, string> = {}): Promise<void> {
   const tab = window.open("", "_blank");
   try {
     const res = await fetch(`${appConfig.apiUrl}${path}`, {

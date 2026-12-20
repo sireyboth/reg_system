@@ -88,11 +88,19 @@ return [
             'actions' => ['view', 'create', 'update', 'delete', 'import', 'export'],
         ],
         // Requests students send online from /docs (Drop Out, Long Leave).
-        // view: list requests and open attachments, update: approve / reject
+        // view: list requests and open attachments, update: approve / reject, export: Excel list
         'digital-docs' => [
             'label' => 'Student Requests',
             'group' => 'Digital Docs',
-            'actions' => ['view', 'update'],
+            'actions' => ['view', 'update', 'export'],
+        ],
+        // Student contracts staff make and print (Digital Docs > Contract). Only a super admin has it
+        // until a role is given it. view: list and print, create: make one, delete: remove a wrong one,
+        // export: Excel list
+        'contracts' => [
+            'label' => 'Contracts',
+            'group' => 'Digital Docs',
+            'actions' => ['view', 'create', 'delete', 'export'],
         ],
         'users' => [
             'label' => 'Users',

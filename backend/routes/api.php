@@ -9,6 +9,7 @@ use App\Http\Controllers\Attendance\AttendanceSettingsController;
 use App\Http\Controllers\Attendance\PublicAttendanceController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DigitalDocs\PublicRequestCheckController;
+use App\Http\Controllers\DigitalDocs\StudentContractController;
 use App\Http\Controllers\DigitalDocs\StudentPortalController;
 use App\Http\Controllers\DigitalDocs\StudentRequestController;
 use App\Http\Controllers\Exams\ExamPaymentController;
@@ -105,7 +106,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
 
     // All dropdown values for the student form and filters.
     Route::get('/lookups', [LookupController::class, 'index'])
-        ->middleware('permission:students.view|students.create|students.update|academic-setup.view|exam-periods.create|exam-periods.update|users.create|users.update|retakes.view|student-problems.view|student-moves.view|audit-log.view');
+        ->middleware('permission:students.view|students.create|students.update|academic-setup.view|exam-periods.create|exam-periods.update|users.create|users.update|retakes.view|student-problems.view|student-moves.view|audit-log.view|contracts.create');
 
     // "Move students": one batch + year + semester to the next semester, all at once.
     Route::get('/student-moves/preview', [StudentMoveController::class, 'preview'])->middleware('permission:student-moves.view');
@@ -159,7 +160,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/student-problems', [StudentProblemController::class, 'index'])->middleware('permission:student-problems.view');
     Route::post('/student-problems/import', [StudentProblemController::class, 'import'])->middleware('permission:student-problems.create');
     Route::get('/student-picker', [StudentPickerController::class, 'index'])
-        ->middleware('permission:retakes.create|retakes.update|student-problems.create|student-problems.update');
+        ->middleware('permission:retakes.create|retakes.update|student-problems.create|student-problems.update|contracts.create');
 
     // ---- ID cards ----------------------------------------------------------------------------
     Route::get('/id-cards', [IdCardController::class, 'index'])->middleware('permission:id-cards.view');
@@ -304,8 +305,18 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
 
     // ---- Digital Docs (requests students send from /docs) ------------------------------------------
     Route::get('/digital-docs/requests', [StudentRequestController::class, 'index'])->middleware('permission:digital-docs.view');
+    Route::get('/digital-docs/requests/export', [StudentRequestController::class, 'export'])->middleware('permission:digital-docs.export');
     Route::get('/digital-docs/requests/{id}/attachment', [StudentRequestController::class, 'attachment'])->whereNumber('id')->middleware('permission:digital-docs.view');
     Route::put('/digital-docs/requests/{id}/decision', [StudentRequestController::class, 'decide'])->whereNumber('id')->middleware('permission:digital-docs.update');
+
+    // ---- Digital Docs > Contract (student contracts staff make and print) -------------------------
+    Route::get('/digital-docs/contracts', [StudentContractController::class, 'index'])->middleware('permission:contracts.view');
+    Route::get('/digital-docs/contracts/export', [StudentContractController::class, 'export'])->middleware('permission:contracts.export');
+    Route::get('/digital-docs/contracts/student/{student}', [StudentContractController::class, 'student'])->middleware('permission:contracts.create');
+    Route::post('/digital-docs/contracts', [StudentContractController::class, 'store'])->middleware('permission:contracts.create');
+    Route::get('/digital-docs/contracts/{id}', [StudentContractController::class, 'show'])->whereNumber('id')->middleware('permission:contracts.view');
+    Route::get('/digital-docs/contracts/{id}/attachment', [StudentContractController::class, 'attachment'])->whereNumber('id')->middleware('permission:contracts.view');
+    Route::delete('/digital-docs/contracts/{id}', [StudentContractController::class, 'destroy'])->whereNumber('id')->middleware('permission:contracts.delete');
 
     Route::prefix('admin')->group(function () {
         Route::get('/users', [UserController::class, 'index'])->middleware('permission:users.view');

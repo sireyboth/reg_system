@@ -242,4 +242,32 @@ class DigitalDocsTest extends TestCase
         $this->actingAs($staff)->putJson('/api/digital-docs/requests/1/decision', ['status' => 'approved', 'decided_by_name' => 'x'])->assertForbidden();
     }
 
+    /** Every text in the downloaded .xlsx (inline or shared strings). */
+    private function xlsxText($response): string
+    {
+        $zip = new \ZipArchive;
+        $this->assertTrue($zip->open($response->baseResponse->getFile()->getPathname()));
+        $text = ($zip->getFromName('xl/sharedStrings.xml') ?: '').($zip->getFromName('xl/worksheets/sheet1.xml') ?: '');
+        $zip->close();
+
+        return html_entity_decode($text, ENT_QUOTES);
+    }
+
+    public function test_staff_export_the_list_as_excel(): void
+    {
+        $this->submit($this->readyToken())->assertCreated();
+        $this->submit($this->readyToken(), ['type' => 'long_leave', 'return_date' => now()->addDays(30)->toDateString(), 'reason' => 'Surgery and rest.'])->assertCreated();
+
+        $response = $this->actingAs($this->admin())->get('/api/digital-docs/requests/export?type=drop_out&status=all')->assertOk()->assertDownload();
+        $text = $this->xlsxText($response);
+        foreach (['Request no.', 'Drop Out', '0022909', 'Sok Dara', 'Family moved to another province.', 'Waiting for review'] as $expected) {
+            $this->assertStringContainsString($expected, $text);
+        }
+        // Same filter as on screen: the Long Leave request is not in the Drop Out file.
+        $this->assertStringNotContainsString('Surgery and rest.', $text);
+        $this->assertDatabaseHas('activity_logs', ['record_type' => 'StudentRequestExport', 'event' => 'exported']);
+
+        $staff = User::where('email', 'staff@example.com')->firstOrFail();
+        $this->actingAs($staff)->get('/api/digital-docs/requests/export')->assertForbidden();
+    }
 }

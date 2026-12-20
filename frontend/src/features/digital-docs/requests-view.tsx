@@ -1,9 +1,9 @@
 "use client";
 
 import { useState, type FormEvent, type ReactNode } from "react";
-import { CircleCheck, CircleX, FileStack, Hourglass, Paperclip, Phone } from "@/components/icons";
+import { ArrowLeft, CircleCheck, CircleX, FileStack, Hourglass, Paperclip, Phone } from "@/components/icons";
 import { PublicLinkQr, SharePublicLink } from "@/components/public";
-import { Badge, Button, Card, Drawer, EmptyState, ErrorState, Input, Modal, PageContainer, Pagination, SearchInput, Skeleton, useToast } from "@/components/ui";
+import { Badge, Button, Card, Drawer, EmptyState, ErrorState, Input, PageContainer, Pagination, SearchInput, Skeleton, useToast } from "@/components/ui";
 import { ExamHero, SegmentedTabs, StatCard, useExamAccent } from "@/features/exams/ui";
 import { Textarea } from "@/features/students/shared";
 import { StudentLine } from "@/features/students/student-picker";
@@ -12,6 +12,7 @@ import { ApiError, getErrorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
 import { DOCS_PORTAL_PATH, fileSize, staffRequestsApi, type RequestStatus, type RequestType, type StaffStudentRequest } from "./api";
+import { ExportButton } from "./export-button";
 import { REQUEST_STATUSES, REQUEST_TYPES, StatusPill } from "./request-meta";
 
 const PAGE_SIZE = 20;
@@ -54,8 +55,16 @@ export function RequestsView({ type }: { type: RequestType }) {
         chips={<span className="text-sm text-fg-muted">{meta.title.km} · Requests students send from the Digital Docs portal.</span>}
         actions={
           <>
+            {can("digital-docs.export") && <ExportButton disabled={!data?.meta.total} onExport={() => staffRequestsApi.export({ type, status, search })} />}
             <SharePublicLink path={DOCS_PORTAL_PATH} copyLabel="Copy student link" size="sm" />
-            <PublicLinkQr path={DOCS_PORTAL_PATH} title="Digital Docs · ឯកសារឌីជីថល" subtitle="Drop Out · Long Leave Request" fileName="digital-docs-qr" size="sm" variant="outline" />
+            <PublicLinkQr
+              path={DOCS_PORTAL_PATH}
+              title="Digital Docs · ឯកសារឌីជីថល"
+              subtitle="Drop Out · Long Leave Request"
+              fileName="digital-docs-qr"
+              size="sm"
+              variant="outline"
+            />
           </>
         }
       />
@@ -114,7 +123,11 @@ export function RequestsView({ type }: { type: RequestType }) {
           <ul className={cn("divide-y divide-border transition-opacity", loading && "opacity-60")}>
             {rows.map((request) => (
               <li key={request.id}>
-                <button type="button" onClick={() => setOpenId(request.id)} className="flex w-full flex-col gap-2 p-4 text-left transition-colors hover:bg-surface-hover focus-visible:bg-surface-hover focus-visible:outline-none sm:flex-row sm:items-center">
+                <button
+                  type="button"
+                  onClick={() => setOpenId(request.id)}
+                  className="flex w-full flex-col gap-2 p-4 text-left transition-colors hover:bg-surface-hover focus-visible:bg-surface-hover focus-visible:outline-none sm:flex-row sm:items-center"
+                >
                   <div className="min-w-0 flex-1">
                     {request.student && (
                       <StudentLine
@@ -154,7 +167,9 @@ export function RequestsView({ type }: { type: RequestType }) {
 
 function RequestDrawer({ request, canDecide, onClose, onDecided }: { request: StaffStudentRequest; canDecide: boolean; onClose: () => void; onDecided: () => void }) {
   const toast = useToast();
+  // Approve / Reject opens its form inside this same drawer (no pop-up on top of it).
   const [deciding, setDeciding] = useState<"approved" | "rejected" | null>(null);
+  const [saving, setSaving] = useState(false);
   const [opening, setOpening] = useState(false);
   const student = request.student;
   const phoneChanged = !!request.phone_on_file && request.phone_on_file.replace(/\D/g, "") !== request.phone.replace(/\D/g, "");
@@ -170,6 +185,44 @@ function RequestDrawer({ request, canDecide, onClose, onDecided }: { request: St
       setOpening(false);
     }
   };
+
+  if (deciding) {
+    const approve = deciding === "approved";
+    return (
+      <Drawer
+        open
+        size="md"
+        onClose={onClose}
+        dismissible={!saving}
+        title={approve ? "Approve request" : "Reject request"}
+        description={`${request.reference} · ${student?.name_en ?? ""}`}
+        footer={
+          <>
+            <Button key="back" variant="outline" leftIcon={ArrowLeft} onClick={() => setDeciding(null)} disabled={saving}>
+              Back
+            </Button>
+            {/* Own key: React must not reuse the Approve button that was just clicked, or that same click would submit this form. */}
+            <Button key="submit-decision" type="submit" form="decision-form" variant={approve ? "primary" : "danger"} leftIcon={approve ? CircleCheck : CircleX} loading={saving} loadingText="Saving…">
+              {approve ? "Approve" : "Reject"}
+            </Button>
+          </>
+        }
+      >
+        <DecisionForm
+          request={request}
+          decision={deciding}
+          pending={saving}
+          onPendingChange={setSaving}
+          onSaved={() => {
+            setSaving(false);
+            setDeciding(null);
+            toast.success(approve ? "Request approved" : "Request rejected", { description: `${request.reference} · ${student?.name_en ?? ""}` });
+            onDecided();
+          }}
+        />
+      </Drawer>
+    );
+  }
 
   return (
     <Drawer
@@ -200,14 +253,24 @@ function RequestDrawer({ request, canDecide, onClose, onDecided }: { request: St
         {student && (
           <Section title="Student">
             <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
-              <Fact label="Name" value={<>{student.name_en}{student.name_kh && <span className="block text-fg-muted">{student.name_kh}</span>}</>} />
+              <Fact
+                label="Name"
+                value={
+                  <>
+                    {student.name_en}
+                    {student.name_kh && <span className="block text-fg-muted">{student.name_kh}</span>}
+                  </>
+                }
+              />
               <Fact label="Student ID" value={<span className="font-mono tabular-nums">{student.student_code}</span>} />
               <Fact label="Major" value={student.major?.name_en ?? "—"} />
               <Fact label="Batch" value={student.batch?.code || student.batch?.name_en || "—"} />
               <Fact label="Campus" value={student.campus?.name_en ?? "—"} />
               <Fact label="Year / Semester" value={student.year_level ? `Y${student.year_level}${student.semester ? `S${student.semester}` : ""}` : "—"} />
             </dl>
-            {student.deleted && <p className="mt-3 rounded-md bg-warning-soft px-3 py-2 text-sm text-warning-soft-fg">This registration has since been deleted from the student list.</p>}
+            {student.deleted && (
+              <p className="mt-3 rounded-md bg-warning-soft px-3 py-2 text-sm text-warning-soft-fg">This registration has since been deleted from the student list.</p>
+            )}
           </Section>
         )}
 
@@ -264,7 +327,9 @@ function RequestDrawer({ request, canDecide, onClose, onDecided }: { request: St
         {request.status !== "pending" && (
           <Section title="Decision">
             <p className="text-sm">
-              <span className="font-semibold">{request.status === "approved" ? "Approved" : "Rejected"} by {request.decided_by_name}</span>
+              <span className="font-semibold">
+                {request.status === "approved" ? "Approved" : "Rejected"} by {request.decided_by_name}
+              </span>
               <span className="text-fg-muted"> · {formatDate(request.decided_at)}</span>
             </p>
             {request.decision_note && <p className="mt-2 whitespace-pre-line rounded-lg bg-surface-muted px-3 py-2 text-sm">{request.decision_note}</p>}
@@ -272,28 +337,27 @@ function RequestDrawer({ request, canDecide, onClose, onDecided }: { request: St
           </Section>
         )}
       </div>
-
-      {deciding && (
-        <DecisionModal
-          request={request}
-          decision={deciding}
-          onClose={() => setDeciding(null)}
-          onSaved={() => {
-            setDeciding(null);
-            toast.success(deciding === "approved" ? "Request approved" : "Request rejected", { description: `${request.reference} · ${student?.name_en ?? ""}` });
-            onDecided();
-          }}
-        />
-      )}
     </Drawer>
   );
 }
 
-function DecisionModal({ request, decision, onClose, onSaved }: { request: StaffStudentRequest; decision: "approved" | "rejected"; onClose: () => void; onSaved: () => void }) {
+/** Name of who approved / rejected (required) and an optional note to the student. */
+function DecisionForm({
+  request,
+  decision,
+  pending,
+  onPendingChange,
+  onSaved,
+}: {
+  request: StaffStudentRequest;
+  decision: "approved" | "rejected";
+  pending: boolean;
+  onPendingChange: (pending: boolean) => void;
+  onSaved: () => void;
+}) {
   const { user } = useAuth();
   const [name, setName] = useState(request.decided_by_name ?? user?.name ?? "");
   const [note, setNote] = useState(request.decision_note ?? "");
-  const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<{ name?: string; note?: string; form?: string }>({});
   const approve = decision === "approved";
 
@@ -304,68 +368,69 @@ function DecisionModal({ request, decision, onClose, onSaved }: { request: Staff
       setErrors({ name: `Type the name of who ${approve ? "approved" : "rejected"} this request.` });
       return;
     }
-    setPending(true);
+    onPendingChange(true);
     setErrors({});
     try {
       await staffRequestsApi.decide(request.id, { status: decision, decided_by_name: name.trim(), decision_note: note.trim() });
       onSaved();
     } catch (err) {
       setErrors(err instanceof ApiError && err.isValidation ? { name: err.fieldError("decided_by_name"), note: err.fieldError("decision_note") } : { form: getErrorMessage(err) });
-      setPending(false);
+      onPendingChange(false);
     }
   };
 
   return (
-    <Modal
-      open
-      size="sm"
-      onClose={onClose}
-      dismissible={!pending}
-      title={approve ? "Approve request" : "Reject request"}
-      description={`${request.reference} · ${request.student?.name_en ?? ""}`}
-      footer={
-        <>
-          <Button variant="outline" onClick={onClose} disabled={pending}>
-            Cancel
-          </Button>
-          <Button type="submit" form="decision-form" variant={approve ? "primary" : "danger"} loading={pending} loadingText="Saving…">
-            {approve ? "Approve" : "Reject"}
-          </Button>
-        </>
-      }
-    >
-      <form id="decision-form" onSubmit={submit} noValidate className="flex flex-col gap-4">
-        {errors.form && <p role="alert" className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger-soft-fg">{errors.form}</p>}
-        <Input
-          label={approve ? "Approved by" : "Rejected by"}
-          hint="Full name, as it should appear to the student."
-          required
-          autoFocus
-          maxLength={100}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          error={errors.name}
-          disabled={pending}
-        />
-        <Textarea
-          id="decision-note"
-          label="Note to the student"
-          hint={approve ? "Optional, e.g. what to bring to the office." : "Optional, but it helps the student understand why."}
-          rows={3}
-          maxLength={2000}
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          error={errors.note}
-          disabled={pending}
-        />
-        {approve && request.type === "drop_out" && (
-          <p className="rounded-md bg-surface-muted px-3 py-2 text-xs text-fg-muted">Approving does not change the student&apos;s semester status. Record the drop out on the student as usual.</p>
-        )}
-      </form>
-    </Modal>
+    <form id="decision-form" onSubmit={submit} noValidate className="flex flex-col gap-4">
+      {request.student && (
+        <div className="rounded-xl border border-border bg-surface-muted/50 p-3">
+          <StudentLine
+            student={{
+              id: request.student.id,
+              student_code: request.student.student_code,
+              name_en: request.student.name_en,
+              name_kh: request.student.name_kh,
+              major: request.student.major?.name_en,
+              batch: request.student.batch?.code || request.student.batch?.name_en,
+            }}
+          />
+          <p className="mt-2 line-clamp-3 text-sm text-fg-muted">{request.reason}</p>
+        </div>
+      )}
+      {errors.form && (
+        <p role="alert" className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger-soft-fg">
+          {errors.form}
+        </p>
+      )}
+      <Input
+        label={approve ? "Approved by" : "Rejected by"}
+        hint="Full name, as it should appear to the student."
+        required
+        autoFocus
+        maxLength={100}
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        error={errors.name}
+        disabled={pending}
+      />
+      <Textarea
+        id="decision-note"
+        label="Note to the student"
+        hint={approve ? "Optional, e.g. what to bring to the office." : "Optional, but it helps the student understand why."}
+        rows={4}
+        maxLength={2000}
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+        error={errors.note}
+        disabled={pending}
+      />
+      {approve && request.type === "drop_out" && (
+        <p className="rounded-md bg-surface-muted px-3 py-2 text-xs text-fg-muted">
+          Approving does not change the student&apos;s semester status. Record the drop out on the student as usual.
+        </p>
+      )}
+    </form>
   );
 }
-
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (

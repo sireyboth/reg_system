@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ChevronLeft, ChevronRight, FileStack, FileText, History, Lock, LogOut, Paperclip, Phone, RefreshCw, Send, User, X } from "@/components/icons";
 import { firstErrorMessage, GLASS_BUTTON, GLASS_CARD, GLASS_INPUT, KbachBackdrop, PublicBottomBar, usePublicLang } from "@/components/public";
-import { Button, Checkbox, Input, Modal, PasswordInput, Select, Skeleton } from "@/components/ui";
+import { Button, Checkbox, Drawer, Input, PasswordInput, Select, Skeleton } from "@/components/ui";
 import { useExamDates } from "@/features/exams/student-exam-schedule";
 import { Textarea } from "@/features/students/shared";
 import { ApiError } from "@/lib/api/errors";
@@ -281,7 +281,7 @@ function Portal({ session, onSignOut }: { session: Session; onSignOut: (message?
         </Button>
       </PublicBottomBar>
 
-      {opened && <ReceiptModal request={opened.request} justSent={opened.justSent} token={session.token} onClose={() => setOpened(null)} />}
+      {opened && <ReceiptDrawer request={opened.request} justSent={opened.justSent} token={session.token} onClose={() => setOpened(null)} />}
     </div>
   );
 }
@@ -385,7 +385,7 @@ function HistoryList({ history, error, onRetry, onOpen }: { history: StudentRequ
   );
 }
 
-function ReceiptModal({ request, justSent, token, onClose }: { request: StudentRequest; justSent: boolean; token: string; onClose: () => void }) {
+function ReceiptDrawer({ request, justSent, token, onClose }: { request: StudentRequest; justSent: boolean; token: string; onClose: () => void }) {
   const { t } = usePublicLang();
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -404,7 +404,7 @@ function ReceiptModal({ request, justSent, token, onClose }: { request: StudentR
   };
 
   return (
-    <Modal
+    <Drawer
       open
       size="lg"
       onClose={onClose}
@@ -421,7 +421,7 @@ function ReceiptModal({ request, justSent, token, onClose }: { request: StudentR
     >
       {error && <Notice tone="danger">{error}</Notice>}
       <RequestReceipt request={request} />
-    </Modal>
+    </Drawer>
   );
 }
 

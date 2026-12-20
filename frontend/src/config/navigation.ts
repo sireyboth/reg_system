@@ -1,4 +1,4 @@
-import { Activity, CalendarClock, DoorOpen, FileStack, BookOpen, Building, CalendarDays, ChevronsRight, ChartColumn, ClipboardCheck, ClipboardList, KeyRound, Server, Table, TrendingUp, GraduationCap, IdCard, LayoutDashboard, MessageSquareWarning, RotateCcw, Settings, Shapes, ScrollText, ShieldCheck, UserCheck, Users, type IconComponent } from "@/components/icons";
+import { Activity, CalendarClock, DoorOpen, FilePenLine, FileStack, BookOpen, Building, CalendarDays, ChevronsRight, ChartColumn, ClipboardCheck, ClipboardList, KeyRound, Server, Table, TrendingUp, GraduationCap, IdCard, LayoutDashboard, MessageSquareWarning, RotateCcw, Settings, Shapes, ScrollText, ShieldCheck, UserCheck, Users, type IconComponent } from "@/components/icons";
 import { hasPermission } from "@/lib/auth/permissions";
 import type { User } from "@/lib/auth/types";
 
@@ -105,6 +105,7 @@ export const navigation: NavSection[] = [
     items: [
       { type: "link", id: "drop-out-requests", label: "Drop Out", href: "/digital-docs/drop-out", icon: DoorOpen, permission: "digital-docs.view" },
       { type: "link", id: "long-leave-requests", label: "Long Leave Request", href: "/digital-docs/long-leave", icon: CalendarClock, permission: "digital-docs.view" },
+      { type: "link", id: "contracts", label: "Contract", href: "/digital-docs/contracts", icon: FilePenLine, permission: "contracts.view" },
     ],
   },
   {

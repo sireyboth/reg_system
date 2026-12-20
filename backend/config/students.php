@@ -25,7 +25,7 @@ return [
     // How long a Digital Docs sign-in lasts (hours) before the student has to sign in again.
     'docs_session_hours' => (int) env('STUDENT_DOCS_SESSION_HOURS', 8),
 
-    // Disk for request attachments (Drop Out / Long Leave papers). These are private documents: never a
+    // Disk for Digital Docs files (Drop Out / Long Leave papers, contract score records). These are private documents: never a
     // public disk. Defaults to the bucket that keeps ID photos in production (STUDENT_PHOTO_DISK), and to
     // the private `local` disk in development, where photos use `public`.
     'docs_disk' => env('STUDENT_DOCS_DISK', env('STUDENT_PHOTO_DISK', 'public') === 'public' ? 'local' : env('STUDENT_PHOTO_DISK')),
