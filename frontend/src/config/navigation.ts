@@ -1,4 +1,4 @@
-import { Activity, CalendarClock, DoorOpen, FileStack, BookOpen, Building, CalendarDays, ChevronsRight, ChartColumn, ClipboardCheck, KeyRound, Server, Table, TrendingUp, GraduationCap, IdCard, LayoutDashboard, MessageSquareWarning, RotateCcw, Settings, Shapes, ScrollText, ShieldCheck, UserCheck, Users, type IconComponent } from "@/components/icons";
+import { Activity, CalendarClock, DoorOpen, FileStack, BookOpen, Building, CalendarDays, ChevronsRight, ChartColumn, ClipboardCheck, ClipboardList, KeyRound, Server, Table, TrendingUp, GraduationCap, IdCard, LayoutDashboard, MessageSquareWarning, RotateCcw, Settings, Shapes, ScrollText, ShieldCheck, UserCheck, Users, type IconComponent } from "@/components/icons";
 import { hasPermission } from "@/lib/auth/permissions";
 import type { User } from "@/lib/auth/types";
 
@@ -71,6 +71,7 @@ export const navigation: NavSection[] = [
       { type: "link", id: "student-moves", label: "Move Students", href: "/student-moves", icon: ChevronsRight, permission: "student-moves.view" },
       { type: "link", id: "academic-setup", label: "Academic Setup", href: "/academic-setup", icon: Building, permission: "academic-setup.view" },
       { type: "link", id: "id-cards", label: "ID Cards", href: "/id-cards", icon: IdCard, permission: "id-cards.view" },
+      { type: "link", id: "attendance", label: "Class Attendance", href: "/attendance", icon: ClipboardList, permission: "attendance.view" },
       { type: "link", id: "retakes", label: "Retake & Add Subject", href: "/retakes", icon: RotateCcw, permission: "retakes.view" },
       { type: "link", id: "student-problems", label: "Student's Problem", href: "/student-problems", icon: MessageSquareWarning, permission: "student-problems.view" },
     ],

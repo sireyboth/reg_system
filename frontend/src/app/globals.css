@@ -900,9 +900,9 @@
     background: var(--surface);
   }
 
-  /* Background of the sign-in screens and the student card page (components/public/kbach-backdrop.tsx):
-     a soft gradient in the university's ivory, blue and gold, with blurred round glows, thin gold
-     rings and large Khmer kbach flowers drawn faintly over it. Light mode is pale and airy; dark
+  /* Background of the sign-in screens, the student card page and the QR scan page
+     (components/public/kbach-backdrop.tsx): a soft gradient in the university's ivory, blue and
+     gold, with blurred round glows and large Khmer kbach flowers drawn faintly over it. Light mode is pale and airy; dark
      mode is deep navy. Everything stays faint so the page content leads; the slow motion stops for
      prefers-reduced-motion. Colours come from the --bd-* variables. */
   .kbach-backdrop {
@@ -912,9 +912,8 @@
     --bd-orb-1: rgb(214 185 124 / 0.4);
     --bd-orb-2: rgb(120 150 220 / 0.32);
     --bd-orb-3: rgb(236 210 160 / 0.45);
-    --bd-line: #b08d4f; /* rings and kbach */
+    --bd-line: #b08d4f; /* kbach */
     --bd-kbach-opacity: 0.13;
-    --bd-ring-opacity: 0.22;
     --bd-grain: 0.05;
 
     position: fixed;
@@ -938,7 +937,6 @@
     --bd-orb-3: rgb(120 90 170 / 0.22);
     --bd-line: #d6b97c;
     --bd-kbach-opacity: 0.08;
-    --bd-ring-opacity: 0.16;
     --bd-grain: 0.08;
   }
 
@@ -952,17 +950,6 @@
   .bd-orb--1 { left: -8%; top: 30%; width: 42vmax; height: 42vmax; background: var(--bd-orb-1); }
   .bd-orb--2 { right: -12%; top: -10%; width: 48vmax; height: 48vmax; background: var(--bd-orb-2); animation-duration: 32s; animation-delay: -12s; }
   .bd-orb--3 { right: 10%; bottom: -14%; width: 34vmax; height: 34vmax; background: var(--bd-orb-3); animation-duration: 22s; animation-delay: -6s; }
-
-  /* Thin gold rings: round shapes that echo the ornament's centre. */
-  .bd-ring {
-    position: absolute;
-    border-radius: 9999px;
-    border: 1px solid var(--bd-line);
-    opacity: var(--bd-ring-opacity);
-  }
-  .bd-ring--1 { left: -14vmax; bottom: -14vmax; width: 44vmax; height: 44vmax; }
-  .bd-ring--2 { left: -9vmax; bottom: -9vmax; width: 34vmax; height: 34vmax; }
-  .bd-ring--3 { right: 6%; top: 12%; width: 9vmax; height: 9vmax; }
 
   /* Khmer kbach flower (public/roumdolkbach.png, a transparent line drawing) used as a mask so it
      takes the gold line colour. Large, partly off screen, turning very slowly. */

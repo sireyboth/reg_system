@@ -1,13 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { CircleX, Clock, RefreshCw, SearchX, ShieldCheck } from "@/components/icons";
-import { PublicBottomBar, PublicStatus, usePublicLang } from "@/components/public";
+import { CircleX, Clock, ImageOff, RefreshCw, SearchX, ShieldCheck } from "@/components/icons";
+import { KbachBackdrop, PublicBottomBar, PublicStatus, usePublicLang } from "@/components/public";
 import { Button, Skeleton } from "@/components/ui";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
-import { publicCardApi, type CardScanResult } from "./api";
-import { CardPreview } from "./card-preview";
+import { publicCardApi, type CardScanResult, type ScannedCard } from "./api";
 import { formatCardId } from "./id-card";
 
 type State = { kind: "loading" } | { kind: "error"; notFound: boolean; message: string } | { kind: "done"; result: CardScanResult; checkedAt: Date };
@@ -21,9 +20,10 @@ function checkedLabel(date: Date): string {
 
 /**
  * The page a scanned ID card QR code opens, laid out like a phone app. A valid card (the student
- * studies this semester) shows a green "Valid" banner and the full card as printed, so a guard or
- * teacher can compare it with the card in front of them. Otherwise a red "Not valid" banner and no
- * details. The server decides validity (CardValidity); this page only shows the answer.
+ * studies this semester) shows the university logo, the student's current photo, a green VALID
+ * seal and the student's details, so a guard or teacher can compare them with the person. Otherwise a red
+ * "Not valid" banner and no details. Same slowly turning kbach background as /login. No site footer (`public-no-footer`): the page is a check, not
+ * a place to browse. The server decides validity (CardValidity); this page only shows the answer.
  */
 export function CardScanView({ token }: { token: string }) {
   const { t } = usePublicLang();
@@ -60,10 +60,11 @@ export function CardScanView({ token }: { token: string }) {
 
   if (state.kind === "loading") {
     return (
-      <div className="space-y-4" aria-busy="true" aria-label={t("Checking the card…", "កំពុងពិនិត្យកាត…")}>
+      <div className="public-no-footer space-y-4" aria-busy="true" aria-label={t("Checking the card…", "កំពុងពិនិត្យកាត…")}>
         <Skeleton className="h-24 w-full rounded-3xl" />
         <Skeleton className="aspect-[85.6/54] w-full rounded-2xl" />
         <Skeleton className="h-56 w-full rounded-3xl" />
+        <KbachBackdrop />
         {bottomBar}
       </div>
     );
@@ -71,7 +72,7 @@ export function CardScanView({ token }: { token: string }) {
 
   if (state.kind === "error") {
     return (
-      <>
+      <div className="public-no-footer">
         <PublicStatus
           icon={state.notFound ? SearchX : CircleX}
           tone="danger"
@@ -82,8 +83,9 @@ export function CardScanView({ token }: { token: string }) {
               : state.message
           }
         />
+        <KbachBackdrop />
         {bottomBar}
-      </>
+      </div>
     );
   }
 
@@ -91,7 +93,7 @@ export function CardScanView({ token }: { token: string }) {
 
   if (result.status === "expired") {
     return (
-      <div className="space-y-4">
+      <div className="public-no-footer space-y-4">
         <StatusBanner
           valid={false}
           title={t("Not valid", "មិនមានសុពលភាព")}
@@ -107,44 +109,89 @@ export function CardScanView({ token }: { token: string }) {
             )}
           </p>
         </div>
+        <KbachBackdrop />
         {bottomBar}
       </div>
     );
   }
 
-  const card = result.card;
   return (
-    <div className="space-y-4">
-      <StatusBanner
-        valid
-        title={t("Valid student", "និស្សិតមានសុពលភាព")}
-        subtitle={t("Studying this semester", "កំពុងសិក្សាក្នុងឆមាសនេះ")}
-        checkedAt={checkedLabel(checkedAt)}
-      />
+    <div className="public-no-footer space-y-4">
+      <VerifiedCard card={result.card} checkedAt={checkedLabel(checkedAt)} />
+      <KbachBackdrop />
+        {bottomBar}
+    </div>
+  );
+}
 
-      {/* The card as printed, as wide as the screen: compare the photo with the person. */}
-      <div className="exam-rise rounded-3xl bg-surface-muted/70 p-2.5 sm:p-4">
-        <CardPreview card={card} />
+/**
+ * The answer for a valid card: the university logo and name, the student's current photo (the
+ * latest one they uploaded, so it can differ from an older printed card), the VALID seal, then the
+ * student's details as printed.
+ */
+function VerifiedCard({ card, checkedAt }: { card: ScannedCard; checkedAt: string }) {
+  const { t } = usePublicLang();
+  return (
+    <section className="public-card exam-rise overflow-hidden p-0" aria-label={t("Verified student card", "កាតនិស្សិតដែលបានផ្ទៀងផ្ទាត់")}>
+      <div className="flex flex-col items-center border-b border-border bg-surface-muted/50 px-5 pb-5 pt-6 text-center">
+        {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
+        <img src="/logo_wu.webp" alt="Western University logo" className="h-20 w-auto" />
+        {/* The university's official name, Khmer above English, the same in both page languages. */}
+        <p className="mt-3 font-[family-name:var(--font-moul)] text-lg font-normal leading-[1.9]">សាកលវិទ្យាល័យវេស្ទើន</p>
+        <p className="text-sm font-extrabold uppercase tracking-[0.18em]">Western University</p>
+
+        <StudentPhoto url={card.photo_url} name={card.name_en} />
+
+        <div role="status" className="mt-4 inline-flex items-center gap-2 rounded-full border-2 border-success bg-success/10 px-5 py-2 text-success">
+          <ShieldCheck size={22} aria-hidden="true" />
+          <span className="text-xl font-extrabold uppercase leading-none tracking-widest">{t("Valid", "មានសុពលភាព")}</span>
+        </div>
+        <p className="mt-2 text-sm font-medium text-fg-muted">{t("Studying this semester", "កំពុងសិក្សាក្នុងឆមាសនេះ")}</p>
+        <p className="mt-1 flex items-center gap-1 text-xs text-fg-muted">
+          <Clock size={12} aria-hidden="true" />
+          {t("Checked", "បានពិនិត្យ")} {checkedAt}
+        </p>
       </div>
 
-      <section className="public-card exam-rise overflow-hidden p-0" aria-label={t("Card details", "ព័ត៌មានកាត")}>
-        <div className="border-b border-border px-5 py-4">
-          <p className="text-lg font-bold leading-tight">{card.name_en}</p>
-          {card.name_kh && <p className="mt-0.5 text-sm text-fg-muted">{card.name_kh}</p>}
-        </div>
-        <dl className="divide-y divide-border">
-          <Row label={t("Student ID", "អត្តលេខ")}>
-            <span className="font-mono tabular-nums">{formatCardId(card.student_code)}</span>
-          </Row>
-          <Row label={t("Major", "ជំនាញ")}>{card.major?.name_en}</Row>
-          <Row label={t("Faculty", "មហាវិទ្យាល័យ")}>{card.faculty?.name_en}</Row>
-          <Row label={t("Campus", "សាខា")}>{card.campus?.name_en}</Row>
-          <Row label={t("Shift", "វេនសិក្សា")}>{card.shift?.name_en}</Row>
-          <Row label={t("Batch", "ជំនាន់")}>{card.batch?.code ?? card.batch?.name_en}</Row>
-        </dl>
-      </section>
+      <div className="border-b border-border px-5 py-4 text-center">
+        {/* Centred and large so the person checking can read it at a glance; Khmer name first. */}
+        {card.name_kh && <p className="text-2xl font-bold leading-snug">{card.name_kh}</p>}
+        <p className="mt-0.5 text-xl font-extrabold leading-tight tracking-wide">{card.name_en}</p>
+        {/* The ID number alone, no label: it reads like the number printed on the card. */}
+        <p className="mt-2 font-mono text-lg font-bold tabular-nums tracking-wider" aria-label={t(`Student ID ${formatCardId(card.student_code)}`, `អត្តលេខ ${formatCardId(card.student_code)}`)}>
+          {formatCardId(card.student_code)}
+        </p>
+      </div>
+      <dl className="divide-y divide-border">
+        <Row label={t("Major", "ជំនាញ")}>{card.major?.name_en}</Row>
+        <Row label={t("Faculty", "មហាវិទ្យាល័យ")}>{card.faculty?.name_en}</Row>
+        <Row label={t("Campus", "សាខា")}>{card.campus?.name_en}</Row>
+        <Row label={t("Shift", "វេនសិក្សា")}>{card.shift?.name_en}</Row>
+        <Row label={t("Batch", "ជំនាន់")}>{card.batch?.code ?? card.batch?.name_en}</Row>
+      </dl>
+    </section>
+  );
+}
 
-      {bottomBar}
+/** Passport-shaped (3:4) like the printed card; a placeholder when the student has not uploaded one. */
+function StudentPhoto({ url, name }: { url: string | null; name: string }) {
+  const { t } = usePublicLang();
+  const [failed, setFailed] = useState(false);
+  const frame = "mt-4 aspect-[3/4] w-32 overflow-hidden rounded-2xl border-4 border-surface bg-surface-muted shadow-md ring-1 ring-border";
+  if (!url || failed) {
+    return (
+      <div className={cn(frame, "grid place-items-center px-2 text-center text-xs text-fg-muted")}>
+        <span className="flex flex-col items-center gap-1.5">
+          <ImageOff size={24} aria-hidden="true" />
+          {t("No photo", "គ្មានរូបថត")}
+        </span>
+      </div>
+    );
+  }
+  return (
+    <div className={frame}>
+      {/* eslint-disable-next-line @next/next/no-img-element -- signed bucket link that expires; no optimizer */}
+      <img src={url} alt={t(`Photo of ${name}`, `រូបថតរបស់ ${name}`)} className="h-full w-full object-cover" onError={() => setFailed(true)} />
     </div>
   );
 }

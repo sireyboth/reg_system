@@ -35,6 +35,15 @@ class DatabaseSeeder extends Seeder
             $staff->permissions()->sync(Permission::whereIn('key', ['dashboard.view', 'settings.view'])->pluck('id'));
         }
 
+        // Lecturers: their own classes' attendance only (the user is linked to a lecturer in Attendance > Settings).
+        $lecturer = Role::query()->firstOrCreate(
+            ['name' => 'Lecturer'],
+            ['description' => 'Takes attendance for their own classes: shows the QR code and corrects marks.'],
+        );
+        if ($lecturer->wasRecentlyCreated) {
+            $lecturer->permissions()->sync(Permission::whereIn('key', ['dashboard.view', 'settings.view', 'attendance.view', 'attendance.update'])->pluck('id'));
+        }
+
         $adminUser = User::query()->firstOrCreate(
             ['email' => 'admin@example.com'],
             ['name' => 'System Administrator', 'password' => env('SEED_ADMIN_PASSWORD', 'Admin@12345'), 'is_active' => true],

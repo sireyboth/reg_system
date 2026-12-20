@@ -6,6 +6,7 @@ use App\Http\Controllers\Concerns\SpeaksStudentLanguage;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\IdCardResource;
 use App\Models\Student;
+use App\Services\IdCards\PhotoUploadWindow;
 use App\Services\Students\StudentPhotos;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -43,6 +44,12 @@ class PublicPhotoController extends Controller
     public function upload(Request $request, StudentPhotos $photos): JsonResponse
     {
         $student = $this->signedInStudent($request);
+        // The registrar closes uploads while cards are being printed (staff can still upload).
+        abort_unless(PhotoUploadWindow::isOpen(), 403, $this->say(
+            $request,
+            'Photo uploads are closed for now. Please contact the Registrar\'s Office.',
+            'ការបញ្ចូលរូបថតត្រូវបានបិទជាបណ្តោះអាសន្ន។ សូមទាក់ទងការិយាល័យសិក្សា។',
+        ));
         $request->validate(['photo' => self::PHOTO_RULES], [
             'photo.required' => $this->say($request, 'Please choose a photo.', 'សូមជ្រើសរើសរូបថត។'),
             'photo.file' => $this->say($request, 'Please choose a photo.', 'សូមជ្រើសរើសរូបថត។'),
@@ -80,10 +87,13 @@ class PublicPhotoController extends Controller
         return response()->json(['data' => 'data:'.$mime.';base64,'.base64_encode($disk->get($student->photo_path))]);
     }
 
-    /** Only what is printed on the ID card. */
+    /** Only what is printed on the ID card, plus whether the portal takes photos right now. */
     private function summary(Student $student): array
     {
-        return (new IdCardResource($student->load(Student::ID_CARD_RELATIONS)))->resolve();
+        return [
+            ...(new IdCardResource($student->load(Student::ID_CARD_RELATIONS)))->resolve(),
+            'uploads_open' => PhotoUploadWindow::isOpen(),
+        ];
     }
 
     private function signedInStudent(Request $request): Student

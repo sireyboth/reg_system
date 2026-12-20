@@ -3,6 +3,10 @@
 use App\Http\Controllers\Admin\AuditLogController;
 use App\Http\Controllers\Admin\RoleController;
 use App\Http\Controllers\Admin\UserController;
+use App\Http\Controllers\Attendance\AttendanceClassController;
+use App\Http\Controllers\Attendance\AttendanceSessionController;
+use App\Http\Controllers\Attendance\AttendanceSettingsController;
+use App\Http\Controllers\Attendance\PublicAttendanceController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DigitalDocs\PublicRequestCheckController;
 use App\Http\Controllers\DigitalDocs\StudentPortalController;
@@ -79,6 +83,13 @@ Route::prefix('public/docs')->middleware('throttle:docs-portal')->group(function
 Route::get('/public/docs-check/{token}', [PublicRequestCheckController::class, 'show'])
     ->where('token', '[A-Za-z0-9]{40}')->middleware('throttle:60,1');
 
+// Class attendance: the page the lecturer's QR code opens. The student signs in with their ID and the
+// portal password on their one linked phone, then scans. Rate limited per phone / ID and per IP.
+Route::prefix('public/attendance')->middleware('throttle:attendance')->group(function () {
+    Route::post('/sign-in', [PublicAttendanceController::class, 'signIn']);
+    Route::post('/scan', [PublicAttendanceController::class, 'scan']);
+});
+
 /*
 | Every route below requires a signed-in, active user. Each menu's endpoints additionally require
 | that menu's permission (config/permissions.php). The frontend hides menus the user cannot open,
@@ -152,11 +163,39 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
 
     // ---- ID cards ----------------------------------------------------------------------------
     Route::get('/id-cards', [IdCardController::class, 'index'])->middleware('permission:id-cards.view');
+    Route::get('/id-cards/settings', [IdCardController::class, 'settings'])->middleware('permission:id-cards.view');
+    Route::put('/id-cards/settings', [IdCardController::class, 'updateSettings'])->middleware('permission:id-cards.update');
     Route::get('/id-cards/export', [IdCardController::class, 'export'])->middleware('permission:id-cards.export');
     Route::get('/id-cards/{student}/photo', [IdCardController::class, 'photo'])->whereNumber('student')->middleware('permission:id-cards.view');
     Route::get('/id-cards/{student}', [IdCardController::class, 'show'])->whereNumber('student')->middleware('permission:id-cards.view');
     Route::post('/id-cards/{student}/photo', [IdCardController::class, 'uploadPhoto'])->whereNumber('student')->middleware('permission:id-cards.update');
     Route::delete('/id-cards/{student}/photo', [IdCardController::class, 'deletePhoto'])->whereNumber('student')->middleware('permission:id-cards.update');
+
+    // ---- Attendance -----------------------------------------------------------------------------
+    // view: see classes and sessions; update: open / close sessions, show the QR code, correct marks, fill
+    // the class list; create: set up classes, campus locations, lecturer accounts and phone links;
+    // delete: remove a class with no attendance yet. Lecturers (users linked to a lecturer) only reach
+    // their own classes (AttendanceClass::visibleTo).
+    Route::get('/attendance/classes', [AttendanceClassController::class, 'index'])->middleware('permission:attendance.view');
+    Route::post('/attendance/classes', [AttendanceClassController::class, 'store'])->middleware('permission:attendance.create');
+    Route::get('/attendance/classes/{class}', [AttendanceClassController::class, 'show'])->middleware('permission:attendance.view');
+    Route::put('/attendance/classes/{class}', [AttendanceClassController::class, 'update'])->middleware('permission:attendance.create');
+    Route::delete('/attendance/classes/{class}', [AttendanceClassController::class, 'destroy'])->middleware('permission:attendance.delete');
+    Route::get('/attendance/classes/{class}/export', [AttendanceClassController::class, 'export'])->middleware('permission:attendance.export');
+    Route::post('/attendance/classes/{class}/fill', [AttendanceClassController::class, 'fill'])->middleware('permission:attendance.update');
+    Route::post('/attendance/classes/{class}/students', [AttendanceClassController::class, 'addStudent'])->middleware('permission:attendance.update');
+    Route::put('/attendance/classes/{class}/students/{student}/remark', [AttendanceClassController::class, 'remark'])->whereNumber('student')->middleware('permission:attendance.update');
+    Route::delete('/attendance/classes/{class}/students/{student}', [AttendanceClassController::class, 'removeStudent'])->whereNumber('student')->middleware('permission:attendance.update');
+    Route::post('/attendance/classes/{class}/sessions', [AttendanceSessionController::class, 'open'])->middleware('permission:attendance.update');
+    Route::get('/attendance/sessions/{session}', [AttendanceSessionController::class, 'show'])->middleware('permission:attendance.view');
+    Route::get('/attendance/sessions/{session}/qr', [AttendanceSessionController::class, 'qr'])->middleware('permission:attendance.update');
+    Route::post('/attendance/sessions/{session}/close', [AttendanceSessionController::class, 'close'])->middleware('permission:attendance.update');
+    Route::put('/attendance/sessions/{session}/students/{student}', [AttendanceSessionController::class, 'mark'])->whereNumber('student')->middleware('permission:attendance.update');
+    Route::get('/attendance/settings', [AttendanceSettingsController::class, 'show'])->middleware('permission:attendance.create');
+    Route::put('/attendance/settings/campuses/{campus}', [AttendanceSettingsController::class, 'updateCampus'])->middleware('permission:attendance.create');
+    Route::put('/attendance/settings/lecturers/{lecturer}', [AttendanceSettingsController::class, 'linkLecturer'])->middleware('permission:attendance.create');
+    Route::get('/attendance/devices/{code}', [AttendanceSettingsController::class, 'device'])->middleware('permission:attendance.create');
+    Route::delete('/attendance/devices/{code}', [AttendanceSettingsController::class, 'unlinkDevice'])->middleware('permission:attendance.create');
 
     // ---- Monthly report ------------------------------------------------------------------------
     // Built from monthly snapshots of the student list; POST saves the list as it is now as a month.

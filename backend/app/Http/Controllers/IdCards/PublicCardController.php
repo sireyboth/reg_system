@@ -14,7 +14,8 @@ use Illuminate\Http\JsonResponse;
  * be found by guessing. Rate limited per IP.
  *
  * - Active: the card is valid (CardValidity: the student studies this semester). The card's
- *   details are shown.
+ *   details are shown with the student's current photo (the latest upload, as a link that expires),
+ *   so the person checking can compare the face. The QR link itself is left out.
  * - Expired: anything else (dropped out, deferred, moved out, no current semester...). Only the
  *   student ID is returned, so a lost or old card shows nobody's details.
  */
@@ -30,6 +31,7 @@ class PublicCardController extends Controller
         }
 
         $card = (new IdCardResource($student->load(Student::ID_CARD_RELATIONS)))->resolve();
+        unset($card['qr_value']);
 
         return response()->json(['data' => ['status' => 'active', 'card' => $card]]);
     }

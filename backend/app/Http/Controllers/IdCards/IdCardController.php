@@ -9,10 +9,12 @@ use App\Models\ActivityLog;
 use App\Models\Student;
 use App\Services\IdCards\CardValidity;
 use App\Services\IdCards\IdCardExporter;
+use App\Services\IdCards\PhotoUploadWindow;
 use App\Services\Students\StudentPhotos;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -82,6 +84,10 @@ class IdCardController extends Controller
         return [
             ...StudentController::filterRules(),
             'has_photo' => ['nullable', 'boolean'],
+            // Photo submitted from / before these instants: the frontend turns the picked days into the
+            // start of the first day and the start of the day after the last one, in the user's time zone.
+            'uploaded_from' => ['nullable', 'date'],
+            'uploaded_to' => ['nullable', 'date'],
             // Valid / invalid card (CardValidity): dropped-out or deferred students are invalid.
             'card_valid' => ['nullable', 'boolean'],
             'ids' => ['nullable', 'array', 'max:'.self::MAX_CARDS],
@@ -99,9 +105,33 @@ class IdCardController extends Controller
             ->when($request->filled('has_photo'), fn ($q) => $request->boolean('has_photo')
                 ? $q->whereNotNull('photo_path')
                 : $q->whereNull('photo_path'))
+            ->when($filters['uploaded_from'] ?? null, fn ($q, $from) => $q->where('photo_uploaded_at', '>=', Carbon::parse($from)->utc()))
+            ->when($filters['uploaded_to'] ?? null, fn ($q, $to) => $q->where('photo_uploaded_at', '<', Carbon::parse($to)->utc()))
             ->when($request->filled('card_valid'), fn ($q) => CardValidity::filter($q, $request->boolean('card_valid')))
             ->when($filters['sort'] ?? null, fn ($q, $sort) => $q->orderBy($sort, $filters['direction'] ?? 'asc'))
             ->orderBy('student_code')->orderBy('id');
+    }
+
+    /** Whether students may upload photos on the public portal (PhotoUploadWindow). */
+    public function settings(): JsonResponse
+    {
+        return response()->json(['data' => PhotoUploadWindow::state()]);
+    }
+
+    public function updateSettings(Request $request): JsonResponse
+    {
+        $data = $request->validate(['student_uploads_open' => ['required', 'boolean']]);
+        $open = (bool) $data['student_uploads_open'];
+
+        if ($open !== PhotoUploadWindow::isOpen()) {
+            PhotoUploadWindow::set($open, $request->user());
+            ActivityLog::record($request->user(), 'IdCardSettings', null, 'updated', [
+                'old' => ['student_uploads_open' => ! $open],
+                'new' => ['student_uploads_open' => $open],
+            ]);
+        }
+
+        return $this->settings();
     }
 
     public function show(Student $student): IdCardResource

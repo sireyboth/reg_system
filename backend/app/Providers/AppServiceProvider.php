@@ -98,5 +98,22 @@ class AppServiceProvider extends ServiceProvider
 
             return $limits;
         });
+
+        // Attendance scans: a whole class may scan within a minute from the same campus Wi-Fi (one IP),
+        // so the IP limit is generous; each phone (token) or student ID gets a few tries a minute.
+        RateLimiter::for('attendance', function (Request $request) {
+            $tooMany = fn (Request $request, array $headers) => response()->json([
+                'reason' => 'too_many',
+                'message' => $request->getPreferredLanguage(['en', 'km']) === 'km'
+                    ? 'ការព្យាយាមច្រើនពេក។ សូមរង់ចាំមួយនាទី រួចព្យាយាមម្តងទៀត។'
+                    : 'Too many attempts. Please wait a minute and try again.',
+            ], 429, $headers);
+            $who = $request->bearerToken() ? 'phone:'.hash('sha256', $request->bearerToken()) : 'id:'.mb_strtolower(trim((string) $request->input('student_code')));
+
+            return [
+                Limit::perMinute(20)->by($who)->response($tooMany),
+                Limit::perMinute(1200)->by('ip:'.$request->ip())->response($tooMany),
+            ];
+        });
     }
 }

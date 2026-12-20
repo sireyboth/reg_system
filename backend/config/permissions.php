@@ -66,6 +66,15 @@ return [
             // delete: remove a saved month, export: Excel
             'actions' => ['view', 'create', 'update', 'delete', 'export'],
         ],
+        'attendance' => [
+            'label' => 'Attendance',
+            'group' => 'Student Management',
+            // view: classes and sessions; update: open / close a session, show the QR code, correct marks,
+            // fill the class list (what a lecturer needs); create: set up classes, campus locations,
+            // lecturer accounts, students' phone links; delete: remove a class with no attendance;
+            // export: attendance sheets. A user linked to a lecturer only reaches that lecturer's classes.
+            'actions' => ['view', 'create', 'update', 'delete', 'export'],
+        ],
         'exam-periods' => [
             'label' => 'Exam Periods',
             'group' => 'Examinations',
