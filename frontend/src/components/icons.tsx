@@ -10,6 +10,11 @@ export type { LucideIcon as IconComponent } from "lucide-react";
 
 export {
   Activity,
+  CalendarClock,
+  DoorOpen,
+  FileStack,
+  Hourglass,
+  Paperclip,
   ChevronsRight,
   UserX,
   Layers,

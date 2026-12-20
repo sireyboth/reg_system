@@ -78,6 +78,13 @@ return [
             // Lecturers, subjects and rooms
             'actions' => ['view', 'create', 'update', 'delete', 'import', 'export'],
         ],
+        // Requests students send online from /docs (Drop Out, Long Leave).
+        // view: list requests and open attachments, update: approve / reject
+        'digital-docs' => [
+            'label' => 'Student Requests',
+            'group' => 'Digital Docs',
+            'actions' => ['view', 'update'],
+        ],
         'users' => [
             'label' => 'Users',
             'group' => 'Administration',

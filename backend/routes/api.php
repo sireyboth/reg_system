@@ -4,6 +4,9 @@ use App\Http\Controllers\Admin\AuditLogController;
 use App\Http\Controllers\Admin\RoleController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\DigitalDocs\PublicRequestCheckController;
+use App\Http\Controllers\DigitalDocs\StudentPortalController;
+use App\Http\Controllers\DigitalDocs\StudentRequestController;
 use App\Http\Controllers\Exams\ExamPaymentController;
 use App\Http\Controllers\Exams\ExamPeriodController;
 use App\Http\Controllers\Exams\ExamScheduleController;
@@ -56,6 +59,25 @@ Route::prefix('public/exam-schedule')->middleware('throttle:30,1')->group(functi
     Route::post('/lookup', [PublicExamScheduleController::class, 'lookup']);
     Route::get('/periods/{code}', [PublicExamScheduleController::class, 'period'])->where('code', '[A-Za-z0-9]{1,16}');
 });
+
+// Digital Docs portal (/docs): students sign in with their student ID and the shared default password
+// (STUDENT_DOCS_PASSWORD, WU@123456 by default), send Drop Out / Long Leave requests and see
+// their history. Signed in = the student's own token (student.portal), never a staff session.
+// Rate limited per student ID and per IP (the `docs-portal` limiter, AppServiceProvider).
+Route::prefix('public/docs')->middleware('throttle:docs-portal')->group(function () {
+    Route::post('/login', [StudentPortalController::class, 'login']);
+    Route::middleware('student.portal')->group(function () {
+        Route::get('/me', [StudentPortalController::class, 'me']);
+        Route::post('/logout', [StudentPortalController::class, 'logout']);
+        Route::get('/requests', [StudentPortalController::class, 'requests']);
+        Route::post('/requests', [StudentPortalController::class, 'store']);
+        Route::get('/requests/{id}/attachment', [StudentPortalController::class, 'attachment'])->whereNumber('id');
+    });
+});
+
+// What a request's QR code opens: the request's status, by its secret token. No sign-in. Rate limited per IP.
+Route::get('/public/docs-check/{token}', [PublicRequestCheckController::class, 'show'])
+    ->where('token', '[A-Za-z0-9]{40}')->middleware('throttle:60,1');
 
 /*
 | Every route below requires a signed-in, active user. Each menu's endpoints additionally require
@@ -240,6 +262,11 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::put('/score-signers', [ExamScheduleController::class, 'saveScoreSigners'])->middleware('permission:exam-periods.update');
         Route::put('/payment-signers', [ExamScheduleController::class, 'savePaymentSigners'])->middleware('permission:exam-periods.update');
     });
+
+    // ---- Digital Docs (requests students send from /docs) ------------------------------------------
+    Route::get('/digital-docs/requests', [StudentRequestController::class, 'index'])->middleware('permission:digital-docs.view');
+    Route::get('/digital-docs/requests/{id}/attachment', [StudentRequestController::class, 'attachment'])->whereNumber('id')->middleware('permission:digital-docs.view');
+    Route::put('/digital-docs/requests/{id}/decision', [StudentRequestController::class, 'decide'])->whereNumber('id')->middleware('permission:digital-docs.update');
 
     Route::prefix('admin')->group(function () {
         Route::get('/users', [UserController::class, 'index'])->middleware('permission:users.view');

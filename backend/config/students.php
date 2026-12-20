@@ -19,6 +19,17 @@ return [
     // Password every student uses on the ID card portal (/id-photo), together with their student ID.
     'portal_password' => env('STUDENT_PORTAL_PASSWORD', '123'),
 
+    // Digital Docs portal (/docs): the password every student uses, together with their student ID.
+    'docs_default_password' => env('STUDENT_DOCS_PASSWORD', 'WU@123456'),
+
+    // How long a Digital Docs sign-in lasts (hours) before the student has to sign in again.
+    'docs_session_hours' => (int) env('STUDENT_DOCS_SESSION_HOURS', 8),
+
+    // Disk for request attachments (Drop Out / Long Leave papers). These are private documents: never a
+    // public disk. Defaults to the bucket that keeps ID photos in production (STUDENT_PHOTO_DISK), and to
+    // the private `local` disk in development, where photos use `public`.
+    'docs_disk' => env('STUDENT_DOCS_DISK', env('STUDENT_PHOTO_DISK', 'public') === 'public' ? 'local' : env('STUDENT_PHOTO_DISK')),
+
     // Disk that keeps ID card photos. Locally `public` (storage/app/public). On Laravel Cloud set
     // STUDENT_PHOTO_DISK to the name of the attached bucket's disk: the server's own disk is wiped on deploy.
     'photo_disk' => env('STUDENT_PHOTO_DISK', 'public'),
