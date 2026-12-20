@@ -20,15 +20,35 @@ return new class extends Migration
 {
     public function up(): void
     {
+        // Safe to run again after a failed run. The first production deploy (MySQL) stopped at the
+        // attendance_records unique index (its automatic name was 65 characters, MySQL allows 64).
+        // MySQL cannot roll back table changes, so the steps before it stayed while the migration
+        // was never recorded. Columns are added only if missing. The attendance tables are dropped
+        // and made again: they cannot hold data, because the deploy failed and their code never went live.
         Schema::table('campuses', function (Blueprint $table) {
-            $table->decimal('latitude', 10, 7)->nullable();
-            $table->decimal('longitude', 10, 7)->nullable();
-            $table->unsignedSmallInteger('attendance_radius_m')->nullable(); // empty = config default
+            if (! Schema::hasColumn('campuses', 'latitude')) {
+                $table->decimal('latitude', 10, 7)->nullable();
+            }
+            if (! Schema::hasColumn('campuses', 'longitude')) {
+                $table->decimal('longitude', 10, 7)->nullable();
+            }
+            if (! Schema::hasColumn('campuses', 'attendance_radius_m')) {
+                $table->unsignedSmallInteger('attendance_radius_m')->nullable(); // empty = config default
+            }
         });
 
-        Schema::table('lecturers', function (Blueprint $table) {
-            $table->foreignId('user_id')->nullable()->unique()->constrained()->nullOnDelete();
-        });
+        if (! Schema::hasColumn('lecturers', 'user_id')) {
+            Schema::table('lecturers', function (Blueprint $table) {
+                $table->foreignId('user_id')->nullable()->unique()->constrained()->nullOnDelete();
+            });
+        }
+
+        // Leftovers of the failed run, children first (foreign keys).
+        Schema::dropIfExists('attendance_records');
+        Schema::dropIfExists('attendance_sessions');
+        Schema::dropIfExists('attendance_class_students');
+        Schema::dropIfExists('attendance_classes');
+        Schema::dropIfExists('attendance_devices');
 
         Schema::create('attendance_devices', function (Blueprint $table) {
             $table->id();
@@ -107,7 +127,8 @@ return new class extends Migration
             $table->foreignId('changed_by')->nullable()->constrained('users')->nullOnDelete();
             $table->timestamps();
             // One mark per student per period: also stops a double scan racing itself.
-            $table->unique(['attendance_session_id', 'student_id', 'period']);
+            // Named by hand: the automatic name is 65 characters, over MySQL's 64 limit.
+            $table->unique(['attendance_session_id', 'student_id', 'period'], 'attendance_records_mark_unique');
             $table->index('student_id');
         });
     }
