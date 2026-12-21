@@ -566,6 +566,15 @@ export type StudentExamSchedule = {
   periods: StudentExamPeriod[];
 };
 
+/** One student found by name on the public page. The full ID is never sent: only the masked one. */
+export type PublicNameMatch = {
+  key: string;
+  masked_code: string;
+  full_name: string;
+  major: string | null;
+  batch: string | null;
+};
+
 /** Header of a per-term link: which exam it is and whether students can see it yet. */
 export type PublicExamPeriod = {
   title: string;
@@ -581,6 +590,18 @@ export const publicExamApi = {
   lookup: (student_code: string, period?: string) =>
     api
       .post<{ data: StudentExamSchedule }>("/public/exam-schedule/lookup", { student_code, period }, { skipAuthRedirect: true, headers: publicLangHeaders() })
+      .then((r) => r.data),
+
+  /** Students whose name matches; each has a masked ID and a short-lived `key` to open their timetable. */
+  searchName: (name: string, period?: string) =>
+    api
+      .post<{ data: PublicNameMatch[] }>("/public/exam-schedule/search-name", { name, period }, { skipAuthRedirect: true, headers: publicLangHeaders() })
+      .then((r) => r.data),
+
+  /** Timetable of a name-search match. Its student_code comes back masked ("••••909"). */
+  lookupByKey: (key: string, period?: string) =>
+    api
+      .post<{ data: StudentExamSchedule }>("/public/exam-schedule/lookup", { key, period }, { skipAuthRedirect: true, headers: publicLangHeaders() })
       .then((r) => r.data),
 
   period: (code: string, signal?: AbortSignal) =>

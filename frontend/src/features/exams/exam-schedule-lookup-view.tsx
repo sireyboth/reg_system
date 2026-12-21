@@ -2,17 +2,19 @@
 
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Building, CalendarCheck, CalendarDays, Clock, GraduationCap, IdCard, MapPin, Printer, RefreshCw, Search, Unlink } from "@/components/icons";
+import { Building, CalendarCheck, CalendarDays, Clock, GraduationCap, IdCard, MapPin, Printer, RefreshCw, Search, Unlink, User } from "@/components/icons";
 import { PublicBottomBar, PublicCard, PublicChip, PublicPageHeader, PublicStatus, PublicSteps, StudentIdSearchForm, usePublicLang } from "@/components/public";
 import { Button, Skeleton } from "@/components/ui";
 import { useRequest } from "@/hooks/use-request";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
+import { cn } from "@/lib/cn";
+import { ExamNameSearch } from "./exam-name-search";
 import { publicExamApi, type PublicExamPeriod, type StudentExamSchedule as Schedule } from "./api";
 import { ExamGuidelinesDialog } from "./exam-guidelines-dialog";
 import { ExamDayTips,StudentExamSchedule, StudentPass, useExamDates } from "./student-exam-schedule";
 
 /**
- * Public page (no login): a student types their ID and sees their exam day, time, room and seat.
+ * Public page (no login): a student types their ID (or name, see ExamNameSearch) and sees their exam day, time, room and seat.
  * Khmer or English, from the switch in the app bar (usePublicLang).
  *  - With `periodCode` (/exam-schedule/{code}, one term's own link): only that exam period.
  *  - Without (/exam-schedule): every recent published period, as a fallback.
@@ -26,8 +28,8 @@ function useHeaderText() {
   return {
     title: t("Find my exam", "ស្វែងរកការប្រឡងរបស់ខ្ញុំ"),
     description: t(
-      "Enter your student ID to see your exam day, time, room and seat.",
-      "បញ្ចូលអត្តលេខនិស្សិត ដើម្បីមើលថ្ងៃ ម៉ោង បន្ទប់ និងលេខតុប្រឡងរបស់អ្នក។",
+      "Enter your student ID or name to see your exam day, time, room and seat.",
+      "បញ្ចូលអត្តលេខនិស្សិត ឬឈ្មោះ ដើម្បីមើលថ្ងៃ ម៉ោង បន្ទប់ និងលេខតុប្រឡងរបស់អ្នក។",
     ),
   };
 }
@@ -127,7 +129,7 @@ function LoadingHeader() {
   );
 }
 
-/** ID search, then the student's pass and tickets. */
+/** ID or name search, then the student's pass and tickets. */
 function Lookup({ header, periodCode }: { header: React.ReactNode; periodCode?: string }) {
   const { t } = usePublicLang();
   const params = useSearchParams();
@@ -136,6 +138,14 @@ function Lookup({ header, periodCode }: { header: React.ReactNode; periodCode?: 
   const [searchedOnce, setSearchedOnce] = useState(false);
   // Every found schedule opens the exam guidelines; the student must accept them to continue.
   const [guidelinesAccepted, setGuidelinesAccepted] = useState(false);
+  // Search by student ID (default) or, for a student who forgot it, by name.
+  const [mode, setMode] = useState<SearchMode>("id");
+
+  const show = (found: Schedule) => {
+    setSearchedOnce(true);
+    setGuidelinesAccepted(false);
+    setSchedule(found);
+  };
 
   if (!schedule) {
     // Phone: one column (hero, then the form). Computer: hero + steps on the left, form on the right.
@@ -145,18 +155,19 @@ function Lookup({ header, periodCode }: { header: React.ReactNode; periodCode?: 
           {header}
           <LookupSteps />
         </div>
-        <PublicCard className="exam-rise lg:p-8">
-          <StudentIdSearchForm
-            defaultValue={searchedOnce ? "" : (params.get("id") ?? "")}
-            autoSubmit={!searchedOnce}
-            submitLabel={t("Show my exam", "បង្ហាញការប្រឡងរបស់និស្សិត")}
-            onSearch={async (code) => {
-              setSearchedOnce(true);
-              setGuidelinesAccepted(false);
-              setSchedule(await publicExamApi.lookup(code, periodCode));
-            }}
-            hint={t("Your student ID is printed on your student ID card.", "អត្តលេខនិស្សិតមាននៅលើកាតសម្គាល់ខ្លួននិស្សិតរបស់អ្នក។")}
-          />
+        <PublicCard className="exam-rise space-y-5 lg:p-8">
+          <SearchModeSwitch mode={mode} onChange={setMode} />
+          {mode === "id" ? (
+            <StudentIdSearchForm
+              defaultValue={searchedOnce ? "" : (params.get("id") ?? "")}
+              autoSubmit={!searchedOnce}
+              submitLabel={t("Show my exam", "បង្ហាញការប្រឡងរបស់និស្សិត")}
+              onSearch={async (code) => show(await publicExamApi.lookup(code, periodCode))}
+              hint={t("Your student ID is printed on your student ID card.", "អត្តលេខនិស្សិតមាននៅលើកាតសម្គាល់ខ្លួននិស្សិតរបស់អ្នក។")}
+            />
+          ) : (
+            <ExamNameSearch periodCode={periodCode} onPick={async (match) => show(await publicExamApi.lookupByKey(match.key, periodCode))} />
+          )}
         </PublicCard>
       </div>
     );
@@ -169,7 +180,7 @@ function Lookup({ header, periodCode }: { header: React.ReactNode; periodCode?: 
   const actions = (
     <>
       <Button variant="outline" size="lg" leftIcon={Search} onClick={searchAgain} className="h-12 flex-1 rounded-2xl text-base">
-        {t("Search another ID", "ស្វែងរកអត្តលេខផ្សេង")}
+        {t("Search again", "ស្វែងរកម្តងទៀត")}
       </Button>
       <Button
         size="lg"
@@ -204,11 +215,42 @@ function Lookup({ header, periodCode }: { header: React.ReactNode; periodCode?: 
   );
 }
 
+type SearchMode = "id" | "name";
+
+/** Two-option switch above the search form: by student ID or by name. */
+function SearchModeSwitch({ mode, onChange }: { mode: SearchMode; onChange: (mode: SearchMode) => void }) {
+  const { t } = usePublicLang();
+  const options = [
+    { id: "id" as const, icon: IdCard, label: t("Student ID", "អត្តលេខ") },
+    { id: "name" as const, icon: User, label: t("Name", "ឈ្មោះ") },
+  ];
+  return (
+    <div role="tablist" aria-label={t("Search by", "ស្វែងរកតាម")} className="grid grid-cols-2 gap-1 rounded-2xl bg-surface-muted p-1">
+      {options.map((o) => (
+        <button
+          key={o.id}
+          type="button"
+          role="tab"
+          aria-selected={mode === o.id}
+          onClick={() => onChange(o.id)}
+          className={cn(
+            "flex h-10 items-center justify-center gap-2 rounded-xl text-sm font-semibold transition-colors",
+            mode === o.id ? "exam-active shadow-sm" : "text-fg-muted hover:text-fg",
+          )}
+        >
+          <o.icon className="size-4" aria-hidden="true" />
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** "How it works" under the hero (computer only, see PublicSteps). */
 function LookupSteps() {
   const { t } = usePublicLang();
   const steps = [
-    { icon: IdCard, text: t("Type your student ID", "វាយអត្តលេខនិស្សិតរបស់អ្នក") },
+    { icon: IdCard, text: t("Type your student ID or name", "វាយអត្តលេខនិស្សិត ឬឈ្មោះរបស់អ្នក") },
     { icon: MapPin, text: t("See your day, time, room and seat", "មើលថ្ងៃ ម៉ោង បន្ទប់ និងលេខតុ") },
     { icon: Printer, text: t("Save or print your timetable", "រក្សាទុក ឬបោះពុម្ពកាលវិភាគ") },
   ];
