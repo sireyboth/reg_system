@@ -93,6 +93,19 @@ return [
         'add' => ['en' => 'Add Subject', 'kh' => 'បន្ថែមមុខវិជ្ជា'],
     ],
 
+    // Majors renamed from B24 on: older batches keep studying under the old name (registrar, 2026-12-21).
+    // The registrar's sheets write the new name for every batch, so the Excel import puts a student of one of
+    // these batches under the old major instead. Matched by batch code / name and major English name, case ignored.
+    'legacy_major_names' => [
+        'batches' => ['B19', 'B20', 'B21', 'B22', 'B23'],
+        'names' => [
+            // new name => old name
+            'Computer Networking and Cybersecurity' => 'Computer Networking',
+            'Teaching English to Speakers of Other Languages' => 'TESOL',
+            'Hotel Tourism Management' => 'Tourism',
+        ],
+    ],
+
     // Monthly report. A student is counted by the status of their current semester (term_status).
     // Codes are read when the report is shown, so a change here also applies to months already saved.
     'monthly_report' => [

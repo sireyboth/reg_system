@@ -203,7 +203,7 @@ class StudentImporter
         if ($campus && ! (request()->user()?->canAccessCampus($campus->id) ?? true)) {
             $errors[] = "Campus \"{$campus->name_en}\" is not one of your campuses, so this student cannot be imported.";
         }
-        $major = $this->major($f['major'] ?? null, $f['faculty'] ?? null, $errors, $warnings);
+        $major = $this->major($f['major'] ?? null, $f['faculty'] ?? null, $batch, $errors, $warnings);
         $degree = $this->optionalLookup('Degree types', DegreeType::class, $f['degree_type'] ?? null, 'Degree Type', $errors);
         $intake = $this->optionalLookup('Intakes', Intake::class, $f['intake'] ?? null, 'Intake', $errors);
         $group = $this->optionalLookup('Groups', ClassGroup::class, $f['class_group'] ?? null, 'GROUP', $errors);
@@ -651,7 +651,7 @@ class StudentImporter
 
     // ---- Lookups ----------------------------------------------------------------------------
 
-    private function major(mixed $majorRaw, mixed $facultyRaw, array &$errors, array &$warnings): ?Major
+    private function major(mixed $majorRaw, mixed $facultyRaw, ?LookupModel $batch, array &$errors, array &$warnings): ?Major
     {
         $name = CellValue::text($majorRaw);
         $facultyName = CellValue::text($facultyRaw);
@@ -660,6 +660,7 @@ class StudentImporter
 
             return null;
         }
+        $name = $this->legacyMajorName($name, $batch);
 
         /** @var Major|null $major */
         $major = $this->find('Majors', Major::class, $name);
@@ -689,6 +690,28 @@ class StudentImporter
             ?? $this->create('Faculties', Faculty::class, ['name_en' => $this->limit($facultyName, 255)]);
 
         return $this->create('Majors', Major::class, ['name_en' => $this->limit($name, 255), 'faculty_id' => $faculty->id]);
+    }
+
+    /**
+     * Some majors were renamed from B24 on, but the older batches keep the old name (config
+     * students.legacy_major_names). The registrar's sheets write the new name for every batch, so it is
+     * swapped here: otherwise a re-import would register the same student a second time under the new major.
+     */
+    private function legacyMajorName(string $name, ?LookupModel $batch): string
+    {
+        $config = config('students.legacy_major_names');
+        $batches = array_map($this->key(...), $config['batches'] ?? []);
+        if (! $batch || array_intersect([$this->key((string) $batch->code), $this->key((string) $batch->name_en)], $batches) === []) {
+            return $name;
+        }
+
+        foreach ($config['names'] ?? [] as $newName => $oldName) {
+            if ($this->key($newName) === $this->key($name)) {
+                return $oldName;
+            }
+        }
+
+        return $name;
     }
 
     private function requiredLookup(string $list, string $model, mixed $raw, string $column, array &$errors): ?LookupModel

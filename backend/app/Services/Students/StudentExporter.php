@@ -64,7 +64,9 @@ class StudentExporter
             'name_kh' => $s->name_kh,
             'name_en' => $s->name_en,
             'gender' => $s->gender,
-            'student_code' => ctype_digit($s->student_code) && strlen($s->student_code) < 15 ? (int) $s->student_code : $s->student_code,
+            // Always text: as a number Excel drops the leading zeros (0022909 -> 22909), and the exported
+            // file would no longer match its own students when it is imported back in update mode.
+            'student_code' => $s->student_code,
             'date_of_birth' => $s->date_of_birth?->toDateString(),
             'age' => $s->age(),
             'degree_type' => $s->degreeType?->name_en,
