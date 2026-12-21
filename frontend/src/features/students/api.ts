@@ -4,7 +4,8 @@ import { api, ApiError } from "@/lib/api";
 // ---- Dropdown data (/lookups) ---------------------------------------------------------------
 
 export type Lookup = { id: number; code: string | null; name_en: string; name_kh: string | null };
-export type Option = { id: number; type: string; code: string; name_en: string; name_kh: string | null };
+/** is_one_time: only on letter types (a document issued once per certificate record). */
+export type Option = { id: number; type: string; code: string; name_en: string; name_kh: string | null; is_one_time?: boolean };
 export type FixedOption = { value: string; en: string; kh: string };
 
 export type OptionType = "student_status" | "term_status" | "absent" | "paid_from_acc" | "account_approval" | "letter_type";
@@ -179,36 +180,28 @@ export type ActivityEntry = {
 
 // ---- Subjects and scores (Certificate Affair) --------------------------------------------------
 
-export type CurriculumSubject = {
+/** Academic Setup > Courses. Credits arrive as a number. */
+export type Course = {
   id: number;
   code: string;
-  name_en: string;
-  name_kh: string | null;
-  major_id: number;
-  degree_type_id: number;
-  semester: string;
-  semester_no: number;
-  display_order: number;
+  title: string;
   credits: number;
-  is_special: boolean;
-  from_batch_id: number | null;
-  to_batch_id: number | null;
-  is_active: boolean;
-  major?: Lookup;
-  degree_type?: Lookup;
-  from_batch?: Lookup | null;
-  to_batch?: Lookup | null;
+  source: "manual" | "score_input";
+  created_by: string | null;
+  created_at: string | null;
 };
 
-export type SubjectImportReport = {
+export type CourseImportReport = {
   dry_run: boolean;
   fatal: string | null;
   total_rows: number;
   created: number;
-  updated: number;
+  /** Codes already in the catalogue: left unchanged. */
+  existing: number;
   skipped: number;
   problems: { row: number; message: string }[];
 };
+export type CoursePage = { data: Course[]; meta: { current_page: number; last_page: number; per_page: number; total: number } };
 
 export type Totals = {
   gpa: number | null;
@@ -373,16 +366,15 @@ export const studentsApi = {
   retakeScore: (studentId: number, input: Omit<ScoreRowInput, "credits"> & { credits?: number | null }) =>
     api.post<{ data: SemesterScores }>(`/students/${studentId}/scores/retake`, input).then((r) => r.data),
 
-  subjects: (params: Record<string, string>, signal?: AbortSignal) =>
-    api.get<{ data: CurriculumSubject[] }>(`/curriculum-subjects?${new URLSearchParams(params)}`, { signal }).then((r) => r.data),
-  saveSubject: (input: Record<string, unknown>, id?: number) =>
-    id ? api.put(`/curriculum-subjects/${id}`, input) : api.post(`/curriculum-subjects`, input),
-  deleteSubject: (id: number) => api.delete(`/curriculum-subjects/${id}`),
-  importSubjects: (file: File, dryRun: boolean) => {
+  courses: (params: Record<string, string>, signal?: AbortSignal) => api.get<CoursePage>(`/courses?${new URLSearchParams(params)}`, { signal }),
+  saveCourse: (input: Record<string, unknown>, id?: number) => (id ? api.put(`/courses/${id}`, input) : api.post(`/courses`, input)),
+  deleteCourse: (id: number) => api.delete(`/courses/${id}`),
+  /** Code, Title, Credits from Excel / CSV. Existing codes are skipped. dryRun = preview only. */
+  importCourses: (file: File, dryRun: boolean) => {
     const body = new FormData();
     body.append("file", file);
     body.append("dry_run", dryRun ? "1" : "0");
-    return api.post<SubjectImportReport>("/curriculum-subjects/import", body, { timeoutMs: 5 * 60_000 });
+    return api.post<CourseImportReport>("/courses/import", body, { timeoutMs: 5 * 60_000 });
   },
 
   saveScholarship: (studentId: number, input: Record<string, unknown>, id?: number) =>

@@ -91,7 +91,7 @@ export type OneTimeCheck = {
   code?: string;
   message?: string;
   offer_copy?: boolean;
-  existing?: { reference: string; issue_date: string | null; letter_type: string } | null;
+  existing?: { reference: string; issue_date: string | null; letter_type: string; status?: LetterStatus } | null;
 };
 
 export type Signer = { code: string; name_en: string; name_kh: string; last_name: string | null };
@@ -103,6 +103,8 @@ export type LetterPage = {
   last_page: number;
   total: number;
   numbering: Numbering;
+  /** One-time letters with no certificate record (imported from the old sheet): they cannot count until linked. */
+  unlinked_one_time: number;
 };
 
 export type LetterFilters = {
@@ -113,6 +115,7 @@ export type LetterFilters = {
   campus_id?: string;
   urgent?: string;
   certificate_record_id?: string;
+  unlinked_one_time?: string;
 };
 
 export type LetterImportReport = {
@@ -130,7 +133,48 @@ export type LetterImportReport = {
   warnings: { row: number; message: string }[];
 };
 
+/** score and grade_point are null for TR, W, IP... (and for transcripts frozen before these columns existed). */
+export type TranscriptRow = { code: string | null; title: string; credits: number; grade: string | null; score?: number | null; grade_point?: number | null };
+
+/** What the Official Transcript page prints. Header values are the letter's snapshot; rows are frozen after the first print. */
+export type TranscriptData = {
+  reference: string;
+  status: LetterStatus;
+  /** True once the rows were saved by the first print. */
+  frozen: boolean;
+  can_refresh: boolean;
+  issue_date: string | null;
+  signer_position: string | null;
+  signer_position_name: string | null;
+  signer_name: string | null;
+  header: {
+    given_name: string | null;
+    surname: string | null;
+    date_of_birth: string | null;
+    place_of_birth: string | null;
+    address: string | null;
+    student_code: string | null;
+    sex: string | null;
+    nationality: string | null;
+    degree: string | null;
+    major: string | null;
+    academic_year: string | null;
+  };
+  /** Last semester that prints (semester number), 0 when none. */
+  through: number;
+  /** Academic year (1-4) => institution the student transferred in from. */
+  transfers: Record<string, string>;
+  /** Semester number (1-8) => rows. Semesters after `through` are not present. */
+  semesters: Record<string, TranscriptRow[]>;
+  total_credits: number;
+  gpa: number | null;
+};
+
 export const lettersApi = {
+  transcript: (id: number, signal?: AbortSignal) => api.get<{ data: TranscriptData }>(`/letters/${id}/transcript`, { signal }).then((r) => r.data),
+  /** First call saves the printed rows and the print date; later calls change nothing. */
+  printTranscript: (id: number) => api.post<{ data: TranscriptData }>(`/letters/${id}/transcript/print`, {}).then((r) => r.data),
+  refreshTranscript: (id: number) => api.post<{ data: TranscriptData }>(`/letters/${id}/transcript/refresh`, {}).then((r) => r.data),
   list: (query: LetterFilters & { page?: number }, signal?: AbortSignal) => api.get<LetterPage>("/letters", { query, signal }),
   create: (input: Record<string, unknown>) => api.post<{ data: Letter }>("/letters", input).then((r) => r.data),
   update: (id: number, input: Record<string, unknown>) => api.put<{ data: Letter }>(`/letters/${id}`, input).then((r) => r.data),
@@ -139,6 +183,8 @@ export const lettersApi = {
   approveReissue: (requestId: number) => api.post<{ data: Letter }>(`/letters/reissue-requests/${requestId}/approve`, {}).then((r) => r.data),
   rejectReissue: (requestId: number, reason: string) => api.post<{ data: Letter }>(`/letters/reissue-requests/${requestId}/reject`, { reason }).then((r) => r.data),
   setStatus: (id: number, status: "in_progress" | "done") => api.put<{ data: Letter }>(`/letters/${id}/status`, { status }).then((r) => r.data),
+  /** Link an old letter to the certificate record staff picked (never by name matching). */
+  linkRecord: (id: number, certificateRecordId: number) => api.put<{ data: Letter }>(`/letters/${id}/certificate-record`, { certificate_record_id: certificateRecordId }).then((r) => r.data),
   cancel: (id: number, reason: string) => api.post<{ data: Letter }>(`/letters/${id}/cancel`, { reason }).then((r) => r.data),
   oneTimeCheck: (query: { certificate_record_id: number; letter_type: string; copy_of_type?: string }, signal?: AbortSignal) =>
     api.get<{ data: OneTimeCheck }>("/letters/one-time-check", { query, signal }).then((r) => r.data),

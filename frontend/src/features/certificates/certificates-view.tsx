@@ -6,9 +6,10 @@ import { FileText, Pencil, Plus, Trash } from "@/components/icons";
 import { Badge, ButtonLink, Card, ConfirmationDialog, DataTable, EmptyState, PageContainer, PageHeader, Pagination, RowActions, SearchInput, useToast, type DataTableColumn } from "@/components/ui";
 import { useRequest } from "@/hooks/use-request";
 import { CertificateBadge } from "@/features/students/certificate-fields";
-import { ChoiceSelect, formatDate } from "@/features/students/shared";
+import { ChoiceSelect, formatDate, useLookups } from "@/features/students/shared";
 import { useAuth } from "@/providers/auth-provider";
 import { certificateProgress, certificatesApi, type CertificateRecord } from "./api";
+import { OneTimeBadges } from "./one-time-documents";
 
 /** Certificate details typed by hand from the school system's request. Standalone from the student list. */
 export function CertificatesView() {
@@ -17,10 +18,14 @@ export function CertificatesView() {
   const toast = useToast();
   const [search, setSearch] = useState("");
   const [degree, setDegree] = useState("");
+  const [oneTime, setOneTime] = useState("");
+  // The one-time letter types come from Academic Setup (is_one_time), never a list typed here.
+  const oneTimeTypes = (useLookups().data?.options.letter_type ?? []).filter((t) => t.is_one_time);
   const [page, setPage] = useState(1);
   const [deleting, setDeleting] = useState<CertificateRecord | null>(null);
 
-  const query = { search: search || undefined, degree: degree || undefined, page };
+  const query = { search: search || undefined, degree: degree || undefined, one_time: oneTime || undefined, page };
+  const filtered = !!(search || degree || oneTime);
   const { data, loading, error, refetch } = useRequest((signal) => certificatesApi.list(query, signal), query);
 
   const columns: DataTableColumn<CertificateRecord>[] = [
@@ -52,6 +57,13 @@ export function CertificatesView() {
         const p = certificateProgress(r.missing);
         return <CertificateBadge done={p.done} total={p.total} />;
       },
+    },
+    {
+      key: "one_time",
+      header: "One-time",
+      hideBelow: "md",
+      // Only what is issued; a document not issued shows nothing.
+      cell: (r) => <OneTimeBadges issued={r.issued_one_time} />,
     },
     {
       key: "actions",
@@ -107,6 +119,17 @@ export function CertificatesView() {
               { value: "bachelor", label: "Bachelor" },
             ]}
           />
+          <ChoiceSelect
+            aria-label="Has one-time document"
+            emptyLabel="One-time: any or none"
+            containerClassName="sm:w-60"
+            value={oneTime}
+            onChange={(v) => {
+              setOneTime(v);
+              setPage(1);
+            }}
+            options={[{ value: "any", label: "Has a one-time document" }, ...oneTimeTypes.map((t) => ({ value: t.code, label: `Has ${t.name_en}` }))]}
+          />
         </div>
         <DataTable
           columns={columns}
@@ -119,8 +142,8 @@ export function CertificatesView() {
           empty={
             <EmptyState
               icon={FileText}
-              title={search || degree ? "No certificate records found" : "No certificate records yet"}
-              description={search || degree ? "Try another ID, name or filter." : "Add the details from a student's certificate request."}
+              title={filtered ? "No certificate records found" : "No certificate records yet"}
+              description={filtered ? "Try another ID, name or filter." : "Add the details from a student's certificate request."}
             />
           }
         />

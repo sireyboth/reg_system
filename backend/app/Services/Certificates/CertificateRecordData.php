@@ -23,13 +23,15 @@ class CertificateRecordData
         $rows = [];
         // Rows beyond the degree's last semester (a record switched from Bachelor to Associate) are ignored.
         $max = $this->scores->maxSemester($record->degree);
-        foreach ($this->latest($record->results()->get())->where('semester_no', '<=', $max) as $r) {
+        $transferred = $this->transferredSemesters(array_keys($record->transfers()));
+        foreach ($this->latest($record->results()->get())->where('semester_no', '<=', $max)->reject(fn ($r) => in_array($r->semester_no, $transferred, true)) as $r) {
             $rows[$r->semester_no][] = ['semester_no' => $r->semester_no, 'credits' => $r->credits, 'score' => $r->score, 'special_code' => $r->special_code];
         }
 
         return $this->eligibility->evaluate([
             'details' => $record->detailValues(),
             'paid_semesters' => $record->paid_semesters,
+            'transferred_years' => array_keys($record->transfers()),
             'in_register_in' => $record->in_register_in,
             'in_register_out' => $record->in_register_out,
             'rows' => $rows,
@@ -41,7 +43,7 @@ class CertificateRecordData
      *
      * @param  array<int, list<array>>  $semesters
      */
-    public function evaluateDraft(array $details, ?array $paid, bool $in, bool $out, array $semesters): array
+    public function evaluateDraft(array $details, ?array $paid, bool $in, bool $out, array $semesters, array $transferredYears = []): array
     {
         // The form sends province ids and Other texts; the check reads their printed text.
         $details = CertificateRecord::make($details)->detailValues();
@@ -54,7 +56,13 @@ class CertificateRecordData
             }
         }
 
-        return $this->eligibility->evaluate(['details' => $details, 'paid_semesters' => $paid, 'in_register_in' => $in, 'in_register_out' => $out, 'rows' => $rows]) + ['letters' => $letters];
+        return $this->eligibility->evaluate(['details' => $details, 'paid_semesters' => $paid, 'transferred_years' => $transferredYears, 'in_register_in' => $in, 'in_register_out' => $out, 'rows' => $rows]) + ['letters' => $letters];
+    }
+
+    /** @param  list<int>  $years @return list<int> */
+    public function transferredSemesters(array $years): array
+    {
+        return collect($years)->flatMap(fn ($y) => [$y * 2 - 1, $y * 2])->all();
     }
 
     /**
@@ -119,6 +127,8 @@ class CertificateRecordData
                     $result = $this->scores->resultOf($row['score'] ?? null, $row['special_code'] ?? null);
                     $values = [
                         'semester_no' => $no, 'position' => $position, 'code' => $row['code'] ?? null, 'title' => $row['title'],
+                        // Set by CourseResolver; code and title above stay as typed (the historical record).
+                        'course_id' => $row['course_id'] ?? null,
                         'credits' => $row['credits'] ?? config('students.grading.default_credits'),
                         'is_special' => (bool) ($row['is_special'] ?? false), ...$result,
                     ];
@@ -130,7 +140,7 @@ class CertificateRecordData
                         }
                         if ($model->retake_of_id) {
                             // A retake keeps the original's code, title and kind: it is the same subject.
-                            unset($values['code'], $values['title'], $values['is_special']);
+                            unset($values['code'], $values['title'], $values['is_special'], $values['course_id']);
                         }
                         $model->update($values);
                     } elseif (! empty($row['retake_of_id'])) {
@@ -140,7 +150,7 @@ class CertificateRecordData
                         }
                         $model = CertificateSubjectResult::create([
                             ...$values, 'certificate_record_id' => $record->id, 'retake_of_id' => $parent->id,
-                            'code' => $parent->code, 'title' => $parent->title, 'is_special' => $parent->is_special,
+                            'code' => $parent->code, 'title' => $parent->title, 'is_special' => $parent->is_special, 'course_id' => $parent->course_id,
                         ]);
                         $existing->put($model->id, $model);
                     } else {

@@ -17,6 +17,8 @@ use Illuminate\Support\Facades\DB;
  */
 class LetterRecordLinker
 {
+    public function __construct(private LetterRules $rules) {}
+
     /** @return array{link: list<array>, unmatched: list<array>} */
     public function plan(): array
     {
@@ -71,8 +73,9 @@ class LetterRecordLinker
     /** Two students with the same ID in different majors share one record: they must not end up with two Foundations on it. */
     private function dropConflicts(array $link, array $unmatched): array
     {
-        $oneTime = config('students.letters.one_time_types');
-        $blocking = config('students.letters.blocking_statuses');
+        $oneTime = $this->rules->oneTimeTypes();
+        // Live letters only: a Replaced letter and its replacement are one document, not two.
+        $blocking = config('students.letters.live_statuses');
         $count = []; // "recordId|type" => letters that would count
 
         foreach (Letter::withoutGlobalScopes()->whereNotNull('certificate_record_id')->whereIn('letter_type', $oneTime)->whereIn('status', $blocking)->get(['certificate_record_id', 'letter_type']) as $l) {

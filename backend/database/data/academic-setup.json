@@ -15,6 +15,13 @@
             "name_kh": null,
             "is_active": true,
             "sort_order": 1
+        },
+        {
+            "code": "TKH",
+            "name_en": "TKH",
+            "name_kh": null,
+            "is_active": true,
+            "sort_order": 2
         }
     ],
     "faculties": [

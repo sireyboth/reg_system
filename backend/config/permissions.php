@@ -91,7 +91,9 @@ return [
             // view: list and student Letters tab, create: take a number, update: edit / change status / cancel /
             // set the starting number, import: the old sheet, export: monthly Excel. Letters are never deleted.
             // approve_reissue: approve or reject a reissue request (never your own).
-            'actions' => ['view', 'create', 'update', 'import', 'export', 'approve_reissue'],
+            // reissue_one_time: reissue a lost or wrong one-time document straight from Take number, with a reason
+            // (new number; the old letter becomes Replaced). Without it a second one-time document is refused.
+            'actions' => ['view', 'create', 'update', 'import', 'export', 'approve_reissue', 'reissue_one_time'],
         ],
         'users' => [
             'label' => 'Users',

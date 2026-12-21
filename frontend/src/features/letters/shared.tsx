@@ -55,3 +55,11 @@ export function letterTypeOptions(lookups: Lookups | undefined) {
 
 /** letter_type code of "Copy" (config students.letters.copy_type). */
 export const COPY_TYPE = "copy";
+
+/**
+ * Campuses a letter can be taken for: only the registered ones (they have a code: TK, SMC, TKH), shown by code.
+ * Campuses the Excel import created from the old sheets have no code and are left out.
+ */
+export function letterCampusOptions(lookups: Lookups | undefined) {
+  return (lookups?.campuses ?? []).filter((c) => c.code).map((c) => ({ value: String(c.id), label: c.code as string }));
+}

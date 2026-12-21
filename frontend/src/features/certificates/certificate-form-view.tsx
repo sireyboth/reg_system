@@ -11,9 +11,11 @@ import { ApiError, getErrorMessage } from "@/lib/api/errors";
 import { CertificateBadge } from "@/features/students/certificate-fields";
 import { ChoiceSelect, Textarea, useLookups } from "@/features/students/shared";
 import { certificatesApi, DEGREES, REQUIRED_KEYS, type Calc, type CertificateDetail } from "./api";
+import { announceCourses } from "./course-notices";
 import { OTHER, PlaceField } from "./place-field";
 import { PaymentSection } from "./payments-section";
 import { RecordLetters } from "./record-letters";
+import { IssuedOneTimeCard } from "./one-time-documents";
 import { rowFromServer, rowPayload, ScoresSection, type Row, type Semesters } from "./scores-section";
 
 type Form = Record<string, string>;
@@ -31,6 +33,9 @@ const SEX = [
   { value: "M", label: "Male · ប្រុស" },
   { value: "F", label: "Female · ស្រី" },
 ];
+
+// Batches are B1 ... B24; a value typed before this dropdown existed is kept as an extra option so it is not lost.
+const BATCHES = Array.from({ length: 24 }, (_, i) => `B${i + 1}`);
 
 const REQUIRED = new Set<string>(REQUIRED_KEYS);
 const today = () => new Date().toISOString().slice(0, 10);
@@ -69,7 +74,10 @@ function CertificateForm({ record, onSaved }: { record: CertificateDetail | null
     ),
   );
   const { data: lookups } = useLookups();
+  // The backend grade scale, only to show letter and grade point while typing. Without it the page falls back to the server preview.
+  const { data: gradeScale } = useRequest((signal) => certificatesApi.gradeScale(signal), "grade-scale");
   const [paid, setPaid] = useState<number[]>(record?.paid_semesters ?? []);
+  const [transfers, setTransfers] = useState<Record<string, string>>(record?.transferred_from ?? {});
   const [registers, setRegisters] = useState({ in: record?.in_register_in ?? false, out: record?.in_register_out ?? false });
   const [semesters, setSemesters] = useState<Semesters>(() =>
     Object.fromEntries(Object.entries(record?.semesters ?? {}).map(([no, rows]) => [Number(no), rows.map(rowFromServer)])),
@@ -122,6 +130,7 @@ function CertificateForm({ record, onSaved }: { record: CertificateDetail | null
       if (choice !== OTHER) payload[`${place}_other_en`] = payload[`${place}_other_kh`] = null;
     }
     payload.in_register_in = registers.in;
+    if (max) payload.transferred_from = Object.fromEntries(Object.entries(transfers).filter(([y, v]) => Number(y) <= max / 2 && v.trim()));
     payload.in_register_out = registers.out;
     if (max) {
       payload.paid_semesters = paid.filter((n) => n <= max);
@@ -152,7 +161,7 @@ function CertificateForm({ record, onSaved }: { record: CertificateDetail | null
     };
     // buildPayload reads exactly these values.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form, paid, registers, semesters, max]);
+  }, [form, paid, registers, semesters, transfers, max]);
 
   // Warn while typing if the Student ID is already on another record (the server enforces it when saving).
   useEffect(() => {
@@ -178,8 +187,9 @@ function CertificateForm({ record, onSaved }: { record: CertificateDetail | null
       return record ? certificatesApi.update(record.id, payload) : certificatesApi.create(payload);
     },
     {
-      onSuccess: (saved) => {
+      onSuccess: ({ data: saved, courses }) => {
         toast.success(record ? "Certificate record saved" : "Certificate record added");
+        announceCourses(toast, courses);
         if (record) onSaved();
         else router.replace(`/certificates/${saved.id}/edit`);
       },
@@ -207,6 +217,21 @@ function CertificateForm({ record, onSaved }: { record: CertificateDetail | null
 
   const english = [form.en_surname, form.en_given_name].map((v) => v?.trim()).filter(Boolean).join(" ");
   const khmer = [form.kh_surname, form.kh_given_name].map((v) => v?.trim()).filter(Boolean).join(" ");
+  // The value saved is the major's English name: the server matches the typed major to Academic Setup by name or code.
+  // A major typed by hand before this dropdown existed stays selectable (flagged) so saving does not silently erase it.
+  const majorOptions = useMemo(() => {
+    // Two faculties can each have a major with the same English name. The saved value is that name, so a second
+    // option would be indistinguishable (and a duplicate React key): list each name once.
+    const seen = new Set<string>();
+    const options = (lookups?.majors ?? [])
+      .filter((m) => !seen.has(m.name_en.toLowerCase()) && !!seen.add(m.name_en.toLowerCase()))
+      .map((m) => ({ value: m.name_en, label: m.name_kh ? `${m.name_en} · ${m.name_kh}` : m.name_en }));
+    const current = (form.major ?? "").trim();
+    const known = options.some((o) => o.value.toLowerCase() === current.toLowerCase());
+    return current && !known && lookups ? [{ value: form.major, label: `${current} (not in setup)` }, ...options] : options;
+  }, [lookups, form.major]);
+  const legacyMajor = !!lookups && !!(form.major ?? "").trim() && !lookups.majors.some((m) => m.name_en.toLowerCase() === (form.major ?? "").trim().toLowerCase());
+  const batchOptions = (BATCHES.includes(form.batch ?? "") || !(form.batch ?? "").trim() ? BATCHES : [form.batch, ...BATCHES]).map((b) => ({ value: b, label: b }));
   const setupArgs = { major: form.major ?? "", degree: form.degree ?? "", batch: form.batch ?? "" };
 
   return (
@@ -279,8 +304,27 @@ function CertificateForm({ record, onSaved }: { record: CertificateDetail | null
             </div>
 
             <div className="grid gap-4 sm:grid-cols-4">
-              <Input id="f-batch" label={label("batch", "Batch")} hint="e.g. B20" className={emptyWarn("batch")} {...input("batch")} />
-              <Input id="f-major" label={label("major", "Major")} className={emptyWarn("major")} {...input("major")} />
+              <ChoiceSelect
+                id="f-batch"
+                label={label("batch", "Batch")}
+                emptyLabel="— Not set —"
+                options={batchOptions}
+                className={emptyWarn("batch")}
+                value={form.batch ?? ""}
+                onChange={set("batch")}
+                error={errors.batch}
+              />
+              <ChoiceSelect
+                id="f-major"
+                label={label("major", "Major")}
+                emptyLabel="— Not set —"
+                options={majorOptions}
+                className={emptyWarn("major")}
+                value={form.major ?? ""}
+                onChange={set("major")}
+                error={errors.major}
+                hint={legacyMajor ? "Not in Academic Setup. Choose a major from the list." : undefined}
+              />
               <ChoiceSelect
                 id="f-degree"
                 label={label("degree", "Degree")}
@@ -312,9 +356,16 @@ function CertificateForm({ record, onSaved }: { record: CertificateDetail | null
               {semesterError && <p role="alert" className="text-sm text-danger">{semesterError}</p>}
               <ScoresSection
                 semesters={semesters}
-                onChange={(no: number, rows: Row[]) => setSemesters((s) => ({ ...s, [no]: rows }))}
+                onChange={(no: number, rows: Row[]) => {
+                  setSemesters((s) => ({ ...s, [no]: rows }));
+                  // Row errors are keyed by row position, so after an edit they may point at the wrong row: drop this semester's.
+                  setErrors((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !k.startsWith(`semesters.${no}.`))));
+                }}
                 max={max}
                 calc={calc}
+                gradeScale={gradeScale}
+                transfers={transfers}
+                onTransferChange={(year, value) => setTransfers((t) => ({ ...t, [year]: value }))}
                 setup={setupArgs}
                 errors={rowErrors}
               />
@@ -324,10 +375,9 @@ function CertificateForm({ record, onSaved }: { record: CertificateDetail | null
           {/* 4. Registers */}
           <Card title="Registers · គល់បញ្ជី" description="Tick the register this student is in.">
             <div className="flex flex-col gap-3">
-              <Checkbox label="In គល់បញ្ជីចូល" checked={registers.in} onCheckedChange={(on) => setRegisters((r) => ({ ...r, in: on }))} />
+              <Checkbox label="គល់បញ្ជីចូល" checked={registers.in} onCheckedChange={(on) => setRegisters((r) => ({ ...r, in: on }))} />
               <Checkbox
-                label="In គល់បញ្ជីចេញ"
-                description={degree ? `The ចេញ list for ${degree} records.` : "The ចេញ list of this record's degree (choose the degree above)."}
+                label="គល់បញ្ជីចេញ"
                 checked={registers.out}
                 onCheckedChange={(on) => setRegisters((r) => ({ ...r, out: on }))}
               />
@@ -338,6 +388,7 @@ function CertificateForm({ record, onSaved }: { record: CertificateDetail | null
             <Textarea id="f-note" label="Note" rows={3} value={form.note ?? ""} onChange={(e) => set("note")(e.target.value)} error={errors.note} />
           </Card>
 
+          {record && <IssuedOneTimeCard issued={record.issued_one_time} />}
           {record && <RecordLetters letters={record.letters} types={record.letter_types} />}
         </div>
       </div>

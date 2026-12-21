@@ -12,6 +12,8 @@ use App\Models\LookupOption;
 use App\Models\Major;
 use App\Services\Certificates\CertificateRecordData;
 use App\Services\Certificates\CertificateScores;
+use App\Services\Courses\CourseResolver;
+use App\Services\Letters\OneTimeDocuments;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -26,13 +28,15 @@ class CertificateRecordController extends Controller
 {
     private const PER_PAGE = 25;
 
-    public function __construct(private CertificateRecordData $data, private CertificateScores $scores) {}
+    public function __construct(private CertificateRecordData $data, private CertificateScores $scores, private OneTimeDocuments $oneTime, private CourseResolver $courses) {}
 
     public function index(Request $request): JsonResponse
     {
         $f = $request->validate([
             'search' => ['nullable', 'string', 'max:100'],
             'degree' => ['nullable', Rule::in(['associate', 'bachelor', 'unset'])],
+            // "any" or a one-time letter type code: records that already have that document issued.
+            'one_time' => ['nullable', Rule::in(['any', ...array_keys($this->oneTime->types())])],
             'page' => ['nullable', 'integer', 'min:1'],
         ]);
 
@@ -59,11 +63,18 @@ class CertificateRecordController extends Controller
                     $q->whereRaw('lower(degree) like ?', ["%{$degree}%"]);
                 }
             })
+            ->when($f['one_time'] ?? null, fn ($q, $type) => $this->oneTime->whereHasIssued($q, $type === 'any' ? null : $type))
             ->with(['placeOfBirthProvince', 'currentAddressProvince'])
             ->latest('id')
             ->paginate(self::PER_PAGE);
 
-        return response()->json([...$records->toArray(), 'data' => $records->getCollection()->map(fn ($r) => $this->present($r))->all()]);
+        // One query for the page's one-time documents, not one per row.
+        $issued = $this->oneTime->forRecords($records->getCollection()->pluck('id')->all());
+
+        return response()->json([
+            ...$records->toArray(),
+            'data' => $records->getCollection()->map(fn ($r) => [...$this->present($r), 'issued_one_time' => $issued[$r->id]])->all(),
+        ]);
     }
 
     public function show(CertificateRecord $certificateRecord): JsonResponse
@@ -75,26 +86,32 @@ class CertificateRecordController extends Controller
     {
         $input = $this->validated($request);
 
-        $record = DB::transaction(function () use ($request, $input) {
+        $courses = null;
+        $record = DB::transaction(function () use ($request, $input, &$courses) {
             $record = CertificateRecord::create([...$input['details'], ...$input['extras'], 'created_by' => $request->user()->id, 'updated_by' => $request->user()->id]);
-            $this->data->save($record, $input['semesters']);
+            // Courses are created in the same transaction as the scores: a failed save leaves no course behind.
+            $courses = $this->courses->resolve($input['semesters'], $request->user());
+            $this->data->save($record, $courses['semesters']);
 
             return $record;
         });
 
-        return response()->json(['data' => $this->presentFull($record)], 201);
+        return response()->json(['data' => $this->presentFull($record), 'courses' => $this->coursesSummary($courses)], 201);
     }
 
     public function update(Request $request, CertificateRecord $certificateRecord): JsonResponse
     {
         $input = $this->validated($request, $certificateRecord);
 
-        DB::transaction(function () use ($request, $input, $certificateRecord) {
+        $courses = null;
+        DB::transaction(function () use ($request, $input, $certificateRecord, &$courses) {
             $certificateRecord->update([...$input['details'], ...$input['extras'], 'updated_by' => $request->user()->id]);
-            $this->data->save($certificateRecord, $input['semesters']);
+            $stored = $certificateRecord->results()->get(['id', 'code', 'title'])->keyBy('id')->map->only(['code', 'title'])->all();
+            $courses = $this->courses->resolve($input['semesters'], $request->user(), $stored);
+            $this->data->save($certificateRecord, $courses['semesters']);
         });
 
-        return response()->json(['data' => $this->presentFull($certificateRecord->refresh())]);
+        return response()->json(['data' => $this->presentFull($certificateRecord->refresh()), 'courses' => $this->coursesSummary($courses)]);
     }
 
     public function destroy(CertificateRecord $certificateRecord): JsonResponse
@@ -104,16 +121,28 @@ class CertificateRecordController extends Controller
         return response()->json(null, 204);
     }
 
+    /** What the browser shows after a save: the courses added to the catalogue and titles that were not saved. */
+    private function coursesSummary(array $resolved): array
+    {
+        return ['created' => $resolved['created'], 'notices' => $resolved['notices']];
+    }
+
     /** Calculated values for the unsaved form: the same services as a saved record, nothing is stored. */
     public function preview(Request $request): JsonResponse
     {
         $input = $this->validated($request, null, forPreview: true);
         $eval = $this->data->evaluateDraft(
             $input['details'], $input['extras']['paid_semesters'] ?? [], (bool) ($input['extras']['in_register_in'] ?? false),
-            (bool) ($input['extras']['in_register_out'] ?? false), $input['semesters'],
+            (bool) ($input['extras']['in_register_out'] ?? false), $input['semesters'], array_keys($input['extras']['transferred_from'] ?? []),
         );
 
         return response()->json(['data' => ['calc' => $this->presentCalc($eval)]]);
+    }
+
+    /** Grade scale and pass mark, for the live letter / grade point next to a typed score. */
+    public function gradeScale(): JsonResponse
+    {
+        return response()->json(['data' => $this->scores->gradeScale()]);
     }
 
     /** Warns while typing: is this Student ID already on another record? */
@@ -190,6 +219,9 @@ class CertificateRecordController extends Controller
             'paid_semesters.*' => ['integer', 'between:1,'.$max, 'distinct'],
             'in_register_in' => ['sometimes', 'boolean'],
             'in_register_out' => ['sometimes', 'boolean'],
+            // Institution per transferred academic year (1-4): {"1": "Asia HRDI"}.
+            'transferred_from' => ['sometimes', 'nullable', 'array'],
+            'transferred_from.*' => ['nullable', 'string', 'max:150'],
             'semesters' => ['sometimes', 'array'],
             'semesters.*' => ['array', 'max:40'],
             'semesters.*.*.id' => ['nullable', 'integer'],
@@ -230,6 +262,24 @@ class CertificateRecordController extends Controller
             $extras['paid_semesters'] = array_values(array_unique(array_map('intval', $data['paid_semesters'])));
             sort($extras['paid_semesters']);
         }
+        if (array_key_exists('transferred_from', $data)) {
+            $years = [];
+            foreach ($data['transferred_from'] ?? [] as $year => $name) {
+                $name = trim((string) $name);
+                if ($name === '') {
+                    continue;
+                }
+                if (! is_numeric($year) || $year < 1 || $year > intdiv($max, 2)) {
+                    throw ValidationException::withMessages(['transferred_from' => ["Year {$year} does not exist for this degree."]]);
+                }
+                $years[(int) $year] = $name;
+            }
+            ksort($years);
+            $extras['transferred_from'] = $years ?: null;
+        }
+        // Scores of a transferred year are never saved or printed; rows already saved are left alone, not deleted.
+        $transferredYears = array_keys($extras['transferred_from'] ?? ($current?->transfers() ?? []));
+
         foreach (['in_register_in', 'in_register_out'] as $flag) {
             if (isset($data[$flag])) {
                 $extras[$flag] = (bool) $data[$flag];
@@ -245,6 +295,9 @@ class CertificateRecordController extends Controller
             ksort($rows);
             if (! is_numeric($no) || $no < 1 || $no > $max) {
                 throw ValidationException::withMessages(['semesters' => ["Semester {$no} does not exist for this degree."]]);
+            }
+            if (in_array((int) ceil($no / 2), $transferredYears, true)) {
+                continue;
             }
             foreach (array_values($rows) as $i => $row) {
                 $field = "semesters.{$no}.{$i}";
@@ -302,7 +355,9 @@ class CertificateRecordController extends Controller
     {
         return [
             ...$this->present($r),
+            'issued_one_time' => $this->oneTime->issuedFor($r),
             'paid_semesters' => array_values($r->paid_semesters ?? []),
+            'transferred_from' => (object) $r->transfers(),
             'semesters' => $this->data->present($r),
             'calc' => $this->presentCalc($this->data->evaluate($r)),
             'letters' => Letter::query()->where('certificate_record_id', $r->id)->orderByDesc('year')->orderByDesc('number')->get()

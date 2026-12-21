@@ -10,12 +10,14 @@ export type { LucideIcon as IconComponent } from "lucide-react";
 
 export {
   Activity,
+  Award,
   ChevronsRight,
   UserX,
   Layers,
   Tag,
   Timer,
   Unlink,
+  Link2,
   Armchair,
   CalendarCheck,
   ClipboardCheck,

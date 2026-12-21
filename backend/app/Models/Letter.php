@@ -38,6 +38,7 @@ class Letter extends Model
             'printed_at' => 'date',
             'cancelled_at' => 'datetime',
             'snap_date_of_birth' => 'date',
+            'snap_transcript' => 'array',
         ];
     }
 
@@ -79,10 +80,10 @@ class Letter extends Model
         return $this->belongsTo(self::class, 'replaces_letter_id')->withoutGlobalScopes();
     }
 
-    /** The letter that replaced this one. */
+    /** The letter that replaced this one (the newest, if a replacement was cancelled and reissued again). */
     public function replacedBy(): HasOne
     {
-        return $this->hasOne(self::class, 'replaces_letter_id')->withoutGlobalScopes();
+        return $this->hasOne(self::class, 'replaces_letter_id')->withoutGlobalScopes()->latest('id');
     }
 
     /** The open reissue request, if any. */

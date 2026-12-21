@@ -51,9 +51,28 @@ class CertificateRecord extends Model
         return [
             'date_of_birth' => 'date:Y-m-d',
             'paid_semesters' => 'array',
+            'transferred_from' => 'array',
             'in_register_in' => 'boolean',
             'in_register_out' => 'boolean',
         ];
+    }
+
+    /**
+     * Institution per transferred year: [year => name]. Blank names are dropped, so "has an entry" means transferred.
+     *
+     * @return array<int, string>
+     */
+    public function transfers(): array
+    {
+        $out = [];
+        foreach ($this->transferred_from ?? [] as $year => $name) {
+            if (is_string($name) && trim($name) !== '') {
+                $out[(int) $year] = trim($name);
+            }
+        }
+        ksort($out);
+
+        return $out;
     }
 
     public function results(): HasMany

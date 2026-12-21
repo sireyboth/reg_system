@@ -15,10 +15,12 @@ use App\Services\Letters\LetterNumbering;
 use App\Services\Letters\LetterReissue;
 use App\Services\Letters\LetterRuleViolation;
 use App\Services\Letters\LetterRules;
+use App\Services\Letters\TranscriptBuilder;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -52,8 +54,11 @@ class LetterController extends Controller
             'campus_id' => ['nullable', 'integer'],
             'urgent' => ['nullable', 'boolean'],
             'certificate_record_id' => ['nullable', 'integer'],
+            // One-time letters not linked to a certificate record (imported from the old sheet): they cannot count yet.
+            'unlinked_one_time' => ['nullable', 'boolean'],
             'page' => ['nullable', 'integer', 'min:1'],
         ]);
+        $oneTime = $this->rules->oneTimeTypes();
 
         $letters = Letter::query()
             ->with(self::WITH)
@@ -67,6 +72,7 @@ class LetterController extends Controller
             ->when($f['campus_id'] ?? null, fn ($q, $v) => $q->where('campus_id', $v))
             ->when($f['certificate_record_id'] ?? null, fn ($q, $v) => $q->where('certificate_record_id', $v))
             ->when(array_key_exists('urgent', $f) && $f['urgent'] !== null, fn ($q) => $q->where('urgent', $request->boolean('urgent')))
+            ->when($request->boolean('unlinked_one_time'), fn ($q) => $q->whereNull('certificate_record_id')->whereIn('letter_type', $oneTime))
             ->orderByDesc('year')->orderByDesc('number')
             ->paginate(self::PER_PAGE);
 
@@ -76,6 +82,7 @@ class LetterController extends Controller
         return response()->json([
             ...$letters->toArray(),
             'numbering' => $this->numberingInfo(),
+            'unlinked_one_time' => Letter::query()->whereNull('certificate_record_id')->whereIn('letter_type', $oneTime)->count(),
         ]);
     }
 
@@ -94,9 +101,50 @@ class LetterController extends Controller
     {
         [$data, $record] = $this->validated($request, true);
 
-        $letter = $this->issuer->issue($data, $record, $request->user()->id);
+        // A reissue of a one-time document straight from Take number: needs the permission AND a reason. Without them a
+        // second one-time document is refused with 422 inside the numbering transaction (LetterIssuer).
+        $reissue = $request->validate([
+            'reissue_reason' => ['nullable', Rule::in(array_keys(config('students.letters.reissue_reasons')))],
+            'reissue_note' => ['nullable', 'string', 'max:1000'],
+        ]);
+        if (! empty($reissue['reissue_reason']) && ! $request->user()->hasPermission('letters.reissue_one_time')) {
+            abort(403, 'You do not have permission to reissue a one-time document.');
+        }
+        $reissue = empty($reissue['reissue_reason']) ? null : ['reason' => $reissue['reissue_reason'], 'note' => $reissue['reissue_note'] ?? null];
+
+        $letter = $this->issuer->issue($data, $record, $request->user()->id, reissue: $reissue);
 
         return $this->respond($letter, 201);
+    }
+
+    /**
+     * Links an old letter (imported from the sheet, no certificate record) to a record chosen by staff. Never by name
+     * matching: staff pick the record. The printed snapshot is not changed. A one-time letter that counts as issued is
+     * refused when the record already has that document, so linking can never create a second one.
+     */
+    public function linkRecord(Request $request, Letter $letter): JsonResponse
+    {
+        $data = $request->validate(['certificate_record_id' => ['required', 'integer']]);
+        $record = CertificateRecord::find($data['certificate_record_id']);
+        if (! $record) {
+            throw ValidationException::withMessages(['certificate_record_id' => ['Certificate record not found.']]);
+        }
+
+        DB::transaction(function () use ($letter, $record, $request) {
+            $letter = Letter::withoutGlobalScopes()->whereKey($letter->id)->lockForUpdate()->firstOrFail();
+            if ($letter->certificate_record_id) {
+                throw ValidationException::withMessages(['certificate_record_id' => ['This letter is already linked to a certificate record.']]);
+            }
+            $counts = in_array($letter->status, config('students.letters.blocking_statuses'), true);
+            if ($counts && $this->rules->isOneTime($letter->letter_type) && ($existing = $this->rules->issuedLetter($record->id, $letter->letter_type))) {
+                throw ValidationException::withMessages(['certificate_record_id' => [
+                    'This record already has one. '.$this->rules->alreadyIssuedMessage($existing),
+                ]]);
+            }
+            $letter->update(['certificate_record_id' => $record->id, 'updated_by' => $request->user()->id]);
+        });
+
+        return $this->respond($letter);
     }
 
     /** Edits the details that do not change what the letter IS: type and student are fixed once a number is taken. */
@@ -141,6 +189,33 @@ class LetterController extends Controller
         $letter->update(['status' => 'cancelled', 'cancel_reason' => $data['reason'], 'cancelled_at' => now(), 'updated_by' => $request->user()->id]);
 
         return $this->respond($letter);
+    }
+
+    // ---- Official Transcript print ---------------------------------------------------------------------
+
+    /** What the print page shows: the saved rows after the first print, otherwise the live ones. */
+    public function transcript(Letter $letter, TranscriptBuilder $transcript): JsonResponse
+    {
+        $letter->load('certificateRecord');
+
+        return response()->json(['data' => $transcript->view($letter)]);
+    }
+
+    /** Called when the page is printed: the first call saves the rows and the print date, later calls change nothing. */
+    public function printTranscript(Request $request, Letter $letter, TranscriptBuilder $transcript): JsonResponse
+    {
+        $letter->load('certificateRecord');
+        $transcript->freeze($letter, $request->user()->id);
+
+        return response()->json(['data' => $transcript->view($letter->refresh()->load('certificateRecord'))]);
+    }
+
+    public function refreshTranscript(Request $request, Letter $letter, TranscriptBuilder $transcript): JsonResponse
+    {
+        $letter->load('certificateRecord');
+        $transcript->refresh($letter, $request->user()->id);
+
+        return response()->json(['data' => $transcript->view($letter->refresh()->load('certificateRecord'))]);
     }
 
     /** One letter's own history (the log row is filed under the student when there is one). */
@@ -225,6 +300,7 @@ class LetterController extends Controller
                     'reference' => $existing->reference(),
                     'issue_date' => ($existing->issue_date ?? $existing->created_at)?->toDateString(),
                     'letter_type' => $existing->letter_type,
+                    'status' => $existing->status,
                 ] : null,
             ]]);
         }

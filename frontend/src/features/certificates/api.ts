@@ -1,4 +1,5 @@
 import { api } from "@/lib/api";
+import type { GradeBand } from "./score-helpers";
 
 /** Everything a certificate needs, typed by hand from the school system. Not linked to the student list. */
 export type CertificateRecord = {
@@ -40,6 +41,23 @@ export type CertificateRecord = {
   in_register_out: boolean;
   created_at: string | null;
   updated_at: string | null;
+  /** One entry per one-time letter type (Foundation, Pro. Certificate-AA/BA, Original), issued or not (OneTimeDocuments). */
+  issued_one_time: IssuedOneTime[];
+};
+
+/** A letter of a one-time document as listed on a record: In progress, Done, Reissue pending or Replaced. */
+export type OneTimeLetter = { id: number; reference: string; status: string; issue_date: string | null; replaces: string | null };
+
+export type IssuedOneTime = {
+  type: string;
+  name: string;
+  /** Badge label, e.g. "FND". */
+  short: string;
+  issued: boolean;
+  /** The one that counts now (after a reissue, the replacement). */
+  letter: OneTimeLetter | null;
+  /** Every issued letter of the type, oldest first: old -> new after a reissue. */
+  chain: OneTimeLetter[];
 };
 
 export type DegreeKind = "associate" | "bachelor";
@@ -86,23 +104,43 @@ export type RecordLetter = { id: number; reference: string; letter_type: string 
 
 export type CertificateDetail = CertificateRecord & {
   paid_semesters: number[];
+  /** Institution per transferred academic year (1-4), e.g. {"1": "Asia HRDI"}. */
+  transferred_from: Record<string, string>;
   semesters: Record<string, ScoreRow[]>;
   calc: Calc;
   letters: RecordLetter[];
   letter_types: Record<string, string>;
 };
 
-export type CertificatePage = { data: CertificateRecord[]; current_page: number; last_page: number; total: number };
+export type CertificatePage = {
+  data: CertificateRecord[];
+  current_page: number;
+  last_page: number;
+  total: number;
+};
+
+/** The backend grade scale and pass mark, used only to show the letter while a score is typed. */
+export type GradeScaleData = { scale: GradeBand[]; pass_score: number };
 
 export type SetupSubject = { code: string | null; title: string; credits: number; is_special: boolean };
 
+/** A saved course offered while typing. credits is a decimal string such as "3.0". */
+export type CourseSuggestion = { id: number; code: string; title: string; credits: string | number };
+
+/** Courses touched by a save: codes added to Courses, and titles that were typed but not saved because the code already exists. */
+export type CourseNotice = { code: string; saved_title: string; pasted_title: string };
+export type SaveResponse = { data: CertificateDetail; courses: { created: string[]; notices: CourseNotice[] } };
+
 export const certificatesApi = {
-  list: (query: { search?: string; degree?: string; page?: number }, signal?: AbortSignal) => api.get<CertificatePage>("/certificate-records", { query, signal }),
+  list: (query: { search?: string; degree?: string; one_time?: string; page?: number }, signal?: AbortSignal) => api.get<CertificatePage>("/certificate-records", { query, signal }),
   get: (id: number, signal?: AbortSignal) => api.get<{ data: CertificateDetail }>(`/certificate-records/${id}`, { signal }).then((r) => r.data),
-  create: (input: Record<string, unknown>) => api.post<{ data: CertificateDetail }>("/certificate-records", input).then((r) => r.data),
-  update: (id: number, input: Record<string, unknown>) => api.put<{ data: CertificateDetail }>(`/certificate-records/${id}`, input).then((r) => r.data),
+  create: (input: Record<string, unknown>) => api.post<SaveResponse>("/certificate-records", input),
+  update: (id: number, input: Record<string, unknown>) => api.put<SaveResponse>(`/certificate-records/${id}`, input),
+  /** Course suggestions for the Code / Course title inputs: at most 10. */
+  searchCourses: (q: string, signal?: AbortSignal) => api.get<{ data: CourseSuggestion[] }>("/courses/search", { query: { q }, signal }).then((r) => r.data),
   remove: (id: number) => api.delete<void>(`/certificate-records/${id}`),
   preview: (input: Record<string, unknown>, signal?: AbortSignal) => api.post<{ data: { calc: Calc } }>("/certificate-records/preview", input, { signal }).then((r) => r.data.calc),
+  gradeScale: (signal?: AbortSignal) => api.get<{ data: GradeScaleData }>("/certificate-records/grade-scale", { signal }).then((r) => r.data),
   checkCode: (query: { student_code: string; ignore_id?: number }, signal?: AbortSignal) =>
     api.get<{ data: { existing: { id: number; student_code: string; name: string } | null } }>("/certificate-records/check-code", { query, signal }).then((r) => r.data.existing),
   setupSubjects: (query: { semester: number; major: string; degree: string; batch: string }, signal?: AbortSignal) =>

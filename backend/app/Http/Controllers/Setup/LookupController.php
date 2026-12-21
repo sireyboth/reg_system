@@ -63,7 +63,7 @@ class LookupController extends Controller
 
     private function options(): array
     {
-        $byType = LookupOption::query()->active()->ordered()->get(['id', 'type', 'code', 'name_en', 'name_kh'])->groupBy('type');
+        $byType = LookupOption::query()->active()->ordered()->get(['id', 'type', 'code', 'name_en', 'name_kh', 'is_one_time'])->groupBy('type');
 
         return collect(config('students.option_types'))
             ->map(fn ($definition, $type) => $byType->get($type, collect())->values())

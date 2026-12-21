@@ -5,6 +5,7 @@ use App\Models\Permission;
 use App\Models\Role;
 use App\Models\Student;
 use App\Models\User;
+use App\Services\Courses\CourseBackfill;
 use App\Services\Letters\LetterRecordLinker;
 use App\Services\Reports\MonthlySnapshotTaker;
 use App\Services\Setup\AcademicSetupTransfer;
@@ -461,3 +462,42 @@ Artisan::command('letters:link-certificate-records {--dry-run : Only list what w
 
     return 0;
 })->purpose('Link letters that only have a student_id to certificate records by Student ID (--dry-run to preview)');
+
+Artisan::command('courses:backfill {--dry-run : Print what would happen and save nothing}', function (CourseBackfill $backfill) {
+    $dry = (bool) $this->option('dry-run');
+    $r = $backfill->run($dry);
+
+    $this->info($dry ? 'DRY RUN: nothing is saved.' : 'Backfill done.');
+    $this->line(($dry ? 'Courses to create: ' : 'Courses created: ').($dry ? count($r['to_create']) : $r['created']));
+    foreach ($r['to_create'] as $c) {
+        $this->line("  + {$c['code']}  {$c['title']}  ({$c['credits']} credits, {$c['rows']} score rows)");
+    }
+    $this->line('Score rows '.($dry ? 'to link: '.$r['rows_to_link'] : 'linked: '.$r['linked']).' ('.$r['existing_courses_used'].' codes already have a course)');
+
+    if ($r['conflicts']) {
+        $this->warn(count($r['conflicts']).' code(s) have more than one title or credits value. The latest typed one is used:');
+        foreach ($r['conflicts'] as $c) {
+            $this->line("  {$c['code']}");
+            foreach ($c['variants'] as $v) {
+                $this->line("      {$v['rows']} row(s): \"{$v['title']}\", {$v['credits']} credits");
+            }
+        }
+    }
+})->purpose('One time: create courses from the codes already typed in scores and link those scores (use --dry-run first)');
+
+/*
+| letters:backfill-transcripts
+| Transcripts frozen before the Percent Grade / Grade point columns have no scores in their saved rows.
+| This fills Grade point from the letter and Percent Grade from the record only where the letter still matches.
+*/
+Artisan::command('letters:backfill-transcripts {--dry-run : Only count what would change}', function (\App\Services\Letters\TranscriptBuilder $builder) {
+    $total = 0;
+    \App\Models\Letter::query()->whereNotNull('snap_transcript')->with('certificateRecord')->each(function ($letter) use ($builder, &$total) {
+        $n = $builder->backfillScores($letter, ! $this->option('dry-run'));
+        if ($n) {
+            $this->line("{$letter->reference()}: {$n} rows");
+            $total += $n;
+        }
+    });
+    $this->info(($this->option('dry-run') ? 'Would update ' : 'Updated ')."{$total} rows.");
+});

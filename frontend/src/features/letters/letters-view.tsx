@@ -1,19 +1,19 @@
 "use client";
 
 import { useState } from "react";
-import { Download, FileText, Pencil, Plus, Upload } from "@/components/icons";
+import { Download, FileText, Pencil, Plus, TriangleExclamationPoint, Upload } from "@/components/icons";
 import { Button, Card, Input, Modal, PageContainer, PageHeader, Pagination, SearchInput, useToast } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
 import { downloadFile } from "@/features/students/api";
-import { ChoiceSelect, toOptions, useLookups } from "@/features/students/shared";
+import { ChoiceSelect, useLookups } from "@/features/students/shared";
 import { useAuth } from "@/providers/auth-provider";
 import { lettersApi, type LetterFilters, type Numbering } from "./api";
 import { LetterImportModal } from "./import-modal";
 import { LetterFormModal } from "./letter-form-modal";
 import { LetterTable } from "./letter-table";
-import { letterTypeOptions, STATUS_LABEL } from "./shared";
+import { letterCampusOptions, letterTypeOptions, STATUS_LABEL } from "./shared";
 
 /** Outgoing Letters register (លិខិតចុះលេខ): every letter number, who it is for and where it stands. */
 export function LettersView() {
@@ -75,6 +75,22 @@ export function LettersView() {
           )}
         </div>
 
+        {/* Old one-time letters with no record cannot count toward the one-time rule: show how many, and list them. */}
+        {(!!data?.unlinked_one_time || filters.unlinked_one_time) && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-warning/40 bg-warning-soft px-4 py-2.5 text-sm text-warning-soft-fg">
+            <p className="flex items-center gap-2">
+              <TriangleExclamationPoint className="size-4 shrink-0" aria-hidden="true" />
+              <span>
+                <span className="font-semibold">{data?.unlinked_one_time ?? 0}</span> one-time {data?.unlinked_one_time === 1 ? "letter has" : "letters have"} no certificate
+                record, so {data?.unlinked_one_time === 1 ? "it does" : "they do"} not count yet. Use &quot;Link to record&quot; on each row.
+              </span>
+            </p>
+            <Button size="sm" variant="outline" onClick={() => setFilter("unlinked_one_time")(filters.unlinked_one_time ? "" : "1")}>
+              {filters.unlinked_one_time ? "Show all letters" : "Show them"}
+            </Button>
+          </div>
+        )}
+
         <div className="grid gap-3 border-b border-border p-4 sm:grid-cols-2 lg:grid-cols-6">
           <SearchInput className="sm:col-span-2" placeholder="Search number, name or ID…" onSearch={setFilter("search")} debounceMs={300} />
           <Input aria-label="Month" type="month" value={filters.month ?? ""} onChange={(e) => setFilter("month")(e.target.value)} />
@@ -92,7 +108,7 @@ export function LettersView() {
               emptyLabel="All campuses"
               value={filters.campus_id ?? ""}
               onChange={setFilter("campus_id")}
-              options={toOptions(L?.campuses).map((o, i) => ({ ...o, label: L?.campuses[i]?.code ?? o.label }))}
+              options={letterCampusOptions(L)}
             />
             <ChoiceSelect aria-label="Urgent" emptyLabel="Urgent?" value={filters.urgent ?? ""} onChange={setFilter("urgent")} options={[{ value: "1", label: "Urgent only" }, { value: "0", label: "Not urgent" }]} />
           </div>

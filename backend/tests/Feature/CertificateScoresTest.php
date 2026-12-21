@@ -233,6 +233,24 @@ class CertificateScoresTest extends TestCase
         $this->assertSame(0, CertificateRecord::count());
     }
 
+    public function test_the_grade_scale_sent_to_the_form_matches_what_is_stored_at_every_boundary(): void
+    {
+        $r = $this->actingAs($this->admin)->getJson('/api/certificate-records/grade-scale')->assertOk();
+        $scale = $r->json('data.scale');
+        $this->assertSame(50, $r->json('data.pass_score'));
+
+        // Each row's min_score, the score just below it, and the extremes: the stored letter must be what the form would show.
+        $scores = collect($scale)->flatMap(fn ($s) => [$s['min_score'], $s['min_score'] - 0.01])->push(100)->filter(fn ($s) => $s >= 0)->unique()->values();
+        $rows = $scores->map(fn ($s) => $this->row("S{$s}", $s))->all();
+        $saved = $this->save([...$this->details(), 'semesters' => [1 => $rows]])->assertCreated()->json('data.semesters.1');
+
+        foreach ($saved as $stored) {
+            $expected = collect($scale)->first(fn ($s) => $stored['score'] >= $s['min_score']); // scale is highest first
+            $this->assertSame($expected['letter'], $stored['letter'], "score {$stored['score']}");
+            $this->assertEquals($expected['grade_point'], $stored['grade_point'], "score {$stored['score']}");
+        }
+    }
+
     // ---- Details ------------------------------------------------------------------------------------------
 
     public function test_a_student_id_can_only_be_on_one_record_and_the_existing_one_is_returned(): void

@@ -41,6 +41,22 @@ class CertificateScores
         return $this->grading->result($score, $code);
     }
 
+    /**
+     * The scale and pass mark for the browser, so the score form can show letter and grade point while typing
+     * without a second copy of the rules. The server still calculates what is stored.
+     *
+     * @return array{scale: list<array{min_score: float, letter: string, grade_point: float}>, pass_score: int|float}
+     */
+    public function gradeScale(): array
+    {
+        return [
+            'scale' => $this->grading->scale()->map(fn ($row) => [
+                'min_score' => $row->min_score, 'letter' => $row->letter, 'grade_point' => $row->grade_point,
+            ])->values()->all(),
+            'pass_score' => config('students.grading.pass_score'),
+        ];
+    }
+
     /** passed / failed / satisfied / open / other / none (see GradingService::statusFor). */
     public function status(array $row): string
     {
@@ -49,9 +65,11 @@ class CertificateScores
 
     /**
      * @param  array<int, list<array>>  $rowsBySemester  semester_no => latest rows
+     * @param  list<int>  $transferredSemesters  semesters done at another school: they have no rows here, so they are
+     *                                           counted as complete instead of stopping the count at a gap
      * @return array{semesters: array<int, array>, cumulative: array, scored_through: int, passed_through: int}
      */
-    public function summarize(array $rowsBySemester): array
+    public function summarize(array $rowsBySemester, array $transferredSemesters = []): array
     {
         $max = config('students.grading.max_semester_no');
         $semesters = [];
@@ -66,8 +84,9 @@ class CertificateScores
 
             // A semester with no rows counts as not complete, and a gap stops the count.
             $statuses = array_map(fn ($r) => $this->status($r), $rows);
-            $scoredOpen = $scoredOpen && $rows !== [] && ! array_diff($statuses, ['passed', 'satisfied', 'open']);
-            $passedOpen = $passedOpen && $rows !== [] && ! array_diff($statuses, ['passed', 'satisfied']);
+            $transferred = in_array($no, $transferredSemesters, true);
+            $scoredOpen = $scoredOpen && ($transferred || $rows !== []) && ! array_diff($statuses, ['passed', 'satisfied', 'open']);
+            $passedOpen = $passedOpen && ($transferred || $rows !== []) && ! array_diff($statuses, ['passed', 'satisfied']);
             if ($scoredOpen) {
                 $scored = $no;
             }

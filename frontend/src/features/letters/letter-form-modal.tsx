@@ -4,18 +4,27 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CircleCheck, ExternalLink, RefreshCw, Search, TriangleExclamationPoint, X } from "@/components/icons";
 import { Button, ButtonLink, Checkbox, Input, Modal } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
+import { useAuth } from "@/providers/auth-provider";
 import { useRequest } from "@/hooks/use-request";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
 import { certificatesApi, FIELD_INPUT_ID, FIRST_MISSING_ORDER, REQUIRED_KEYS, type CertificateDetail, type CertificateRecord } from "@/features/certificates/api";
 import type { Lookups } from "@/features/students/api";
-import { ChoiceSelect, formatDate, Textarea, toOptions } from "@/features/students/shared";
-import { lettersApi, type Letter } from "./api";
-import { COPY_TYPE, isCertificateLetter, letterTypeOptions } from "./shared";
+import { ChoiceSelect, formatDate, Textarea } from "@/features/students/shared";
+import { lettersApi, type Letter, type LetterStatus, type ReissueReason } from "./api";
+import { COPY_TYPE, isCertificateLetter, letterCampusOptions, letterTypeOptions, REISSUE_REASONS, STATUS_LABEL } from "./shared";
 
 type PickedRecord = Pick<CertificateRecord, "id" | "student_code" | "en_surname" | "en_given_name" | "kh_surname" | "kh_given_name" | "major">;
 
 /** What stops a letter: a one-time document that already exists, or a Copy without its original (see LetterRules). */
-type Block = { message: string; existing: { reference: string; issue_date: string | null; letter_type: string } | null; offerCopy: boolean };
+type Block = {
+  code: string | undefined;
+  message: string;
+  existing: { reference: string; issue_date: string | null; letter_type: string; status?: LetterStatus } | null;
+  offerCopy: boolean;
+};
+
+/** A reissue from this form: the reason is kept with the new letter (LetterReissueRequest, approved by the person reissuing). */
+type Reissue = { reason: ReissueReason; note: string };
 
 /**
  * Take a number (new letter) or edit one (only the details that do not change what the letter is).
@@ -39,13 +48,15 @@ export function LetterFormModal({
   onSaved: (letter: Letter) => void;
 }) {
   const isNew = !letter;
+  const { can } = useAuth();
   const [picked, setPicked] = useState<PickedRecord | null>(
     record ??
       (letter?.certificate_record_id
         ? { id: letter.certificate_record_id, student_code: letter.person.student_code, en_surname: letter.person.en_surname, en_given_name: letter.person.en_given_name, kh_surname: letter.person.kh_surname, kh_given_name: letter.person.kh_given_name, major: letter.person.major }
         : null),
   );
-  const onlyCampus = lookups?.campuses.length === 1 ? String(lookups.campuses[0].id) : "";
+  const campusChoices = letterCampusOptions(lookups);
+  const onlyCampus = campusChoices.length === 1 ? campusChoices[0].value : "";
   const [form, setForm] = useState({
     letter_type: letter?.letter_type ?? "",
     copy_of_type: letter?.copy_of_type ?? "",
@@ -111,19 +122,30 @@ export function LetterFormModal({
     { enabled: checkable },
   );
   const previewBlock: Block | null =
-    checkable && !check.loading && check.data?.blocked ? { message: check.data.message ?? "", existing: check.data.existing ?? null, offerCopy: !!check.data.offer_copy } : null;
+    checkable && !check.loading && check.data?.blocked
+      ? { code: check.data.code, message: check.data.message ?? "", existing: check.data.existing ?? null, offerCopy: !!check.data.offer_copy }
+      : null;
   const [submitBlock, setSubmitBlock] = useState<Block | null>(null);
   const block = previewBlock ?? submitBlock;
 
   const [showMissing, setShowMissing] = useState(false);
+  // Only a document that was handed out (Done, or Replaced with a cancelled replacement) can be reissued; one still
+  // In progress is cancelled instead. The server checks the permission and the status again.
+  const canReissue =
+    isNew && can("letters.reissue_one_time") && block?.code === "one_time_exists" && (block.existing?.status === "done" || block.existing?.status === "replaced");
+  const [reissuing, setReissuing] = useState(false);
 
   const { run, pending, error } = useAsyncAction(
-    () => {
+    (reissue?: Reissue) => {
       const payload: Record<string, unknown> = Object.fromEntries(Object.entries(form).map(([k, v]) => [k, v.trim() === "" ? null : v.trim()]));
       payload.urgent = urgent;
       payload.certificate_record_id = picked?.id ?? null;
       if (picked) payload.recipient = null;
       if (!isCopy) payload.copy_of_type = null;
+      if (reissue) {
+        payload.reissue_reason = reissue.reason;
+        payload.reissue_note = reissue.note.trim() || null;
+      }
       if (letter) {
         // An existing letter keeps its type, student and campus: only these may change.
         for (const key of ["letter_type", "copy_of_type", "certificate_record_id", "campus_id"]) delete payload[key];
@@ -136,12 +158,14 @@ export function LetterFormModal({
       onSuccess: onSaved,
       onError: (err) => {
         const body = err instanceof ApiError ? (err.data as { code?: string; existing?: Block["existing"]; offer_copy?: boolean } | null) : null;
-        if (body?.code === "one_time_exists") setSubmitBlock({ message: getErrorMessage(err), existing: body.existing ?? null, offerCopy: !!body.offer_copy });
+        if (body?.code === "one_time_exists") setSubmitBlock({ code: body.code, message: getErrorMessage(err), existing: body.existing ?? null, offerCopy: !!body.offer_copy });
       },
     },
   );
   const fieldError = (k: string) => (error instanceof ApiError ? error.fieldError(k) : undefined);
-  const generalError = error && !submitBlock ? (error instanceof ApiError && error.isValidation ? (error.fieldError("fields") ?? null) : getErrorMessage(error)) : null;
+  const generalError =
+    error && !submitBlock ? (error instanceof ApiError && error.isValidation ? (error.fieldError("fields") ?? error.fieldError("reissue_reason") ?? null) : getErrorMessage(error)) : null;
+  const typeName = (code: string) => lookups?.options.letter_type.find((o) => o.code === code)?.name_en ?? code;
 
   const copyInstead = () => {
     if (!block?.existing) return;
@@ -171,24 +195,36 @@ export function LetterFormModal({
       onClose={onClose}
       dismissible={!pending}
       footer={
-        <>
-          <Button variant="outline" onClick={onClose} disabled={pending}>
-            Cancel
-          </Button>
-          <Button type="submit" form="letter-form" loading={pending} loadingText="Saving…" disabled={detailsLoading}>
-            {letter ? "Save" : next ? `Take number ${next}` : "Take number"}
-          </Button>
-        </>
+        // The block sits right above the button it disables, so it is seen however far the form is scrolled.
+        <div className="flex w-full flex-col gap-3">
+          {block && <BlockNotice block={block} typeName={typeName} canCopy={!isCopy} onCopy={copyInstead} canReissue={canReissue} onReissue={() => setReissuing(true)} />}
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button variant="outline" onClick={onClose} disabled={pending}>
+              Cancel
+            </Button>
+            <Button type="submit" form="letter-form" loading={pending && !reissuing} loadingText="Saving…" disabled={detailsLoading || (isNew && !!block) || pending}>
+              {letter ? "Save" : next ? `Take number ${next}` : "Take number"}
+            </Button>
+          </div>
+        </div>
       }
     >
+      {reissuing && block?.existing && (
+        <ReissueDialog
+          existing={block.existing}
+          typeName={typeName(block.existing.letter_type)}
+          pending={pending}
+          error={error ? (generalError ?? getErrorMessage(error)) : null}
+          onClose={() => setReissuing(false)}
+          onConfirm={(reissue) => void run(reissue)}
+        />
+      )}
       <form id="letter-form" onSubmit={submit} noValidate className="grid gap-4 sm:grid-cols-2">
         {generalError && (
           <p role="alert" className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger-soft-fg sm:col-span-2">
             {generalError}
           </p>
         )}
-
-        {block && <BlockNotice block={block} canCopy={!isCopy} onCopy={copyInstead} />}
 
         {isNew && (
           <p className="text-sm text-fg-muted sm:col-span-2 sm:text-right" title="Preview only. The real number is given when the letter is saved.">
@@ -238,7 +274,7 @@ export function LetterFormModal({
                 required
                 value={form.campus_id}
                 onChange={set("campus_id")}
-                options={toOptions(lookups?.campuses).map((o, i) => ({ ...o, label: lookups?.campuses[i]?.code ? `${lookups.campuses[i].code} · ${o.label}` : o.label }))}
+                options={letterCampusOptions(lookups)}
                 error={fieldError("campus_id")}
               />
               <div className="pb-2">
@@ -324,23 +360,121 @@ export function LetterFormModal({
   );
 }
 
-/** A rule that stops this letter: the existing document's number and date, and a Copy as the way forward. */
-function BlockNotice({ block, canCopy, onCopy }: { block: Block; canCopy: boolean; onCopy: () => void }) {
+/** "Foundation Nº 0345/26, 12 Mar 2026 (Done)" */
+function existingLabel(existing: NonNullable<Block["existing"]>, typeName: string) {
+  const date = existing.issue_date ? `, ${formatDate(existing.issue_date)}` : "";
+  const status = existing.status ? ` (${STATUS_LABEL[existing.status]})` : "";
+  return `${typeName} Nº ${existing.reference}${date}${status}`;
+}
+
+/**
+ * A rule that stops this letter. For a one-time document already issued: its number, date and status, and (only for
+ * staff with the reissue permission) "Reissue…". The server refuses a second one anyway; this is the hint.
+ */
+function BlockNotice({
+  block,
+  typeName,
+  canCopy,
+  onCopy,
+  canReissue,
+  onReissue,
+}: {
+  block: Block;
+  typeName: (code: string) => string;
+  canCopy: boolean;
+  onCopy: () => void;
+  canReissue: boolean;
+  onReissue: () => void;
+}) {
+  const issued = block.code === "one_time_exists" && block.existing;
   return (
-    <div role="alert" className="rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-sm text-warning-soft-fg sm:col-span-2">
-      <p>{block.message}</p>
-      {block.existing && (
-        <p className="mt-1 font-medium">
-          Existing: <span className="font-mono">{block.existing.reference}</span>
-          {block.existing.issue_date ? ` · ${formatDate(block.existing.issue_date)}` : ""}
+    <div role="alert" className="flex gap-2.5 rounded-md border border-warning/40 bg-warning-soft px-3 py-2.5 text-left text-sm text-warning-soft-fg">
+      <TriangleExclamationPoint className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+      <div className="min-w-0 flex-1">
+        {issued ? (
+          <>
+            <p className="font-semibold">Already issued — {existingLabel(block.existing!, typeName(block.existing!.letter_type))}</p>
+            <p className="mt-0.5">
+              A student can have only one.{" "}
+              {canReissue ? "If it was lost or is wrong, reissue it: it gets a new number and the old one becomes Replaced." : block.existing!.status === "in_progress" ? "It is still In progress: if it is wrong, cancel it in the list." : "A lost or wrong one is reissued with approval."}
+            </p>
+          </>
+        ) : (
+          <>
+            <p>{block.message}</p>
+            {block.existing && (
+              <p className="mt-1 font-medium">
+                Existing: <span className="font-mono">{block.existing.reference}</span>
+                {block.existing.issue_date ? ` · ${formatDate(block.existing.issue_date)}` : ""}
+              </p>
+            )}
+          </>
+        )}
+        {((block.offerCopy && canCopy) || canReissue) && (
+          <div className="mt-2 flex flex-wrap gap-2">
+            {canReissue && (
+              <Button size="sm" variant="outline" leftIcon={RefreshCw} onClick={onReissue}>
+                Reissue…
+              </Button>
+            )}
+            {block.offerCopy && canCopy && (
+              <Button size="sm" variant="outline" onClick={onCopy}>
+                Create a copy instead
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Asks why a one-time document is reissued. The new number is taken only on confirm, in the server's locked transaction. */
+function ReissueDialog({
+  existing,
+  typeName,
+  pending,
+  error,
+  onClose,
+  onConfirm,
+}: {
+  existing: NonNullable<Block["existing"]>;
+  typeName: string;
+  pending: boolean;
+  error: string | null;
+  onClose: () => void;
+  onConfirm: (reissue: Reissue) => void;
+}) {
+  const [reason, setReason] = useState<ReissueReason | "">("");
+  const [note, setNote] = useState("");
+  return (
+    <Modal
+      open
+      title={`Reissue ${typeName} ${existing.reference}?`}
+      description={`A new number is taken for this student. ${existing.reference} becomes Replaced and keeps its number; the two are linked.`}
+      onClose={onClose}
+      dismissible={!pending}
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose} disabled={pending}>
+            Back
+          </Button>
+          <Button onClick={() => reason && onConfirm({ reason, note })} loading={pending} loadingText="Reissuing…" disabled={!reason || pending}>
+            Reissue with a new number
+          </Button>
+        </>
+      }
+    >
+      {error && (
+        <p role="alert" className="mb-3 rounded-md bg-danger-soft px-3 py-2 text-sm text-danger-soft-fg">
+          {error}
         </p>
       )}
-      {block.offerCopy && canCopy && (
-        <Button size="sm" variant="outline" className="mt-2" onClick={onCopy}>
-          Create a copy instead
-        </Button>
-      )}
-    </div>
+      <div className="grid gap-4">
+        <ChoiceSelect label="Reason" required emptyLabel="— Choose —" value={reason} onChange={(v) => setReason(v as ReissueReason | "")} options={REISSUE_REASONS} />
+        <Textarea id="reissue-from-form-note" label="Note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} />
+      </div>
+    </Modal>
   );
 }
 
@@ -445,8 +579,8 @@ const nameOf = (r: Pick<PickedRecord, "en_surname" | "en_given_name" | "kh_surna
   kh: [r.kh_surname, r.kh_given_name].filter(Boolean).join(" "),
 });
 
-/** Search certificate records by Student ID or name (English or Khmer) and pick one. */
-function RecordPicker({ value, onChange, error, required }: { value: PickedRecord | null; onChange: (r: PickedRecord | null) => void; error?: string; required?: boolean }) {
+/** Search certificate records by Student ID or name (English or Khmer) and pick one. Also used by "Link to record". */
+export function RecordPicker({ value, onChange, error, required }: { value: PickedRecord | null; onChange: (r: PickedRecord | null) => void; error?: string; required?: boolean }) {
   const [term, setTerm] = useState("");
   const [results, setResults] = useState<CertificateRecord[]>([]);
   const [loading, setLoading] = useState(false);

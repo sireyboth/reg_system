@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, CircleX, FileText, Pencil, RefreshCw, RotateCcw } from "@/components/icons";
+import { Check, CircleX, FileText, Link2, Pencil, Printer, RefreshCw, RotateCcw } from "@/components/icons";
 import { Badge, Button, DataTable, EmptyState, Modal, RowActions, useToast, type DataTableColumn } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
@@ -9,7 +9,7 @@ import type { Lookups } from "@/features/students/api";
 import { formatDate, Textarea } from "@/features/students/shared";
 import { useAuth } from "@/providers/auth-provider";
 import { lettersApi, type Letter, type ReissueReason } from "./api";
-import { LetterFormModal } from "./letter-form-modal";
+import { LetterFormModal, RecordPicker } from "./letter-form-modal";
 import { ChoiceSelect } from "@/features/students/shared";
 import { letterTypeLabel, LetterStatusBadge, REISSUE_REASONS } from "./shared";
 
@@ -40,6 +40,7 @@ export function LetterTable({
   const [cancelling, setCancelling] = useState<Letter | null>(null);
   const [reissuing, setReissuing] = useState<Letter | null>(null);
   const [deciding, setDeciding] = useState<{ letter: Letter; mode: "approve" | "reject" } | null>(null);
+  const [linking, setLinking] = useState<Letter | null>(null);
   const canEdit = can("letters.update");
   const canApprove = can("letters.approve_reissue");
 
@@ -97,6 +98,14 @@ export function LetterTable({
         <div>
           <p>{letterTypeLabel(l)}</p>
           {(l.language || l.note) && <p className="text-xs text-fg-muted">{[l.language, l.note].filter(Boolean).join(" · ")}</p>}
+          {(l.is_one_time || l.replaces) && (
+            <div className="mt-1 flex flex-wrap gap-1">
+              {l.is_one_time && <Badge tone="info">One-time</Badge>}
+              {l.replaces && <Badge tone="primary">Reissue</Badge>}
+              {/* An old one-time letter without a record cannot count toward the one-time rule until it is linked. */}
+              {l.is_one_time && !l.certificate_record_id && <Badge tone="warning">No record</Badge>}
+            </div>
+          )}
         </div>
       ),
     },
@@ -115,7 +124,7 @@ export function LetterTable({
         </div>
       ),
     },
-    ...(canEdit || canApprove
+    ...(canEdit || canApprove || can("letters.view")
       ? [
           {
             key: "actions",
@@ -124,6 +133,10 @@ export function LetterTable({
             cell: (l: Letter) => {
               const actions = [];
               const open = l.status === "in_progress" || l.status === "done";
+              // The Official Transcript prints on letterhead paper from its own page (opens in a new tab).
+              if (l.letter_type === "transcript" && l.certificate_record_id && l.status !== "cancelled") {
+                actions.push({ id: "print", label: "Print transcript", icon: Printer, onSelect: () => window.open(`/letters/${l.id}/transcript`, "_blank", "noopener") });
+              }
               if (canEdit && open) {
                 actions.push({ id: "edit", label: "Edit", icon: Pencil, onSelect: () => setEditing(l) });
                 actions.push(
@@ -138,6 +151,9 @@ export function LetterTable({
               }
               if (canEdit && open && !(l.status === "done" && l.is_one_time)) {
                 actions.push({ id: "cancel", label: "Cancel letter", icon: CircleX, danger: true, onSelect: () => setCancelling(l) });
+              }
+              if (canEdit && l.is_one_time && !l.certificate_record_id) {
+                actions.push({ id: "link", label: "Link to record", icon: Link2, onSelect: () => setLinking(l) });
               }
               // Nobody approves their own request (the server checks too).
               if (canApprove && l.pending_reissue && String(l.pending_reissue.requested_by_id) !== String(user?.id)) {
@@ -201,6 +217,17 @@ export function LetterTable({
           }}
         />
       )}
+      {linking && (
+        <LinkRecordModal
+          letter={linking}
+          onClose={() => setLinking(null)}
+          onLinked={() => {
+            toast.success("Letter linked", { description: `${linking.reference} now counts for the record's one-time documents.` });
+            setLinking(null);
+            onChanged();
+          }}
+        />
+      )}
       {cancelling && (
         <CancelModal
           letter={cancelling}
@@ -245,6 +272,50 @@ function CancelModal({ letter, onClose, onCancelled }: { letter: Letter; onClose
         </p>
       )}
       <Textarea id="cancel-reason" label="Reason" required autoFocus value={reason} onChange={(e) => setReason(e.target.value)} error={reasonError} maxLength={255} />
+    </Modal>
+  );
+}
+
+/**
+ * Links an old one-time letter (imported from the sheet) to the certificate record staff choose by ID or name. Never
+ * matched automatically by name. The server refuses it when the record already has that document.
+ */
+function LinkRecordModal({ letter, onClose, onLinked }: { letter: Letter; onClose: () => void; onLinked: () => void }) {
+  const [record, setRecord] = useState<Parameters<typeof RecordPicker>[0]["value"]>(null);
+  const { run, pending, error } = useAsyncAction(() => lettersApi.linkRecord(letter.id, record!.id), { onSuccess: onLinked });
+  const message = error instanceof ApiError ? (error.fieldError("certificate_record_id") ?? getErrorMessage(error)) : error ? getErrorMessage(error) : null;
+  const printed = [letter.person.name, letter.person.student_code, letter.person.major].filter(Boolean).join(" · ");
+
+  return (
+    <Modal
+      open
+      title={`Link ${letter.reference} to a certificate record`}
+      description="Find the student by ID or name. Once linked, this letter counts as the record's one-time document. What was printed on the letter is not changed."
+      onClose={onClose}
+      dismissible={!pending}
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose} disabled={pending}>
+            Cancel
+          </Button>
+          <Button leftIcon={Link2} onClick={() => void run()} loading={pending} loadingText="Linking…" disabled={!record || pending}>
+            Link
+          </Button>
+        </>
+      }
+    >
+      <div className="grid gap-4">
+        <p className="rounded-lg border border-border bg-surface-muted px-3 py-2 text-sm">
+          <span className="font-mono font-semibold">{letter.reference}</span> · {letterTypeLabel(letter)}
+          {printed && <span className="block text-fg-muted">On the letter: {printed}</span>}
+        </p>
+        {message && (
+          <p role="alert" className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger-soft-fg">
+            {message}
+          </p>
+        )}
+        <RecordPicker value={record} onChange={setRecord} required />
+      </div>
     </Modal>
   );
 }

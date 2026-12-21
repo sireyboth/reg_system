@@ -27,7 +27,7 @@ import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
 import { downloadFile, studentsApi, type Lookups, type SetupItem } from "./api";
 import { SetupImportModal } from "./setup-import-modal";
-import { SubjectsSetup } from "./subjects-setup";
+import { CoursesSetup } from "./courses-setup";
 import { ChoiceSelect, formatDate, toOptions, useLookups } from "./shared";
 
 type FieldKind = "number" | "date" | "bool" | "faculty" | "major" | "year" | "place_kind";
@@ -74,8 +74,7 @@ const LISTS: ListDef[] = [
       { key: "year_level", label: "Year", kind: "year" },
     ],
   },
-  // Subjects have their own screen (subjects-setup.tsx): they are ordered and filtered differently from the lookups.
-  { id: "subjects", type: "curriculum-subjects", label: "Subjects", description: "The curriculum of each major, by semester." },
+  { id: "courses", type: "courses", label: "Courses", description: "Code, title and credits offered on the score page." },
   { id: "degree-types", type: "degree-types", label: "Degree types", description: "Associate, Bachelor…", extra: [{ key: "duration_years", label: "Years", kind: "number" }] },
   {
     id: "provinces",
@@ -102,7 +101,7 @@ export function SetupView() {
   const [importing, setImporting] = useState(false);
   const [version, setVersion] = useState(0);
   const list = LISTS.find((l) => l.id === active) ?? LISTS[0];
-  const isSubjects = list.id === "subjects";
+  const isCourses = list.id === "courses";
   const lookups = useLookups();
   const toast = useToast();
   const exporting = useAsyncAction(
@@ -118,7 +117,7 @@ export function SetupView() {
         description="The values offered in the student form and the Excel import."
         actions={
           <>
-            {can("academic-setup.create") && (
+            {can("academic-setup.create") && !isCourses && (
               <Button variant="outline" leftIcon={Upload} onClick={() => setImporting(true)}>
                 Import
               </Button>
@@ -127,7 +126,7 @@ export function SetupView() {
               align="end"
               items={[
                 { id: "xlsx", label: "Excel (.xlsx)", icon: FileSpreadsheet, description: "Every list, one sheet each", onSelect: () => void exporting.run("xlsx") },
-                { id: "csv", label: "CSV", icon: FileSpreadsheet, description: `${list.label} only`, disabled: isSubjects, onSelect: () => void exporting.run("csv") },
+                { id: "csv", label: "CSV", icon: FileSpreadsheet, description: `${list.label} only`, disabled: isCourses, onSelect: () => void exporting.run("csv") },
                 { id: "json", label: "JSON", icon: Download, description: "Every list, for another system", onSelect: () => void exporting.run("json") },
               ]}
               trigger={(props) => (
@@ -156,14 +155,14 @@ export function SetupView() {
             </button>
           ))}
         </nav>
-        {isSubjects ? (
-          <SubjectsSetup lookups={lookups.data} importing={importing} onCloseImport={() => setImporting(false)} />
+        {isCourses ? (
+          <CoursesSetup />
         ) : (
           <SetupList key={`${list.id}-${version}`} list={list} lookups={lookups.data} onChanged={lookups.refetch} />
         )}
       </div>
 
-      {importing && !isSubjects && (
+      {importing && !isCourses && (
         <SetupImportModal
           list={{ id: list.id, label: list.label }}
           onClose={() => setImporting(false)}

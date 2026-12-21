@@ -1,4 +1,4 @@
-import { Activity, BookOpen, Building, CalendarDays, ChevronsRight, ChartColumn, ClipboardCheck, FileText, KeyRound, Server, Table, TrendingUp, GraduationCap, IdCard, LayoutDashboard, MessageSquareWarning, RotateCcw, Settings, Shapes, ShieldCheck, UserCheck, Users, type IconComponent } from "@/components/icons";
+import { Activity, Award, BookOpen, Building, CalendarDays, ChevronsRight, ChartColumn, ClipboardCheck, FileText, KeyRound, Server, Table, TrendingUp, GraduationCap, IdCard, LayoutDashboard, MessageSquareWarning, RotateCcw, Settings, Shapes, ShieldCheck, UserCheck, Users, type IconComponent } from "@/components/icons";
 import { hasPermission } from "@/lib/auth/permissions";
 import type { User } from "@/lib/auth/types";
 
@@ -99,6 +99,7 @@ export const navigation: NavSection[] = [
   {
     id: "certificates",
     label: "Certificates",
+    icon: Award,
     items: [
       { type: "link", id: "certificates", label: "Certificates", href: "/certificates", icon: FileText, permission: "certificates.view" },
       { type: "link", id: "letters", label: "Outgoing Letters", href: "/letters", icon: FileText, permission: "letters.view" },

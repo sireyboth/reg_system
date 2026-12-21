@@ -1,12 +1,16 @@
 "use client";
 
-import { useState } from "react";
-import { ArrowDown, ArrowUp, ClipboardList, Download, Plus, RotateCcw, Trash } from "@/components/icons";
-import { Badge, Button, Card, Checkbox, ConfirmationDialog, IconButton, useToast } from "@/components/ui";
+import { useEffect, useRef, useState, type ClipboardEvent } from "react";
+import { ClipboardList, Download, Plus, Trash } from "@/components/icons";
+import { Button, Card, Checkbox, ConfirmationDialog, IconButton, Input, useToast } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { getErrorMessage } from "@/lib/api/errors";
 import { ChoiceSelect } from "@/features/students/shared";
-import { certificatesApi, semesterLabel, SPECIAL_CODES, type Calc, type ScoreRow } from "./api";
+import { certificatesApi, semesterLabel, type Calc, type CourseSuggestion, type GradeScaleData, type ScoreRow } from "./api";
+import { CourseInput } from "./course-input";
+import { courseFill, normalizeCode, savedTitleHint } from "./course-helpers";
+import { MiniInput } from "./mini-input";
+import { gradePreview, parseCourseClipboard } from "./score-helpers";
 
 /** A score row in the browser. score and credits stay text so "70." and "2.5" can be typed. */
 export type Row = {
@@ -19,6 +23,8 @@ export type Row = {
   score: string;
   special_code: string;
   is_special: boolean;
+  /** True once someone typed in Credits: a saved course never overwrites it. Not sent to the server. */
+  creditsTyped?: boolean;
   letter: string | null;
   history: NonNullable<ScoreRow["history"]>;
 };
@@ -26,7 +32,6 @@ export type Row = {
 export type Semesters = Record<number, Row[]>;
 
 const DEFAULT_CREDITS = "3";
-const SPECIAL_OPTIONS = SPECIAL_CODES.map((c) => ({ value: c, label: c }));
 const SPECIAL_SEMESTERS = [7, 8];
 
 let nextKey = 0;
@@ -77,43 +82,64 @@ export function ScoresSection({
   onChange,
   max,
   calc,
+  gradeScale,
+  transfers,
+  onTransferChange,
   setup,
   errors,
 }: {
   semesters: Semesters;
+  /** Institution per transferred year. A transferred year has no scores here, so its inputs are disabled. */
+  transfers: Record<string, string>;
+  onTransferChange: (year: number, value: string) => void;
   onChange: (no: number, rows: Row[]) => void;
   /** 4 for Associate, 8 for Bachelor. */
   max: number;
   calc: Calc;
+  gradeScale?: GradeScaleData;
   setup: SetupArgs;
   errors: Record<string, string>;
 }) {
+  const years = max / 2;
+  const [chosenYear, setChosenYear] = useState(1);
+  // A shorter degree (Associate) can leave the chosen year out of range: fall back to the last year.
+  const year = Math.min(chosenYear, years);
+  const transferred = (transfers[String(year)] ?? "").trim() !== "";
+
+  // Only one year's two semesters are on screen, so the dropdown says which other years hold subjects or errors.
+  const yearOptions = Array.from({ length: years }, (_, i) => i + 1).map((y) => {
+    const nos = [(y - 1) * 2 + 1, (y - 1) * 2 + 2];
+    const subjects = nos.reduce((sum, no) => sum + (semesters[no]?.length ?? 0), 0);
+    const hasError = nos.some((no) => Object.keys(errors).some((k) => k.startsWith(`${no}.`)));
+    return { value: String(y), label: `Year ${y}${subjects ? ` · ${subjects} subject${subjects === 1 ? "" : "s"}` : ""}${hasError ? " · has errors" : ""}` };
+  });
+
   return (
     <section aria-labelledby="scores-title" className="flex flex-col gap-4">
-      <h2 id="scores-title" className="flex items-center gap-2 text-base font-semibold">
-        <ClipboardList className="size-4 text-fg-muted" aria-hidden="true" /> Scores
-        <span className="text-sm font-normal text-fg-muted">
-          · Cumulative GPA {calc.cumulative.gpa === null ? "—" : calc.cumulative.gpa.toFixed(2)} · {calc.cumulative.credits_completed.toFixed(2)} credits completed
-        </span>
-      </h2>
-      {Array.from({ length: max / 2 }, (_, i) => i + 1).map((year) => (
-        <div key={year} className="grid gap-4 lg:grid-cols-2">
-          {[1, 2].map((s) => {
-            const no = (year - 1) * 2 + s;
-            return (
-              <SemesterForm
-                key={no}
-                no={no}
-                rows={semesters[no] ?? []}
-                onChange={(rows) => onChange(no, rows)}
-                calc={calc}
-                setup={setup}
-                errors={errors}
-              />
-            );
-          })}
-        </div>
-      ))}
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <h2 id="scores-title" className="flex items-center gap-2 text-base font-semibold">
+          <ClipboardList className="size-4 text-fg-muted" aria-hidden="true" /> Scores
+          <span className="text-sm font-normal text-fg-muted">
+            · Cumulative GPA {calc.cumulative.gpa === null ? "—" : calc.cumulative.gpa.toFixed(2)} · {calc.cumulative.credits_completed.toFixed(2)} credits completed
+          </span>
+        </h2>
+        <ChoiceSelect id="scores-year" aria-label="Year" required options={yearOptions} value={String(year)} onChange={(v) => setChosenYear(Number(v))} containerClassName="w-full sm:w-64" />
+      </div>
+      <Input
+        id={`transfer-${year}`}
+        label={`Year ${year}: transferred from`}
+        hint="Leave empty if the student studied this year here. When filled, the transcript prints “Transfer from …” and the scores below are disabled."
+        maxLength={150}
+        value={transfers[String(year)] ?? ""}
+        onChange={(e) => onTransferChange(year, e.target.value)}
+      />
+      {/* disabled on a fieldset disables every input, button and select inside it. */}
+      <fieldset disabled={transferred} className={cn("grid min-w-0 gap-4 lg:grid-cols-2", transferred && "opacity-50")}>
+        {[1, 2].map((s) => {
+          const no = (year - 1) * 2 + s;
+          return <SemesterForm key={no} no={no} rows={semesters[no] ?? []} onChange={(rows) => onChange(no, rows)} calc={calc} gradeScale={gradeScale} setup={setup} errors={errors} />;
+        })}
+      </fieldset>
     </section>
   );
 }
@@ -123,6 +149,7 @@ function SemesterForm({
   rows,
   onChange,
   calc,
+  gradeScale,
   setup,
   errors,
 }: {
@@ -130,6 +157,7 @@ function SemesterForm({
   rows: Row[];
   onChange: (rows: Row[]) => void;
   calc: Calc;
+  gradeScale?: GradeScaleData;
   setup: SetupArgs;
   errors: Record<string, string>;
 }) {
@@ -140,34 +168,65 @@ function SemesterForm({
   const year = Math.ceil(no / 2);
   const canSpecial = SPECIAL_SEMESTERS.includes(no);
 
-  const patch = (index: number, change: Partial<Row>) => onChange(rows.map((r, i) => (i === index ? { ...r, ...change } : r)));
-  const move = (index: number, by: -1 | 1) => {
-    const next = [...rows];
-    [next[index], next[index + by]] = [next[index + by], next[index]];
-    onChange(next);
+  // Row key of the card that was just filled by a paste: its Code and Course title flash for a moment.
+  const [flashedKey, setFlashedKey] = useState<string | null>(null);
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(flashTimer.current), []);
+
+  // "ENG102<tab>English II" pasted into Code or Course title fills both. Anything else pastes normally.
+  const pasteCourse = (index: number, key: string) => (e: ClipboardEvent<HTMLInputElement>) => {
+    const course = parseCourseClipboard(e.clipboardData.getData("text"));
+    if (!course) return;
+    e.preventDefault();
+    patch(index, course);
+    // Smart paste keeps the pasted title. If the code is saved, only Credits come from it and a hint shows the saved title.
+    void findExact(course.code).then((saved) => {
+      if (!saved) return;
+      setSavedCourses((m) => ({ ...m, [key]: saved }));
+      patchByKey(key, (r) => courseFill(saved, { credits: r.credits, creditsTyped: !!r.creditsTyped }, { title: false }));
+    });
+    setFlashedKey(key);
+    clearTimeout(flashTimer.current);
+    flashTimer.current = setTimeout(() => setFlashedKey(null), 1200);
   };
 
-  // A retake is a new attempt in the same slot: the saved attempt moves into history and a fresh row takes its place.
-  const retake = (index: number) => {
-    const row = rows[index];
-    if (!row.id) return;
-    const old = { id: row.id, credits: Number(row.credits), score: row.score === "" ? null : Number(row.score), special_code: row.special_code || null, letter: row.letter };
-    patch(index, { id: undefined, retake_of_id: row.id, score: "", special_code: "", letter: null, history: [...row.history, old] });
+  const patch = (index: number, change: Partial<Row>) => onChange(rows.map((r, i) => (i === index ? { ...r, ...change } : r)));
+
+  // The saved course found for each card (by row key), for the "Saved as: ..." hint. Answers of a lookup arrive later,
+  // so they patch the CURRENT rows (rowsRef) instead of the rows of the render that started the lookup.
+  const rowsRef = useRef(rows);
+  useEffect(() => {
+    rowsRef.current = rows;
+  });
+  const patchByKey = (key: string, change: (row: Row) => Partial<Row>) => onChange(rowsRef.current.map((r) => (r.key === key ? { ...r, ...change(r) } : r)));
+  const [savedCourses, setSavedCourses] = useState<Record<string, CourseSuggestion>>({});
+
+  // The saved course whose code is exactly the typed one, or null. Best effort: a failed lookup means "no match".
+  const findExact = async (code: string): Promise<CourseSuggestion | null> => {
+    const wanted = normalizeCode(code);
+    if (wanted.length < 2) return null;
+    try {
+      const found = await certificatesApi.searchCourses(wanted);
+      return found.find((c) => c.code === wanted) ?? null;
+    } catch {
+      return null;
+    }
   };
-  // Undoing a retake brings the previous attempt back as the row (the server then removes the retake).
-  const undoRetake = (index: number) => {
-    const row = rows[index];
-    const last = row.history[row.history.length - 1];
-    if (!last) return;
-    patch(index, {
-      id: last.id,
-      retake_of_id: undefined,
-      credits: String(last.credits),
-      score: last.score === null ? "" : String(last.score),
-      special_code: last.special_code ?? "",
-      letter: last.letter,
-      history: row.history.slice(0, -1),
-    });
+
+  /** A suggestion was chosen: fill Code, Title and Credits (credits typed by hand stay). */
+  const pickCourse = (row: Row, course: CourseSuggestion) => {
+    patchByKey(row.key, (r) => courseFill(course, { credits: r.credits, creditsTyped: !!r.creditsTyped }, { title: true }));
+    setSavedCourses((m) => ({ ...m, [row.key]: course }));
+  };
+
+  /** Leaving Code: an exact saved code with an empty title fills Title and Credits. */
+  const fillFromExactCode = async (row: Row) => {
+    if (row.title.trim() !== "" || normalizeCode(row.code) === "") return;
+    const course = await findExact(row.code);
+    if (!course) return;
+    const current = rowsRef.current.find((r) => r.key === row.key);
+    if (!current || current.title.trim() !== "") return; // typed something meanwhile
+    pickCourse(current, course);
   };
 
   const loadFromSetup = async () => {
@@ -225,7 +284,12 @@ function SemesterForm({
           const scoreNumber = row.score.trim() === "" ? null : Number(row.score);
           const badScore = scoreNumber !== null && (Number.isNaN(scoreNumber) || scoreNumber < 0 || scoreNumber > 100);
           const isRetake = !!row.retake_of_id;
-          const letter = calc.letters?.[String(no)]?.[String(i)]?.letter ?? row.letter;
+          const result = calc.letters?.[String(no)]?.[String(i)];
+          // Live while typing, from the backend scale. Before the scale has loaded, the server preview answer is shown instead.
+          const live = gradeScale ? gradePreview(row.score, gradeScale.scale, gradeScale.pass_score) : null;
+          const grade = live ?? (scoreNumber === null ? { kind: "empty" as const } : null);
+          const flash = flashedKey === row.key;
+          const serverLetter = result?.letter ?? row.letter;
           return (
             <div key={row.key} className="rounded-lg border border-border p-2.5">
               {row.history.map((h, n) => (
@@ -234,50 +298,56 @@ function SemesterForm({
                 </p>
               ))}
               <div className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-2">
-                <MiniInput label="Code" value={row.code} onChange={(v) => patch(i, { code: v })} disabled={isRetake} maxLength={30} />
-                <MiniInput label="Course title" value={row.title} onChange={(v) => patch(i, { title: v })} disabled={isRetake} error={err("title")} />
+                <CourseInput
+                  field="code"
+                  label="Code"
+                  value={row.code}
+                  onChange={(v) => patch(i, { code: v })}
+                  onPick={(c) => pickCourse(row, c)}
+                  onExactBlur={() => void fillFromExactCode(row)}
+                  onPaste={pasteCourse(i, row.key)}
+                  focusAfterPick={`score-${row.key}`}
+                  highlight={flash}
+                  disabled={isRetake}
+                  maxLength={30}
+                />
+                <CourseInput
+                  field="title"
+                  label="Course title"
+                  value={row.title}
+                  onChange={(v) => patch(i, { title: v })}
+                  onPick={(c) => pickCourse(row, c)}
+                  onPaste={pasteCourse(i, row.key)}
+                  focusAfterPick={`score-${row.key}`}
+                  highlight={flash}
+                  disabled={isRetake}
+                  error={err("title")}
+                  hint={(() => {
+                    const saved = savedTitleHint(savedCourses[row.key], row.code, row.title);
+                    return saved ? `Saved as: ${saved}` : undefined;
+                  })()}
+                />
               </div>
-              <div className="mt-2 grid grid-cols-[4rem_5rem_6rem_minmax(0,1fr)] items-end gap-2">
-                <MiniInput label="Credits" value={row.credits} onChange={(v) => patch(i, { credits: v })} inputMode="decimal" error={err("credits")} />
+              <div className="mt-2 grid grid-cols-[3.5rem_minmax(4.5rem,1fr)_3.25rem_4.5rem_auto] items-end gap-2">
+                <MiniInput label="Credits" value={row.credits} onChange={(v) => patch(i, { credits: v, creditsTyped: true })} inputMode="decimal" error={err("credits")} />
                 <MiniInput
+                  id={`score-${row.key}`}
                   label="Score"
                   value={row.score}
                   onChange={(v) => patch(i, { score: v, special_code: v.trim() ? "" : row.special_code })}
                   inputMode="decimal"
                   error={badScore ? "0–100" : err("score")}
                 />
-                <ChoiceSelect
-                  aria-label="Special code"
-                  label={<span className="text-xs">Or code</span>}
-                  emptyLabel="—"
-                  value={row.special_code}
-                  onChange={(v) => patch(i, { special_code: v, score: v ? "" : row.score })}
-                  options={SPECIAL_OPTIONS}
-                  error={err("special_code")}
-                />
-                <div className="flex min-h-9 items-center justify-end gap-1" aria-label="Grade">
-                  {letter ? <Badge tone={letter === "F" || ["R", "U", "WF"].includes(letter) ? "danger" : "primary"}>{letter}</Badge> : <span className="text-xs text-fg-subtle">Grade</span>}
-                </div>
+                {/* Display only: the server calculates and stores the real letter and grade point when saving. */}
+                <ReadOnlyField label="GRD" invalid={live?.kind === "invalid"} {...gradeCell(grade, serverLetter, "letter")} />
+                <ReadOnlyField label="Grade Point" invalid={live?.kind === "invalid"} {...gradeCell(grade, serverLetter, "point")} />
+                <IconButton type="button" size="sm" variant="ghost" icon={Trash} label="Remove subject" className="text-danger" onClick={() => onChange(rows.filter((_, n) => n !== i))} />
               </div>
-              <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-3">
-                  {canSpecial && !isRetake && <Checkbox label={<span className="text-xs">Internship, thesis, report…</span>} checked={row.is_special} onCheckedChange={(on) => patch(i, { is_special: on })} />}
-                  {isRetake ? (
-                    <Button type="button" size="sm" variant="ghost" onClick={() => undoRetake(i)}>
-                      Undo retake
-                    </Button>
-                  ) : (
-                    <Button type="button" size="sm" variant="ghost" leftIcon={RotateCcw} disabled={!row.id} title={row.id ? "Enter a new attempt; the old one stays in history" : "Save first, then mark a retake"} onClick={() => retake(i)}>
-                      Retake
-                    </Button>
-                  )}
+              {canSpecial && !isRetake && (
+                <div className="mt-2">
+                  <Checkbox label={<span className="text-xs">Internship, thesis, report…</span>} checked={row.is_special} onCheckedChange={(on) => patch(i, { is_special: on })} />
                 </div>
-                <div className="flex items-center">
-                  <IconButton type="button" size="sm" variant="ghost" icon={ArrowUp} label="Move up" disabled={i === 0} onClick={() => move(i, -1)} />
-                  <IconButton type="button" size="sm" variant="ghost" icon={ArrowDown} label="Move down" disabled={i === rows.length - 1} onClick={() => move(i, 1)} />
-                  <IconButton type="button" size="sm" variant="ghost" icon={Trash} label="Remove subject" className="text-danger" onClick={() => onChange(rows.filter((_, n) => n !== i))} />
-                </div>
-              </div>
+              )}
             </div>
           );
         })}
@@ -302,23 +372,31 @@ function SemesterForm({
   );
 }
 
-function MiniInput({ label, value, onChange, error, disabled, inputMode, maxLength }: { label: string; value: string; onChange: (v: string) => void; error?: string; disabled?: boolean; inputMode?: "decimal"; maxLength?: number }) {
+/** What a read-only grade box shows. An empty score is "—"; a row that holds only a special code (IP, W...) keeps showing that code. */
+function gradeCell(grade: ReturnType<typeof gradePreview> | null, serverLetter: string | null | undefined, field: "letter" | "point"): { value: string; tone?: "pass" | "fail" } {
+  if (grade?.kind === "graded") {
+    return { value: field === "letter" ? grade.letter : grade.gradePoint.toFixed(2), tone: grade.passing ? "pass" : "fail" };
+  }
+  if (grade?.kind === "invalid") return { value: "Invalid" };
+  if (field === "letter" && serverLetter) return { value: serverLetter, tone: ["F", "R", "U", "WF"].includes(serverLetter) ? "fail" : undefined };
+  return { value: "—" };
+}
+
+function ReadOnlyField({ label, value, tone, invalid }: { label: string; value: string; tone?: "pass" | "fail"; invalid?: boolean }) {
   return (
-    <label className="flex min-w-0 flex-col gap-1">
-      <span className="text-xs font-medium text-fg-muted">{label}</span>
-      <input
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        disabled={disabled}
-        inputMode={inputMode}
-        maxLength={maxLength}
-        aria-invalid={error ? true : undefined}
+    <div className="flex min-w-0 flex-col gap-1">
+      <span className="truncate text-xs font-medium text-fg-muted">{label}</span>
+      <output
+        aria-label={label}
         className={cn(
-          "h-9 w-full min-w-0 rounded-md border border-input bg-transparent px-2.5 text-sm outline-none transition-colors focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:bg-surface-muted disabled:opacity-70",
-          error && "border-danger",
+          "flex h-9 items-center rounded-md border border-border bg-surface-muted px-2.5 text-sm font-medium tabular-nums",
+          tone === "pass" && "text-success",
+          (tone === "fail" || invalid) && "text-danger",
+          !tone && !invalid && "text-fg-muted",
         )}
-      />
-      {error && <span className="text-xs text-danger">{error}</span>}
-    </label>
+      >
+        {value}
+      </output>
+    </div>
   );
 }

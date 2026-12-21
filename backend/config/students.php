@@ -169,11 +169,11 @@ return [
             'en' => 'Letter type', 'kh' => 'ប្រភេទលិខិត',
             'defaults' => [
                 ['code' => 'transcript', 'name_en' => 'Transcript', 'name_kh' => 'ព្រឹត្តិប័ត្រពិន្ទុ'],
-                ['code' => 'status_certification', 'name_en' => 'Status Certification', 'name_kh' => 'លិខិតបញ្ជាក់ស្ថានភាព'],
-                ['code' => 'foundation', 'name_en' => 'Foundation', 'name_kh' => 'Foundation'],
-                ['code' => 'pro_certificate_aa', 'name_en' => 'Pro. Certificate-AA', 'name_kh' => 'Pro. Certificate-AA'],
-                ['code' => 'pro_certificate_ba', 'name_en' => 'Pro. Certificate-BA', 'name_kh' => 'Pro. Certificate-BA'],
-                ['code' => 'original_certificate', 'name_en' => 'Original Certificate', 'name_kh' => 'វិញ្ញាបនបត្រដើម'],
+                ['code' => 'status_certification', 'name_en' => 'Status Certification', 'name_kh' => 'លិខិតបញ្ជាក់ការសិក្សា'],
+                ['code' => 'foundation', 'name_en' => 'Foundation', 'name_kh' => 'សញ្ញាបត្រឆ្នាំមូលដ្ឋាន', 'is_one_time' => true],
+                ['code' => 'pro_certificate_aa', 'name_en' => 'Pro. Certificate-AA', 'name_kh' => 'សញ្ញាបត្របណ្ដោះអាសន្ន AA', 'is_one_time' => true],
+                ['code' => 'pro_certificate_ba', 'name_en' => 'Pro. Certificate-BA', 'name_kh' => 'សញ្ញាបត្របណ្ដោះអាសន្ន BA', 'is_one_time' => true],
+                ['code' => 'original_certificate', 'name_en' => 'Original Certificate', 'name_kh' => 'សញ្ញាបត្របរិញ្ញាបត្រ', 'is_one_time' => true],
                 ['code' => 'copy', 'name_en' => 'Copy', 'name_kh' => 'ច្បាប់ចម្លង'],
             ],
         ],
@@ -231,10 +231,19 @@ return [
             'replaced' => ['en' => 'Replaced', 'action' => 'Replaced', 'remark' => ''],
         ],
 
-        // Documents issued only ONCE per student (AA and BA count separately). A new one is blocked while the
-        // student has one In progress, Done or Reissue pending; a Copy needs the original to be Done.
-        'one_time_types' => ['foundation', 'pro_certificate_aa', 'pro_certificate_ba', 'original_certificate'],
-        'blocking_statuses' => ['in_progress', 'done', 'reissue_pending'],
+        // Documents issued only ONCE per certificate record are marked on the letter type itself (lookup_options.is_one_time:
+        // Foundation, Pro. Certificate-AA, Pro. Certificate-BA, Original Certificate; AA and BA count separately).
+        // The registrar decided which statuses mean "already issued": In progress (so two workers cannot both take a number),
+        // Done, Reissue pending and Replaced (the document was issued; a reissue replaced it). Cancelled never counts.
+        // A second one is only possible as a reissue, with the letters.reissue_one_time permission or an approved request.
+        'blocking_statuses' => ['in_progress', 'done', 'reissue_pending', 'replaced'],
+
+        // The live letter of a reissue chain (Replaced ones are history): used when linking old letters to records,
+        // where one record must never end up with two live copies of the same one-time document.
+        'live_statuses' => ['in_progress', 'done', 'reissue_pending'],
+
+        // Short labels for the one-time badges on the Certificates list (the type's English name is used when missing).
+        'one_time_badges' => ['foundation' => 'FND', 'pro_certificate_aa' => 'PRO-AA', 'pro_certificate_ba' => 'PRO-BA', 'original_certificate' => 'ORG'],
 
         // Types printed from the student's details: taking a number needs every required field below (a Copy of
         // one of these too). Other types (any added in Academic Setup) need none.
