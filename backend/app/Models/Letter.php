@@ -23,7 +23,7 @@ class Letter extends Model
     use RecordsActivity;
 
     /** What the add / edit form may write. Number, year and status are set by the system. */
-    public const FORM_FIELDS = ['letter_type', 'copy_of_type', 'certificate_record_id', 'recipient', 'subject', 'urgent', 'language', 'signer_position', 'signer_name', 'campus_id', 'note', 'issue_date', 'printed_at'];
+    public const FORM_FIELDS = ['letter_type', 'copy_of_type', 'certificate_record_id', 'recipient', 'subject', 'urgent', 'language', 'signer_position', 'signer_name', 'signer_name_kh', 'status_year', 'campus_id', 'note', 'issue_date', 'printed_at'];
 
     protected $guarded = ['id', 'created_at', 'updated_at'];
 
@@ -39,6 +39,8 @@ class Letter extends Model
             'cancelled_at' => 'datetime',
             'snap_date_of_birth' => 'date',
             'snap_transcript' => 'array',
+            'snap_status' => 'array',
+            'status_year' => 'integer',
         ];
     }
 

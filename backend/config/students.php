@@ -226,8 +226,9 @@ return [
     // The record stores the typed word; anything that does not contain a key below counts as "degree not set".
     'certificates' => [
         'degrees' => [
-            'associate' => ['label' => 'Associate', 'semesters' => 4],
-            'bachelor' => ['label' => 'Bachelor', 'semesters' => 8],
+            // en_print / kh: how the degree is written on a Status Certification ("Bachelor's Degree" / បរិញ្ញាបត្រ).
+            'associate' => ['label' => 'Associate', 'semesters' => 4, 'en_print' => 'Associate', 'kh' => 'បរិញ្ញាបត្ររង'],
+            'bachelor' => ['label' => 'Bachelor', 'semesters' => 8, 'en_print' => "Bachelor's", 'kh' => 'បរិញ្ញាបត្រ'],
         ],
     ],
 

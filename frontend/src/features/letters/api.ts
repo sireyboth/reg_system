@@ -65,6 +65,9 @@ export type Letter = {
   signer_position: string | null;
   signer_position_name: string | null;
   signer_name: string | null;
+  signer_name_kh: string | null;
+  /** Status Certification only: the year level it certifies. */
+  status_year: number | null;
   campus_id: number | null;
   campus: { id: number; code: string | null; name_en: string } | null;
   note: string | null;
@@ -94,7 +97,7 @@ export type OneTimeCheck = {
   existing?: { reference: string; issue_date: string | null; letter_type: string; status?: LetterStatus } | null;
 };
 
-export type Signer = { code: string; name_en: string; name_kh: string; last_name: string | null };
+export type Signer = { code: string; name_en: string; name_kh: string; last_name: string | null; last_name_kh: string | null };
 export type Numbering = { year: number; last_number: number; next: string; next_number: number; signers: Signer[] };
 
 export type LetterPage = {
@@ -170,7 +173,62 @@ export type TranscriptData = {
   gpa: number | null;
 };
 
+/** The Khmer / English lines of the Status Certification. `**bold**` marks the words printed bold. */
+export type StatusCertificationData = {
+  reference: string;
+  status: LetterStatus;
+  frozen: boolean;
+  can_refresh: boolean;
+  signer_position_name: string | null;
+  signer_name: string | null;
+  content: {
+    year: number;
+    semester: number;
+    /** null when it cannot be found: staff type it before printing. */
+    academic_year: string | null;
+    degree_en: string | null;
+    degree_kh: string | null;
+    major_kh: string | null;
+    lunar_date: string;
+    issue_date: string;
+    signer_name_kh: string | null;
+  };
+  person: {
+    name_kh: string | null;
+    name_en: string;
+    sex_kh: string;
+    sex_en: string;
+    student_code: string | null;
+    nationality: string | null;
+    place_of_birth_kh: string | null;
+    place_of_birth_en: string | null;
+    current_address_kh: string | null;
+    current_address_en: string | null;
+    major_en: string | null;
+  };
+  lines: {
+    number: string;
+    kh_dob: string | null;
+    en_dob: string | null;
+    kh_paragraph: string;
+    en_paragraph: string;
+    lunar_date: string;
+    kh_issue_date: string;
+    en_issue_date: string;
+  };
+};
+
+/** Values staff may correct on the page before printing. */
+export type StatusCorrections = Partial<Record<"lunar_date" | "academic_year" | "major_kh" | "signer_name_kh", string>>;
+
 export const lettersApi = {
+  statusCertification: (id: number, corrections: StatusCorrections, signal?: AbortSignal) =>
+    api.get<{ data: StatusCertificationData }>(`/letters/${id}/status-certification`, { query: corrections, signal }).then((r) => r.data),
+  /** First call saves the content and the print date; later calls change nothing. */
+  printStatusCertification: (id: number, corrections: StatusCorrections) =>
+    api.post<{ data: StatusCertificationData }>(`/letters/${id}/status-certification/print`, corrections).then((r) => r.data),
+  refreshStatusCertification: (id: number, corrections: StatusCorrections) =>
+    api.post<{ data: StatusCertificationData }>(`/letters/${id}/status-certification/refresh`, corrections).then((r) => r.data),
   transcript: (id: number, signal?: AbortSignal) => api.get<{ data: TranscriptData }>(`/letters/${id}/transcript`, { signal }).then((r) => r.data),
   /** First call saves the printed rows and the print date; later calls change nothing. */
   printTranscript: (id: number) => api.post<{ data: TranscriptData }>(`/letters/${id}/transcript/print`, {}).then((r) => r.data),

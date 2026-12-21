@@ -65,6 +65,8 @@ export function LetterFormModal({
     language: letter?.language ?? "",
     signer_position: letter?.signer_position ?? "",
     signer_name: letter?.signer_name ?? "",
+    signer_name_kh: letter?.signer_name_kh ?? "",
+    status_year: letter?.status_year ? String(letter.status_year) : "",
     campus_id: String(letter?.campus_id ?? onlyCampus),
     issue_date: letter?.issue_date ?? "",
     printed_at: letter?.printed_at ?? "",
@@ -89,8 +91,12 @@ export function LetterFormModal({
 
   // Choosing a position fills in the name last used for it, unless staff typed their own name here.
   const [nameTyped, setNameTyped] = useState(!!letter?.signer_name);
+  const [nameKhTyped, setNameKhTyped] = useState(!!letter?.signer_name_kh);
   const chooseSigner = (code: string) =>
-    setForm((f) => ({ ...f, signer_position: code, signer_name: nameTyped ? f.signer_name : (signers.find((s) => s.code === code)?.last_name ?? "") }));
+    setForm((f) => {
+      const s = signers.find((x) => x.code === code);
+      return { ...f, signer_position: code, signer_name: nameTyped ? f.signer_name : (s?.last_name ?? ""), signer_name_kh: nameKhTyped ? f.signer_name_kh : (s?.last_name_kh ?? "") };
+    });
 
   // Certificate details: read from the certificate record, never typed here.
   const recordDetail = useRequest((signal) => certificatesApi.get(picked?.id as number, signal), ["letter-record", picked?.id], { enabled: isCertificate && !!picked });
@@ -113,6 +119,14 @@ export function LetterFormModal({
       document.removeEventListener("visibilitychange", reload);
     };
   }, [watching]);
+
+  // Status Certification: the Year choice (1..program length). It starts at the student's current year, the year of the
+  // last paid semester; the server checks the year again. Staff only choose it when taking the number.
+  const isStatus = isNew && form.letter_type === "status_certification";
+  const programYears = recordDetail.data?.degree_label === "Associate" ? 2 : recordDetail.data?.degree_label === "Bachelor" ? 4 : 0;
+  const currentYear = Math.max(1, Math.min(programYears, Math.ceil((recordDetail.data?.calc.paid_through ?? 0) / 2)));
+  const yearChoices = Array.from({ length: programYears }, (_, i) => ({ value: String(i + 1), label: `Year ${i + 1}` }));
+  const chosenYear = form.status_year || (programYears ? String(currentYear) : "");
 
   // Show a one-time / copy block up front instead of an error after submit.
   const checkable = isNew && !!picked && !!form.letter_type && (!isCopy || !!form.copy_of_type);
@@ -139,6 +153,7 @@ export function LetterFormModal({
     (reissue?: Reissue) => {
       const payload: Record<string, unknown> = Object.fromEntries(Object.entries(form).map(([k, v]) => [k, v.trim() === "" ? null : v.trim()]));
       payload.urgent = urgent;
+      payload.status_year = isStatus && chosenYear ? Number(chosenYear) : null;
       payload.certificate_record_id = picked?.id ?? null;
       if (picked) payload.recipient = null;
       if (!isCopy) payload.copy_of_type = null;
@@ -350,6 +365,19 @@ export function LetterFormModal({
           }}
           error={fieldError("signer_name")}
         />
+        <Input
+          label="Signer's name (Khmer)"
+          hint={form.signer_position && !nameKhTyped && form.signer_name_kh ? "Filled from the last letter." : "Printed on the Status Certification."}
+          value={form.signer_name_kh}
+          onChange={(e) => {
+            setNameKhTyped(e.target.value.trim() !== "");
+            set("signer_name_kh")(e.target.value);
+          }}
+          error={fieldError("signer_name_kh")}
+        />
+        {isStatus && picked && programYears > 0 && (
+          <ChoiceSelect label="Year" required value={chosenYear} onChange={set("status_year")} options={yearChoices} error={fieldError("status_year")} />
+        )}
         <Input label="Issue date" type="date" hint="Blank = today." value={form.issue_date} onChange={(e) => set("issue_date")(e.target.value)} error={fieldError("issue_date")} />
         <Input label="Print list date" type="date" value={form.printed_at} onChange={(e) => set("printed_at")(e.target.value)} error={fieldError("printed_at")} />
         <div className="sm:col-span-2">

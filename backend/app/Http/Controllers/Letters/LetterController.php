@@ -15,6 +15,7 @@ use App\Services\Letters\LetterNumbering;
 use App\Services\Letters\LetterReissue;
 use App\Services\Letters\LetterRuleViolation;
 use App\Services\Letters\LetterRules;
+use App\Services\Letters\StatusBuilder;
 use App\Services\Letters\TranscriptBuilder;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -39,6 +40,7 @@ class LetterController extends Controller
         private LetterIssuer $issuer,
         private LetterRules $rules,
         private LetterReissue $reissue,
+        private StatusBuilder $statusBuilder,
     ) {}
 
     /** Relations every response needs (the chain of reissues and an open request). */
@@ -159,6 +161,7 @@ class LetterController extends Controller
             // Optional on edit, so an old imported letter without a signer can still be edited; both or neither.
             'signer_position' => ['nullable', 'required_with:signer_name', Rule::in(array_keys(config('students.letters.signer_positions')))],
             'signer_name' => ['nullable', 'required_with:signer_position', 'string', 'max:255'],
+            'signer_name_kh' => ['nullable', 'string', 'max:255'],
             'note' => ['nullable', 'string', 'max:2000'],
             'issue_date' => ['nullable', 'date'],
             'printed_at' => ['nullable', 'date'],
@@ -216,6 +219,39 @@ class LetterController extends Controller
         $transcript->refresh($letter, $request->user()->id);
 
         return response()->json(['data' => $transcript->view($letter->refresh()->load('certificateRecord'))]);
+    }
+
+    // ---- Student Status Certification print (same flow as the transcript) ----------------------------------
+
+    /** What the page shows: the saved content after the first print, otherwise the live one. Corrections in the query preview. */
+    public function statusCertification(Request $request, Letter $letter): JsonResponse
+    {
+        $letter->load('certificateRecord');
+
+        return response()->json(['data' => $this->statusBuilder->view($letter, $this->statusCorrections($request))]);
+    }
+
+    /** Called when the page is printed: the first call saves the content and the print date, later calls change nothing. */
+    public function printStatusCertification(Request $request, Letter $letter): JsonResponse
+    {
+        $letter->load('certificateRecord');
+        $this->statusBuilder->freeze($letter, $request->user()->id, $this->statusCorrections($request));
+
+        return response()->json(['data' => $this->statusBuilder->view($letter->refresh()->load('certificateRecord'))]);
+    }
+
+    public function refreshStatusCertification(Request $request, Letter $letter): JsonResponse
+    {
+        $letter->load('certificateRecord');
+        $this->statusBuilder->refresh($letter, $request->user()->id, $this->statusCorrections($request));
+
+        return response()->json(['data' => $this->statusBuilder->view($letter->refresh()->load('certificateRecord'))]);
+    }
+
+    /** The values staff typed over the page's defaults (lunar date, academic year, Khmer major, Khmer signer name). */
+    private function statusCorrections(Request $request): array
+    {
+        return $request->validate(array_fill_keys(StatusBuilder::EDITABLE, ['nullable', 'string', 'max:255']));
     }
 
     /** One letter's own history (the log row is filed under the student when there is one). */
@@ -391,6 +427,8 @@ class LetterController extends Controller
             'language' => ['nullable', Rule::in(array_keys(config('students.letters.languages')))],
             'signer_position' => ['required', Rule::in(array_keys(config('students.letters.signer_positions')))],
             'signer_name' => ['required', 'string', 'max:255'],
+            'signer_name_kh' => ['nullable', 'string', 'max:255'],
+            'status_year' => ['nullable', 'integer', 'min:1', 'max:10'],
             'campus_id' => ['nullable', 'integer', 'exists:campuses,id', ...($campusIds === null ? [] : [Rule::in($campusIds)])],
             'note' => ['nullable', 'string', 'max:2000'],
             'issue_date' => ['nullable', 'date'],
@@ -419,6 +457,10 @@ class LetterController extends Controller
         if ($data['letter_type'] !== $copy) {
             $data['copy_of_type'] = null;
         }
+        // Status Certification: the year is checked (temporary current-year rule) BEFORE a number is taken.
+        $data['status_year'] = $data['letter_type'] === 'status_certification' && $record
+            ? $this->statusBuilder->resolveYear($record, $data['status_year'] ?? null)
+            : null;
         $data['urgent'] ??= false;
 
         return [$data, $record];
@@ -491,7 +533,8 @@ class LetterController extends Controller
         $signers = [];
         foreach (config('students.letters.signer_positions') as $code => $position) {
             $last = Letter::withoutGlobalScopes()->where('signer_position', $code)->whereNotNull('signer_name')->latest('id')->value('signer_name');
-            $signers[] = ['code' => $code, 'name_en' => $position['en'], 'name_kh' => $position['kh'], 'last_name' => $last];
+            $lastKh = Letter::withoutGlobalScopes()->where('signer_position', $code)->whereNotNull('signer_name_kh')->latest('id')->value('signer_name_kh');
+            $signers[] = ['code' => $code, 'name_en' => $position['en'], 'name_kh' => $position['kh'], 'last_name' => $last, 'last_name_kh' => $lastKh];
         }
 
         return $signers;
@@ -518,6 +561,8 @@ class LetterController extends Controller
             'signer_position' => $l->signer_position,
             'signer_position_name' => config("students.letters.signer_positions.{$l->signer_position}.en"),
             'signer_name' => $l->signer_name,
+            'signer_name_kh' => $l->signer_name_kh,
+            'status_year' => $l->status_year,
             'campus_id' => $l->campus_id,
             'campus' => $l->campus ? ['id' => $l->campus->id, 'code' => $l->campus->code, 'name_en' => $l->campus->name_en] : null,
             'note' => $l->note,

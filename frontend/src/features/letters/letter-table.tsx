@@ -137,6 +137,9 @@ export function LetterTable({
               if (l.letter_type === "transcript" && l.certificate_record_id && l.status !== "cancelled") {
                 actions.push({ id: "print", label: "Print transcript", icon: Printer, onSelect: () => window.open(`/letters/${l.id}/transcript`, "_blank", "noopener") });
               }
+              if (l.letter_type === "status_certification" && l.certificate_record_id && l.status !== "cancelled") {
+                actions.push({ id: "print-status", label: "Print status certification", icon: Printer, onSelect: () => window.open(`/letters/${l.id}/status-certification`, "_blank", "noopener") });
+              }
               if (canEdit && open) {
                 actions.push({ id: "edit", label: "Edit", icon: Pencil, onSelect: () => setEditing(l) });
                 actions.push(
