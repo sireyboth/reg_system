@@ -2,14 +2,13 @@
 
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Building, CalendarCheck, CalendarDays, Clock, GraduationCap, IdCard, MapPin, Printer, RefreshCw, Search, Unlink, User } from "@/components/icons";
+import { Building, CalendarCheck, CalendarDays, Clock, GraduationCap, IdCard, MapPin, Printer, RefreshCw, Search, Unlink } from "@/components/icons";
 import { PublicBottomBar, PublicCard, PublicChip, PublicPageHeader, PublicStatus, PublicSteps, StudentIdSearchForm, usePublicLang } from "@/components/public";
 import { Button, Skeleton } from "@/components/ui";
 import { useRequest } from "@/hooks/use-request";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
-import { cn } from "@/lib/cn";
-import { ExamNameSearch } from "./exam-name-search";
-import { publicExamApi, type PublicExamPeriod, type StudentExamSchedule as Schedule } from "./api";
+import { NameMatches } from "./exam-name-search";
+import { publicExamApi, type PublicExamPeriod, type PublicNameMatch, type StudentExamSchedule as Schedule } from "./api";
 import { ExamGuidelinesDialog } from "./exam-guidelines-dialog";
 import { ExamDayTips,StudentExamSchedule, StudentPass, useExamDates } from "./student-exam-schedule";
 
@@ -138,12 +137,13 @@ function Lookup({ header, periodCode }: { header: React.ReactNode; periodCode?: 
   const [searchedOnce, setSearchedOnce] = useState(false);
   // Every found schedule opens the exam guidelines; the student must accept them to continue.
   const [guidelinesAccepted, setGuidelinesAccepted] = useState(false);
-  // Search by student ID (default) or, for a student who forgot it, by name.
-  const [mode, setMode] = useState<SearchMode>("id");
+  // Students found when a name (not an ID) was typed; the student taps their own row.
+  const [matches, setMatches] = useState<PublicNameMatch[] | null>(null);
 
   const show = (found: Schedule) => {
     setSearchedOnce(true);
     setGuidelinesAccepted(false);
+    setMatches(null);
     setSchedule(found);
   };
 
@@ -156,17 +156,30 @@ function Lookup({ header, periodCode }: { header: React.ReactNode; periodCode?: 
           <LookupSteps />
         </div>
         <PublicCard className="exam-rise space-y-5 lg:p-8">
-          <SearchModeSwitch mode={mode} onChange={setMode} />
-          {mode === "id" ? (
-            <StudentIdSearchForm
-              defaultValue={searchedOnce ? "" : (params.get("id") ?? "")}
-              autoSubmit={!searchedOnce}
-              submitLabel={t("Show my exam", "បង្ហាញការប្រឡងរបស់និស្សិត")}
-              onSearch={async (code) => show(await publicExamApi.lookup(code, periodCode))}
-              hint={t("Your student ID is printed on your student ID card.", "អត្តលេខនិស្សិតមាននៅលើកាតសម្គាល់ខ្លួននិស្សិតរបស់អ្នក។")}
-            />
-          ) : (
-            <ExamNameSearch periodCode={periodCode} onPick={async (match) => show(await publicExamApi.lookupByKey(match.key, periodCode))} />
+          <StudentIdSearchForm
+            freeText
+            icon={Search}
+            label={t("Student ID or name", "អត្តលេខ ឬឈ្មោះនិស្សិត")}
+            placeholder={t("e.g. 0015764 or Sok Dara", "ឧ. 0015764 ឬ សុខ ដារា")}
+            defaultValue={searchedOnce ? "" : (params.get("id") ?? "")}
+            autoSubmit={!searchedOnce}
+            submitLabel={t("Show my exam", "បង្ហាញការប្រឡងរបស់និស្សិត")}
+            onSearch={async (text) => {
+              setMatches(null);
+              // A student ID always has digits and a name never does, so one box serves both.
+              if (/\d/.test(text)) {
+                show(await publicExamApi.lookup(text, periodCode));
+              } else {
+                setMatches(await publicExamApi.searchName(text, periodCode));
+              }
+            }}
+            hint={t(
+              "Your student ID is printed on your student ID card. Forgot it? Type your name.",
+              "អត្តលេខនិស្សិតមាននៅលើកាតសម្គាល់ខ្លួននិស្សិតរបស់អ្នក។ ភ្លេចអត្តលេខ? សូមវាយឈ្មោះរបស់អ្នក។",
+            )}
+          />
+          {matches && matches.length > 0 && (
+            <NameMatches matches={matches} onPick={async (match) => show(await publicExamApi.lookupByKey(match.key, periodCode))} />
           )}
         </PublicCard>
       </div>
@@ -211,37 +224,6 @@ function Lookup({ header, periodCode }: { header: React.ReactNode; periodCode?: 
       <PublicBottomBar phoneOnly>{actions}</PublicBottomBar>
 
       {!guidelinesAccepted && <ExamGuidelinesDialog schedule={schedule} onAccept={() => setGuidelinesAccepted(true)} />}
-    </div>
-  );
-}
-
-type SearchMode = "id" | "name";
-
-/** Two-option switch above the search form: by student ID or by name. */
-function SearchModeSwitch({ mode, onChange }: { mode: SearchMode; onChange: (mode: SearchMode) => void }) {
-  const { t } = usePublicLang();
-  const options = [
-    { id: "id" as const, icon: IdCard, label: t("Student ID", "អត្តលេខ") },
-    { id: "name" as const, icon: User, label: t("Name", "ឈ្មោះ") },
-  ];
-  return (
-    <div role="tablist" aria-label={t("Search by", "ស្វែងរកតាម")} className="grid grid-cols-2 gap-1 rounded-2xl bg-surface-muted p-1">
-      {options.map((o) => (
-        <button
-          key={o.id}
-          type="button"
-          role="tab"
-          aria-selected={mode === o.id}
-          onClick={() => onChange(o.id)}
-          className={cn(
-            "flex h-10 items-center justify-center gap-2 rounded-xl text-sm font-semibold transition-colors",
-            mode === o.id ? "exam-active shadow-sm" : "text-fg-muted hover:text-fg",
-          )}
-        >
-          <o.icon className="size-4" aria-hidden="true" />
-          {o.label}
-        </button>
-      ))}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowRight, CircleExclamationPoint, IdCard, Icon } from "@/components/icons";
+import { ArrowRight, CircleExclamationPoint, IdCard, Icon, type IconComponent } from "@/components/icons";
 import { Button } from "@/components/ui";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
@@ -22,6 +22,13 @@ type Props = {
   defaultValue?: string;
   /** Search `defaultValue` straight away, so a shared ?id= link opens on the result. */
   autoSubmit?: boolean;
+  /** Icon in the field (default: ID card). */
+  icon?: IconComponent;
+  /**
+   * The field also takes names (e.g. the exam page's "ID or name"): normal font and no forced capitals,
+   * instead of the monospace, upper-case look made for IDs.
+   */
+  freeText?: boolean;
 };
 
 /**
@@ -37,6 +44,8 @@ export function StudentIdSearchForm({
   hint,
   defaultValue = "",
   autoSubmit = false,
+  icon = IdCard,
+  freeText = false,
 }: Props) {
   const id = useId();
   const { t } = usePublicLang();
@@ -83,7 +92,7 @@ export function StudentIdSearchForm({
             error ? "border-danger" : "border-border-strong",
           )}
         >
-          <Icon icon={IdCard} size={20} className="shrink-0 text-primary" />
+          <Icon icon={icon} size={20} className="shrink-0 text-primary" />
           <input
             id={id}
             value={code}
@@ -94,11 +103,14 @@ export function StudentIdSearchForm({
             placeholder={placeholder ?? t("e.g. 0015764", "ឧ. 0015764")}
             autoFocus
             autoComplete="off"
-            autoCapitalize="characters"
+            autoCapitalize={freeText ? "words" : "characters"}
             spellCheck={false}
             aria-invalid={error ? true : undefined}
             aria-describedby={error ? `${id}-error` : undefined}
-            className="h-full min-w-0 flex-1 bg-transparent font-mono text-lg font-semibold tracking-wider outline-none placeholder:font-sans placeholder:text-base placeholder:font-normal placeholder:tracking-normal placeholder:text-fg-subtle"
+            className={cn(
+              "h-full min-w-0 flex-1 bg-transparent text-lg font-semibold outline-none placeholder:font-sans placeholder:text-base placeholder:font-normal placeholder:tracking-normal placeholder:text-fg-subtle",
+              !freeText && "font-mono tracking-wider",
+            )}
           />
         </div>
         {error && (
