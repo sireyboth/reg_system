@@ -2,7 +2,7 @@
 
 namespace App\Models;
 
-// use Illuminate\Contracts\Auth\MustVerifyEmail;
+use App\Models\Concerns\RecordsActivity;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -13,7 +13,7 @@ use Laravel\Sanctum\HasApiTokens;
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
-    use HasApiTokens, HasFactory, Notifiable;
+    use HasApiTokens, HasFactory, Notifiable, RecordsActivity;
 
     /**
      * The attributes that are mass assignable.
@@ -36,6 +36,21 @@ class User extends Authenticatable
         'password',
         'remember_token',
     ];
+
+    protected static function booted(): void
+    {
+        // causer_id becomes null when the user row is deleted (nullOnDelete). Keep the name on
+        // every line they wrote first, so the audit log still says who made each change.
+        static::deleting(function (User $user) {
+            ActivityLog::where('causer_id', $user->id)->update(['causer_name' => $user->name]);
+        });
+    }
+
+    /** Signing in and the remember-me token change on their own; sign-ins are logged separately. */
+    protected function activityIgnoredColumns(): array
+    {
+        return ['last_login_at', 'remember_token', 'email_verified_at'];
+    }
 
     /** Per-request cache of the user's permission keys. */
     private ?array $permissionKeyCache = null;

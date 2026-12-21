@@ -213,6 +213,27 @@ Dro/Deff/Move/Out/Graduate", null,
         $this->assertSame('re_enrolled', $rows['B22']->termRecords->sole()->status);
     }
 
+    public function test_batches_before_b24_keep_the_old_major_name(): void
+    {
+        $tesol = 'Teaching English to Speakers of Other Languages';
+        $this->import($this->sheet([
+            $this->row(['id' => '0011111', 'batch' => 'B23', 'major' => $tesol, 'faculty' => 'Arts, Humanities and Languages']),
+            $this->row(['id' => '0022222', 'batch' => 'B24', 'major' => $tesol, 'faculty' => 'Arts, Humanities and Languages']),
+            $this->row(['id' => '0033333', 'batch' => 'b21', 'major' => 'hotel tourism management']),
+        ]))->assertOk()->assertJsonPath('created', 3);
+
+        $majorOf = fn (string $id) => Student::where('student_code', $id)->sole()->major->name_en;
+        $this->assertSame('TESOL', $majorOf('0011111'));
+        $this->assertSame($tesol, $majorOf('0022222'));
+        $this->assertSame('Tourism', $majorOf('0033333'));
+
+        // Importing the B23 file again finds the same registration instead of a second one under the new name.
+        $this->import($this->sheet([
+            $this->row(['id' => '0011111', 'batch' => 'B23', 'major' => $tesol, 'faculty' => 'Arts, Humanities and Languages']),
+        ]))->assertOk()->assertJsonPath('created', 0)->assertJsonPath('failed', 1);
+        $this->assertSame(1, Student::where('student_code', '0011111')->count());
+    }
+
     public function test_same_batch_rows_combine_by_semester_and_reject_a_semester_filled_twice(): void
     {
         $response = $this->import($this->sheet([
@@ -299,10 +320,14 @@ Dro/Deff/Move/Out/Graduate", null,
 
     public function test_export_writes_the_sheet_layout_and_can_be_imported_again(): void
     {
-        $this->import($this->sheet([$this->row([])]))->assertJsonPath('created', 1);
+        // A padded ID, as in the newer batches: it must come back with its leading zeros.
+        $this->import($this->sheet([$this->row(['id' => '0022909'])]))->assertJsonPath('created', 1);
+        $photoTime = now()->subDay()->startOfSecond();
+        Student::query()->update(['photo_path' => 'student-photos/abc.jpg', 'photo_uploaded_at' => $photoTime]);
 
         $response = $this->actingAs($this->admin)->get('/api/students/export')->assertOk();
         $path = $response->getFile()->getPathname();
+        $this->assertSame(['Khmer OS Siemreap'], $this->fontsInXlsx($path));
         $copy = tempnam(sys_get_temp_dir(), 'exp').'.xlsx';
         copy($path, $copy);
 
@@ -318,6 +343,7 @@ Dro/Deff/Move/Out/Graduate", null,
 
         $this->assertCount(2, $rows);
         $this->assertSame('ID', $rows[0][5]);
+        $this->assertSame('0022909', $rows[1][5]);
         $this->assertSame('Y1S1 Date', $rows[0][30]);
         $this->assertSame('SOK DARA', $rows[1][3]);
         $this->assertSame('0969825260', $rows[1][15]);
@@ -326,6 +352,17 @@ Dro/Deff/Move/Out/Graduate", null,
         // The exported file goes back in: in update mode nothing fails.
         $this->import(new UploadedFile($copy, 'export.xlsx', null, null, true), 'update')
             ->assertJsonPath('updated', 1)->assertJsonPath('failed', 0)->assertJsonPath('warning_rows', 0);
+
+        // Nothing changed, so nothing is written: the export holds register times to the minute, and the
+        // saved seconds stay (no "updated" entry in the Change log for every semester).
+        $this->assertSame('2026-07-07 08:00:47', Student::sole()->termRecords->sole()->registered_at->toDateTimeString());
+        $this->assertSame(0, DB::table('activity_logs')->where('event', 'updated')->whereIn('record_type', ['Student', 'StudentTermRecord'])->count());
+
+        // The sheet has no photo column: updating a student never clears or replaces their ID photo.
+        $student = Student::sole();
+        $this->assertSame('0022909', $student->student_code);
+        $this->assertSame('student-photos/abc.jpg', $student->photo_path);
+        $this->assertTrue($photoTime->equalTo($student->photo_uploaded_at));
 
         $this->actingAs($this->admin)->get('/api/students/import/template')->assertOk();
     }

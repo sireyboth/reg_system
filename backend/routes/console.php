@@ -434,6 +434,77 @@ Artisan::command('reports:snapshot {month? : Month to save, as YYYY-MM (default:
 })->purpose('Save the student list as it is now as one month of the monthly report');
 
 /*
+| Removes old audit log lines so the activity_logs table does not grow forever.
+|
+| By default only sign-in / sign-out / failed sign-in lines go: they are most of the volume and
+| nobody needs them years later. --all also removes old change lines, which are each student's
+| Change log (their history on the student page), so it asks before running.
+| Deleted in batches of 1,000 to keep each query short. The prune itself is written to the log.
+*/
+Artisan::command('logs:prune
+    {--days=365 : Keep lines newer than this many days}
+    {--all : Also remove old change lines (students, exams, setup, users), not only sign-ins}
+    {--dry-run : Only count what would be removed}
+    {--yes : Skip the confirmation (for scripts)}', function () {
+    $days = (int) $this->option('days');
+    if ($days < 30) {
+        $this->error('--days must be at least 30.');
+
+        return 1;
+    }
+
+    $cutoff = now()->subDays($days);
+    $all = (bool) $this->option('all');
+    $query = fn () => ActivityLog::where('created_at', '<', $cutoff)
+        ->when(! $all, fn ($q) => $q->where('record_type', 'Session'));
+
+    $count = $query()->count();
+    $what = $all ? 'audit log lines' : 'sign-in lines';
+    if ($count === 0) {
+        $this->info("No {$what} older than {$days} days.");
+
+        return 0;
+    }
+    if ($this->option('dry-run')) {
+        $this->info("Would remove {$count} {$what} older than {$days} days (before {$cutoff->toDateString()}).");
+
+        return 0;
+    }
+
+    if ($all) {
+        $this->warn("This removes {$count} audit log lines older than {$days} days, including students' Change log history. It cannot be undone.");
+        if (! $this->option('yes')) {
+            if (! $this->input->isInteractive()) {
+                $this->error('Add --yes to run without a terminal.');
+
+                return 1;
+            }
+            if ($this->ask('Type DELETE to continue') !== 'DELETE') {
+                $this->line('Cancelled. Nothing was removed.');
+
+                return 1;
+            }
+        }
+    }
+
+    $removed = 0;
+    while ($ids = $query()->orderBy('id')->limit(1000)->pluck('id')->all()) {
+        $removed += ActivityLog::whereIn('id', $ids)->delete();
+    }
+
+    // Removing audit history is itself an action worth keeping. Not filed under any record (subject 0).
+    ActivityLog::create([
+        'subject_type' => 'system', 'subject_id' => 0, 'record_type' => 'AuditLog', 'record_id' => 0,
+        'event' => 'pruned', 'properties' => ['new' => ['lines' => $removed, 'older_than_days' => $days, 'scope' => $all ? 'all' : 'sign-ins']],
+        'created_at' => now(),
+    ]);
+
+    $this->info("Removed {$removed} {$what} older than {$days} days.");
+
+    return 0;
+})->purpose('Remove old audit log lines (sign-ins only by default; --all for every kind)');
+
+/*
 | letters:link-certificate-records
 | One-off. Letters taken before letters moved to certificate records only have a student_id. This links each to the
 | certificate record with the same Student ID. Order of use: create/import certificate records -> import the old

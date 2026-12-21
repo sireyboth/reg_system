@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Exams;
 use App\Http\Controllers\Controller;
 use App\Models\Exam\ExamAssignment;
 use App\Models\Exam\ExamDay;
+use App\Models\Exam\ExamLecturerPayRate;
 use App\Models\Exam\ExamPeriod;
 use App\Models\Exam\ExamSection;
 use App\Services\Exams\ExamReports;
@@ -13,6 +14,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 /**
@@ -151,6 +153,28 @@ class ExamScheduleController extends Controller
         ])->deleteFileAfterSend();
     }
 
+    /** Attendance results (Present / Delay / Reject per student) as Excel; rooms not yet saved show "Not recorded". */
+    public function exportAttendanceResults(Request $request, ExamPeriod $period): BinaryFileResponse
+    {
+        $path = tempnam(sys_get_temp_dir(), 'attr');
+        $this->reports->writeAttendanceResultsXlsx($path, $this->reports->scheduleRows($period, $this->rowFilters($request)));
+
+        return response()->download($path, 'attendance-results-'.now()->format('Y-m-d').'.xlsx', [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ])->deleteFileAfterSend();
+    }
+
+    /** Score results (paid students only; absent students marked "Absent") as Excel, same filters as the print screen. */
+    public function exportScoreResults(Request $request, ExamPeriod $period): BinaryFileResponse
+    {
+        $path = tempnam(sys_get_temp_dir(), 'scr');
+        $this->reports->writeScoreResultsXlsx($path, $this->reports->scheduleRows($period, $this->rowFilters($request)));
+
+        return response()->download($path, 'score-results-'.now()->format('Y-m-d').'.xlsx', [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ])->deleteFileAfterSend();
+    }
+
     // ---- Attendance ---------------------------------------------------------------------------------
 
     public function sections(Request $request, ExamPeriod $period): JsonResponse
@@ -180,7 +204,9 @@ class ExamScheduleController extends Controller
             $ids = $section->assignments()->pluck('id')->all();
             foreach ($data['attendance'] ?? [] as $id => $value) {
                 if (in_array((int) $id, $ids, true)) {
-                    ExamAssignment::whereKey($id)->update(['attendance' => $value]);
+                    // An absent student handed in no paper, so a score entered earlier no longer stands.
+                    $changes = ['attendance' => $value] + ($value === ExamAssignment::ABSENT ? ['score' => null] : []);
+                    ExamAssignment::whereKey($id)->update($changes);
                 }
             }
             $section->update(['attendance_saved_at' => now(), 'attendance_saved_by' => $request->user()->id]);
@@ -205,6 +231,64 @@ class ExamScheduleController extends Controller
         return response()->json(['data' => ['finalized' => $count]]);
     }
 
+    // ---- Scores ---------------------------------------------------------------------------------------
+
+    public function scores(ExamPeriod $period, ExamSection $section): JsonResponse
+    {
+        abort_unless($section->exam_period_id === $period->id, 404);
+
+        return response()->json(['data' => $this->reports->scores($section)]);
+    }
+
+    /**
+     * scores: {assignment_id: number 0-100 | null}. Students not listed keep their score; null clears one.
+     * Refused for a room whose attendance is not saved yet (absence is not known), for a student marked
+     * Reject (absent), and for a seat whose subject is not paid.
+     */
+    public function saveScores(Request $request, ExamPeriod $period, ExamSection $section): JsonResponse
+    {
+        abort_unless($section->exam_period_id === $period->id, 404);
+        abort_if($section->attendance_saved_at === null, 422, "Save this room's attendance first, so absent students are known.");
+
+        $data = $request->validate([
+            'scores' => ['present', 'array'],
+            'scores.*' => ['nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:'.ExamAssignment::MAX_SCORE],
+        ], [
+            'scores.*.max' => 'A score is out of '.ExamAssignment::MAX_SCORE.'.',
+            'scores.*.decimal' => 'Use at most 2 decimal places.',
+        ]);
+
+        DB::transaction(function () use ($section, $data, $request) {
+            // Lock the room's rows so a parallel attendance save cannot mark someone absent mid-way.
+            $seats = $section->assignments()->with('registration')->lockForUpdate()->get()->keyBy('id');
+
+            $errors = [];
+            foreach ($data['scores'] ?? [] as $id => $score) {
+                $seat = $seats->get((int) $id);
+                if (! $seat || $score === null) {
+                    continue;
+                }
+                if (! $seat->registration->is_paid) {
+                    $errors["scores.{$id}"] = 'This subject is not paid, so it cannot have a score.';
+                } elseif ($seat->attendance === ExamAssignment::ABSENT) {
+                    $errors["scores.{$id}"] = 'This student was absent (Reject), so a score cannot be entered.';
+                }
+            }
+            if ($errors) {
+                throw ValidationException::withMessages($errors);
+            }
+
+            foreach ($data['scores'] ?? [] as $id => $score) {
+                if ($seats->has((int) $id)) {
+                    ExamAssignment::whereKey($id)->update(['score' => $score]);
+                }
+            }
+            $section->update(['scores_saved_at' => now(), 'scores_saved_by' => $request->user()->id]);
+        });
+
+        return response()->json(['data' => $this->reports->scores($section->fresh())]);
+    }
+
     // ---- Roster ---------------------------------------------------------------------------------------
 
     public function roster(Request $request, ExamPeriod $period): JsonResponse
@@ -212,6 +296,28 @@ class ExamScheduleController extends Controller
         $dayId = $request->validate(['day_id' => ['nullable', 'integer']])['day_id'] ?? null;
 
         return response()->json(['data' => $this->reports->roster($period, $dayId)]);
+    }
+
+    /** Total / Present / Late / Absent counts and the absent students, for the Roster screen (not printed). */
+    public function attendanceSummary(Request $request, ExamPeriod $period): JsonResponse
+    {
+        $dayId = $request->validate(['day_id' => ['nullable', 'integer']])['day_id'] ?? null;
+
+        return response()->json(['data' => $this->reports->attendanceSummary($period, $dayId)]);
+    }
+
+    /** The attendance overview as Excel: a Summary sheet and an Absent students sheet. Not part of the roster. */
+    public function exportAttendanceSummary(Request $request, ExamPeriod $period): BinaryFileResponse
+    {
+        $dayId = $request->validate(['day_id' => ['nullable', 'integer']])['day_id'] ?? null;
+        $day = $dayId ? $period->days()->whereKey($dayId)->first() : null;
+        $path = tempnam(sys_get_temp_dir(), 'atts');
+        $this->reports->writeAttendanceSummaryXlsx($path, $period, $this->reports->attendanceSummary($period, $dayId),
+            $day ? 'Exam day '.$day->exam_date->toDateString() : null);
+
+        return response()->download($path, 'absent-students-'.now()->format('Y-m-d').'.xlsx', [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ])->deleteFileAfterSend();
     }
 
     public function exportRoster(Request $request, ExamPeriod $period): BinaryFileResponse
@@ -224,6 +330,79 @@ class ExamScheduleController extends Controller
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         ])->deleteFileAfterSend();
     }
+
+    // ---- Lecturer payment (step 08) -------------------------------------------------------------------
+
+    public function lecturerPay(Request $request, ExamPeriod $period): JsonResponse
+    {
+        $dayId = $request->validate(['day_id' => ['nullable', 'integer']])['day_id'] ?? null;
+
+        return response()->json(['data' => $this->reports->lecturerPay($period, $dayId)]);
+    }
+
+    public function exportLecturerPay(Request $request, ExamPeriod $period): BinaryFileResponse
+    {
+        $dayId = $request->validate(['day_id' => ['nullable', 'integer']])['day_id'] ?? null;
+        $path = tempnam(sys_get_temp_dir(), 'lpay');
+        $this->reports->writeLecturerPayXlsx($path, $this->reports->lecturerPay($period, $dayId));
+
+        return response()->download($path, 'lecturer-payment-'.now()->format('Y-m-d').'.xlsx', [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ])->deleteFileAfterSend();
+    }
+
+    /** The period's price per paper (US dollars), used by every subject + lecturer without its own price. */
+    public function saveLecturerPayPrice(Request $request, ExamPeriod $period): JsonResponse
+    {
+        $price = $request->validate(['price' => self::PRICE_RULE])['price'] ?? null;
+        $period->update(['lecturer_pay_price' => $price]); // logged by the period's change log
+
+        return response()->json(['data' => $this->reports->lecturerPay($period->refresh())]);
+    }
+
+    /**
+     * One subject + lecturer's own price and note. A blank price falls back to the period's price; with both
+     * blank the override is removed. Only a subject + lecturer that is in this period's schedule can be priced.
+     */
+    public function saveLecturerPayRate(Request $request, ExamPeriod $period): JsonResponse
+    {
+        $data = $request->validate([
+            'subject_id' => ['required', 'integer'],
+            'lecturer_id' => ['required', 'integer'],
+            'price' => self::PRICE_RULE,
+            'note' => ['nullable', 'string', 'max:255'],
+        ]);
+        $scheduled = ExamSection::where('exam_period_id', $period->id)
+            ->where('exam_subject_id', $data['subject_id'])->where('lecturer_id', $data['lecturer_id'])->exists();
+        abort_unless($scheduled, 422, 'This subject and lecturer are not in this exam schedule.');
+
+        $key = ['exam_period_id' => $period->id, 'exam_subject_id' => $data['subject_id'], 'lecturer_id' => $data['lecturer_id']];
+        $price = $data['price'] ?? null;
+        $note = trim($data['note'] ?? '') ?: null;
+
+        // Each create / change / removal is logged against the period by the rate model.
+        DB::transaction(function () use ($key, $price, $note) {
+            if ($price === null && $note === null) {
+                ExamLecturerPayRate::where($key)->first()?->delete();
+            } else {
+                ExamLecturerPayRate::updateOrCreate($key, ['price' => $price, 'note' => $note]);
+            }
+        });
+
+        return response()->json(['data' => $this->reports->lecturerPay($period)]);
+    }
+
+    /** The four signature blocks under the lecturer payment list. */
+    public function saveLecturerPaySigners(Request $request, ExamPeriod $period): JsonResponse
+    {
+        $period->update(['lecturer_pay_signers' => $this->validatedSigners($request)]);
+
+        return response()->json(['data' => $this->reports->lecturerPaySigners($period->refresh())]);
+    }
+
+    /** US dollars per paper, at most 2 decimals; blank = no price. */
+    private const PRICE_RULE = ['nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:999999.99'];
+
 
     /** Correct the calculated Khmer lunar date of one exam day (blank = use the calculated one). */
     public function saveLunarDate(Request $request, ExamPeriod $period, ExamDay $day): JsonResponse
@@ -249,6 +428,14 @@ class ExamScheduleController extends Controller
         $period->update(['score_signers' => $this->validatedSigners($request)]);
 
         return response()->json(['data' => $this->reports->scoreSigners($period->refresh())]);
+    }
+
+    /** The four signature blocks under the payment list Excel (Payment step). */
+    public function savePaymentSigners(Request $request, ExamPeriod $period): JsonResponse
+    {
+        $period->update(['payment_signers' => $this->validatedSigners($request)]);
+
+        return response()->json(['data' => $this->reports->paymentSigners($period->refresh())]);
     }
 
     /** signers: exactly four {heading, position, name} blocks, trimmed. */

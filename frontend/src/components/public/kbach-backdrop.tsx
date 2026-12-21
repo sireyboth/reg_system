@@ -1,7 +1,8 @@
 /**
- * Background of the sign-in screens (staff/student /login, the student /id-photo sign-in) and the
- * student's card page on /id-photo: a soft gradient in the university's ivory, blue and gold, with
- * blurred round glows, thin gold rings and large Khmer kbach flowers, all faint. Pale in light mode,
+ * Background of the sign-in screens (staff/student /login, the student /id-photo sign-in), the
+ * student's card page on /id-photo and the QR scan page /card/{token}: a soft gradient in the
+ * university's ivory, blue and gold, with blurred round glows and large Khmer kbach flowers, all
+ * faint (no rings around the flowers: the registrar asked for the plain flower). Pale in light mode,
  * deep navy in dark mode. Fixed behind the page; the styles and the slow motion (which stops for
  * prefers-reduced-motion) are the `.kbach-backdrop` / `.bd-*` classes in globals.css.
  *
@@ -14,9 +15,6 @@ export function KbachBackdrop() {
       <div className="bd-orb bd-orb--1" />
       <div className="bd-orb bd-orb--2" />
       <div className="bd-orb bd-orb--3" />
-      <div className="bd-ring bd-ring--1" />
-      <div className="bd-ring bd-ring--2" />
-      <div className="bd-ring bd-ring--3" />
       <div className="bd-kbach bd-kbach--1" />
       <div className="bd-kbach bd-kbach--2" />
       <div className="bd-kbach bd-kbach--3" />

@@ -88,6 +88,7 @@ export function StatCard({
   value,
   of,
   hint,
+  format,
   delay = 0,
 }: {
   icon: IconComponent;
@@ -97,6 +98,8 @@ export function StatCard({
   /** When set, shows "of N" and a progress bar. */
   of?: number;
   hint?: string;
+  /** How to show the value, e.g. as money. Default: a plain number. */
+  format?: (value: number) => string;
   delay?: number;
 }) {
   const pct = of ? Math.round((value / of) * 100) : null;
@@ -106,7 +109,7 @@ export function StatCard({
         <div className="min-w-0">
           <p className="text-[13px] text-fg-muted">{label}</p>
           <p className="mt-1 flex items-baseline gap-1.5">
-            <span className="text-[28px] font-bold leading-none tracking-tight tabular-nums">{value.toLocaleString()}</span>
+            <span className="text-[28px] font-bold leading-none tracking-tight tabular-nums">{format ? format(value) : value.toLocaleString()}</span>
             {of !== undefined && <span className="text-sm text-fg-muted tabular-nums">/ {of.toLocaleString()}</span>}
           </p>
         </div>

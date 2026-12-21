@@ -8,6 +8,9 @@ import { IdCard } from "./id-card";
 /** Pixels per CSS pixel: about 1600 x 1000 px for the card, sharp on a phone screen. */
 const PIXEL_RATIO = 5;
 
+/** Captures per card; only the last is kept (see the comment where it is used). */
+const CAPTURE_PASSES = 3;
+
 /**
  * Draws one card out of sight and captures it as a PNG. `card.photo_url` must be a data URL (or null),
  * because the browser may not read the pixels of a photo from /storage.
@@ -32,7 +35,15 @@ export function CardImageRenderer({
       await waitForImages(el, card.photo_url ? 3 : 2); // background and QR code, plus the photo
       const { toBlob } = await import("html-to-image");
       const cardEl = el.querySelector<HTMLElement>(".id-card");
-      const png = cardEl && (await toBlob(cardEl, { pixelRatio: PIXEL_RATIO, cacheBust: false, style: { boxShadow: "none" } }));
+      const options = { pixelRatio: PIXEL_RATIO, cacheBust: false, style: { boxShadow: "none" } };
+      // Phone browsers (Safari on iPhone above all) draw the card snapshot before the images inside
+      // it are decoded, so the first capture comes out without the photo. Capturing once more lets
+      // the browser decode them; the last capture is the complete card. PC browsers do not need it,
+      // but the extra pass is cheap and keeps one code path.
+      let png: Blob | null = null;
+      for (let pass = 0; pass < CAPTURE_PASSES && cardEl && !cancelled; pass++) {
+        png = await toBlob(cardEl, options);
+      }
       if (cancelled) return;
       if (!png) throw new Error("The card image could not be created.");
       onReady(png);
@@ -96,4 +107,6 @@ export async function waitForImages(root: HTMLElement, expected: number) {
           }),
     ),
   );
+  // "Loaded" is not "decoded" on phones: decode every image now so the capture can draw it.
+  await Promise.all(Array.from(root.querySelectorAll("img")).map((img) => img.decode().catch(() => undefined)));
 }

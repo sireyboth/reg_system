@@ -13,7 +13,7 @@ class ExamSection extends Model
 
     protected function casts(): array
     {
-        return ['attendance_saved_at' => 'datetime'];
+        return ['attendance_saved_at' => 'datetime', 'scores_saved_at' => 'datetime'];
     }
 
     public function day(): BelongsTo

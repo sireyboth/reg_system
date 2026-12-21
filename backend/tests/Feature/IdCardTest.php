@@ -243,6 +243,9 @@ class IdCardTest extends TestCase
         $this->assertSame('ST0001', $card['student_code']);
         $this->assertSame('SOK DARA', $card['name_en']); // stored as "Sok Dara", printed in capitals
         $this->assertArrayNotHasKey('date_of_birth', $card);
+        // The photo is shown so the face can be compared; the QR link is not needed on the page.
+        $this->assertArrayHasKey('photo_url', $card);
+        $this->assertArrayNotHasKey('qr_value', $card);
 
         // Right id with a forged signature, or a bare id, finds nothing.
         $this->getJson('/api/public/id-card/'.$this->student->id.'-0000000000000000')->assertNotFound();
@@ -337,6 +340,7 @@ class IdCardTest extends TestCase
         $response = $this->actingAs($admin)->get('/api/id-cards/export?search=ST0001')->assertOk();
         $this->assertStringContainsString('id-cards-', $response->headers->get('content-disposition'));
         $this->assertGreaterThan(0, filesize($response->getFile()->getPathname()));
+        $this->assertSame(['Khmer OS Siemreap'], $this->fontsInXlsx($response->getFile()->getPathname()));
     }
 
     public function test_photo_is_served_through_the_api_for_pdf_export(): void
@@ -346,5 +350,57 @@ class IdCardTest extends TestCase
 
         $this->actingAs($admin)->post("/api/id-cards/{$this->student->id}/photo", ['photo' => $this->photo()], ['Accept' => 'application/json'])->assertOk();
         $this->actingAs($admin)->get("/api/id-cards/{$this->student->id}/photo")->assertOk();
+    }
+
+    public function test_admin_closes_student_uploads_and_the_portal_refuses_photos(): void
+    {
+        $admin = User::where('email', 'admin@example.com')->firstOrFail();
+        $credentials = ['student_code' => 'ST0001', 'password' => '123'];
+
+        // Open by default, so the portal keeps working until someone closes it.
+        $this->postJson('/api/public/id-photo/login', $credentials)->assertOk()->assertJsonPath('data.uploads_open', true);
+
+        $this->actingAs($admin)->putJson('/api/id-cards/settings', ['student_uploads_open' => false])
+            ->assertOk()->assertJsonPath('data.student_uploads_open', false);
+        $this->assertDatabaseHas('activity_logs', ['record_type' => 'IdCardSettings', 'event' => 'updated']);
+
+        // Students can still sign in and see their card, but not upload.
+        $this->postJson('/api/public/id-photo/login', $credentials)->assertOk()->assertJsonPath('data.uploads_open', false);
+        $this->post('/api/public/id-photo/upload', [...$credentials, 'photo' => $this->photo()], ['Accept' => 'application/json'])->assertForbidden();
+        $this->assertNull($this->student->refresh()->photo_path);
+
+        // Staff still upload on the ID cards screen.
+        $this->actingAs($admin)->post("/api/id-cards/{$this->student->id}/photo", ['photo' => $this->photo()], ['Accept' => 'application/json'])->assertOk();
+
+        $this->actingAs($admin)->putJson('/api/id-cards/settings', ['student_uploads_open' => true])->assertOk();
+        $this->post('/api/public/id-photo/upload', [...$credentials, 'photo' => $this->photo()], ['Accept' => 'application/json'])->assertOk();
+    }
+
+    public function test_staff_without_permission_cannot_change_the_upload_switch(): void
+    {
+        $staff = User::where('email', 'staff@example.com')->firstOrFail();
+        $this->actingAs($staff)->putJson('/api/id-cards/settings', ['student_uploads_open' => false])->assertForbidden();
+        $this->assertTrue(\App\Services\IdCards\PhotoUploadWindow::isOpen());
+    }
+
+    public function test_list_and_export_filter_by_photo_submission_date(): void
+    {
+        $admin = User::where('email', 'admin@example.com')->firstOrFail();
+        $this->student->forceFill(['photo_path' => 'a.jpg', 'photo_uploaded_at' => '2026-12-05 03:00:00'])->save();
+        $this->otherStudent('ST0002')->forceFill(['photo_path' => 'b.jpg', 'photo_uploaded_at' => '2026-12-15 03:00:00'])->save();
+        $this->otherStudent('ST0003'); // no photo: never in a date range
+
+        $this->actingAs($admin)->getJson('/api/id-cards?uploaded_from=2026-12-01T00:00:00Z&uploaded_to=2026-12-10T00:00:00Z')
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.student_code', 'ST0001');
+        $this->actingAs($admin)->getJson('/api/id-cards?uploaded_from=2026-12-10T00:00:00Z')
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.student_code', 'ST0002');
+        $this->actingAs($admin)->getJson('/api/id-cards?uploaded_to=2026-12-20T00:00:00Z')
+            ->assertOk()->assertJsonCount(2, 'data');
+        // A time zone offset is respected: 10:00 in Phnom Penh is 03:00 UTC.
+        $this->actingAs($admin)->getJson('/api/id-cards?uploaded_from='.urlencode('2026-12-05T10:00:00+07:00').'&uploaded_to='.urlencode('2026-12-05T10:00:01+07:00'))
+            ->assertOk()->assertJsonCount(1, 'data');
+
+        $this->actingAs($admin)->get('/api/id-cards/export?uploaded_from=2026-12-10T00:00:00Z')->assertOk();
+        $this->actingAs($admin)->getJson('/api/id-cards?uploaded_from=not-a-date')->assertUnprocessable();
     }
 }

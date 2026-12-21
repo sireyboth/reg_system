@@ -3,6 +3,7 @@
 namespace App\Models\Exam;
 
 use App\Models\Campus;
+use App\Models\Concerns\RecordsActivity;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -14,6 +15,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class ExamRoom extends Model
 {
+    use RecordsActivity;
+
     protected $guarded = ['id', 'created_at', 'updated_at'];
 
     protected function casts(): array

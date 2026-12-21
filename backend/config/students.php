@@ -19,6 +19,17 @@ return [
     // Password every student uses on the ID card portal (/id-photo), together with their student ID.
     'portal_password' => env('STUDENT_PORTAL_PASSWORD', '123'),
 
+    // Digital Docs portal (/docs): the password every student uses, together with their student ID.
+    'docs_default_password' => env('STUDENT_DOCS_PASSWORD', 'WU@123456'),
+
+    // How long a Digital Docs sign-in lasts (hours) before the student has to sign in again.
+    'docs_session_hours' => (int) env('STUDENT_DOCS_SESSION_HOURS', 8),
+
+    // Disk for Digital Docs files (Drop Out / Long Leave papers, contract score records). These are private documents: never a
+    // public disk. Defaults to the bucket that keeps ID photos in production (STUDENT_PHOTO_DISK), and to
+    // the private `local` disk in development, where photos use `public`.
+    'docs_disk' => env('STUDENT_DOCS_DISK', env('STUDENT_PHOTO_DISK', 'public') === 'public' ? 'local' : env('STUDENT_PHOTO_DISK')),
+
     // Disk that keeps ID card photos. Locally `public` (storage/app/public). On Laravel Cloud set
     // STUDENT_PHOTO_DISK to the name of the attached bucket's disk: the server's own disk is wiped on deploy.
     'photo_disk' => env('STUDENT_PHOTO_DISK', 'public'),
@@ -80,6 +91,19 @@ return [
     'retake_types' => [
         'retake' => ['en' => 'Retake Subject', 'kh' => 'រៀនសងមុខវិជ្ជា'],
         'add' => ['en' => 'Add Subject', 'kh' => 'បន្ថែមមុខវិជ្ជា'],
+    ],
+
+    // Majors renamed from B24 on: older batches keep studying under the old name (registrar, 2026-12-21).
+    // The registrar's sheets write the new name for every batch, so the Excel import puts a student of one of
+    // these batches under the old major instead. Matched by batch code / name and major English name, case ignored.
+    'legacy_major_names' => [
+        'batches' => ['B19', 'B20', 'B21', 'B22', 'B23'],
+        'names' => [
+            // new name => old name
+            'Computer Networking and Cybersecurity' => 'Computer Networking',
+            'Teaching English to Speakers of Other Languages' => 'TESOL',
+            'Hotel Tourism Management' => 'Tourism',
+        ],
     ],
 
     // Monthly report. A student is counted by the status of their current semester (term_status).

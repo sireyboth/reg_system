@@ -4,12 +4,14 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Http\Resources\UserResource;
+use App\Models\ActivityLog;
 use App\Models\Role;
 use App\Models\User;
 use App\Support\AccessControl;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
@@ -62,6 +64,7 @@ class UserController extends Controller
             ]);
             $user->roles()->sync($roles->pluck('id'));
             $user->campuses()->sync($data['campus_ids'] ?? []);
+            $this->logAccessChange($user, ['roles' => [], 'campuses' => []]);
 
             return $user;
         });
@@ -108,7 +111,9 @@ class UserController extends Controller
             AccessControl::assertNotLastSuperAdmin($user, 'role_ids', 'At least one active administrator is required.');
         }
 
-        DB::transaction(function () use ($user, $data, $roles) {
+        $before = $this->accessSnapshot($user->load(['roles', 'campuses']));
+
+        DB::transaction(function () use ($user, $data, $roles, $before) {
             $user->fill([
                 'name' => $data['name'],
                 'email' => $data['email'],
@@ -120,6 +125,7 @@ class UserController extends Controller
             $user->save();
             $user->roles()->sync($roles->pluck('id'));
             $user->campuses()->sync($data['campus_ids'] ?? []);
+            $this->logAccessChange($user, $before);
         });
 
         $user->flushPermissionCache();
@@ -144,5 +150,31 @@ class UserController extends Controller
         });
 
         return response()->json(['message' => 'User deleted.']);
+    }
+
+    /**
+     * Roles and campuses are saved with sync(), which fires no model event, so the change is logged
+     * here, by name. These decide what a user may see and do, so every change must be in the audit log.
+     */
+    private function logAccessChange(User $user, array $before): void
+    {
+        $after = $this->accessSnapshot($user->load(['roles', 'campuses']));
+        $changed = array_keys(array_filter($after, fn ($value, $key) => $value !== $before[$key], ARRAY_FILTER_USE_BOTH));
+
+        if ($changed !== []) {
+            ActivityLog::record($user, 'UserAccess', $user->id, 'updated', [
+                'old' => Arr::only($before, $changed),
+                'new' => Arr::only($after, $changed),
+            ]);
+        }
+    }
+
+    /** Role names and campus names, sorted so the same set always compares equal. Empty campuses = every campus. */
+    private function accessSnapshot(User $user): array
+    {
+        return [
+            'roles' => $user->roles->pluck('name')->sort()->values()->all(),
+            'campuses' => $user->campuses->pluck('name_en')->sort()->values()->all(),
+        ];
     }
 }

@@ -66,6 +66,15 @@ return [
             // delete: remove a saved month, export: Excel
             'actions' => ['view', 'create', 'update', 'delete', 'export'],
         ],
+        'attendance' => [
+            'label' => 'Attendance',
+            'group' => 'Student Management',
+            // view: classes and sessions; update: open / close a session, show the QR code, correct marks,
+            // fill the class list (what a lecturer needs); create: set up classes, campus locations,
+            // lecturer accounts, students' phone links; delete: remove a class with no attendance;
+            // export: attendance sheets. A user linked to a lecturer only reaches that lecturer's classes.
+            'actions' => ['view', 'create', 'update', 'delete', 'export'],
+        ],
         'exam-periods' => [
             'label' => 'Exam Periods',
             'group' => 'Examinations',
@@ -95,6 +104,21 @@ return [
             // (new number; the old letter becomes Replaced). Without it a second one-time document is refused.
             'actions' => ['view', 'create', 'update', 'import', 'export', 'approve_reissue', 'reissue_one_time'],
         ],
+        // Requests students send online from /docs (Drop Out, Long Leave).
+        // view: list requests and open attachments, update: approve / reject, export: Excel list
+        'digital-docs' => [
+            'label' => 'Student Requests',
+            'group' => 'Digital Docs',
+            'actions' => ['view', 'update', 'export'],
+        ],
+        // Student contracts staff make and print (Digital Docs > Contract). Only a super admin has it
+        // until a role is given it. view: list and print, create: make one, delete: remove a wrong one,
+        // export: Excel list
+        'contracts' => [
+            'label' => 'Contracts',
+            'group' => 'Digital Docs',
+            'actions' => ['view', 'create', 'delete', 'export'],
+        ],
         'users' => [
             'label' => 'Users',
             'group' => 'Administration',
@@ -104,6 +128,12 @@ return [
             'label' => 'Roles & Permissions',
             'group' => 'Administration',
             'actions' => ['view', 'create', 'update', 'delete'],
+        ],
+        // Read-only: nobody can edit or delete audit log lines through the app.
+        'audit-log' => [
+            'label' => 'Audit Log',
+            'group' => 'Administration',
+            'actions' => ['view'],
         ],
         'ui-library' => [
             'label' => 'UI Library',

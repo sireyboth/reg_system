@@ -1,7 +1,8 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { Pencil, Trash, UserPlus, Users } from "@/components/icons";
+import { History, Pencil, Trash, UserPlus, Users } from "@/components/icons";
 import {
   Avatar,
   Badge,
@@ -47,6 +48,9 @@ export function UsersView() {
 
   const canUpdate = can("users.update");
   const canDelete = can("users.delete");
+  // What this person did, in the audit log (filtered to them).
+  const canViewHistory = can("audit-log.view");
+  const router = useRouter();
   // A non-super admin cannot change an administrator account (enforced by the API as well).
   const manageable = (row: AdminUser) => !row.is_super || !!me?.is_super;
 
@@ -113,24 +117,32 @@ export function UsersView() {
         <span className="text-fg-muted">{row.last_login_at ? dateFormat.format(new Date(row.last_login_at)) : "Never"}</span>
       ),
     },
-    ...(canUpdate || canDelete
+    ...(canUpdate || canDelete || canViewHistory
       ? [
           {
             key: "actions",
             header: <span className="sr-only">Actions</span>,
             align: "right" as const,
             cell: (row: AdminUser) =>
-              manageable(row) && (
+              // History is read-only, so it is offered even on accounts this user may not edit.
+              (manageable(row) || canViewHistory) && (
                 <RowActions
                   subject={row.name}
                   actions={[
-                    { id: "edit", label: "Edit user", icon: Pencil, hidden: !canUpdate, onSelect: () => setEditing(row) },
+                    { id: "edit", label: "Edit user", icon: Pencil, hidden: !canUpdate || !manageable(row), onSelect: () => setEditing(row) },
+                    {
+                      id: "history",
+                      label: "View history",
+                      icon: History,
+                      hidden: !canViewHistory,
+                      onSelect: () => router.push(`/admin/audit-log?user_id=${row.id}`),
+                    },
                     {
                       id: "delete",
                       label: "Delete user",
                       icon: Trash,
                       danger: true,
-                      hidden: !canDelete || row.id === me?.id,
+                      hidden: !canDelete || !manageable(row) || row.id === me?.id,
                       onSelect: () => setDeleting(row),
                     },
                   ]}
@@ -172,6 +184,7 @@ export function UsersView() {
         </div>
         <DataTable
           caption="Users"
+          rowNumberOffset={data ? (data.meta.current_page - 1) * data.meta.per_page : 0}
           columns={columns}
           rows={data?.data}
           getRowId={(row) => row.id}

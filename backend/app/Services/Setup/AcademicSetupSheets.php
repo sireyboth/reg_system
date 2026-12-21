@@ -2,13 +2,13 @@
 
 namespace App\Services\Setup;
 
+use App\Services\Exports\ExcelFormat;
+use App\Services\Exports\ExcelSheet;
 use App\Services\Students\CellValue;
 use OpenSpout\Common\Entity\Row;
-use OpenSpout\Common\Entity\Style\Style;
 use OpenSpout\Reader\CSV\Reader as CsvReader;
 use OpenSpout\Reader\XLSX\Reader as XlsxReader;
 use OpenSpout\Writer\CSV\Writer as CsvWriter;
-use OpenSpout\Writer\XLSX\Writer as XlsxWriter;
 use Throwable;
 
 /**
@@ -123,23 +123,21 @@ class AcademicSetupSheets
     public function writeXlsx(string $path, bool $template = false): void
     {
         $data = $template ? [] : $this->transfer->export();
-        $writer = new XlsxWriter;
+        $writer = ExcelFormat::writer();
         $writer->openToFile($path);
-        $bold = (new Style)->setFontBold();
 
         $first = true;
         foreach (self::lists() as $key => $title) {
-            if (! $first) {
-                $writer->addNewSheetAndMakeItCurrent();
-            }
+            // The sheet name is how import finds the list again, so it is set exactly as before.
+            $sheet = $first ? ExcelSheet::first($writer, $title) : ExcelSheet::next($writer, $title);
             $first = false;
-            $writer->getCurrentSheet()->setName($title);
 
             $columns = $this->columns($key);
-            $writer->addRow(Row::fromValues(array_values($columns), $bold));
+            $sheet->header(array_values($columns));
             foreach ($this->rowsOf($data, $key) as $row) {
-                $writer->addRow(Row::fromValues($this->cells($row, $columns)));
+                $sheet->row($this->cells($row, $columns));
             }
+            $sheet->finish();
         }
 
         $writer->close();

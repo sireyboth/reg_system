@@ -25,6 +25,11 @@ export type ModalProps = {
   /** Set false while a request is pending so the dialog cannot be dismissed mid-operation. */
   dismissible?: boolean;
   hideCloseButton?: boolean;
+  /**
+   * Colour palette for the dialog. The dialog renders in a portal outside the page, so it
+   * doesn't pick up a wrapper's data-accent: public pages pass "wu" to keep their palette.
+   */
+  accent?: "wu";
 };
 
 const widths = { sm: "sm:max-w-sm", md: "sm:max-w-lg", lg: "sm:max-w-2xl", xl: "sm:max-w-4xl" };
@@ -43,6 +48,7 @@ export function Modal({
   size = "md",
   dismissible = true,
   hideCloseButton = false,
+  accent,
 }: ModalProps) {
   return (
     <Dialog
@@ -52,6 +58,7 @@ export function Modal({
       }}
     >
       <DialogContent
+        data-accent={accent}
         showCloseButton={false}
         onDragDismiss={dismissible ? onClose : undefined}
         onEscapeKeyDown={(e) => !dismissible && e.preventDefault()}

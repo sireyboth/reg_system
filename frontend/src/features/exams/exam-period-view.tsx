@@ -6,6 +6,7 @@ import {
   ArrowRight,
   Building,
   CalendarDays,
+  DollarSign,
   Check,
   ChevronLeft,
   ClipboardList,
@@ -14,6 +15,7 @@ import {
   GraduationCap,
   Lock,
   Pencil,
+  PenLine,
   Plus,
   Printer,
   RefreshCw,
@@ -50,13 +52,15 @@ import { PeriodFormModal } from "./period-form-modal";
 import { datesBetween, formatRange, StatusBadge } from "./shared";
 import { AttendanceStep } from "./steps/attendance-step";
 import { ImportStep } from "./steps/import-step";
+import { LecturerPayStep } from "./steps/lecturer-pay-step";
 import { PaymentStep } from "./steps/payment-step";
 import { PrintStep } from "./steps/print-step";
 import { RosterStep } from "./steps/roster-step";
 import { ScheduleStep } from "./steps/schedule-step";
+import { ScoreStep } from "./steps/score-step";
 import { campusTone, CardHeading, Chip, ExamHero, ProgressRing, StatCard, toneColor, toneStyle, useExamAccent, type Tone } from "./ui";
 
-type StepId = "setup" | "import" | "payment" | "schedule" | "print" | "attendance" | "roster";
+type StepId = "setup" | "import" | "payment" | "schedule" | "print" | "attendance" | "roster" | "scores" | "lecturer-pay";
 type StepState = "done" | "partial" | "idle";
 
 const STEPS: { id: StepId; label: string; icon: IconComponent; tone: Tone }[] = [
@@ -67,6 +71,8 @@ const STEPS: { id: StepId; label: string; icon: IconComponent; tone: Tone }[] = 
   { id: "print", label: "Print", icon: Printer, tone: "purple" },
   { id: "attendance", label: "Attendance", icon: UserCheck, tone: "rose" },
   { id: "roster", label: "Roster", icon: ClipboardList, tone: "cyan" },
+  { id: "scores", label: "Scores", icon: PenLine, tone: "indigo" },
+  { id: "lecturer-pay", label: "Lecturer pay", icon: DollarSign, tone: "green" },
 ];
 
 const MILESTONES = ["setup", "import", "payment", "schedule"] as const;
@@ -75,6 +81,10 @@ const MILESTONES = ["setup", "import", "payment", "schedule"] as const;
 function stepInfo(p: ExamPeriodDetail): Record<StepId, { state: StepState; note: string }> {
   // Some students never pay, so "all paid" rarely happens; locking the schedule is what closes payment.
   const paymentClosed = p.status !== "draft";
+  // Print, Attendance and Roster are finished together, when every room's attendance is saved (Finalize saves the rest).
+  const rooms = p.sections_count;
+  const saved = p.attendance_saved_count;
+  const attendanceDone = rooms > 0 && saved === rooms;
   return {
     setup: { state: p.days.length > 0 && p.time_slots.length > 0 ? "done" : "idle", note: `${p.days.length} days · ${p.time_slots.length} slots` },
     import: { state: p.candidates_count > 0 ? "done" : "idle", note: p.candidates_count > 0 ? `${p.candidates_count} students` : "Not yet" },
@@ -86,9 +96,22 @@ function stepInfo(p: ExamPeriodDetail): Record<StepId, { state: StepState; note:
       state: p.status !== "draft" ? "done" : p.assignments_count > 0 ? "partial" : "idle",
       note: p.status !== "draft" ? "Locked" : p.assignments_count > 0 ? `${p.assignments_count} seated` : "Not yet",
     },
-    print: { state: "idle", note: "Lists & labels" },
-    attendance: { state: "idle", note: "Per room" },
-    roster: { state: "idle", note: "Graders" },
+    print: { state: attendanceDone ? "done" : "idle", note: "Lists & labels" },
+    attendance: {
+      state: attendanceDone ? "done" : saved > 0 ? "partial" : "idle",
+      note: rooms > 0 ? `${saved}/${rooms} rooms saved` : "Per room",
+    },
+    // The roster's Sheets numbers come from attendance, so it is ready exactly when every room is saved.
+    roster: { state: attendanceDone ? "done" : "idle", note: attendanceDone ? "Ready" : rooms > 0 ? "Waiting for attendance" : "Graders" },
+    scores: {
+      state: rooms > 0 && p.scores_saved_count === rooms ? "done" : p.scores_saved_count > 0 ? "partial" : "idle",
+      note: rooms > 0 ? `${p.scores_saved_count}/${rooms} rooms saved` : "Paid, present only",
+    },
+    // Totals are final once every room's attendance is saved (papers known) and a price per paper is set.
+    "lecturer-pay": {
+      state: attendanceDone && p.lecturer_pay_price !== null ? "done" : p.lecturer_pay_price !== null ? "partial" : "idle",
+      note: p.lecturer_pay_price !== null ? `$${p.lecturer_pay_price.toFixed(2)} / paper` : "Set a price",
+    },
   };
 }
 
@@ -253,8 +276,10 @@ export function ExamPeriodView({ id }: { id: number }) {
         {step === "payment" && <PaymentStep period={current} onChanged={reload} />}
         {step === "schedule" && <ScheduleStep period={current} onChanged={reload} />}
         {step === "print" && <PrintStep period={current} />}
-        {step === "attendance" && <AttendanceStep period={current} />}
+        {step === "attendance" && <AttendanceStep period={current} onChanged={reload} />}
         {step === "roster" && <RosterStep period={current} />}
+        {step === "scores" && <ScoreStep period={current} onChanged={reload} />}
+        {step === "lecturer-pay" && <LecturerPayStep period={current} onChanged={reload} />}
 
         {step === "setup" && (
           <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">

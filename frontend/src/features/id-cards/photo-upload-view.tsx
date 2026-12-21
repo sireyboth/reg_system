@@ -24,6 +24,7 @@ import {
 } from "@/components/icons";
 import { firstErrorMessage, GLASS_BUTTON, GLASS_CARD, GLASS_INPUT, KbachBackdrop, PublicBottomBar, usePublicLang } from "@/components/public";
 import { Button, Input, LoadingSpinner, PasswordInput, Skeleton } from "@/components/ui";
+import { ApiError } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
 import { portalSession, publicPhotoApi, type PortalCredentials, type PublicStudent } from "./api";
 import { CardImageRenderer, saveImage } from "./card-image";
@@ -237,7 +238,7 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
    * fixed by uploading another one.
    */
   async function choose(picked: File | undefined) {
-    if (!picked || busy) return;
+    if (!picked || busy || !student.uploads_open) return;
     setError(null);
     setDone(false);
     if (picked.type && !picked.type.startsWith("image/")) return setError(t("Please choose a photo (JPG or PNG).", "សូមជ្រើសរើសរូបថត (JPG ឬ PNG)។"));
@@ -259,6 +260,8 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
       setStudent(await publicPhotoApi.upload(credentials, ready));
       setDone(true);
     } catch (err) {
+      // 403: the registrar closed uploads after this page was opened; show the closed notice.
+      if (err instanceof ApiError && err.status === 403) setStudent((s) => ({ ...s, uploads_open: false }));
       fail(err);
     } finally {
       setFile(null);
@@ -332,14 +335,18 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
 
       {/* Everything under the card on a phone; the right-hand column on a laptop. */}
       <div className="flex min-w-0 shrink-0 flex-col gap-[clamp(0.625rem,1.5dvh,1rem)] landscape-phone:col-start-2 landscape-phone:row-start-2 lg:col-start-2 lg:row-start-3">
-        <UploadZone
-          hasPhoto={!!student.photo_url}
-          shrinking={shrinking}
-          uploading={uploading}
-          done={done}
-          onPick={() => !busy && picker.current?.click()}
-          onDropFile={(dropped) => void choose(dropped)}
-        />
+        {student.uploads_open ? (
+          <UploadZone
+            hasPhoto={!!student.photo_url}
+            shrinking={shrinking}
+            uploading={uploading}
+            done={done}
+            onPick={() => !busy && picker.current?.click()}
+            onDropFile={(dropped) => void choose(dropped)}
+          />
+        ) : (
+          <UploadsClosed />
+        )}
 
         <input
           ref={picker}
@@ -349,7 +356,7 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
           className="sr-only"
           tabIndex={-1}
           aria-hidden="true"
-          disabled={busy}
+          disabled={busy || !student.uploads_open}
           onChange={(e) => {
             void choose(e.target.files?.[0]);
             e.target.value = ""; // choosing the same file again still triggers onChange
@@ -544,6 +551,27 @@ function UploadZone({
       {/* Thin moving line along the bottom while the photo is prepared and uploaded. */}
       {busy && <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-0.5 animate-pulse bg-primary" />}
     </button>
+  );
+}
+
+/**
+ * Shown instead of the upload button while the registrar has closed photo uploads (for example while
+ * cards are being printed). The student can still check and download their card.
+ */
+function UploadsClosed() {
+  const { t } = usePublicLang();
+  return (
+    <div role="status" className="flex w-full shrink-0 items-center gap-3.5 rounded-[22px] border border-warning/40 bg-warning-soft/70 px-3.5 py-[clamp(0.5rem,1.2dvh,0.75rem)]">
+      <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-warning text-white shadow-sm tiny:size-9 tiny:rounded-xl">
+        <Lock size={20} aria-hidden="true" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[15px] leading-[1.6] font-bold text-warning-soft-fg">{t("Photo uploads are closed", "ការបញ្ចូលរូបថតត្រូវបានបិទ")}</span>
+        <span className="block text-xs leading-[1.6] text-fg-muted">
+          {t("You can still view and download your card. Contact the Registrar's Office to change your photo.", "អ្នកនៅតែអាចមើល និងទាញយកកាតរបស់អ្នកបាន។ សូមទំនាក់ទំនងការិយាល័យសិក្សា ដើម្បីប្តូររូបថត។")}
+        </span>
+      </span>
+    </div>
   );
 }
 

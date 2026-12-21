@@ -8,7 +8,8 @@ import { Button, Skeleton } from "@/components/ui";
 import { useRequest } from "@/hooks/use-request";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
 import { publicExamApi, type PublicExamPeriod, type StudentExamSchedule as Schedule } from "./api";
-import { ExamDayTips, StudentExamSchedule, StudentPass, useExamDates } from "./student-exam-schedule";
+import { ExamGuidelinesDialog } from "./exam-guidelines-dialog";
+import { ExamDayTips,StudentExamSchedule, StudentPass, useExamDates } from "./student-exam-schedule";
 
 /**
  * Public page (no login): a student types their ID and sees their exam day, time, room and seat.
@@ -133,6 +134,8 @@ function Lookup({ header, periodCode }: { header: React.ReactNode; periodCode?: 
   const [schedule, setSchedule] = useState<Schedule | null>(null);
   // Only the first visit auto-searches a ?id= link; "Search another ID" must show an empty form.
   const [searchedOnce, setSearchedOnce] = useState(false);
+  // Every found schedule opens the exam guidelines; the student must accept them to continue.
+  const [guidelinesAccepted, setGuidelinesAccepted] = useState(false);
 
   if (!schedule) {
     // Phone: one column (hero, then the form). Computer: hero + steps on the left, form on the right.
@@ -149,6 +152,7 @@ function Lookup({ header, periodCode }: { header: React.ReactNode; periodCode?: 
             submitLabel={t("Show my exam", "បង្ហាញការប្រឡងរបស់និស្សិត")}
             onSearch={async (code) => {
               setSearchedOnce(true);
+              setGuidelinesAccepted(false);
               setSchedule(await publicExamApi.lookup(code, periodCode));
             }}
             hint={t("Your student ID is printed on your student ID card.", "អត្តលេខនិស្សិតមាននៅលើកាតសម្គាល់ខ្លួននិស្សិតរបស់អ្នក។")}
@@ -194,6 +198,8 @@ function Lookup({ header, periodCode }: { header: React.ReactNode; periodCode?: 
 
       {/* Main actions under the thumb, like a phone app. */}
       <PublicBottomBar phoneOnly>{actions}</PublicBottomBar>
+
+      {!guidelinesAccepted && <ExamGuidelinesDialog schedule={schedule} onAccept={() => setGuidelinesAccepted(true)} />}
     </div>
   );
 }

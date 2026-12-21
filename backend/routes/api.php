@@ -1,8 +1,17 @@
 <?php
 
+use App\Http\Controllers\Admin\AuditLogController;
 use App\Http\Controllers\Admin\RoleController;
 use App\Http\Controllers\Admin\UserController;
+use App\Http\Controllers\Attendance\AttendanceClassController;
+use App\Http\Controllers\Attendance\AttendanceSessionController;
+use App\Http\Controllers\Attendance\AttendanceSettingsController;
+use App\Http\Controllers\Attendance\PublicAttendanceController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\DigitalDocs\PublicRequestCheckController;
+use App\Http\Controllers\DigitalDocs\StudentContractController;
+use App\Http\Controllers\DigitalDocs\StudentPortalController;
+use App\Http\Controllers\DigitalDocs\StudentRequestController;
 use App\Http\Controllers\Exams\ExamPaymentController;
 use App\Http\Controllers\Exams\ExamPeriodController;
 use App\Http\Controllers\Exams\ExamScheduleController;
@@ -61,6 +70,32 @@ Route::prefix('public/exam-schedule')->middleware('throttle:30,1')->group(functi
     Route::get('/periods/{code}', [PublicExamScheduleController::class, 'period'])->where('code', '[A-Za-z0-9]{1,16}');
 });
 
+// Digital Docs portal (/docs): students sign in with their student ID and the shared default password
+// (STUDENT_DOCS_PASSWORD, WU@123456 by default), send Drop Out / Long Leave requests and see
+// their history. Signed in = the student's own token (student.portal), never a staff session.
+// Rate limited per student ID and per IP (the `docs-portal` limiter, AppServiceProvider).
+Route::prefix('public/docs')->middleware('throttle:docs-portal')->group(function () {
+    Route::post('/login', [StudentPortalController::class, 'login']);
+    Route::middleware('student.portal')->group(function () {
+        Route::get('/me', [StudentPortalController::class, 'me']);
+        Route::post('/logout', [StudentPortalController::class, 'logout']);
+        Route::get('/requests', [StudentPortalController::class, 'requests']);
+        Route::post('/requests', [StudentPortalController::class, 'store']);
+        Route::get('/requests/{id}/attachment', [StudentPortalController::class, 'attachment'])->whereNumber('id');
+    });
+});
+
+// What a request's QR code opens: the request's status, by its secret token. No sign-in. Rate limited per IP.
+Route::get('/public/docs-check/{token}', [PublicRequestCheckController::class, 'show'])
+    ->where('token', '[A-Za-z0-9]{40}')->middleware('throttle:60,1');
+
+// Class attendance: the page the lecturer's QR code opens. The student signs in with their ID and the
+// portal password on their one linked phone, then scans. Rate limited per phone / ID and per IP.
+Route::prefix('public/attendance')->middleware('throttle:attendance')->group(function () {
+    Route::post('/sign-in', [PublicAttendanceController::class, 'signIn']);
+    Route::post('/scan', [PublicAttendanceController::class, 'scan']);
+});
+
 /*
 | Every route below requires a signed-in, active user. Each menu's endpoints additionally require
 | that menu's permission (config/permissions.php). The frontend hides menus the user cannot open,
@@ -76,7 +111,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
 
     // All dropdown values for the student form and filters.
     Route::get('/lookups', [LookupController::class, 'index'])
-        ->middleware('permission:students.view|students.create|students.update|academic-setup.view|exam-periods.create|exam-periods.update|users.create|users.update|retakes.view|student-problems.view|student-moves.view');
+        ->middleware('permission:students.view|students.create|students.update|academic-setup.view|exam-periods.create|exam-periods.update|users.create|users.update|retakes.view|student-problems.view|student-moves.view|audit-log.view|contracts.create');
 
     // "Move students": one batch + year + semester to the next semester, all at once.
     Route::get('/student-moves/preview', [StudentMoveController::class, 'preview'])->middleware('permission:student-moves.view');
@@ -136,15 +171,43 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/student-problems', [StudentProblemController::class, 'index'])->middleware('permission:student-problems.view');
     Route::post('/student-problems/import', [StudentProblemController::class, 'import'])->middleware('permission:student-problems.create');
     Route::get('/student-picker', [StudentPickerController::class, 'index'])
-        ->middleware('permission:retakes.create|retakes.update|student-problems.create|student-problems.update');
+        ->middleware('permission:retakes.create|retakes.update|student-problems.create|student-problems.update|contracts.create');
 
     // ---- ID cards ----------------------------------------------------------------------------
     Route::get('/id-cards', [IdCardController::class, 'index'])->middleware('permission:id-cards.view');
+    Route::get('/id-cards/settings', [IdCardController::class, 'settings'])->middleware('permission:id-cards.view');
+    Route::put('/id-cards/settings', [IdCardController::class, 'updateSettings'])->middleware('permission:id-cards.update');
     Route::get('/id-cards/export', [IdCardController::class, 'export'])->middleware('permission:id-cards.export');
     Route::get('/id-cards/{student}/photo', [IdCardController::class, 'photo'])->whereNumber('student')->middleware('permission:id-cards.view');
     Route::get('/id-cards/{student}', [IdCardController::class, 'show'])->whereNumber('student')->middleware('permission:id-cards.view');
     Route::post('/id-cards/{student}/photo', [IdCardController::class, 'uploadPhoto'])->whereNumber('student')->middleware('permission:id-cards.update');
     Route::delete('/id-cards/{student}/photo', [IdCardController::class, 'deletePhoto'])->whereNumber('student')->middleware('permission:id-cards.update');
+
+    // ---- Attendance -----------------------------------------------------------------------------
+    // view: see classes and sessions; update: open / close sessions, show the QR code, correct marks, fill
+    // the class list; create: set up classes, campus locations, lecturer accounts and phone links;
+    // delete: remove a class with no attendance yet. Lecturers (users linked to a lecturer) only reach
+    // their own classes (AttendanceClass::visibleTo).
+    Route::get('/attendance/classes', [AttendanceClassController::class, 'index'])->middleware('permission:attendance.view');
+    Route::post('/attendance/classes', [AttendanceClassController::class, 'store'])->middleware('permission:attendance.create');
+    Route::get('/attendance/classes/{class}', [AttendanceClassController::class, 'show'])->middleware('permission:attendance.view');
+    Route::put('/attendance/classes/{class}', [AttendanceClassController::class, 'update'])->middleware('permission:attendance.create');
+    Route::delete('/attendance/classes/{class}', [AttendanceClassController::class, 'destroy'])->middleware('permission:attendance.delete');
+    Route::get('/attendance/classes/{class}/export', [AttendanceClassController::class, 'export'])->middleware('permission:attendance.export');
+    Route::post('/attendance/classes/{class}/fill', [AttendanceClassController::class, 'fill'])->middleware('permission:attendance.update');
+    Route::post('/attendance/classes/{class}/students', [AttendanceClassController::class, 'addStudent'])->middleware('permission:attendance.update');
+    Route::put('/attendance/classes/{class}/students/{student}/remark', [AttendanceClassController::class, 'remark'])->whereNumber('student')->middleware('permission:attendance.update');
+    Route::delete('/attendance/classes/{class}/students/{student}', [AttendanceClassController::class, 'removeStudent'])->whereNumber('student')->middleware('permission:attendance.update');
+    Route::post('/attendance/classes/{class}/sessions', [AttendanceSessionController::class, 'open'])->middleware('permission:attendance.update');
+    Route::get('/attendance/sessions/{session}', [AttendanceSessionController::class, 'show'])->middleware('permission:attendance.view');
+    Route::get('/attendance/sessions/{session}/qr', [AttendanceSessionController::class, 'qr'])->middleware('permission:attendance.update');
+    Route::post('/attendance/sessions/{session}/close', [AttendanceSessionController::class, 'close'])->middleware('permission:attendance.update');
+    Route::put('/attendance/sessions/{session}/students/{student}', [AttendanceSessionController::class, 'mark'])->whereNumber('student')->middleware('permission:attendance.update');
+    Route::get('/attendance/settings', [AttendanceSettingsController::class, 'show'])->middleware('permission:attendance.create');
+    Route::put('/attendance/settings/campuses/{campus}', [AttendanceSettingsController::class, 'updateCampus'])->middleware('permission:attendance.create');
+    Route::put('/attendance/settings/lecturers/{lecturer}', [AttendanceSettingsController::class, 'linkLecturer'])->middleware('permission:attendance.create');
+    Route::get('/attendance/devices/{code}', [AttendanceSettingsController::class, 'device'])->middleware('permission:attendance.create');
+    Route::delete('/attendance/devices/{code}', [AttendanceSettingsController::class, 'unlinkDevice'])->middleware('permission:attendance.create');
 
     // ---- Monthly report ------------------------------------------------------------------------
     // Built from monthly snapshots of the student list; POST saves the list as it is now as a month.
@@ -275,18 +338,46 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::get('/export/room', [ExamScheduleController::class, 'exportRoom'])->middleware('permission:exam-periods.export');
         Route::get('/export/score', [ExamScheduleController::class, 'exportScore'])->middleware('permission:exam-periods.export');
         Route::get('/export/roster', [ExamScheduleController::class, 'exportRoster'])->middleware('permission:exam-periods.export');
+        Route::get('/export/attendance-summary', [ExamScheduleController::class, 'exportAttendanceSummary'])->middleware('permission:exam-periods.export');
+        Route::get('/export/score-results', [ExamScheduleController::class, 'exportScoreResults'])->middleware('permission:exam-periods.export');
+        Route::get('/export/attendance-results', [ExamScheduleController::class, 'exportAttendanceResults'])->middleware('permission:exam-periods.export');
+        Route::get('/export/students', [ExamPaymentController::class, 'export'])->middleware('permission:exam-periods.export');
 
         // Attendance and the graders roster.
         Route::get('/sections', [ExamScheduleController::class, 'sections'])->middleware('permission:exam-periods.view');
         Route::get('/sections/{section}/attendance', [ExamScheduleController::class, 'attendance'])->whereNumber('section')->middleware('permission:exam-periods.view');
         Route::put('/sections/{section}/attendance', [ExamScheduleController::class, 'saveAttendance'])->whereNumber('section')->middleware('permission:exam-periods.update');
-        Route::post('/sections/finalize-attendance', [ExamScheduleController::class, 'finalizeAttendance'])->middleware('permission:exam-periods.update');
+        Route::get('/sections/{section}/scores', [ExamScheduleController::class, 'scores'])->whereNumber('section')->middleware('permission:exam-periods.view');
+        Route::put('/sections/{section}/scores', [ExamScheduleController::class, 'saveScores'])->whereNumber('section')->middleware('permission:exam-periods.update');
+        Route::post('/sections/finalize-attendance',[ExamScheduleController::class, 'finalizeAttendance'])->middleware('permission:exam-periods.update');
         Route::get('/roster', [ExamScheduleController::class, 'roster'])->middleware('permission:exam-periods.view');
+        Route::get('/attendance-summary', [ExamScheduleController::class, 'attendanceSummary'])->middleware('permission:exam-periods.view');
+        Route::get('/lecturer-pay', [ExamScheduleController::class, 'lecturerPay'])->middleware('permission:exam-periods.view');
+        Route::put('/lecturer-pay/price', [ExamScheduleController::class, 'saveLecturerPayPrice'])->middleware('permission:exam-periods.update');
+        Route::put('/lecturer-pay/rate', [ExamScheduleController::class, 'saveLecturerPayRate'])->middleware('permission:exam-periods.update');
+        Route::put('/lecturer-pay/signers', [ExamScheduleController::class, 'saveLecturerPaySigners'])->middleware('permission:exam-periods.update');
+        Route::get('/export/lecturer-pay', [ExamScheduleController::class, 'exportLecturerPay'])->middleware('permission:exam-periods.export');
         Route::put('/days/{day}/lunar-date', [ExamScheduleController::class, 'saveLunarDate'])->whereNumber('day')->middleware('permission:exam-periods.update');
         Route::put('/roster-signers', [ExamScheduleController::class, 'saveRosterSigners'])->middleware('permission:exam-periods.update');
         Route::put('/score-due', [ExamScheduleController::class, 'saveScoreDue'])->middleware('permission:exam-periods.update');
         Route::put('/score-signers', [ExamScheduleController::class, 'saveScoreSigners'])->middleware('permission:exam-periods.update');
+        Route::put('/payment-signers', [ExamScheduleController::class, 'savePaymentSigners'])->middleware('permission:exam-periods.update');
     });
+
+    // ---- Digital Docs (requests students send from /docs) ------------------------------------------
+    Route::get('/digital-docs/requests', [StudentRequestController::class, 'index'])->middleware('permission:digital-docs.view');
+    Route::get('/digital-docs/requests/export', [StudentRequestController::class, 'export'])->middleware('permission:digital-docs.export');
+    Route::get('/digital-docs/requests/{id}/attachment', [StudentRequestController::class, 'attachment'])->whereNumber('id')->middleware('permission:digital-docs.view');
+    Route::put('/digital-docs/requests/{id}/decision', [StudentRequestController::class, 'decide'])->whereNumber('id')->middleware('permission:digital-docs.update');
+
+    // ---- Digital Docs > Contract (student contracts staff make and print) -------------------------
+    Route::get('/digital-docs/contracts', [StudentContractController::class, 'index'])->middleware('permission:contracts.view');
+    Route::get('/digital-docs/contracts/export', [StudentContractController::class, 'export'])->middleware('permission:contracts.export');
+    Route::get('/digital-docs/contracts/student/{student}', [StudentContractController::class, 'student'])->middleware('permission:contracts.create');
+    Route::post('/digital-docs/contracts', [StudentContractController::class, 'store'])->middleware('permission:contracts.create');
+    Route::get('/digital-docs/contracts/{id}', [StudentContractController::class, 'show'])->whereNumber('id')->middleware('permission:contracts.view');
+    Route::get('/digital-docs/contracts/{id}/attachment', [StudentContractController::class, 'attachment'])->whereNumber('id')->middleware('permission:contracts.view');
+    Route::delete('/digital-docs/contracts/{id}', [StudentContractController::class, 'destroy'])->whereNumber('id')->middleware('permission:contracts.delete');
 
     Route::prefix('admin')->group(function () {
         Route::get('/users', [UserController::class, 'index'])->middleware('permission:users.view');
@@ -300,5 +391,9 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::post('/roles', [RoleController::class, 'store'])->middleware('permission:roles.create');
         Route::put('/roles/{role}', [RoleController::class, 'update'])->middleware('permission:roles.update');
         Route::delete('/roles/{role}', [RoleController::class, 'destroy'])->middleware('permission:roles.delete');
+
+        // Audit log: read only. Lines are written by the app itself and cannot be changed here.
+        Route::get('/audit-logs', [AuditLogController::class, 'index'])->middleware('permission:audit-log.view');
+        Route::get('/audit-logs/summary', [AuditLogController::class, 'summary'])->middleware('permission:audit-log.view');
     });
 });

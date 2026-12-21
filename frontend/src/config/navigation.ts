@@ -1,4 +1,4 @@
-import { Activity, Award, BookOpen, Building, CalendarDays, ChevronsRight, ChartColumn, ClipboardCheck, FileText, KeyRound, Server, Table, TrendingUp, GraduationCap, IdCard, LayoutDashboard, MessageSquareWarning, RotateCcw, Settings, Shapes, ShieldCheck, UserCheck, Users, type IconComponent } from "@/components/icons";
+import { Activity, Award, CalendarClock, DoorOpen, FilePenLine, FileStack, FileText, BookOpen, Building, CalendarDays, ChevronsRight, ChartColumn, ClipboardCheck, ClipboardList, KeyRound, Server, Table, TrendingUp, GraduationCap, IdCard, LayoutDashboard, MessageSquareWarning, RotateCcw, Settings, Shapes, ScrollText, ShieldCheck, UserCheck, Users, type IconComponent } from "@/components/icons";
 import { hasPermission } from "@/lib/auth/permissions";
 import type { User } from "@/lib/auth/types";
 
@@ -71,6 +71,7 @@ export const navigation: NavSection[] = [
       { type: "link", id: "student-moves", label: "Move Students", href: "/student-moves", icon: ChevronsRight, permission: "student-moves.view" },
       { type: "link", id: "academic-setup", label: "Academic Setup", href: "/academic-setup", icon: Building, permission: "academic-setup.view" },
       { type: "link", id: "id-cards", label: "ID Cards", href: "/id-cards", icon: IdCard, permission: "id-cards.view" },
+      { type: "link", id: "attendance", label: "Class Attendance", href: "/attendance", icon: ClipboardList, permission: "attendance.view" },
       { type: "link", id: "retakes", label: "Retake & Add Subject", href: "/retakes", icon: RotateCcw, permission: "retakes.view" },
       { type: "link", id: "student-problems", label: "Student's Problem", href: "/student-problems", icon: MessageSquareWarning, permission: "student-problems.view" },
     ],
@@ -106,12 +107,24 @@ export const navigation: NavSection[] = [
     ],
   },
   {
+    // Requests students send from the /docs portal; approve or reject them here.
+    id: "digital-docs",
+    label: "Digital Docs",
+    icon: FileStack,
+    items: [
+      { type: "link", id: "drop-out-requests", label: "Drop Out", href: "/digital-docs/drop-out", icon: DoorOpen, permission: "digital-docs.view" },
+      { type: "link", id: "long-leave-requests", label: "Long Leave Request", href: "/digital-docs/long-leave", icon: CalendarClock, permission: "digital-docs.view" },
+      { type: "link", id: "contracts", label: "Contract", href: "/digital-docs/contracts", icon: FilePenLine, permission: "contracts.view" },
+    ],
+  },
+  {
     id: "admin",
     label: "Administration",
     icon: KeyRound,
     items: [
       { type: "link", id: "users", label: "Users", href: "/admin/users", icon: Users, permission: "users.view" },
       { type: "link", id: "roles", label: "Roles & Permissions", href: "/admin/roles", icon: ShieldCheck, permission: "roles.view" },
+      { type: "link", id: "audit-log", label: "Audit Log", href: "/admin/audit-log", icon: ScrollText, permission: "audit-log.view" },
     ],
   },
   {

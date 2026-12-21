@@ -109,6 +109,7 @@ class AcademicSetupTransferTest extends TestCase
         $before = $this->strip((new AcademicSetupTransfer)->export());
 
         $xlsx = $this->actingAs($this->admin())->get('/api/setup-export?format=xlsx')->assertOk();
+        $this->assertSame(['Khmer OS Siemreap'], $this->fontsInXlsx($xlsx->baseResponse->getFile()->getPathname()));
         $file = $this->upload(file_get_contents($xlsx->baseResponse->getFile()->getPathname()), 'setup.xlsx');
 
         foreach (['class_groups', 'majors', 'faculties', 'batches', 'intakes', 'shifts', 'campuses', 'degree_types', 'academic_years', 'lookup_options'] as $table) {

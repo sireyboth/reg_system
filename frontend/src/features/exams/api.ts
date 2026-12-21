@@ -82,11 +82,21 @@ export type ExamPeriodDetail = ExamPeriodSummary & {
   subjects_count: number;
   /** Students with at least one paid subject; each student counts once. */
   paid_students_count: number;
+  /** Rooms (room + subject + time) in the schedule. */
+  sections_count: number;
+  /** Rooms whose attendance was saved; equals sections_count once Finalize has run. */
+  attendance_saved_count: number;
+  /** Rooms whose scores were saved at least once (step 07). */
+  scores_saved_count: number;
+  /** Lecturer payment (step 08): price per paper in US dollars; null = not set yet. */
+  lecturer_pay_price: number | null;
   time_slots: ExamTimeSlot[];
   days: ExamDay[];
   default_time_slots: { start_time: string; end_time: string }[];
   /** The four signature blocks under the score list, left to right (blank block = not printed). */
   score_signers: RosterSigner[];
+  /** The four signature blocks under the payment list Excel, left to right (blank block = not printed). */
+  payment_signers: RosterSigner[];
 };
 
 export type ExamPeriodInput = {
@@ -288,7 +298,24 @@ export type SectionInfo = {
   lecturer_code: string | null;
 };
 
-export type SectionSummary = SectionInfo & { students: number; sheets: number | null; attendance_saved_at: string | null };
+export type SectionSummary = SectionInfo & {
+  students: number;
+  sheets: number | null;
+  attendance_saved_at: string | null;
+  /** Paid students who were not absent (Reject): the ones who can get a score. */
+  scorable: number;
+  scored: number;
+  scores_saved_at: string | null;
+};
+
+/** Score entry for one room. can_score is false for an absent (Reject) student; the server refuses their score too. */
+export type SectionScores = {
+  section: SectionInfo;
+  attendance_saved_at: string | null;
+  saved_at: string | null;
+  max_score: number;
+  students: { assignment_id: number; seat: number; student_code: string; full_name: string; batch: string | null; attendance: Attendance; can_score: boolean; score: number | null }[];
+};
 
 export type SectionAttendance = {
   section: SectionInfo;
@@ -306,10 +333,85 @@ export type RosterDay = {
   rows: { no: number; section_id: number; subject: string; lecturer: string | null; lecturer_code: string | null; room: string; time: string; students: number; sheets: number | null }[];
 };
 
+/**
+ * Attendance overview for the Roster screen (not printed). Counts are per exam (student x subject) of paid
+ * subjects; *_students are distinct people. Marks count only once a room's attendance is saved.
+ */
+export type AttendanceSummary = {
+  total: number;
+  total_students: number;
+  present: number;
+  delay: number;
+  absent: number;
+  absent_students: number;
+  not_recorded: number;
+  /** The same counts per subject, A-Z. */
+  by_subject: { subject: string; total: number; present: number; delay: number; absent: number; not_recorded: number }[];
+  absent_list: {
+    assignment_id: number;
+    student_code: string;
+    full_name: string;
+    phone: string | null;
+    major: string | null;
+    batch: string | null;
+    subject: string;
+    lecturer: string | null;
+    date: string;
+    time: string;
+    room: string;
+    seat: number;
+  }[];
+};
+
 /** One signature block under the roster: left (approves), middle (receives), right (prepares). */
 export type RosterSigner = { heading: string; position: string; name: string };
 
 export type Roster = { title: string; term_title: string | null; signers: RosterSigner[]; days: RosterDay[] };
+
+// ---- Lecturer payment (step 08) ----------------------------------------------------------------------------
+
+/**
+ * One subject + lecturer on one exam day. papers = paid students marked Present or Delay; null while a room of
+ * this row has no saved attendance. price = custom_price ?? the period's price. total = papers x price, or null.
+ */
+export type LecturerPayRow = {
+  no: number;
+  subject_id: number;
+  subject: string;
+  lecturer_id: number;
+  lecturer: string;
+  lecturer_code: string | null;
+  rooms: number;
+  pending_rooms: number;
+  papers: number | null;
+  price: number | null;
+  custom_price: number | null;
+  note: string | null;
+  total: number | null;
+};
+
+export type LecturerPayDay = {
+  day_id: number;
+  date: string;
+  lunar_text: string;
+  solar_text: string;
+  rows: LecturerPayRow[];
+  papers: number;
+  amount: number;
+  incomplete_rows: number;
+  no_lecturer_rooms: number;
+};
+
+export type LecturerPay = {
+  title: string;
+  term_title: string | null;
+  currency: "USD";
+  default_price: number | null;
+  signers: RosterSigner[];
+  days: LecturerPayDay[];
+  papers: number;
+  amount: number;
+};
 
 const p = (id: number) => `/exam-periods/${id}`;
 
@@ -380,6 +482,11 @@ export const examsApi = {
   saveAttendance: (id: number, sectionId: number, attendance: Record<number, Attendance>) =>
     api.put<{ data: SectionAttendance }>(`${p(id)}/sections/${sectionId}/attendance`, { attendance }).then((r) => r.data),
 
+  scores: (id: number, sectionId: number, signal?: AbortSignal) =>
+    api.get<{ data: SectionScores }>(`${p(id)}/sections/${sectionId}/scores`, { signal }).then((r) => r.data),
+  saveScores: (id: number, sectionId: number, scores: Record<number, number | null>) =>
+    api.put<{ data: SectionScores }>(`${p(id)}/sections/${sectionId}/scores`, { scores }).then((r) => r.data),
+
   finalizeAttendance: (id: number, dayId: number | null) =>
     api.post<{ data: { finalized: number } }>(`${p(id)}/sections/finalize-attendance`, { day_id: dayId ?? undefined }).then((r) => r.data),
 
@@ -391,6 +498,19 @@ export const examsApi = {
     api.put<{ data: { score_due_text: string | null } }>(`${p(id)}/score-due`, { score_due_text: text }).then((r) => r.data),
   saveScoreSigners: (id: number, signers: RosterSigner[]) =>
     api.put<{ data: RosterSigner[] }>(`${p(id)}/score-signers`, { signers }).then((r) => r.data),
+  savePaymentSigners: (id: number, signers: RosterSigner[]) =>
+    api.put<{ data: RosterSigner[] }>(`${p(id)}/payment-signers`, { signers }).then((r) => r.data),
+  attendanceSummary: (id: number, dayId: number | null, signal?: AbortSignal) =>
+    api.get<{ data: AttendanceSummary }>(`${p(id)}/attendance-summary`, { query: { day_id: dayId ?? undefined }, signal }).then((r) => r.data),
+  lecturerPay: (id: number, dayId: number | null, signal?: AbortSignal) =>
+    api.get<{ data: LecturerPay }>(`${p(id)}/lecturer-pay`, { query: { day_id: dayId ?? undefined }, signal }).then((r) => r.data),
+  saveLecturerPayPrice: (id: number, price: number | null) =>
+    api.put<{ data: LecturerPay }>(`${p(id)}/lecturer-pay/price`, { price }).then((r) => r.data),
+  /** price null = use the period's price; price and note both null removes the override. */
+  saveLecturerPayRate: (id: number, input: { subject_id: number; lecturer_id: number; price: number | null; note: string | null }) =>
+    api.put<{ data: LecturerPay }>(`${p(id)}/lecturer-pay/rate`, input).then((r) => r.data),
+  saveLecturerPaySigners: (id: number, signers: RosterSigner[]) =>
+    api.put<{ data: RosterSigner[] }>(`${p(id)}/lecturer-pay/signers`, { signers }).then((r) => r.data),
   saveRosterSigners: (id: number, signers: RosterSigner[]) =>
     api.put<{ data: RosterSigner[] }>(`${p(id)}/roster-signers`, { signers }).then((r) => r.data),
 };
@@ -402,6 +522,12 @@ export const examDownloads = {
   attendance: (id: number) => `${p(id)}/export/attendance`,
   room: (id: number) => `${p(id)}/export/room`,
   score: (id: number) => `${p(id)}/export/score`,
+  students: (id: number) => `${p(id)}/export/students`,
+  attendanceResults: (id: number) => `${p(id)}/export/attendance-results`,
+  scoreResults: (id: number) => `${p(id)}/export/score-results`,
+  lecturerPay: (id: number) => `${p(id)}/export/lecturer-pay`,
+  /** Summary sheet + Absent students sheet; not part of the roster. */
+  attendanceSummary: (id: number) => `${p(id)}/export/attendance-summary`,
 };
 
 // ---- Public "find my exam" page (no login) ---------------------------------------------------

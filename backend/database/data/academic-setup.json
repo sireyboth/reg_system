@@ -221,6 +221,14 @@
         },
         {
             "code": null,
+            "name_en": "Computer Networking",
+            "name_kh": null,
+            "is_active": true,
+            "sort_order": 0,
+            "faculty": "Science and Technologies"
+        },
+        {
+            "code": null,
             "name_en": "Computer Networking and Cybersecurity",
             "name_kh": null,
             "is_active": true,
@@ -309,11 +317,27 @@
         },
         {
             "code": null,
+            "name_en": "TESOL",
+            "name_kh": null,
+            "is_active": true,
+            "sort_order": 0,
+            "faculty": "Arts, Humanities and Languages"
+        },
+        {
+            "code": null,
             "name_en": "Teaching English to Speakers of Other Languages",
             "name_kh": null,
             "is_active": true,
             "sort_order": 0,
             "faculty": "Arts, Humanities and Languages"
+        },
+        {
+            "code": null,
+            "name_en": "Tourism",
+            "name_kh": null,
+            "is_active": true,
+            "sort_order": 0,
+            "faculty": "Management and Hotel-Tourism"
         }
     ],
     "class_groups": [

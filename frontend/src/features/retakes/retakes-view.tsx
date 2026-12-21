@@ -146,6 +146,7 @@ export function RetakesView() {
         </div>
         <DataTable
           caption="Students with retake or added subjects"
+          rowNumberOffset={data ? (data.meta.current_page - 1) * data.meta.per_page : 0}
           columns={columns}
           rows={data?.data}
           getRowId={(row) => row.id}

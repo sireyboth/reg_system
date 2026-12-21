@@ -17,6 +17,7 @@ use App\Support\StudentDuplicates;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
 use Illuminate\Database\QueryException;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -49,8 +50,14 @@ class StudentImporter
     /** @var array<string, int>|null "ID|major|batch" => student id, every registration already saved (deleted ones too) */
     private ?array $registered = null;
 
+    /** @var array<int, true> ids of the deleted registrations in $registered: they block a re-import */
+    private array $trashedIds = [];
+
     /** @var list<array> new students checked and waiting to be written by flush() */
     private array $pending = [];
+
+    /** @var list<array> rows for registrations already saved (update mode), waiting to be written by flush() */
+    private array $pendingUpdates = [];
 
     /** @var array<string, array<string, LookupModel>> per list: normalized name/code => model */
     private array $index = [];
@@ -234,7 +241,7 @@ class StudentImporter
         if ($campus && ! (request()->user()?->canAccessCampus($campus->id) ?? true)) {
             $errors[] = "Campus \"{$campus->name_en}\" is not one of your campuses, so this student cannot be imported.";
         }
-        $major = $this->major($f['major'] ?? null, $f['faculty'] ?? null, $errors, $warnings);
+        $major = $this->major($f['major'] ?? null, $f['faculty'] ?? null, $batch, $errors, $warnings);
         $degree = $this->optionalLookup('Degree types', DegreeType::class, $f['degree_type'] ?? null, 'Degree Type', $errors);
         $intake = $this->optionalLookup('Intakes', Intake::class, $f['intake'] ?? null, 'Intake', $errors);
         $group = $this->optionalLookup('Groups', ClassGroup::class, $f['class_group'] ?? null, 'GROUP', $errors);
@@ -267,14 +274,16 @@ class StudentImporter
         }
 
         $existing = null;
+        $existingId = null;
         if ($errors === []) {
             if ($combinesRow !== null) {
                 $this->flush(); // the earlier row may still be waiting to be written
             }
-            $existing = $this->registration($code, $major->id, $batch->id);
-            if ($existing?->trashed()) {
-                $errors[] = StudentDuplicates::message($existing);
-            } elseif ($existing && $this->mode === 'create') {
+            $existingId = $this->registeredId($code, $major->id, $batch->id);
+            if ($existingId && isset($this->trashedIds[$existingId])) {
+                $errors[] = StudentDuplicates::message(Student::withTrashed()->withoutGlobalScopes()->findOrFail($existingId));
+            } elseif ($existingId && $this->mode === 'create') {
+                $existing = Student::withTrashed()->withoutGlobalScopes()->findOrFail($existingId);
                 // Already in the system (or written from an earlier row of this file): allowed only when
                 // the row brings semesters the registration does not have yet.
                 $have = $existing->termRecords()->get(['year_level', 'semester'])
@@ -345,7 +354,7 @@ class StudentImporter
         }
 
         // ---- Save ----
-        if (! $existing) {
+        if (! $existingId) {
             // Current year / semester = the latest semester in the file, as syncCurrentPlacement() would set.
             $latest = collect($terms)->sortBy([['year_level', 'desc'], ['semester', 'desc']])->first();
             $attributes['current_year_level'] = $latest['year_level'] ?? null;
@@ -363,62 +372,30 @@ class StudentImporter
             return;
         }
 
-        // An existing registration (update mode) is saved inside its own savepoint: if the database
-        // refuses it, only this row is undone and reported, and the rest of the file still imports.
+        // Update mode: the registration takes the row's values. Saved in chunks like new students (see flushUpdates).
+        if ($this->mode === 'update') {
+            $this->pendingUpdates[] = [
+                'row' => $rowNumber, 'code' => $code, 'label' => $label, 'values' => $this->rowValues, 'warnings' => $warnings,
+                'id' => $existingId, 'attributes' => $attributes, 'terms' => $terms, 'group_id' => $group?->id,
+                'education' => $education, 'transfer' => $transfer, 'scholarship' => $scholarship,
+            ];
+            if (count($this->pendingUpdates) >= self::CHUNK) {
+                $this->flush();
+            }
+
+            return;
+        }
+
         // "create" mode reaching here = same ID + Major + Batch with only new semesters: combine them into
-        // the registration and leave its details as they are.
-        $addSemestersOnly = $this->mode === 'create';
+        // the registration and leave its details as they are. Saved inside its own savepoint: if the
+        // database refuses it, only this row is undone and reported, and the rest of the file still imports.
         try {
-            DB::transaction(function () use ($existing, $attributes, $terms, $group, $education, $transfer, $scholarship, $addSemestersOnly) {
-                if ($addSemestersOnly) {
-                    foreach ($terms as $term) {
-                        $existing->termRecords()->create([...$term, 'academic_year_id' => null, 'class_group_id' => $group?->id, 'created_by' => $this->userId]);
-                    }
-                    if ($scholarship) {
-                        $existing->scholarships()->updateOrCreate(
-                            ['source' => $scholarship['source'], 'year_level' => $scholarship['year_level'], 'semester' => $scholarship['semester']],
-                            $scholarship,
-                        );
-                    }
-
-                    return;
-                }
-                if ($existing) {
-                    if ($this->mode === 'update' && array_key_exists('note', $attributes) && $attributes['note'] === null) {
-                        unset($attributes['note']); // never wipe staff notes on re-import
-                    }
-                    // Same for the certificate details: a sheet without these columns must not blank what staff typed.
-                    foreach (self::CERTIFICATE_FIELDS as $field) {
-                        if ($attributes[$field] === null) {
-                            unset($attributes[$field]);
-                        }
-                    }
-                    $existing->fill([...$attributes, 'updated_by' => $this->userId]);
-                    $oldStatus = $existing->isDirty('status') ? $existing->getOriginal('status') : false;
-                    $existing->save();
-                    if ($oldStatus !== false) {
-                        $existing->logStatusChange($oldStatus, 'Updated by Excel import', null, $this->userId);
-                    }
-                    $student = $existing;
-                } else {
-                    $student = Student::create([...$attributes, 'created_by' => $this->userId, 'updated_by' => $this->userId]);
-                    $student->logStatusChange(null, 'Imported from Excel', $attributes['registered_at'], $this->userId);
-                }
-
+            DB::transaction(function () use ($existing, $terms, $group, $scholarship) {
                 foreach ($terms as $term) {
-                    $student->termRecords()->updateOrCreate(
-                        ['year_level' => $term['year_level'], 'semester' => $term['semester'], 'academic_year_id' => null],
-                        [...$term, 'class_group_id' => $group?->id, 'created_by' => $this->userId],
-                    );
-                }
-                if ($education) {
-                    $student->previousEducation()->updateOrCreate([], $education);
-                }
-                if ($transfer) {
-                    $student->transfer()->updateOrCreate([], $transfer);
+                    $existing->termRecords()->create([...$term, 'academic_year_id' => null, 'class_group_id' => $group?->id, 'created_by' => $this->userId]);
                 }
                 if ($scholarship) {
-                    $student->scholarships()->updateOrCreate(
+                    $existing->scholarships()->updateOrCreate(
                         ['source' => $scholarship['source'], 'year_level' => $scholarship['year_level'], 'semester' => $scholarship['semester']],
                         $scholarship,
                     );
@@ -432,34 +409,32 @@ class StudentImporter
         }
 
         $this->report->updated++;
-
-        if ($addSemestersOnly) {
-            array_unshift($warnings, 'Same ID, Major and Batch as '.($combinesRow ? "row {$combinesRow}" : 'a registration already in the system')
-                .': semester '.implode(', ', $semesters).' added to that registration.');
-        }
+        array_unshift($warnings, 'Same ID, Major and Batch as '.($combinesRow ? "row {$combinesRow}" : 'a registration already in the system')
+            .': semester '.implode(', ', $semesters).' added to that registration.');
         $this->report->addWarnings($rowNumber, $code, $label, $warnings);
     }
 
     // ---- Saving new students in chunks ------------------------------------------------------
 
     /**
-     * The registration with this ID + Major + Batch (same rule as StudentDuplicates::find), from
-     * one query made at the start instead of one query per row. Students this import writes are
-     * added as they are saved, so a later row of the file finds them too.
+     * Id of the registration with this ID + Major + Batch (same rule as StudentDuplicates::find), deleted
+     * ones included, from one query made at the start instead of one query per row. Students this import
+     * writes are added as they are saved, so a later row of the file finds them too.
      */
-    private function registration(string $code, int $majorId, int $batchId): ?Student
+    private function registeredId(string $code, int $majorId, int $batchId): ?int
     {
         if ($this->registered === null) {
             $this->registered = [];
-            $rows = Student::withTrashed()->withoutGlobalScopes()->toBase()->get(['id', 'student_code', 'major_id', 'batch_id']);
+            $rows = Student::withTrashed()->withoutGlobalScopes()->toBase()->get(['id', 'student_code', 'major_id', 'batch_id', 'deleted_at']);
             foreach ($rows as $row) {
                 $this->registered[$this->registrationKey($row->student_code, $row->major_id, $row->batch_id)] = $row->id;
+                if ($row->deleted_at !== null) {
+                    $this->trashedIds[$row->id] = true;
+                }
             }
         }
 
-        $id = $this->registered[$this->registrationKey($code, $majorId, $batchId)] ?? null;
-
-        return $id ? Student::withTrashed()->withoutGlobalScopes()->find($id) : null;
+        return $this->registered[$this->registrationKey($code, $majorId, $batchId)] ?? null;
     }
 
     private function registrationKey(string $code, int|string $majorId, int|string $batchId): string
@@ -467,8 +442,15 @@ class StudentImporter
         return $code.'|'.$majorId.'|'.$batchId;
     }
 
-    /** Writes the waiting new students. A refused chunk is retried row by row so only the bad row fails. */
+    /** Writes every waiting row: new students first, so an update of one written by this file finds it. */
     private function flush(): void
+    {
+        $this->flushNew();
+        $this->flushUpdates();
+    }
+
+    /** Writes the waiting new students. A refused chunk is retried row by row so only the bad row fails. */
+    private function flushNew(): void
     {
         if ($this->pending === []) {
             return;
@@ -571,6 +553,136 @@ class StudentImporter
         }
 
         return $created;
+    }
+
+    // ---- Updating existing registrations in chunks (update mode) ----------------------------
+
+    /**
+     * Writes the waiting updates. Saving row by row made ~14 queries per student, too slow for a
+     * batch file over the hosted database (the request was cut off). Now one chunk loads its students
+     * with their records in a few queries and only what really changed is saved, through the models,
+     * so the Change log, status history and current placement behave as before. A refused chunk is
+     * retried row by row so only the bad row fails.
+     */
+    private function flushUpdates(): void
+    {
+        if ($this->pendingUpdates === []) {
+            return;
+        }
+        $pending = $this->pendingUpdates;
+        $this->pendingUpdates = [];
+
+        try {
+            DB::transaction(fn () => $this->updateStudents($pending));
+            $saved = $pending;
+        } catch (Throwable) {
+            $saved = [];
+            foreach ($pending as $item) {
+                try {
+                    DB::transaction(fn () => $this->updateStudents([$item]));
+                    $saved[] = $item;
+                } catch (Throwable $e) {
+                    Log::warning('Student import: row could not be saved.', ['row' => $item['row'], 'student_code' => $item['code'], 'error' => $e->getMessage()]);
+                    $this->report->addError($item['row'], $item['code'], $item['label'], [$this->saveFailure($e)], $item['values']);
+                }
+            }
+        }
+
+        foreach ($saved as $item) {
+            $this->report->updated++;
+            $this->report->addWarnings($item['row'], $item['code'], $item['label'], $item['warnings']);
+        }
+    }
+
+    private function updateStudents(array $items): void
+    {
+        // Loaded fresh each time: after a refused chunk the retry must not see half-applied values.
+        $students = Student::withTrashed()->withoutGlobalScopes()
+            ->with(['termRecords', 'previousEducation', 'transfer', 'scholarships'])
+            ->findMany(array_unique(array_column($items, 'id')))
+            ->keyBy('id');
+
+        foreach ($items as $item) {
+            $this->updateStudent($students[$item['id']], $item);
+        }
+    }
+
+    /** Same result as the row-by-row update before: the row's values replace the saved ones. */
+    private function updateStudent(Student $student, array $item): void
+    {
+        $attributes = $item['attributes'];
+        if ($attributes['note'] === null) {
+            unset($attributes['note']); // never wipe staff notes on re-import
+        }
+        // Same for the certificate details: a sheet without these columns must not blank what staff typed.
+        foreach (self::CERTIFICATE_FIELDS as $field) {
+            if ($attributes[$field] === null) {
+                unset($attributes[$field]);
+            }
+        }
+        $student->fill($attributes);
+        if ($student->isDirty()) {
+            $oldStatus = $student->isDirty('status') ? $student->getOriginal('status') : false;
+            $student->updated_by = $this->userId;
+            $student->save();
+            if ($oldStatus !== false) {
+                $student->logStatusChange($oldStatus, 'Updated by Excel import', null, $this->userId);
+            }
+        }
+
+        foreach ($item['terms'] as $term) {
+            $record = $student->termRecords->first(fn ($t) => $t->academic_year_id === null
+                && $t->year_level === $term['year_level'] && $t->semester === $term['semester']);
+            if (! $record) {
+                // created_by only on a new record: it says who first registered the semester.
+                $record = $student->termRecords()->make(['academic_year_id' => null, 'created_by' => $this->userId]);
+                $student->termRecords->push($record);
+            }
+            $values = [...$term, 'class_group_id' => $item['group_id']];
+            // Export writes the register time to the minute (2026-04-23 02:41): the same minute keeps the
+            // saved seconds, otherwise every re-imported semester would count as changed.
+            if ($record->registered_at && $term['registered_at']
+                && $record->registered_at->format('Y-m-d H:i') === $term['registered_at']->format('Y-m-d H:i')) {
+                unset($values['registered_at']);
+            }
+            $record->fill($values);
+            $this->saveIfChanged($record, $student);
+        }
+
+        foreach (['education' => 'previousEducation', 'transfer' => 'transfer'] as $key => $relation) {
+            if ($item[$key]) {
+                $record = $student->{$relation} ?? $student->{$relation}()->make();
+                $record->fill($item[$key]);
+                $this->saveIfChanged($record, $student);
+                $student->setRelation($relation, $record);
+            }
+        }
+
+        if ($scholarship = $item['scholarship']) {
+            // Same match as updateOrCreate on source + year + semester (a blank year/semester matches only blank).
+            $same = fn ($a, $b) => $a === null || $b === null ? $a === $b : (int) $a === (int) $b;
+            $record = $student->scholarships->first(fn ($s) => $s->source === $scholarship['source']
+                && $same($s->year_level, $scholarship['year_level']) && $same($s->semester, $scholarship['semester']));
+            if (! $record) {
+                $record = $student->scholarships()->make();
+                $student->scholarships->push($record);
+            }
+            $record->fill($scholarship);
+            $this->saveIfChanged($record, $student);
+        }
+    }
+
+    /**
+     * Saves a student's record only when it is new or changed: an unchanged save would still fire its
+     * events (a semester save re-reads every semester of the student to set the current placement).
+     */
+    private function saveIfChanged(Model $record, Student $student): void
+    {
+        if ($record->exists && ! $record->isDirty()) {
+            return;
+        }
+        $record->setRelation('student', $student); // its events use the student: no query to load it again
+        $record->save();
     }
 
     // ---- Sections -------------------------------------------------------------------------
@@ -689,7 +801,7 @@ class StudentImporter
 
     // ---- Lookups ----------------------------------------------------------------------------
 
-    private function major(mixed $majorRaw, mixed $facultyRaw, array &$errors, array &$warnings): ?Major
+    private function major(mixed $majorRaw, mixed $facultyRaw, ?LookupModel $batch, array &$errors, array &$warnings): ?Major
     {
         $name = CellValue::text($majorRaw);
         $facultyName = CellValue::text($facultyRaw);
@@ -698,6 +810,7 @@ class StudentImporter
 
             return null;
         }
+        $name = $this->legacyMajorName($name, $batch);
 
         /** @var Major|null $major */
         $major = $this->find('Majors', Major::class, $name);
@@ -727,6 +840,28 @@ class StudentImporter
             ?? $this->create('Faculties', Faculty::class, ['name_en' => $this->limit($facultyName, 255)]);
 
         return $this->create('Majors', Major::class, ['name_en' => $this->limit($name, 255), 'faculty_id' => $faculty->id]);
+    }
+
+    /**
+     * Some majors were renamed from B24 on, but the older batches keep the old name (config
+     * students.legacy_major_names). The registrar's sheets write the new name for every batch, so it is
+     * swapped here: otherwise a re-import would register the same student a second time under the new major.
+     */
+    private function legacyMajorName(string $name, ?LookupModel $batch): string
+    {
+        $config = config('students.legacy_major_names');
+        $batches = array_map($this->key(...), $config['batches'] ?? []);
+        if (! $batch || array_intersect([$this->key((string) $batch->code), $this->key((string) $batch->name_en)], $batches) === []) {
+            return $name;
+        }
+
+        foreach ($config['names'] ?? [] as $newName => $oldName) {
+            if ($this->key($newName) === $this->key($name)) {
+                return $oldName;
+            }
+        }
+
+        return $name;
     }
 
     private function requiredLookup(string $list, string $model, mixed $raw, string $column, array &$errors): ?LookupModel
