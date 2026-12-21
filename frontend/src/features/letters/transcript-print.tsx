@@ -52,7 +52,7 @@ const COLUMN_TOTAL = COLUMN_WIDTHS.reduce((a, b) => a + b, 0);
 const COLUMNS = COLUMN_WIDTHS.length;
 /** Columns of one semester (6 with the score columns, 4 without). */
 const HALF = COLUMNS / 2;
-/** Details block: left = columns 1-2, middle = the next HALF - 1 columns, right = the Semester II title column. */
+/** Details block: left = columns 1-2, middle = the next HALF - 1 columns, right = the Semester II title, CR and GRD columns. */
 const MIDDLE = HALF - 1;
 const COURSE_ROWS_OF_TRANSFER = 5;
 const ROMAN = ["", "I", "II", "III", "IV"];
@@ -70,6 +70,11 @@ function sexLabel(value: string | null): string {
   if (v === "m" || v === "male") return "Male";
   if (v === "f" || v === "female") return "Female";
   return value ?? "";
+}
+
+/** Joins the last two words with a non-breaking space, so a wrapped major never leaves "Languages" alone on a line. */
+function keepLastWordsTogether(text: string | null): string {
+  return (text ?? "").trim().replace(/\s+(\S+)$/, "\u00a0$1");
 }
 
 export function TranscriptPrint({ id }: { id: number }) {
@@ -107,7 +112,9 @@ export function TranscriptPrint({ id }: { id: number }) {
           @page { size: A4; margin: 0; }
           :root, html, body { background: #fff !important; color-scheme: light !important; margin: 0 !important; }
           * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-          .tr-sheet { box-shadow: none !important; margin: 0 !important; }
+          /* Fill the printable width instead of a fixed 210mm: if the printer reserves a margin, Chrome would
+             otherwise shrink the whole sheet to fit (smaller text, table pushed away from the left edge). */
+          .tr-sheet { box-shadow: none !important; margin: 0 !important; width: 100% !important; }
         }
       `}</style>
       <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 bg-[#111] px-4 py-2 text-white print:hidden">
@@ -187,13 +194,11 @@ function Sheet({ data }: { data: TranscriptData }) {
             <tr className="tr-detail">
               <td colSpan={2}>Name: <b>{(h.given_name ?? "").toUpperCase()}</b></td>
               <td colSpan={MIDDLE}>ID: <b>{h.student_code}</b></td>
-              <td rowSpan={5} className="tr-right">
+              <td colSpan={HALF - 1} rowSpan={5} className="tr-right">
                 <div>Degree: <b>{h.degree}</b></div>
-                <div>Major: <b>{h.major}</b></div>
+                <div>Major: <b>{keepLastWordsTogether(h.major)}</b></div>
                 <div>Academic Year: <b>{h.academic_year}</b></div>
               </td>
-              {/* Like the Excel, the right block is only the Semester II title column; CR and GRD stay empty. */}
-              <td colSpan={HALF - 2} rowSpan={5} />
             </tr>
             <tr className="tr-detail">
               <td colSpan={2}>Surname: <b>{(h.surname ?? "").toUpperCase()}</b></td>
@@ -278,13 +283,13 @@ function YearBlock({ year, left, right, transferFrom, rightInProgress }: { year:
   return (
     <>
       <tr className="tr-head">
-        <th>YEAR {ROMAN[year]}<br />CODE Nº</th>
+        <th className="corner">YEAR {ROMAN[year]}<br />CODE Nº</th>
         <th>SEMESTER I<br />COURSE TITLES</th>
         <th>CR</th>
         {SHOW_SCORE_COLUMNS && <th className="reg">Percent Grade</th>}
         {SHOW_SCORE_COLUMNS && <th className="reg">Grade point</th>}
         <th>GRD</th>
-        <th>CODE Nº</th>
+        <th className="corner">CODE Nº</th>
         <th>SEMESTER II<br />COURSE TITLES</th>
         <th>CR</th>
         {SHOW_SCORE_COLUMNS && <th className="reg">Percent Grade</th>}
@@ -345,15 +350,17 @@ const SHEET_CSS = `
   .tr-table td, .tr-table th { padding: 0 1.5pt; vertical-align: middle; text-align: left; overflow-wrap: break-word; }
   .tr-table th { font-weight: bold; text-align: center; padding: 0; height: calc(var(--head-h) * var(--k)); }
   .tr-table th.reg { font-weight: normal; }
+  /* The year / CODE Nº corner headings line up with the course codes below them, like the Excel. */
+  .tr-table th.corner { text-align: left; padding-left: 1.5pt; }
   .tr-table td.mid { text-align: center; }
   /* GRD values start under the left of the GRD heading, like the Excel. */
   .tr-table td.grd { text-align: left; padding-left: calc(4pt * var(--k)); }
 
   .tr-title-row td { position: relative; text-align: center; height: calc(var(--title-h) * var(--k)); }
   .tr-title { font-size: calc(var(--title-font) * var(--k)); font-weight: bold; }
-  .tr-number { position: absolute; left: 4.6%; top: 50%; transform: translateY(-50%); font-size: calc(var(--ref-font) * var(--k)); }
+  .tr-number { position: absolute; white-space: nowrap; left: 11.5%; top: calc(50% - 3.5mm); transform: translate(-50%, -50%); font-size: calc(var(--ref-font) * var(--k) + 1.5pt); }
   .tr-detail td { height: calc(var(--detail-h) * var(--k)); }
-  .tr-table td.tr-right { vertical-align: top; padding: 0 1.5pt; }
+  .tr-table td.tr-right { vertical-align: top; padding: 0 1.5pt 0 14mm; }
   .tr-right div { min-height: calc(var(--detail-h) * var(--k)); line-height: calc(var(--detail-h) * var(--k)); }
 
   .tr-bar td { height: var(--bar-h); padding: 0; line-height: 0; font-size: 0; background: var(--bar-color); }
@@ -361,9 +368,10 @@ const SHEET_CSS = `
   .tr-table td.tr-progress { text-align: center; }
   .tr-table tr.tr-transfer td { height: calc(var(--row-h) * ${COURSE_ROWS_OF_TRANSFER} * var(--k)); text-align: center; font-weight: bold; }
 
-  .tr-total td { height: calc(var(--total-h) * var(--k)); font-weight: bold; }
+  .tr-total td { height: calc(var(--total-h) * var(--k)); font-weight: bold; padding-top: 1mm }
   .tr-total td div { display: flex; justify-content: space-between; padding-right: 2.5%; }
   .tr-foot td { height: calc(var(--foot-h) * var(--k)); text-align: center; font-weight: bold; }
   .tr-table td.tr-signer { text-align: left; }
-  .tr-signer div { padding-left: 50%; white-space: nowrap; }
+  /* padding-top = extra space between PRESIDENT (and the signature area) and the signer name. */
+  .tr-signer div { padding-left: 50%; padding-top: 5mm; white-space: nowrap; }
 `;
