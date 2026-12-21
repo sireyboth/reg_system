@@ -353,6 +353,11 @@ Dro/Deff/Move/Out/Graduate", null,
         $this->import(new UploadedFile($copy, 'export.xlsx', null, null, true), 'update')
             ->assertJsonPath('updated', 1)->assertJsonPath('failed', 0)->assertJsonPath('warning_rows', 0);
 
+        // Nothing changed, so nothing is written: the export holds register times to the minute, and the
+        // saved seconds stay (no "updated" entry in the Change log for every semester).
+        $this->assertSame('2026-07-07 08:00:47', Student::sole()->termRecords->sole()->registered_at->toDateTimeString());
+        $this->assertSame(0, DB::table('activity_logs')->where('event', 'updated')->whereIn('record_type', ['Student', 'StudentTermRecord'])->count());
+
         // The sheet has no photo column: updating a student never clears or replaces their ID photo.
         $student = Student::sole();
         $this->assertSame('0022909', $student->student_code);
