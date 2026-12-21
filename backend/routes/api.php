@@ -18,9 +18,13 @@ use App\Http\Controllers\Exams\ExamScheduleController;
 use App\Http\Controllers\Exams\ExamSetupController;
 use App\Http\Controllers\Exams\PublicExamScheduleController;
 use App\Http\Controllers\IdCards\IdCardController;
+use App\Http\Controllers\Certificates\CertificateRecordController;
+use App\Http\Controllers\Letters\LetterController;
 use App\Http\Controllers\IdCards\PublicCardController;
 use App\Http\Controllers\IdCards\PublicPhotoController;
 use App\Http\Controllers\Reports\MonthlyReportController;
+use App\Http\Controllers\Setup\CourseController;
+use App\Http\Controllers\Setup\CurriculumSubjectController;
 use App\Http\Controllers\Setup\LookupController;
 use App\Http\Controllers\Setup\SetupController;
 use App\Http\Controllers\Setup\SetupTransferController;
@@ -32,6 +36,7 @@ use App\Http\Controllers\Students\StudentPickerController;
 use App\Http\Controllers\Students\StudentProblemController;
 use App\Http\Controllers\Students\StudentRetakeController;
 use App\Http\Controllers\Students\StudentScholarshipController;
+use App\Http\Controllers\Students\StudentScoreController;
 use App\Http\Controllers\Students\StudentTermRecordController;
 use App\Http\Resources\CurrentUserResource;
 use Illuminate\Http\Request;
@@ -139,6 +144,12 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::put('/students/{student}/term-records/{termRecord}', [StudentTermRecordController::class, 'update'])->middleware('permission:students.update');
         Route::delete('/students/{student}/term-records/{termRecord}', [StudentTermRecordController::class, 'destroy'])->middleware('permission:students.update');
 
+        // Subject scores (Certificate Affair). Viewing needs students.view, every change students.update.
+        Route::get('/students/{student}/scores', [StudentScoreController::class, 'show'])->middleware('permission:students.view');
+        Route::post('/students/{student}/scores/preview', [StudentScoreController::class, 'preview'])->middleware('permission:students.update');
+        Route::put('/students/{student}/scores', [StudentScoreController::class, 'save'])->middleware('permission:students.update');
+        Route::post('/students/{student}/scores/retake', [StudentScoreController::class, 'retake'])->middleware('permission:students.update');
+
         Route::post('/students/{student}/scholarships', [StudentScholarshipController::class, 'store'])->middleware('permission:students.update');
         Route::put('/students/{student}/scholarships/{scholarship}', [StudentScholarshipController::class, 'update'])->middleware('permission:students.update');
         Route::delete('/students/{student}/scholarships/{scholarship}', [StudentScholarshipController::class, 'destroy'])->middleware('permission:students.update');
@@ -226,6 +237,56 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::put('/{type}/{id}', [SetupController::class, 'update'])->whereNumber('id')->middleware('permission:academic-setup.update');
         Route::delete('/{type}/{id}', [SetupController::class, 'destroy'])->whereNumber('id')->middleware('permission:academic-setup.delete');
     });
+
+    // Academic Setup > Courses: the catalogue behind the score page's autocomplete. Standalone (no curriculum link).
+    Route::get('/courses', [CourseController::class, 'index'])->middleware('permission:academic-setup.view');
+    Route::post('/courses', [CourseController::class, 'store'])->middleware('permission:academic-setup.create');
+    Route::post('/courses/import', [CourseController::class, 'import'])->middleware('permission:academic-setup.create');
+    Route::put('/courses/{id}',[CourseController::class, 'update'])->whereNumber('id')->middleware('permission:academic-setup.update');
+    Route::delete('/courses/{id}', [CourseController::class, 'destroy'])->whereNumber('id')->middleware('permission:academic-setup.delete');
+    // Suggestions for the Code / Course title inputs: allowed to whoever can type scores.
+    Route::get('/courses/search', [CourseController::class, 'search'])->middleware('permission:certificates.create|certificates.update');
+
+    // Academic Setup > Subjects (curriculum), listed by display_order. Declared outside the {type} group above.
+    Route::get('/curriculum-subjects/template', [CurriculumSubjectController::class, 'template'])->middleware('permission:academic-setup.view');
+    Route::post('/curriculum-subjects/import', [CurriculumSubjectController::class, 'import'])->middleware('permission:academic-setup.create');
+    Route::get('/curriculum-subjects', [CurriculumSubjectController::class, 'index'])->middleware('permission:academic-setup.view');
+    Route::post('/curriculum-subjects', [CurriculumSubjectController::class, 'store'])->middleware('permission:academic-setup.create');
+    Route::put('/curriculum-subjects/{id}', [CurriculumSubjectController::class, 'update'])->whereNumber('id')->middleware('permission:academic-setup.update');
+    Route::delete('/curriculum-subjects/{id}', [CurriculumSubjectController::class, 'destroy'])->whereNumber('id')->middleware('permission:academic-setup.delete');
+
+    // ---- Outgoing Letters (លិខិតចុះលេខ) ------------------------------------------------------------------
+    // No delete route on purpose: a letter number stays in the register (cancel it instead).
+    // Letters staff search these records in "Take number", so listing/reading is open to letters.create as well.
+    Route::get('/certificate-records', [CertificateRecordController::class, 'index'])->middleware('permission:certificates.view|letters.create');
+    Route::get('/certificate-records/check-code', [CertificateRecordController::class, 'checkCode'])->middleware('permission:certificates.create|certificates.update');
+    Route::get('/certificate-records/setup-subjects', [CertificateRecordController::class, 'setupSubjects'])->middleware('permission:certificates.create|certificates.update');
+    Route::get('/certificate-records/grade-scale', [CertificateRecordController::class, 'gradeScale'])->middleware('permission:certificates.create|certificates.update');
+    Route::post('/certificate-records/preview', [CertificateRecordController::class, 'preview'])->middleware('permission:certificates.create|certificates.update');
+    Route::post('/certificate-records', [CertificateRecordController::class, 'store'])->middleware('permission:certificates.create');
+    Route::get('/certificate-records/{certificateRecord}', [CertificateRecordController::class, 'show'])->whereNumber('certificateRecord')->middleware('permission:certificates.view|letters.create');
+    Route::put('/certificate-records/{certificateRecord}', [CertificateRecordController::class, 'update'])->whereNumber('certificateRecord')->middleware('permission:certificates.update');
+    Route::delete('/certificate-records/{certificateRecord}', [CertificateRecordController::class, 'destroy'])->whereNumber('certificateRecord')->middleware('permission:certificates.delete');
+    Route::get('/letters/export', [LetterController::class, 'export'])->middleware('permission:letters.export');
+    Route::get('/letters/template', [LetterController::class, 'template'])->middleware('permission:letters.import|letters.export');
+    Route::post('/letters/import', [LetterController::class, 'import'])->middleware('permission:letters.import');
+    Route::get('/letters/one-time-check', [LetterController::class, 'oneTimeCheck'])->middleware('permission:letters.view');
+    Route::get('/letters/numbering', [LetterController::class, 'numbering'])->middleware('permission:letters.view');
+    Route::put('/letters/numbering', [LetterController::class, 'setStart'])->middleware('permission:letters.update');
+    Route::get('/letters', [LetterController::class, 'index'])->middleware('permission:letters.view');
+    Route::post('/letters', [LetterController::class, 'store'])->middleware('permission:letters.create');
+    Route::get('/letters/{letter}', [LetterController::class, 'show'])->whereNumber('letter')->middleware('permission:letters.view');
+    Route::put('/letters/{letter}', [LetterController::class, 'update'])->whereNumber('letter')->middleware('permission:letters.update');
+    Route::get('/letters/{letter}/transcript', [LetterController::class, 'transcript'])->whereNumber('letter')->middleware('permission:letters.view');
+    Route::post('/letters/{letter}/transcript/print', [LetterController::class, 'printTranscript'])->whereNumber('letter')->middleware('permission:letters.view');
+    Route::post('/letters/{letter}/transcript/refresh', [LetterController::class, 'refreshTranscript'])->whereNumber('letter')->middleware('permission:letters.update');
+    Route::put('/letters/{letter}/status', [LetterController::class, 'status'])->whereNumber('letter')->middleware('permission:letters.update');
+    Route::post('/letters/{letter}/cancel', [LetterController::class, 'cancel'])->whereNumber('letter')->middleware('permission:letters.update');
+    Route::put('/letters/{letter}/certificate-record', [LetterController::class, 'linkRecord'])->whereNumber('letter')->middleware('permission:letters.update');
+    Route::post('/letters/{letter}/reissue', [LetterController::class, 'requestReissue'])->whereNumber('letter')->middleware('permission:letters.update');
+    Route::post('/letters/reissue-requests/{reissueRequest}/approve', [LetterController::class, 'approveReissue'])->whereNumber('reissueRequest')->middleware('permission:letters.approve_reissue');
+    Route::post('/letters/reissue-requests/{reissueRequest}/reject', [LetterController::class, 'rejectReissue'])->whereNumber('reissueRequest')->middleware('permission:letters.approve_reissue');
+    Route::get('/letters/{letter}/activity', [LetterController::class, 'activity'])->whereNumber('letter')->middleware('permission:letters.view');
 
     // ---- Exam management (retake exams) ----------------------------------------------------------
 

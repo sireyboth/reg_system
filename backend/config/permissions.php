@@ -87,6 +87,23 @@ return [
             // Lecturers, subjects and rooms
             'actions' => ['view', 'create', 'update', 'delete', 'import', 'export'],
         ],
+        'certificates' => [
+            'label' => 'Certificates',
+            'group' => 'Certificates',
+            // view: list and open, create / update / delete: the typed certificate details (standalone from students),
+            // export: print certificates (to be refined once printing is defined)
+            'actions' => ['view', 'create', 'update', 'delete', 'export'],
+        ],
+        'letters' => [
+            'label' => 'Outgoing Letters',
+            'group' => 'Certificates',
+            // view: list and student Letters tab, create: take a number, update: edit / change status / cancel /
+            // set the starting number, import: the old sheet, export: monthly Excel. Letters are never deleted.
+            // approve_reissue: approve or reject a reissue request (never your own).
+            // reissue_one_time: reissue a lost or wrong one-time document straight from Take number, with a reason
+            // (new number; the old letter becomes Replaced). Without it a second one-time document is refused.
+            'actions' => ['view', 'create', 'update', 'import', 'export', 'approve_reissue', 'reissue_one_time'],
+        ],
         // Requests students send online from /docs (Drop Out, Long Leave).
         // view: list requests and open attachments, update: approve / reject, export: Excel list
         'digital-docs' => [
@@ -137,6 +154,7 @@ return [
         'delete' => 'Delete',
         'import' => 'Import',
         'export' => 'Export',
+        'approve_reissue' => 'Approve reissue',
     ],
 
 ];

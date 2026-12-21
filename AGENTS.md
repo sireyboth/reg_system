@@ -1,0 +1,428 @@
+# Reg System — Project Engineering Guide
+
+University Student Registration System covering students, scholarships, examinations, ID cards, and monthly reports.
+
+## 1. Project Architecture
+
+### Backend
+- `backend/`: Laravel 12 API.
+- Authentication: Laravel Sanctum (session-based authentication).
+- Local database: SQLite (`backend/database/database.sqlite`).
+- Follow existing Laravel conventions and project architecture.
+
+### Frontend
+- `frontend/`: Next.js 16 App Router, React 19, TypeScript, Tailwind CSS v4, shadcn/ui.
+- Next.js 16 has breaking changes. Before writing or changing Next.js code, read:
+  - `frontend/AGENTS.md`
+  - Relevant documentation in `frontend/node_modules/next/dist/docs/`
+- Feature-specific code belongs in `frontend/src/features/<module>/`.
+- Import UI components from `@/components/ui`.
+- Import icons from `@/components/icons`.
+- `frontend/README.md` contains the design system and public pages table.
+
+### General Architecture Rules
+- Keep frontend and backend responsibilities clearly separated.
+- Frontend handles presentation, user interaction, and client-side experience.
+- Backend handles business rules, authorization, validation, database operations, and data integrity.
+- Never trust frontend validation alone.
+- Follow existing patterns before introducing new architecture.
+- Do not introduce unnecessary dependencies or architectural layers.
+
+---
+
+## 2. Development Commands
+
+| Location | Command | Purpose |
+|---|---|---|
+| backend | `php artisan serve` | Start API at localhost:8000 |
+| backend | `composer test` | Run PHPUnit Feature tests |
+| frontend | `npm run dev` | Start frontend at localhost:3000 |
+| frontend | `npm run build` | Production build and type check |
+| frontend | `npm run lint` | ESLint |
+
+### Available Artisan Commands
+
+Defined in `backend/routes/console.php`:
+
+- `students:import`
+- `students:clear [--permanent]`
+- `students:photos-check [--clear-missing]`
+- `reports:snapshot`
+- `setup:export`
+- `setup:import`
+- `permissions:sync`
+- `admin:create`
+
+Before running destructive commands, understand their consequences and confirm the intended environment.
+
+---
+
+## 3. Critical Business Rules
+
+These rules represent actual registrar business logic. Never change them based on assumptions.
+
+### Student Registration
+- The same Student ID + Status + Major cannot be registered twice.
+- The same Student ID in another Major is allowed.
+- Preserve existing duplicate-detection behavior.
+- Consider database-level constraints where compatible with existing soft-delete and registration rules.
+
+### Unpaid / Paid Classification
+- A student is Unpaid only when their current semester status is `Unpaid`, matching the registrar's Excel data.
+- `PAID From ACC` represents the payment plan (Semester / Yearly), NOT the student's payment status.
+- A blank `PAID From ACC` does NOT mean Unpaid.
+- Active statuses: `active`, `re_enrolled`, `campus_move_in`, `unpaid`.
+- Paid = Active minus Unpaid.
+- Status codes are defined in `config/students.php`:
+  - `monthly_report.active`
+  - `monthly_report.unpaid`
+- Never use `paid_option_id` to calculate Unpaid/Paid statistics.
+
+### Student IDs
+- Newer Excel batches pad Student IDs to 7 digits (example: `0022909`).
+- Older records may be unpadded.
+- The importer currently does not normalize leading zeros.
+- Be careful when modifying ID matching, imports, duplicate detection, or lookup behavior.
+- Never normalize Student IDs without understanding the impact on existing records and historical data.
+
+### Excel Import Structure
+- First `Y1S1` through `Y5S2` columns = semester status.
+- Repeated second set = registration date/time.
+- `សាលា` column = scholarship discount (e.g. `15%`, `0.3`, `720$`, `SHIFT`).
+- Blank-header column after `សាលា` = scholarship type (e.g. Grade, Chairman, GOV).
+- Year/Semester use Roman numerals.
+- Preserve existing column mapping and import behavior unless explicitly investigating and correcting a verified issue.
+
+### General Rule
+When changing business logic:
+1. Inspect the existing implementation.
+2. Understand the source data.
+3. Check related reports, imports, and database dependencies.
+4. Identify affected workflows.
+5. Test existing and new scenarios.
+6. Document important business-rule changes.
+
+Never silently change a business rule to make code simpler.
+
+---
+
+## 4. Public Student Pages
+
+Public student pages require no login and use lookup by Student ID.
+
+### Frontend
+Build using:
+- `@/components/public/PublicPageHeader`
+- `@/components/public/StudentIdSearchForm`
+- `@/components/public/SharePublicLink`
+- A display-only result component in the relevant feature folder.
+
+### Backend
+- Use a rate-limited `/api/public/...` route.
+- Return only information intended for public access.
+- Do not expose sensitive student information.
+
+### Language
+- Khmer + English.
+- Khmer is the default language.
+- Every frontend text must use `t(en, km)` from `usePublicLang`.
+- Backend messages must use the `SpeaksStudentLanguage` trait.
+
+### UI
+Use a mobile-app experience:
+- Sticky app bar.
+- Bottom action bar.
+- Clear loading, empty, success, and error states.
+- Responsive layouts.
+
+### Documentation
+Every new public page must be added to the "Public student pages" table in `frontend/README.md`.
+
+---
+
+## 5. Design & User Experience
+
+Every page should be modern, professional, and production-ready.
+
+Priorities:
+- Clear visual hierarchy.
+- Consistent spacing and typography.
+- Polished cards and layouts.
+- Meaningful colors and status indicators.
+- Responsive and mobile-first design.
+- Useful empty, loading, error, and success states.
+- Consistent interactions and feedback.
+
+### Reuse Existing Design
+Use the exam module as an existing design reference:
+- `ExamHero`
+- `StatCard`
+- `Chip`
+- Tones in `frontend/src/features/exams/ui.tsx`
+
+Do not duplicate existing components when they can reasonably be reused.
+
+### UI Quality
+- Avoid unnecessary animations and visual decoration.
+- Don't sacrifice usability for appearance.
+- Use appropriate skeletons and loading indicators.
+- Prevent duplicate submissions and accidental repeated actions.
+- Check browser rendering before considering UI work complete.
+
+---
+
+## 6. Core Engineering Principles
+
+These rules apply to all new code and modifications.
+
+- **Inspect first.** Find the related controllers, services (`backend/app/Services/`), models, components and hooks before writing code. Extend what exists; don't assume something is missing because the first file didn't show it.
+- **Reuse with a real reason.** Share code that is actually repeated. Don't build abstractions for hypothetical needs or a helper for every small operation.
+- **Keep the existing structure.** Controllers coordinate, services hold complex or reused business logic, components handle presentation. Don't reorganize without a strong reason.
+- **Readable by the project owner months later.** Clear names, small functions. Comments explain *why*: business rules, calculations, workarounds, technical limits. No comments that repeat the code.
+
+Example:
+
+```php
+// Read the status codes from config instead of hardcoding them: the registrar
+// counts a student as Unpaid only by semester status, never by "PAID From ACC".
+$config = config('students.monthly_report');
+```
+
+- **Maintainable over clever.** Business rules and status codes live in config (`config/students.php`) or one clear place, not as magic values. Don't rewrite stable working code because another version looks cleaner, and don't refactor unrelated code during feature work.
+
+---
+
+## 7. Error Handling & Validation
+
+- Use `try/catch` only where an error is handled, translated, logged or cleaned up. Never swallow important exceptions or return success after a failure.
+- Error messages must be useful without exposing internals.
+- Registration, scholarship, payment and import writes that belong together go in one DB transaction. Watch for race conditions on duplicate registration.
+- Validate everything on the backend; frontend validation is only for user experience. Check file type, MIME and size on uploads.
+
+---
+
+## 8. Database Standards
+
+Database correctness is critical for this system.
+
+- Understand existing tables and relationships before modifying schemas.
+- Use migrations for structural changes.
+- Never casually edit production database structures manually.
+- Use foreign keys where appropriate.
+- Add indexes for frequently queried columns when justified.
+- Use unique constraints when compatible with actual business rules.
+- Avoid unnecessary duplicate columns and redundant data.
+- Use Eloquent relationships appropriately.
+- Avoid N+1 query problems.
+- Select only the data needed.
+- Use pagination for large datasets.
+- Use transactions for related operations.
+- Preserve historical records where business requirements demand it.
+- Understand soft deletes before modifying deletion or import logic.
+
+### Database Changes
+Before adding or modifying a migration:
+1. Inspect the existing schema.
+2. Check model relationships.
+3. Check existing records and constraints.
+4. Identify impact on imports, reports, and other modules.
+5. Ensure rollback behavior is reasonable.
+6. Consider production deployment and existing data.
+
+Never use destructive migration operations without understanding their impact.
+
+---
+
+## 9. File & Image Storage — S3
+
+All permanent user-uploaded images and files must use the configured S3-compatible object storage bucket.
+
+Do not rely on application-local storage for permanent uploads.
+
+### Rules
+- Use Laravel's Storage abstraction and the configured filesystem disk.
+- Follow the existing `STUDENT_PHOTO_DISK` configuration for student photos.
+- Do not hardcode bucket names, credentials, or storage URLs.
+- Never expose AWS credentials or secret keys to frontend code.
+- Store file keys/paths and relevant metadata in the database, not the file binary itself.
+- Use unique filenames to prevent accidental overwrites.
+- Validate file type, MIME type, and file size.
+- Use private storage for sensitive student documents and files.
+- Use signed URLs or authorized backend access for private files.
+- Use public access only for assets intentionally designed to be public.
+- Handle upload, replacement, and deletion failures.
+- Avoid orphaned files when database operations fail.
+- Use optimized image versions or thumbnails when useful.
+- Use CDN delivery for public images when justified.
+
+### Upload Workflow
+Consider the relationship between database and storage operations.
+
+For example:
+1. Validate the upload.
+2. Upload to the configured bucket.
+3. Save the storage key in the database.
+4. If database persistence fails, clean up the uploaded file.
+5. When replacing a file, don't delete the old file until the new file is successfully stored and its database reference is updated.
+
+Do not assume database transactions automatically roll back S3 operations.
+
+### Production Warning
+- `STUDENT_PHOTO_DISK` must point to the bucket disk.
+- Local storage is wiped on every deployment.
+- Current disks use `'throw' => false`, meaning failures may be silent.
+- Run `php artisan students:photos-check` before modifying student photo storage logic.
+- Keep `league/flysystem-aws-s3-v3` at `^3.29` or newer. Version 3.0.0 crashes on Laravel 12.
+
+Never silently change existing storage configuration.
+
+---
+
+## 10. Security
+
+Student information is sensitive.
+
+- Every protected endpoint checks auth and permissions on the backend, using the existing role/permission system (`config/permissions.php`, `permissions:sync`). Hiding a button is not security.
+- Public endpoints are rate-limited and return only what is meant to be public.
+- Never put passwords, tokens, secrets or student personal data in logs, API responses or client code. Never commit `.env`.
+- Inspect the existing Sanctum setup and middleware before changing auth or permissions.
+
+---
+
+## 11. API & Frontend Integration
+
+- Keep API responses consistent with existing conventions; correct HTTP status codes; paginate large lists; don't return fields the page doesn't need.
+- Frontend: reuse the API client in `frontend/src/lib/api`; no `any` without a clear reason; prevent double submissions; follow Next.js 16 Cache Components conventions and keep server/client boundaries clear.
+- Don't add dependencies without a clear need.
+
+---
+
+## 12. Testing & Quality Assurance
+
+- Backend: `composer test`. Cover the cases that matter here: duplicate registration, unauthorized access, invalid input, and business-rule edge cases (Unpaid, padded IDs, soft-deleted rows).
+- Frontend: `npm run lint` and `npm run build`; check the browser for UI changes.
+- Before finishing, review the diff for unrelated changes and report anything not tested. Never claim tests passed if they were not run.
+
+---
+
+## 13. Production & Deployment
+
+The production environment uses Laravel Cloud.
+
+### Request Flow
+
+Browser → Next.js site → `/backend` rewrite proxy (`BACKEND_PROXY_URL`) → Laravel.
+
+### Important Constraints
+- There is no queue worker.
+- Long requests must stay below the proxy timeout (`experimental.proxyTimeout` in `next.config.ts`).
+- Batch database queries.
+- Never execute one query per imported row.
+- Student import processes approximately 1,000 rows per file in one batch.
+- Consider request duration and memory usage for large operations.
+
+### Student Deletion
+- `students:clear` without `--permanent` only soft-deletes records.
+- Soft-deleted rows still block re-import.
+- Understand this behavior before modifying deletion or import logic.
+
+### Deployment
+Before deployment-related changes:
+- Check environment variables.
+- Check storage configuration.
+- Check migration safety.
+- Check external dependencies.
+- Check production compatibility.
+- Avoid assuming local development behavior is identical to production.
+
+---
+
+## 14. Git & Change Management
+
+- Inspect the current Git status before making substantial changes.
+- Never overwrite unrelated user changes.
+- Don't reset, discard, or revert user work without explicit approval.
+- Keep changes focused on the requested feature or fix.
+- Avoid unnecessary modifications across unrelated modules.
+- Use meaningful commit messages when committing.
+- Do not commit secrets, generated files, or unnecessary build artifacts.
+
+When fixing a bug, identify its root cause rather than repeatedly patching symptoms.
+
+---
+
+## 15. Development Workflow — Mandatory
+
+Follow this workflow for every meaningful feature or bug fix.
+
+### Step 1: Understand
+- Understand the requested outcome.
+- Identify the affected modules.
+- Inspect existing implementation.
+- Read relevant documentation.
+- Identify business rules and dependencies.
+
+### Step 2: Plan
+Briefly explain:
+- What needs to change.
+- Which existing files/components can be reused.
+- Which files need modification or creation.
+- Potential risks or side effects.
+
+For small, straightforward fixes, skip lengthy planning and proceed directly.
+
+### Step 3: Implement
+- Extend existing implementations where possible.
+- Reuse existing components and utilities.
+- Keep code organized and readable.
+- Add meaningful comments for complicated logic.
+- Follow security and error-handling standards.
+- Avoid unrelated refactoring.
+- Do not introduce unnecessary dependencies.
+
+### Step 4: Verify
+- Run relevant tests.
+- Check lint and build when appropriate.
+- Check browser behavior for UI changes.
+- Verify affected business workflows.
+- Review the final changes.
+
+### Step 5: Report
+At the end, provide a concise summary:
+
+1. What was changed.
+2. Which files were modified or created.
+3. Important implementation decisions.
+4. Tests and checks performed.
+5. Known limitations or remaining issues.
+
+Never claim something is completed when it has not been verified.
+
+---
+
+## 16. Working Principles
+
+These are the most important principles. Follow them throughout the project.
+
+1. **Understand before coding.** Never blindly modify files.
+2. **Reuse before rebuilding.** Check existing implementations before creating new ones.
+3. **Build for realistic future needs.** Make reusable solutions when there is a genuine reason.
+4. **Keep it simple.** Avoid overengineering and unnecessary abstractions.
+5. **Readable over clever.** Code must be understandable by the project owner.
+6. **Document important logic.** Explain why complicated code and business rules exist.
+7. **Protect existing functionality.** Never break working features to implement another feature.
+8. **Security first.** Especially when handling student information and permissions.
+9. **Verify before claiming success.** Run relevant tests and inspect actual results.
+10. **Think about the entire system.** A change in one module may affect imports, reports, scholarships, examinations, and other modules.
+
+### Final Engineering Philosophy
+
+Build solutions that work reliably in the real world.
+
+Write code that solves today's actual problems, is easy to understand and maintain tomorrow, and can be extended when the university's requirements grow.
+
+Do not rebuild what already works. Do not overcomplicate what can be simple. Do not sacrifice maintainability for speed.
+
+The objective is not to write the most code or the most sophisticated architecture.
+
+**The objective is to build a reliable system that the project owner can understand, maintain, and confidently grow.**

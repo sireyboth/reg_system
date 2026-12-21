@@ -3,11 +3,25 @@
     "exported_at": "2026-12-01T00:36:59+00:00",
     "campuses": [
         {
-            "code": null,
-            "name_en": "Toul Kork",
+            "code": "TK",
+            "name_en": "TK",
             "name_kh": null,
             "is_active": true,
             "sort_order": 0
+        },
+        {
+            "code": "SMC",
+            "name_en": "SMC",
+            "name_kh": null,
+            "is_active": true,
+            "sort_order": 1
+        },
+        {
+            "code": "TKH",
+            "name_en": "TKH",
+            "name_kh": null,
+            "is_active": true,
+            "sort_order": 2
         }
     ],
     "faculties": [

@@ -23,10 +23,12 @@ class Student extends Model
 
     /** Fields the form writes directly. Placement and audit columns are set by the system. */
     public const FORM_FIELDS = [
-        'student_code', 'batch_id', 'name_kh', 'name_en', 'gender', 'date_of_birth',
+        'student_code', 'batch_id', 'name_kh', 'name_en', 'surname', 'given_name', 'gender', 'date_of_birth',
         'degree_type_id', 'shift_id', 'major_id', 'campus_id', 'intake_id', 'status', 'registered_at',
         'class_group_id', 'nationality', 'phone', 'father_phone', 'mother_phone',
         'place_of_birth', 'address', 'occupation', 'marital_status',
+        'en_surname', 'en_given_name', 'kh_surname', 'kh_given_name', 'place_of_birth_en', 'place_of_birth_kh',
+        'current_address_en', 'current_address_kh', 'academic_year',
         'absent_option_id', 'paid_option_id', 'account_approval_option_id', 'account_approved_at', 'note',
     ];
 
@@ -114,6 +116,11 @@ class Student extends Model
     {
         return $this->hasMany(StudentTermRecord::class)
             ->orderBy('year_level')->orderBy('semester')->orderBy('id');
+    }
+
+    public function subjectResults(): HasMany
+    {
+        return $this->hasMany(StudentSubjectResult::class);
     }
 
     public function previousEducation(): HasOne

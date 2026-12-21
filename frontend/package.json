@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "node --test src/features/certificates/score-helpers.test.ts src/features/certificates/course-helpers.test.ts"
   },
   "dependencies": {
     "@fontsource/metropolis": "^5.3.1",

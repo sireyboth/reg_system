@@ -1,4 +1,4 @@
-import { Activity, CalendarClock, DoorOpen, FilePenLine, FileStack, BookOpen, Building, CalendarDays, ChevronsRight, ChartColumn, ClipboardCheck, ClipboardList, KeyRound, Server, Table, TrendingUp, GraduationCap, IdCard, LayoutDashboard, MessageSquareWarning, RotateCcw, Settings, Shapes, ScrollText, ShieldCheck, UserCheck, Users, type IconComponent } from "@/components/icons";
+import { Activity, Award, CalendarClock, DoorOpen, FilePenLine, FileStack, FileText, BookOpen, Building, CalendarDays, ChevronsRight, ChartColumn, ClipboardCheck, ClipboardList, KeyRound, Server, Table, TrendingUp, GraduationCap, IdCard, LayoutDashboard, MessageSquareWarning, RotateCcw, Settings, Shapes, ScrollText, ShieldCheck, UserCheck, Users, type IconComponent } from "@/components/icons";
 import { hasPermission } from "@/lib/auth/permissions";
 import type { User } from "@/lib/auth/types";
 
@@ -95,6 +95,15 @@ export const navigation: NavSection[] = [
     items: [
       { type: "link", id: "exam-periods", label: "Exam Periods", href: "/exams", icon: CalendarDays, permission: "exam-periods.view" },
       { type: "link", id: "exam-setup", label: "Exam Setup", href: "/exam-setup", icon: BookOpen, permission: "exam-setup.view" },
+    ],
+  },
+  {
+    id: "certificates",
+    label: "Certificates",
+    icon: Award,
+    items: [
+      { type: "link", id: "certificates", label: "Certificates", href: "/certificates", icon: FileText, permission: "certificates.view" },
+      { type: "link", id: "letters", label: "Outgoing Letters", href: "/letters", icon: FileText, permission: "letters.view" },
     ],
   },
   {

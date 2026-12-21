@@ -8,17 +8,19 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * One semester of a student's studies (Y1S1, Y1S2, ...): replaces the Y1S1...Y5S2 Excel columns.
+ * is_paid is the "paid" tick copied by hand from the WU system (used for paid_through). It is NOT the
+ * Unpaid / Paid classification of the monthly report, which only looks at `status`.
  * Moving to a new semester adds a row; existing rows are history and stay as they were.
  */
 class StudentTermRecord extends Model
 {
     use BelongsToStudent;
 
-    protected $fillable = ['academic_year_id', 'year_level', 'semester', 'class_group_id', 'status', 'registered_at', 'note', 'created_by'];
+    protected $fillable = ['academic_year_id', 'year_level', 'semester', 'class_group_id', 'status', 'is_paid', 'registered_at', 'note', 'created_by'];
 
     protected function casts(): array
     {
-        return ['year_level' => 'integer', 'semester' => 'integer', 'registered_at' => 'datetime'];
+        return ['year_level' => 'integer', 'semester' => 'integer', 'is_paid' => 'boolean', 'registered_at' => 'datetime'];
     }
 
     protected static function booted(): void

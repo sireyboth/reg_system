@@ -180,6 +180,37 @@ class StudentImporter
         }
     }
 
+    /** Student columns for the details printed on certificates (see StudentSheet). */
+    private const CERTIFICATE_FIELDS = [
+        'en_surname', 'en_given_name', 'kh_surname', 'kh_given_name',
+        'place_of_birth_en', 'place_of_birth_kh', 'current_address_en', 'current_address_kh', 'academic_year',
+    ];
+
+    /**
+     * Every key is always present (the bulk insert needs identical columns). The old single "place of birth" and
+     * "address" columns hold one language: for a new student (not on re-import) their Khmer text fills the _kh field, anything else
+     * the _en one, unless the sheet has the new columns.
+     */
+    private function certificateFields(array $f, bool $isNew): array
+    {
+        $limits = ['en_surname' => 100, 'en_given_name' => 100, 'kh_surname' => 100, 'kh_given_name' => 100,
+            'place_of_birth_en' => 255, 'place_of_birth_kh' => 255, 'current_address_en' => 1000, 'current_address_kh' => 1000, 'academic_year' => 20];
+        $values = [];
+        foreach (self::CERTIFICATE_FIELDS as $field) {
+            $values[$field] = $this->limit(CellValue::text($f[$field] ?? null), $limits[$field]);
+        }
+
+        foreach ($isNew ? ['place_of_birth' => 'place_of_birth', 'address' => 'current_address'] : [] as $old => $new) {
+            $text = CellValue::text($f[$old] ?? null);
+            $target = $new.($text !== null && preg_match('/\p{Khmer}/u', $text) ? '_kh' : '_en');
+            if ($text !== null && $values[$target] === null) {
+                $values[$target] = $this->limit($text, $limits[$target]);
+            }
+        }
+
+        return $values;
+    }
+
     private function importRow(int $rowNumber, array $f): void
     {
         $errors = [];
@@ -303,6 +334,7 @@ class StudentImporter
             'place_of_birth' => $this->limit(CellValue::text($f['place_of_birth'] ?? null), 255),
             'address' => CellValue::text($f['address'] ?? null),
             'occupation' => $this->limit(CellValue::text($f['occupation'] ?? null), 255),
+            ...$this->certificateFields($f, $existing === null),
             'marital_status' => $marital,
             'absent_option_id' => $absent?->id,
             'paid_option_id' => $paid?->id,
@@ -581,6 +613,12 @@ class StudentImporter
         $attributes = $item['attributes'];
         if ($attributes['note'] === null) {
             unset($attributes['note']); // never wipe staff notes on re-import
+        }
+        // Same for the certificate details: a sheet without these columns must not blank what staff typed.
+        foreach (self::CERTIFICATE_FIELDS as $field) {
+            if ($attributes[$field] === null) {
+                unset($attributes[$field]);
+            }
         }
         $student->fill($attributes);
         if ($student->isDirty()) {

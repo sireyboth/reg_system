@@ -34,6 +34,12 @@ trait RecordsActivity
         return $this;
     }
 
+    /** Extra words stored with each log row (e.g. the subject of a score), so the log reads without joins. */
+    protected function activityContext(): array
+    {
+        return [];
+    }
+
     /** Extra columns a model does not want logged (e.g. a sign-in timestamp). */
     protected function activityIgnoredColumns(): array
     {
@@ -60,6 +66,10 @@ trait RecordsActivity
         } elseif ($event === 'deleted') {
             // What the record was, so the audit log can still name it once the row is gone.
             $properties = ['old' => $this->maskHidden(Arr::except($this->getRawOriginal(), $ignored))];
+        }
+
+        if ($context = $this->activityContext()) {
+            $properties = [...($properties ?? []), 'context' => $context];
         }
 
         ActivityLog::record($this->activitySubject(), class_basename($this), $this->getKey(), $event, $properties);
