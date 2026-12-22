@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Camera, ChevronDown, Download, Eye, FileSpreadsheet, FileText, IdCard as IdCardIcon, Lock, Maximize2, Pencil, Printer, Search, X } from "@/components/icons";
+import { CalendarDays, Camera, Check, ChevronDown, Download, Eye, FileSpreadsheet, FileText, IdCard as IdCardIcon, Lock, Maximize2, Pencil, Printer, Search, X } from "@/components/icons";
 import {
   Avatar,
   Badge,
@@ -36,6 +36,7 @@ import { idCardsApi, MAX_PRINT_CARDS, PUBLIC_PHOTO_PATH, type IdCardData, type I
 import { CardPreview, CardReviewModal, InvalidCardNotice, isPrintable, MissingPhotoNotice } from "./card-preview";
 import { formatCardId, PrintSheet } from "./id-card";
 import { PdfExport } from "./pdf-export";
+import { defaultPassDay, signInBlocked, SignInLimitPanel, UploadPassBadge, UploadPassSwitch, useResetSignIns, useUploadPass } from "./upload-pass";
 
 type Mode = "individual" | "setup";
 const PAGE_SIZE = 20;
@@ -131,11 +132,12 @@ export function IdCardsView() {
       />
 
       {mode === "individual" ? (
-        <Individual initialSearch={params.get("search") ?? ""} canPrint={canPrint} canEditStudent={can("students.update")} onPrint={print} onPdf={exportPdf} pdfBusy={!!pdfCards} />
+        <Individual initialSearch={params.get("search") ?? ""} canPrint={canPrint} canEditStudent={can("students.update")} canGrantUpload={can("id-cards.update")} onPrint={print} onPdf={exportPdf} pdfBusy={!!pdfCards} />
       ) : (
         <BySetup
           canPrint={canPrint}
           canEditStudent={can("students.update")}
+          canGrantUpload={can("id-cards.update")}
           onPrint={print}
           onPdf={exportPdf}
           pdfBusy={!!pdfCards}
@@ -153,26 +155,71 @@ export function IdCardsView() {
 // ---- Student photo uploads on / off -------------------------------------------------------------
 
 const changedFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+const dayFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+
+/** "2026-12-19" in this browser's time zone, for a date input. */
+function localDay(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** The days picked on screen for a saved period: `closes_at` is the start of the day after the last day. */
+function periodDays(settings: IdCardSettings) {
+  return {
+    from: settings.opens_at ? localDay(new Date(settings.opens_at)) : "",
+    to: settings.closes_at ? localDay(new Date(new Date(settings.closes_at).getTime() - 1)) : "",
+  };
+}
+
+/** Why the portal does or does not take photos now, for the badge and the line under the title. */
+function uploadStatus(settings: IdCardSettings, days: { from: string; to: string }) {
+  if (!settings.student_uploads_open) {
+    return { tone: "warning" as const, badge: "Closed", text: "Students cannot upload or change their photo. Staff can still change photos on the student form." };
+  }
+  if (!settings.accepting_now && settings.opens_at && new Date(settings.opens_at) > new Date()) {
+    return { tone: "info" as const, badge: `Opens ${dayFormat.format(new Date(`${days.from}T00:00:00`))}`, text: "Students can sign in and download their card; photo uploads start on the opening day." };
+  }
+  if (!settings.accepting_now) {
+    return { tone: "warning" as const, badge: "Period ended", text: "The collection period is over. Change or clear the dates to let students upload again." };
+  }
+  return {
+    tone: "success" as const,
+    badge: "Open",
+    text: days.to
+      ? `Students can upload or change their photo until the end of ${dayFormat.format(new Date(`${days.to}T00:00:00`))}.`
+      : "Students can upload or change their photo on the public page.",
+  };
+}
 
 /**
  * Opens or closes the public photo upload page. Closed: students can still sign in and download their
  * card but cannot send a new photo (staff still can, on the student form). Close it before a print run
  * so photos do not change after the list is made.
+ *
+ * Optionally a collection period: with the switch on, uploads open at the start of the first day and
+ * close at the end of the last day (this browser's time zone). Either day may be left empty.
  */
 function StudentUploadSwitch({ canChange }: { canChange: boolean }) {
   const toast = useToast();
   const { data, loading, error, refetch } = useRequest((signal) => idCardsApi.settings(signal), "id-card-settings");
   const [saved, setSaved] = useState<IdCardSettings | null>(null);
   const settings = saved ?? data;
+  // Days being edited; null = showing the saved period.
+  const [draft, setDraft] = useState<{ from: string; to: string } | null>(null);
 
-  const update = useAsyncAction((open: boolean) => idCardsApi.updateSettings(open), {
+  const update = useAsyncAction((next: Pick<IdCardSettings, "student_uploads_open" | "opens_at" | "closes_at">) => idCardsApi.updateSettings(next), {
     onSuccess: (next) => {
       setSaved(next);
-      toast.success(next.student_uploads_open ? "Student photo uploads opened" : "Student photo uploads closed", {
-        description: next.student_uploads_open ? "Students can upload their photo on the public page again." : "Students can still view and download their card, but cannot change their photo.",
+      setDraft(null);
+      toast.success(next.accepting_now ? "Student photo uploads are open" : "Student photo uploads are closed", {
+        description: next.accepting_now
+          ? "Students can upload their photo on the public page."
+          : next.student_uploads_open && next.opens_at && new Date(next.opens_at) > new Date()
+            ? `Uploads open on ${dayFormat.format(new Date(next.opens_at))}.`
+            : "Students can still view and download their card, but cannot change their photo.",
       });
     },
-    onError: (err) => toast.error("Could not change photo uploads", { description: getErrorMessage(err) }),
+    onError: (err) => toast.error("Could not save photo uploads", { description: getErrorMessage(err) }),
   });
 
   if (error) {
@@ -185,48 +232,106 @@ function StudentUploadSwitch({ canChange }: { canChange: boolean }) {
       </Card>
     );
   }
-  if (loading && !settings) return <Skeleton className="mb-5 h-[76px] w-full rounded-xl" />;
+  if (loading && !settings) return <Skeleton className="mb-5 h-[140px] w-full rounded-xl" />;
   if (!settings) return null;
 
-  const open = settings.student_uploads_open;
+  const savedDays = periodDays(settings);
+  const days = draft ?? savedDays;
+  const changed = days.from !== savedDays.from || days.to !== savedDays.to;
+  const badDays = !!days.from && !!days.to && days.to < days.from;
+  const status = uploadStatus(settings, savedDays);
+  const open = settings.accepting_now;
   const Icon = open ? Camera : Lock;
+  const setDay = (key: "from" | "to", value: string) => setDraft({ ...days, [key]: value });
+  const save = (switchOn: boolean, period = days) =>
+    void update.run({
+      student_uploads_open: switchOn,
+      opens_at: period.from ? dayStart(period.from) : null,
+      closes_at: period.to ? dayStart(period.to, true) : null,
+    });
+
   return (
-    <Card className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <div className="flex min-w-0 items-start gap-3">
-        <span className={open ? "grid size-10 shrink-0 place-items-center rounded-xl bg-success-soft text-success-soft-fg" : "grid size-10 shrink-0 place-items-center rounded-xl bg-warning-soft text-warning-soft-fg"}>
-          <Icon size={20} aria-hidden="true" />
-        </span>
-        <div className="min-w-0">
-          <p className="flex flex-wrap items-center gap-2 font-semibold">
-            Student photo uploads
-            <Badge tone={open ? "success" : "warning"} dot>
-              {open ? "Open" : "Closed"}
-            </Badge>
-          </p>
-          <p className="text-sm text-fg-muted">
-            {open
-              ? "Students can upload or change their photo on the public page."
-              : "Students cannot upload or change their photo. Staff can still change photos on the student form."}
-          </p>
-          {settings.updated_at && (
-            <p className="mt-0.5 text-xs text-fg-muted">
-              {open ? "Opened" : "Closed"} {changedFormat.format(new Date(settings.updated_at))}
-              {settings.updated_by ? ` by ${settings.updated_by}` : ""}
+    <Card className="mb-5 flex flex-col gap-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 items-start gap-3">
+          <span className={open ? "grid size-10 shrink-0 place-items-center rounded-xl bg-success-soft text-success-soft-fg" : "grid size-10 shrink-0 place-items-center rounded-xl bg-warning-soft text-warning-soft-fg"}>
+            <Icon size={20} aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <p className="flex flex-wrap items-center gap-2 font-semibold">
+              Student photo uploads
+              <Badge tone={status.tone} dot>
+                {status.badge}
+              </Badge>
             </p>
-          )}
+            <p className="text-sm text-fg-muted">{status.text}</p>
+            <p className="mt-0.5 text-xs text-fg-muted">
+              Each student can change their photo once every 24 hours.
+              {settings.updated_at && (
+                <>
+                  {" "}Last changed {changedFormat.format(new Date(settings.updated_at))}
+                  {settings.updated_by ? ` by ${settings.updated_by}` : ""}.
+                </>
+              )}
+            </p>
+          </div>
         </div>
+        {canChange ? (
+          <Switch
+            className="shrink-0"
+            label={<span className="sr-only">Allow students to upload photos</span>}
+            checked={settings.student_uploads_open}
+            loading={update.pending}
+            disabled={changed}
+            onChange={(next) => save(next, savedDays)}
+          />
+        ) : (
+          <p className="shrink-0 text-xs text-fg-muted">Only staff who may update ID cards can change this.</p>
+        )}
       </div>
-      {canChange ? (
-        <Switch
-          className="shrink-0"
-          label={<span className="sr-only">Allow students to upload photos</span>}
-          checked={open}
-          loading={update.pending}
-          onChange={(next) => void update.run(next)}
-        />
-      ) : (
-        <p className="shrink-0 text-xs text-fg-muted">Only staff who may update ID cards can change this.</p>
-      )}
+
+      {/* Collection period: e.g. open from 5 Jan to 20 Jan, then cards go to print. */}
+      <div className="flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-end">
+        <div className="grid flex-1 gap-3 sm:grid-cols-2">
+          <Input
+            label="Open from"
+            type="date"
+            value={days.from}
+            max={days.to || undefined}
+            disabled={!canChange || update.pending}
+            hint={days.from ? undefined : "Empty: open now"}
+            onChange={(e) => setDay("from", e.target.value)}
+          />
+          <Input
+            label="Open until (last day)"
+            type="date"
+            value={days.to}
+            min={days.from || undefined}
+            disabled={!canChange || update.pending}
+            hint={days.to ? undefined : "Empty: no end date"}
+            error={badDays ? "The last day must be on or after the first day." : undefined}
+            onChange={(e) => setDay("to", e.target.value)}
+          />
+        </div>
+        {canChange && (
+          <div className="flex shrink-0 gap-2 sm:mb-6">
+            {changed ? (
+              <Button variant="outline" onClick={() => setDraft(null)} disabled={update.pending}>
+                Cancel
+              </Button>
+            ) : (
+              (savedDays.from || savedDays.to) && (
+                <Button variant="outline" onClick={() => save(settings.student_uploads_open, { from: "", to: "" })} loading={update.pending}>
+                  Clear dates
+                </Button>
+              )
+            )}
+            <Button leftIcon={CalendarDays} onClick={() => save(settings.student_uploads_open)} disabled={!changed || badDays} loading={update.pending && changed}>
+              Save dates
+            </Button>
+          </div>
+        )}
+      </div>
     </Card>
   );
 }
@@ -237,6 +342,7 @@ function Individual({
   initialSearch,
   canPrint,
   canEditStudent,
+  canGrantUpload,
   onPrint,
   onPdf,
   pdfBusy,
@@ -245,6 +351,8 @@ function Individual({
   canPrint: boolean;
   /** Edit the student, including the ID card photo (on the student form). */
   canEditStudent: boolean;
+  /** Give a student a special photo upload pass (id-cards.update). */
+  canGrantUpload: boolean;
   onPrint: (cards: IdCardData[]) => void;
   onPdf: (cards: IdCardData[]) => void;
   pdfBusy: boolean;
@@ -300,15 +408,17 @@ function Individual({
                     {card.major?.name_en ? ` · ${card.major.name_en}` : ""}
                   </p>
                 </div>
-                {card.card_valid ? (
-                  <Badge tone={card.photo_url ? "success" : "warning"} dot className="shrink-0">
-                    {card.photo_url ? "Ready to print" : "No photo"}
-                  </Badge>
-                ) : (
-                  <Badge tone="danger" dot className="shrink-0">
-                    Not valid
-                  </Badge>
-                )}
+                <div className="flex flex-col items-end gap-1.5">
+                  {card.card_valid ? (
+                    <Badge tone={card.photo_url ? "success" : "warning"} dot className="shrink-0">
+                      {card.photo_url ? "Ready to print" : "No photo"}
+                    </Badge>
+                  ) : (
+                    <Badge tone="danger" dot className="shrink-0">
+                      Not valid
+                    </Badge>
+                  )}
+                </div>
               </div>
 
               <button
@@ -326,6 +436,9 @@ function Individual({
 
               {!card.card_valid && <InvalidCardNotice statusName={card.term_status ? statusName(card.term_status) : undefined} />}
               {card.card_valid && !card.photo_url && <MissingPhotoNotice canEdit={canEditStudent} />}
+
+              {canGrantUpload && <UploadPassSwitch card={card} onSaved={refetch} />}
+              {canGrantUpload && <SignInLimitPanel card={card} onSaved={refetch} />}
 
               <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:justify-end">
                 {canEditStudent && (
@@ -369,6 +482,7 @@ function Individual({
 function BySetup({
   canPrint,
   canEditStudent,
+  canGrantUpload,
   onPrint,
   onPdf,
   pdfBusy,
@@ -376,6 +490,8 @@ function BySetup({
   canPrint: boolean;
   /** Edit the student, including the ID card photo (on the student form). */
   canEditStudent: boolean;
+  /** Give a student a special photo upload pass (id-cards.update). */
+  canGrantUpload: boolean;
   onPrint: (cards: IdCardData[]) => void;
   onPdf: (cards: IdCardData[]) => void;
   pdfBusy: boolean;
@@ -413,6 +529,8 @@ function BySetup({
 
   const query = { ...allFilters, page, per_page: PAGE_SIZE, sort: sort?.key, direction: sort?.direction };
   const { data, loading, error, refetch } = useRequest((signal) => idCardsApi.list(query, signal), query);
+  const uploadPass = useUploadPass(refetch);
+  const resetSignIns = useResetSignIns(refetch);
 
   // Row actions: review, print, edit. The photo is changed on the student form (Edit student).
   // Removing photos and deleting students are deliberately not offered here.
@@ -571,7 +689,15 @@ function BySetup({
       header: "Photo",
       sortable: true,
       cell: (row) => (
-        <span className={row.photo_url ? "text-xs font-medium text-success" : "text-xs font-medium text-warning"}>{row.photo_url ? "Uploaded" : "Missing"}</span>
+        <div className="flex flex-col items-start gap-1">
+          <span className={row.photo_url ? "text-xs font-medium text-success" : "text-xs font-medium text-warning"}>{row.photo_url ? "Uploaded" : "Missing"}</span>
+          {row.upload_pass_until && <UploadPassBadge until={row.upload_pass_until} />}
+          {signInBlocked(row) && (
+            <Badge tone="danger" dot className="shrink-0">
+              Sign-in blocked
+            </Badge>
+          )}
+        </div>
       ),
     },
     {
@@ -593,6 +719,24 @@ function BySetup({
                 onSelect: () => onPrint([row]),
                 hidden: !canPrint,
                 disabled: !isPrintable(row),
+              },
+              {
+                // Special case: let only this student upload one photo (UploadPassSwitch on the card has the date).
+                id: "upload-pass",
+                label: row.upload_pass_until ? "Disable photo upload" : "Enable photo upload",
+                icon: row.upload_pass_until ? Lock : Camera,
+                onSelect: () => void uploadPass.run({ card: row, day: row.upload_pass_until ? null : defaultPassDay() }),
+                hidden: !canGrantUpload,
+                disabled: uploadPass.pending,
+              },
+              {
+                // The student used up their portal sign-ins (3): let them sign in again.
+                id: "reset-sign-ins",
+                label: "Allow sign-in again",
+                icon: Check,
+                onSelect: () => void resetSignIns.run(row),
+                hidden: !canGrantUpload || !signInBlocked(row),
+                disabled: resetSignIns.pending,
               },
               { id: "edit", label: "Edit student", icon: Pencil, onSelect: () => router.push(`/students/${row.id}/edit`), hidden: !canEditStudent },
             ]}

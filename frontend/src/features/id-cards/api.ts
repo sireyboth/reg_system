@@ -3,6 +3,9 @@ import { api } from "@/lib/api";
 import { appConfig } from "@/config/app";
 import { downloadFile, type Lookup, type Paginated } from "@/features/students/api";
 
+/** Which card artwork a student gets (backend config students.id_card_designs). */
+export type CardDesign = "bachelor" | "master" | "phd";
+
 /** Exactly what is printed on a card (backend IdCardResource). */
 export type IdCardData = {
   id: number;
@@ -20,6 +23,12 @@ export type IdCardData = {
   qr_value: string;
   /** YYYY-MM-DD, the day the card is generated. */
   issue_date: string;
+  /** Card artwork, from the degree type: Bachelor blue, Master green, PhD gold. */
+  design: CardDesign;
+  /** Staff screens only (left out on public pages): until when an admin's special upload pass runs (ISO), or null. */
+  upload_pass_until?: string | null;
+  /** Staff screens only: ID card portal sign-ins used out of the limit (3); at the limit the student cannot sign in. */
+  portal_sign_ins?: { used: number; limit: number };
   /** Status code of the current semester (active, dropout, deferred...), or null when there is none. Not printed. */
   term_status: string | null;
   /**
@@ -49,7 +58,13 @@ export type IdCardFilters = {
 
 /** Whether students may upload photos on the public portal (backend PhotoUploadWindow). */
 export type IdCardSettings = {
+  /** The on/off switch. */
   student_uploads_open: boolean;
+  /** Optional collection period (ISO instants): open from `opens_at`, closed from `closes_at` (the start of the day after the last day). */
+  opens_at: string | null;
+  closes_at: string | null;
+  /** What students get right now: the switch and the dates together. */
+  accepting_now: boolean;
   /** When and by whom it was last switched; null while it was never changed (open by default). */
   updated_at: string | null;
   updated_by: string | null;
@@ -95,8 +110,15 @@ export const idCardsApi = {
 
   settings: (signal?: AbortSignal) => api.get<{ data: IdCardSettings }>("/id-cards/settings", { signal }).then((r) => r.data),
 
-  updateSettings: (studentUploadsOpen: boolean) =>
-    api.put<{ data: IdCardSettings }>("/id-cards/settings", { student_uploads_open: studentUploadsOpen }).then((r) => r.data),
+  updateSettings: (settings: Pick<IdCardSettings, "student_uploads_open" | "opens_at" | "closes_at">) =>
+    api.put<{ data: IdCardSettings }>("/id-cards/settings", settings).then((r) => r.data),
+
+  /** Gives a student a special upload pass until `until` (ISO), or cancels it with null. */
+  setUploadPass: (studentId: number, until: string | null) =>
+    api.put<{ data: IdCardData }>(`/id-cards/${studentId}/upload-pass`, { until }).then((r) => r.data),
+
+  /** Lets a student who used up their portal sign-ins sign in again. */
+  resetSignIns: (studentId: number) => api.post<{ data: IdCardData }>(`/id-cards/${studentId}/portal-sign-ins/reset`).then((r) => r.data),
 
   uploadPhoto: (studentId: number, file: File) => {
     const body = new FormData();
@@ -109,31 +131,58 @@ export const idCardsApi = {
 
 /** The portal gets exactly the card fields, for the student to review, and whether it takes photos now. */
 export type PublicStudent = IdCardData & {
-  /** False while the registrar has closed photo uploads (e.g. while cards are printed). */
+  /** True while an admin's special pass lets this student upload one photo outside the normal rules. */
+  special_upload: boolean;
+  /**
+   * Only students who study this semester (valid card: Active, Re-enrolled, Unpaid...) may upload a photo;
+   * Retake Subject, Add Subject, Other, dropped out... may not.
+   */
+  can_upload_photo: boolean;
+  /** False while the registrar has closed photo uploads (e.g. while cards are printed) or outside the collection dates. */
   uploads_open: boolean;
+  /** The collection period, when the registrar set one (ISO). `uploads_closes_at` is the instant uploads close. */
+  uploads_opens_at: string | null;
+  uploads_closes_at: string | null;
+  /** When this student may change their photo again (24 hours after the last upload); null when they may now. */
+  next_upload_at: string | null;
+  /** True once the card with this photo was downloaded: one download per photo, a new photo allows another. */
+  card_downloaded: boolean;
 };
 
-/** Sent again with every portal request; the server keeps no session. */
-export type PortalCredentials = { student_code: string; password: string };
+/**
+ * Sent again with every portal request. `session` is the key the sign-in returned: with it, re-opening the
+ * page continues the session instead of counting as another sign-in (each ID may sign in 3 times).
+ */
+export type PortalCredentials = { student_code: string; password: string; session?: string };
+
+/** A portal sign-in: the card, and the credentials (with the session key) for the next requests. */
+export type PortalSession = { student: PublicStudent; credentials: PortalCredentials };
 
 /** Read per request, so messages follow the language the student picked. */
 const portal = () => ({ skipAuthRedirect: true, headers: publicLangHeaders() }) as const;
 
 export const publicPhotoApi = {
-  login: (credentials: PortalCredentials) =>
-    api.post<{ data: PublicStudent }>("/public/id-photo/login", credentials, portal()).then((r) => r.data),
+  login: (credentials: PortalCredentials): Promise<PortalSession> =>
+    api
+      .post<{ data: PublicStudent; session: string }>("/public/id-photo/login", credentials, portal())
+      .then((r) => ({ student: r.data, credentials: { ...credentials, session: r.session } })),
 
   upload: (credentials: PortalCredentials, photo: File) => {
     const body = new FormData();
     body.append("student_code", credentials.student_code);
     body.append("password", credentials.password);
+    if (credentials.session) body.append("session", credentials.session);
     body.append("photo", photo);
     // 90 s, not the usual 20 s: a slow phone connection, and the server may wait for another
     // upload of the same student to finish first (StudentPhotos::store waits up to 20 s).
     return api.post<{ data: PublicStudent }>("/public/id-photo/upload", body, { ...portal(), timeoutMs: 90_000 }).then((r) => r.data);
   },
 
-  /** The student's photo as a data URL, so the card can be saved as an image. */
+  /** Records that the card was saved (after the save, so a closed share sheet does not count). 409 when it already was. */
+  markDownloaded: (credentials: PortalCredentials) =>
+    api.post<{ data: PublicStudent }>("/public/id-photo/downloaded", credentials, portal()).then((r) => r.data),
+
+  /** The student's photo as a data URL, so the card can be saved as an image. Refused once the card was downloaded. */
   photoDataUrl: (credentials: PortalCredentials) =>
     api.post<{ data: string }>("/public/id-photo/photo", credentials, portal()).then((r) => r.data),
 };
@@ -141,7 +190,7 @@ export const publicPhotoApi = {
 /** What a scanned ID card QR code opens: the card, by the signed token in the link. */
 /** What a scanned QR code returns: the card while the student is active, otherwise only "expired". */
 /** A scanned card's details: everything printed except the QR link (PublicCardController). */
-export type ScannedCard = Omit<IdCardData, "qr_value">;
+export type ScannedCard = Omit<IdCardData, "qr_value" | "upload_pass_until">;
 
 export type CardScanResult = { status: "active"; card: ScannedCard } | { status: "expired"; student_code: string };
 
@@ -159,7 +208,9 @@ export const portalSession = {
   load: (): PortalCredentials | null => {
     try {
       const value = JSON.parse(sessionStorage.getItem(PORTAL_KEY) ?? "null");
-      return value && typeof value.student_code === "string" && typeof value.password === "string" ? value : null;
+      return value && typeof value.student_code === "string" && typeof value.password === "string"
+        ? { student_code: value.student_code, password: value.password, session: typeof value.session === "string" ? value.session : undefined }
+        : null;
     } catch {
       return null;
     }

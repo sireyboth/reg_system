@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import QRCode from "qrcode";
 import { ImageOff } from "@/components/icons";
 import { cn } from "@/lib/cn";
-import type { IdCardData } from "./api";
+import type { CardDesign, IdCardData } from "./api";
 
 /** "19-Feb-2025", the way the card prints the issue date. */
 export function formatIssueDate(iso: string): string {
@@ -44,8 +44,15 @@ const C = {
   tint: "#eef1f8",
 };
 
-/** The printed background: header, crest watermark and wave pattern (public/id-card-bg.png). */
-export const CARD_BACKGROUND = "/id-card-bg.png";
+/**
+ * The printed backgrounds: header, crest watermark and wave pattern. Same layout for every degree, only
+ * the header colour differs: blue for Bachelor, green for Master, gold for PhD.
+ */
+export const CARD_BACKGROUNDS: Record<CardDesign, string> = {
+  bachelor: "/id-card-bg.png",
+  master: "/id-card-bg-master.png",
+  phd: "/id-card-bg-phd.png",
+};
 
 /** Text size multipliers, row height and ID line position (mm). The print house prints slightly larger text than the card image (measured from B21-MKT-E.pdf). */
 const SCREEN_TEXT = { label: 1, value: 1, id: 1, small: 1, row: 3.78, idTop: 33.18 };
@@ -141,7 +148,7 @@ export function IdCard({
       {/* An <img>, not a CSS background, so printing and image capture wait for it. */}
       {background && (
         // eslint-disable-next-line @next/next/no-img-element -- plain <img> so printing waits for it
-        <img src={CARD_BACKGROUND} alt="" className="absolute inset-0 h-full w-full" style={{ objectFit: "fill" }} />
+        <img src={CARD_BACKGROUNDS[card.design] ?? CARD_BACKGROUNDS.bachelor} alt="" className="absolute inset-0 h-full w-full" style={{ objectFit: "fill" }} />
       )}
 
       {/* Photo */}

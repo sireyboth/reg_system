@@ -41,6 +41,21 @@ return [
     // Defaults to the first frontend URL + /card. Changing it does not change cards already printed.
     'card_scan_url' => env('ID_CARD_SCAN_URL', rtrim(trim(explode(',', env('FRONTEND_URLS', 'http://localhost:3000'))[0]), '/').'/card'),
 
+    // Card artwork by degree type code (Academic Setup > Degree types): Master cards have a green header,
+    // PhD cards a gold one. Any other degree, or none, gets the blue Bachelor card.
+    'id_card_designs' => [
+        'MAST' => 'master',
+        'PHD' => 'phd',
+    ],
+
+    // After uploading a photo on the ID card portal, a student waits this many hours before they may
+    // send another one, so the photo is not replaced again and again. The first photo is never held back.
+    'portal_photo_wait_hours' => (int) env('STUDENT_PORTAL_PHOTO_WAIT_HOURS', 24),
+
+    // How many times one student ID may sign in to the ID card portal. Refreshing the page does not count.
+    // After that the sign-in is refused until an admin allows it again on the ID cards screen.
+    'portal_sign_in_limit' => (int) env('STUDENT_PORTAL_SIGN_IN_LIMIT', 3),
+
     // Highest year level / semester a term record may have (Y1S1 ... Y6S2).
     'max_year_level' => 6,
     'semesters_per_year' => 2,

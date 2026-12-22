@@ -82,7 +82,8 @@ class StudentPhotos
 
         try {
             Student::withTrashed()->where('student_code', $student->student_code)
-                ->update(['photo_path' => $path, 'photo_uploaded_at' => now()]);
+                // A new photo means a new card: the student may download it again (one download per photo).
+                ->update(['photo_path' => $path, 'photo_uploaded_at' => now(), 'card_downloaded_at' => null]);
         } catch (\Throwable $e) {
             // The database did not take it: remove the new file so the bucket keeps no orphan.
             self::disk()->delete($path);
@@ -103,7 +104,7 @@ class StudentPhotos
             ->whereNotNull('photo_path')->pluck('photo_path')->unique();
 
         Student::withTrashed()->where('student_code', $student->student_code)
-            ->update(['photo_path' => null, 'photo_uploaded_at' => null]);
+            ->update(['photo_path' => null, 'photo_uploaded_at' => null, 'card_downloaded_at' => null]);
 
         self::disk()->delete($old->all());
         ActivityLog::record($student, 'StudentPhoto', null, 'deleted');
