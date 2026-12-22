@@ -38,7 +38,6 @@ export function PlaceField({ name, label, provinces, choice, otherEn, otherKh, o
     ],
     [provinces],
   );
-  const picked = provinces?.find((p) => String(p.id) === choice);
   const error = errors[`${name}_province_id`] || errors[name];
 
   return (
@@ -54,13 +53,6 @@ export function PlaceField({ name, label, provinces, choice, otherEn, otherKh, o
         className={missing ? "border-warning hover:border-warning" : undefined}
         error={error}
       />
-      {picked && (
-        <p className="rounded-lg bg-surface-muted px-3 py-2 text-sm">
-          <span className="font-medium">{picked.display_en}</span>
-          <span className="text-fg-muted"> · </span>
-          <span className="font-medium">{picked.display_kh ?? "—"}</span>
-        </p>
-      )}
       {choice === OTHER && (
         <div className="grid gap-3 sm:grid-cols-2">
           <Input id={`f-${name}_other_en`} label="English (as printed)" value={otherEn} onChange={(e) => onOtherEn(e.target.value)} error={errors[`${name}_other_en`]} />

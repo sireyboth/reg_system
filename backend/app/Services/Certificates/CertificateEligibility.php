@@ -14,7 +14,7 @@ use App\Models\CurriculumSubject;
  *  - Status Certification: ចូល ticked; no score check. It confirms the semester the student is in, so year N is
  *    allowed once everything up to Semester I of that year is paid (paid_through >= 2N-1). It certifies up to
  *    min(paid_through, 2N): a student paid through Y2S1 gets Year 2 (Y2S1).
- *  - Foundation: ចូល ticked; paid_through and scored_through both at least 2.
+ *  - Foundation: never for Associate (school and Ministry policy); otherwise ចូល ticked; paid_through and scored_through both at least 2.
  *  - Pro. Certificate-AA / BA: ចេញ ticked, on a record of that degree; every semester paid AND passed.
  */
 class CertificateEligibility
@@ -85,6 +85,10 @@ class CertificateEligibility
 
         // Foundation
         $reasons = [...$detailReasons, ...$inRegister('Tick គល់បញ្ជីចូល')];
+        // School and Ministry policy: there is no Foundation Certificate for Associate students, whatever they paid or passed.
+        if ($kind === 'associate') {
+            $reasons[] = 'No Foundation for Associate students (school and Ministry policy)';
+        }
         if ($paid < 2) {
             $reasons[] = 'Y1S1 and Y1S2 must both be paid';
         }

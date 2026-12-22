@@ -26,6 +26,7 @@ class LinkLettersToRecordsTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->allowEveryDocument();
         $this->major = Major::create(['code' => 'CS', 'name_en' => 'Computer Science', 'faculty_id' => Faculty::create(['code' => 'F', 'name_en' => 'Science'])->id]);
         Campus::create(['code' => 'TK', 'name_en' => 'Toul Kork']);
         Batch::create(['code' => 'B20', 'name_en' => 'Batch 20', 'start_year' => 2020]);

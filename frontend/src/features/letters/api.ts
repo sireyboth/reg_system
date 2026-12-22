@@ -97,7 +97,7 @@ export type OneTimeCheck = {
   existing?: { reference: string; issue_date: string | null; letter_type: string; status?: LetterStatus } | null;
 };
 
-export type Signer = { code: string; name_en: string; name_kh: string; last_name: string | null; last_name_kh: string | null };
+export type Signer = { code: string; name_en: string; name_kh: string; person_en: string | null; person_kh: string | null };
 export type Numbering = { year: number; last_number: number; next: string; next_number: number; signers: Signer[] };
 
 export type LetterPage = {
@@ -114,6 +114,8 @@ export type LetterFilters = {
   search?: string;
   month?: string;
   letter_type?: string;
+  /** The type's originals and its copies (the list tabs). */
+  document?: string;
   status?: string;
   campus_id?: string;
   urgent?: string;
@@ -149,6 +151,8 @@ export type TranscriptData = {
   issue_date: string | null;
   signer_position: string | null;
   signer_position_name: string | null;
+  /** Printed above the signature. Khmer is one line, or two ("ជ.សាកលវិទ្យាធិការ" then their own title) for anyone signing for the President. */
+  signer_title: { en: string; kh: string[] };
   signer_name: string | null;
   header: {
     given_name: string | null;
@@ -180,6 +184,8 @@ export type StatusCertificationData = {
   frozen: boolean;
   can_refresh: boolean;
   signer_position_name: string | null;
+  /** Printed above the signature. Khmer is one line, or two ("ជ.សាកលវិទ្យាធិការ" then their own title) for anyone signing for the President. */
+  signer_title: { en: string; kh: string[] };
   signer_name: string | null;
   content: {
     year: number;
@@ -219,7 +225,7 @@ export type StatusCertificationData = {
 };
 
 /** Values staff may correct on the page before printing. */
-export type StatusCorrections = Partial<Record<"lunar_date" | "academic_year" | "major_kh" | "signer_name_kh", string>>;
+export type StatusCorrections = Partial<Record<"lunar_date" | "academic_year" | "major_kh", string>>;
 
 export const lettersApi = {
   statusCertification: (id: number, corrections: StatusCorrections, signal?: AbortSignal) =>

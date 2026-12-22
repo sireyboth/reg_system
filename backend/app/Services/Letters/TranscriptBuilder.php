@@ -89,6 +89,7 @@ class TranscriptBuilder
             'issue_date' => $letter->issue_date?->toDateString(),
             'signer_position' => $letter->signer_position,
             'signer_position_name' => config("students.letters.signer_positions.{$letter->signer_position}.en"),
+            'signer_title' => LetterSigner::title($letter->signer_position),
             'signer_name' => $letter->signer_name,
             'header' => [
                 'given_name' => $p['en_given_name'], 'surname' => $p['en_surname'], 'date_of_birth' => $p['date_of_birth'],

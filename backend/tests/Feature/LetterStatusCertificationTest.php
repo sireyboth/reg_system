@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Campus;
+use App\Models\CertificateRecord;
 use App\Models\Faculty;
 use App\Models\Letter;
 use App\Models\Major;
@@ -90,6 +91,20 @@ class LetterStatusCertificationTest extends TestCase
         $r->assertJsonPath('data.content.signer_name_kh', 'បណ្ឌិត កៀង រតនា')->assertJsonPath('data.signer_position_name', 'President');
     }
 
+    public function test_a_student_in_the_out_register_gets_the_completed_wording(): void
+    {
+        foreach ([['Bachelor', range(1, 8), '៤', 'បរិញ្ញាបត្រ', '2025-2026', 4, "Bachelor's"], ['Associate', range(1, 4), '២', 'បរិញ្ញាបត្ររង', '2023-2024', 2, 'Associate']] as [$degree, $paid, $year, $kh, $ay, $yearEn, $degreeEn]) {
+            $id = $this->record($paid, ['degree' => $degree, 'student_code' => $degree === 'Bachelor' ? '0014003' : '0014004']);
+            CertificateRecord::findOrFail($id)->update(['in_register_out' => true]);
+            $letter = $this->letter($id);
+
+            $r = $this->actingAs($this->admin)->getJson($this->url($letter))->assertOk();
+            $r->assertJsonPath('data.lines.en_paragraph', "has successfully completed all the required courses of year {$yearEn} of **{$degreeEn} Degree**, majoring in **Accounting**, {$ay}, at **WESTERN UNIVERSITY**.");
+            Letter::query()->delete(); // the helper gives every letter the same number
+            $r->assertJsonPath('data.lines.kh_paragraph', "បានបញ្ចប់គ្រប់មុខវិជ្ជាដោយជោគជ័យក្នុងឆ្នាំទី{$year} ថ្នាក់ **{$kh}** ឯកទេស **គណនេយ្យ** ឆ្នាំសិក្សា ".KhmerCalendar::digits($ay).' នៅ **សាកលវិទ្យាល័យវេស្ទើន** ពិតប្រាកដមែន។');
+        }
+    }
+
     public function test_the_lunar_date_of_2026_10_17(): void
     {
         $this->assertSame('ថ្ងៃសៅរ៍ ៦កើត ខែអស្សុជ ឆ្នាំមមី អដ្ឋស័ក ព.ស.២៥៧០', KhmerCalendar::lunarDate('2026-10-17'));
@@ -137,6 +152,49 @@ class LetterStatusCertificationTest extends TestCase
 
         $this->actingAs($this->admin)->postJson($this->url($letter, '/print'), ['academic_year' => '2025-2026', 'major_kh' => 'តារាសាស្ត្រ', 'lunar_date' => 'ថ្ងៃសៅរ៍ ៧កើត'])->assertOk()
             ->assertJsonPath('data.content.academic_year', '2025-2026')->assertJsonPath('data.content.lunar_date', 'ថ្ងៃសៅរ៍ ៧កើត');
+    }
+
+    public function test_the_signer_comes_from_the_letter_and_cannot_be_typed_on_the_print_page(): void
+    {
+        $letter = $this->letter($this->record(range(1, 8)));
+
+        // Typing a signer on the print page is ignored: the letter's own signer is what prints.
+        $this->actingAs($this->admin)->postJson($this->url($letter, '/print'), ['signer_name_kh' => 'someone else'])->assertOk()
+            ->assertJsonPath('data.content.signer_name_kh', 'បណ្ឌិត កៀង រតនា');
+    }
+
+    public function test_the_record_page_previews_the_khmer_major(): void
+    {
+        $id = $this->record(range(1, 8));
+        $this->actingAs($this->admin)->getJson("/api/certificate-records/{$id}")->assertOk()
+            ->assertJsonPath('data.status_hints.major_kh', 'គណនេយ្យ');
+
+        // A major with no Khmer name is reported as not found, so the form can warn before a number is taken.
+        $other = $this->record(range(1, 8), ['student_code' => '0014999', 'major' => 'Unknown Major']);
+        $this->actingAs($this->admin)->getJson("/api/certificate-records/{$other}")->assertJsonPath('data.status_hints.major_kh', null);
+    }
+
+    public function test_anyone_but_the_president_signs_on_behalf(): void
+    {
+        $id = $this->record(range(1, 8));
+        $title = function (array $over) use ($id) {
+            $letterId = $this->actingAs($this->admin)->postJson('/api/letters', $this->body($id, $over))->assertCreated()->json('data.id');
+
+            return $this->actingAs($this->admin)->getJson("/api/letters/{$letterId}/status-certification")->assertOk()->json('data.signer_title');
+        };
+
+        $this->assertEquals(['en' => 'PRESIDENT', 'kh' => ['សាកលវិទ្យាធិការ']], $title([]));
+        $this->assertEquals(['en' => 'VICE PRESIDENT', 'kh' => ['ជ.សាកលវិទ្យាធិការ', 'សាកលវិទ្យាធិការរង']], $title(['signer_position' => 'vice_president']));
+        $this->assertEquals(['en' => 'DIRECTOR', 'kh' => ['ជ.សាកលវិទ្យាធិការ', 'នាយក']], $title(['signer_position' => 'director']));
+    }
+
+    public function test_the_form_offers_the_three_signers_with_their_khmer_names(): void
+    {
+        $signers = collect($this->actingAs($this->admin)->getJson('/api/letters/numbering')->assertOk()->json('data.signers') ?? $this->actingAs($this->admin)->getJson('/api/letters/numbering')->json('signers'))->keyBy('code');
+
+        $this->assertSame(['president', 'vice_president', 'director'], $signers->keys()->all());
+        $this->assertSame('អ៊ឹម សារ៉ាវុធ', $signers['vice_president']['person_kh']);
+        $this->assertSame('ឈាង សុខគា', $signers['director']['person_kh']);
     }
 
     public function test_a_year_that_is_not_the_current_year_is_refused(): void

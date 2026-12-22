@@ -37,6 +37,7 @@ class OneTimeDocumentsTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->allowEveryDocument();
         Carbon::setTestNow(Carbon::parse('2026-03-12 10:00:00', 'Asia/Phnom_Penh'));
 
         $this->admin = User::where('email', 'admin@example.com')->firstOrFail();

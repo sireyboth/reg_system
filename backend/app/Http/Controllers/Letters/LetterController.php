@@ -15,6 +15,7 @@ use App\Services\Letters\LetterNumbering;
 use App\Services\Letters\LetterReissue;
 use App\Services\Letters\LetterRuleViolation;
 use App\Services\Letters\LetterRules;
+use App\Services\Letters\LetterSigner;
 use App\Services\Letters\StatusBuilder;
 use App\Services\Letters\TranscriptBuilder;
 use Carbon\CarbonImmutable;
@@ -52,6 +53,8 @@ class LetterController extends Controller
             'search' => ['nullable', 'string', 'max:100'],
             'month' => ['nullable', 'date_format:Y-m'],
             'letter_type' => ['nullable', 'string', 'max:40'],
+            // A document's tab: the letters of that type AND its copies (a copy is stored as type "Copy" + copy_of_type).
+            'document' => ['nullable', 'string', 'max:40'],
             'status' => ['nullable', Rule::in(array_keys(config('students.letters.statuses')))],
             'campus_id' => ['nullable', 'integer'],
             'urgent' => ['nullable', 'boolean'],
@@ -70,6 +73,7 @@ class LetterController extends Controller
                 $q->where('created_at', '>=', $from)->where('created_at', '<', $to);
             })
             ->when($f['letter_type'] ?? null, fn ($q, $v) => $q->where('letter_type', $v))
+            ->when($f['document'] ?? null, fn ($q, $v) => $q->where(fn ($w) => $w->where('letter_type', $v)->orWhere('copy_of_type', $v)))
             ->when($f['status'] ?? null, fn ($q, $v) => $q->where('status', $v))
             ->when($f['campus_id'] ?? null, fn ($q, $v) => $q->where('campus_id', $v))
             ->when($f['certificate_record_id'] ?? null, fn ($q, $v) => $q->where('certificate_record_id', $v))
@@ -166,7 +170,7 @@ class LetterController extends Controller
             'issue_date' => ['nullable', 'date'],
             'printed_at' => ['nullable', 'date'],
         ]);
-        $letter->update([...$data, 'updated_by' => $request->user()->id]);
+        $letter->update([...LetterSigner::withFixedNames($data), 'updated_by' => $request->user()->id]);
 
         return $this->respond($letter);
     }
@@ -463,7 +467,7 @@ class LetterController extends Controller
             : null;
         $data['urgent'] ??= false;
 
-        return [$data, $record];
+        return [LetterSigner::withFixedNames($data), $record];
     }
 
     private function assertOpen(Letter $letter): void
@@ -527,14 +531,12 @@ class LetterController extends Controller
         return ['year' => $year, 'last_number' => $last, 'next' => Letter::format($last + 1, $year), 'next_number' => $last + 1, 'signers' => $this->signers()];
     }
 
-    /** The two signing positions, each with the name last typed for it, so the form can fill it in. */
+    /** The signing positions with the person each one fixes (null English name = typed on the letter). */
     private function signers(): array
     {
         $signers = [];
         foreach (config('students.letters.signer_positions') as $code => $position) {
-            $last = Letter::withoutGlobalScopes()->where('signer_position', $code)->whereNotNull('signer_name')->latest('id')->value('signer_name');
-            $lastKh = Letter::withoutGlobalScopes()->where('signer_position', $code)->whereNotNull('signer_name_kh')->latest('id')->value('signer_name_kh');
-            $signers[] = ['code' => $code, 'name_en' => $position['en'], 'name_kh' => $position['kh'], 'last_name' => $last, 'last_name_kh' => $lastKh];
+            $signers[] = ['code' => $code, 'name_en' => $position['en'], 'name_kh' => $position['kh'], 'person_en' => $position['name_en'] ?? null, 'person_kh' => $position['name_kh'] ?? null];
         }
 
         return $signers;

@@ -12,8 +12,10 @@ use App\Models\LookupOption;
 use App\Models\Major;
 use App\Services\Certificates\CertificateRecordData;
 use App\Services\Certificates\CertificateScores;
+use App\Services\Certificates\StudentPrefill;
 use App\Services\Courses\CourseResolver;
 use App\Services\Letters\OneTimeDocuments;
+use App\Services\Letters\StatusBuilder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -28,7 +30,7 @@ class CertificateRecordController extends Controller
 {
     private const PER_PAGE = 25;
 
-    public function __construct(private CertificateRecordData $data, private CertificateScores $scores, private OneTimeDocuments $oneTime, private CourseResolver $courses) {}
+    public function __construct(private CertificateRecordData $data, private CertificateScores $scores, private OneTimeDocuments $oneTime, private CourseResolver $courses, private StatusBuilder $status) {}
 
     public function index(Request $request): JsonResponse
     {
@@ -152,6 +154,14 @@ class CertificateRecordController extends Controller
         $existing = $this->findByCode($q['student_code'], isset($q['ignore_id']) ? (int) $q['ignore_id'] : null);
 
         return response()->json(['data' => ['existing' => $existing ? $this->brief($existing) : null]]);
+    }
+
+    /** Details of the student with this ID to pre-fill a new record (null data = not in the system: type it by hand). */
+    public function fromStudent(Request $request, StudentPrefill $prefill): JsonResponse
+    {
+        $q = $request->validate(['student_code' => ['required', 'string', 'max:30']]);
+
+        return response()->json(['data' => $prefill->forCode($q['student_code'])]);
     }
 
     /** Subjects of one semester from Academic Setup > Subjects, matched by the typed major, degree and batch. */
@@ -360,6 +370,8 @@ class CertificateRecordController extends Controller
             'transferred_from' => (object) $r->transfers(),
             'semesters' => $this->data->present($r),
             'calc' => $this->presentCalc($this->data->evaluate($r)),
+            // Read-only preview for Take number (Status Certification): the Khmer major and academic year the paper will print.
+            'status_hints' => $this->status->hints($r),
             'letters' => Letter::query()->where('certificate_record_id', $r->id)->orderByDesc('year')->orderByDesc('number')->get()
                 ->map(fn (Letter $l) => [
                     'id' => $l->id, 'reference' => $l->reference(), 'letter_type' => $l->letter_type, 'copy_of_type' => $l->copy_of_type,

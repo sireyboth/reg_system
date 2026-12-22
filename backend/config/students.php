@@ -238,11 +238,18 @@ return [
         // so a letter taken just after midnight on 1 January gets the new year.
         'timezone' => 'Asia/Phnom_Penh',
 
-        // Who signs a letter. The name is typed on the letter; the form fills in the name last used for the position.
+        // Who signs a letter: there are only these three people, so a position FIXES the name printed for it (the server
+        // sets it, the form shows it locked). A position with no `name_en` would have its English name typed on the letter.
+        // Anyone but the President signs "on behalf": the Khmer title gets the line below in front of their own title
+        // (see LetterSigner::title). The letter still records who actually signed.
         'signer_positions' => [
-            'president' => ['en' => 'President', 'kh' => 'សាកលវិទ្យាធិការ'],
-            'vice_president' => ['en' => 'Vice President', 'kh' => 'សាកលវិទ្យាធិការរង'],
+            'president' => ['en' => 'President', 'kh' => 'សាកលវិទ្យាធិការ', 'name_en' => 'Kieng Rotana, Ph.D.', 'name_kh' => 'បណ្ឌិត កៀង រតនា', 'on_behalf' => false],
+            'vice_president' => ['en' => 'Vice President', 'kh' => 'សាកលវិទ្យាធិការរង', 'name_en' => 'Im Saravuth', 'name_kh' => 'អ៊ឹម សារ៉ាវុធ', 'on_behalf' => true],
+            'director' => ['en' => 'Director', 'kh' => 'នាយក', 'name_en' => 'Chheang Sokea', 'name_kh' => 'ឈាង សុខគា', 'on_behalf' => true],
         ],
+
+        // Printed above the own Khmer title of everyone who signs for the President.
+        'signer_on_behalf_prefix_kh' => 'ជ.សាកលវិទ្យាធិការ',
 
         // letter_type code of "Copy": such a letter also records which type it is a copy of.
         'copy_type' => 'copy',

@@ -6,6 +6,15 @@ use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 
 abstract class TestCase extends BaseTestCase
 {
+    /**
+     * For tests about numbering and the one-time rule, which use bare records: every document counts as available,
+     * so the degree / payment / គល់បញ្ជី rule (LetterEligibilityTest covers it for real) does not get in the way.
+     */
+    protected function allowEveryDocument(): void
+    {
+        $this->partialMock(\App\Services\Certificates\CertificateRecordData::class, fn ($mock) => $mock->shouldReceive('evaluate')->andReturn(['missing' => [], 'paid_through' => 0, 'scored_through' => 0, 'documents' => [], 'summary' => ['semesters' => [], 'cumulative' => []]]));
+    }
+
     /** Every font name used in an .xlsx file, sorted and without duplicates. */
     protected function fontsInXlsx(string $path): array
     {

@@ -181,6 +181,47 @@ function CertificateForm({ record, onSaved }: { record: CertificateDetail | null
   }, [form.student_code, record?.id]);
   const shownDuplicate = (form.student_code ?? "").trim() ? duplicate : null;
 
+  // A NEW record starts from the student already in the system (current batches). Academic year, payments, scores and
+  // registers are never filled. Fields the user typed stay; fields this lookup filled are replaced when the ID changes.
+  const [prefilledFrom, setPrefilledFrom] = useState<string | null>(null);
+  const autoFilled = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const code = (form.student_code ?? "").trim();
+    if (record || !code) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      certificatesApi
+        .fromStudent({ student_code: code }, controller.signal)
+        .then((found) => {
+          if (controller.signal.aborted) return;
+          setPrefilledFrom(found ? code : null);
+          if (!found) return;
+          setForm((f) => {
+            const next = { ...f };
+            for (const [key, value] of Object.entries(found)) {
+              if (value === null || value === "") continue;
+              const typedByHand = (f[key] ?? "").trim() !== "" && !autoFilled.current.has(key);
+              if (typedByHand) continue;
+              next[key] = String(value);
+              autoFilled.current.add(key);
+            }
+            // A place filled as "Other" by the lookup: the dropdown holds OTHER, not an id.
+            for (const place of PLACES) {
+              if (found[`${place}_other_en`] && !found[`${place}_province_id`] && autoFilled.current.has(`${place}_other_en`)) next[`${place}_province_id`] = OTHER;
+            }
+            return next;
+          });
+        })
+        .catch(() => undefined);
+    }, 500);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [form.student_code, record]);
+  // The ID was changed away from the student that filled the form: the note no longer applies.
+  const showPrefillNote = !record && prefilledFrom !== null && prefilledFrom === (form.student_code ?? "").trim();
+
   const { run, pending, error } = useAsyncAction(
     () => {
       const payload = buildPayload(false);
@@ -272,6 +313,9 @@ function CertificateForm({ record, onSaved }: { record: CertificateDetail | null
             <div className="grid gap-4 sm:grid-cols-3">
               <div className="flex flex-col gap-1.5">
                 <Input id="f-student_code" label={label("student_code", "Student ID")} className={emptyWarn("student_code")} {...input("student_code")} />
+                {showPrefillNote && !shownDuplicate && (
+                  <p className="text-xs text-success">Found in Students: details filled in. Please check them. Academic year, payments, scores and registers are still typed by you.</p>
+                )}
                 {shownDuplicate && (
                   <p role="alert" className="text-xs text-warning">
                     This ID is already on another record: <Link className="font-medium underline" href={`/certificates/${shownDuplicate.id}/edit`} target="_blank" rel="noopener">{shownDuplicate.name || shownDuplicate.student_code}</Link>. It cannot be saved twice.

@@ -242,7 +242,7 @@ function Sheet({ data }: { data: TranscriptData }) {
             </tr>
 
             <FooterRow>Phnom Penh, {longDate(data.issue_date)}</FooterRow>
-            <FooterRow>{(data.signer_position_name ?? "").toUpperCase()}</FooterRow>
+            <FooterRow>{data.signer_title.en}</FooterRow>
             {/* The hand signature and seal: exactly 3 empty footer rows, like the Excel. */}
             <FooterRow />
             <FooterRow />

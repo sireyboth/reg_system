@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { CircleCheck, ExternalLink, RefreshCw, Search, TriangleExclamationPoint, X } from "@/components/icons";
+import { CircleCheck, ExternalLink, Lock, RefreshCw, Search, TriangleExclamationPoint, X } from "@/components/icons";
 import { Button, ButtonLink, Checkbox, Input, Modal } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useAuth } from "@/providers/auth-provider";
@@ -11,7 +11,7 @@ import { certificatesApi, FIELD_INPUT_ID, FIRST_MISSING_ORDER, REQUIRED_KEYS, ty
 import type { Lookups } from "@/features/students/api";
 import { ChoiceSelect, formatDate, Textarea } from "@/features/students/shared";
 import { lettersApi, type Letter, type LetterStatus, type ReissueReason } from "./api";
-import { COPY_TYPE, isCertificateLetter, letterCampusOptions, letterTypeOptions, REISSUE_REASONS, STATUS_LABEL } from "./shared";
+import { CERTIFICATE_TYPES, COPY_TYPE, isCertificateLetter, letterCampusOptions, letterTypeOptions, REISSUE_REASONS, STATUS_LABEL } from "./shared";
 
 type PickedRecord = Pick<CertificateRecord, "id" | "student_code" | "en_surname" | "en_given_name" | "kh_surname" | "kh_given_name" | "major">;
 
@@ -89,19 +89,33 @@ export function LetterFormModal({
   const next = numbering.data?.next;
   const signers = numbering.data?.signers ?? [];
 
-  // Choosing a position fills in the name last used for it, unless staff typed their own name here.
-  const [nameTyped, setNameTyped] = useState(!!letter?.signer_name);
-  const [nameKhTyped, setNameKhTyped] = useState(!!letter?.signer_name_kh);
-  const chooseSigner = (code: string) =>
-    setForm((f) => {
-      const s = signers.find((x) => x.code === code);
-      return { ...f, signer_position: code, signer_name: nameTyped ? f.signer_name : (s?.last_name ?? ""), signer_name_kh: nameKhTyped ? f.signer_name_kh : (s?.last_name_kh ?? "") };
-    });
+  // A position fixes the person (only three people sign): the names come from the position and are locked. The English
+  // name of a position without one (Vice President for now) is typed. The server sets the names again when saving.
+  const signer = signers.find((x) => x.code === form.signer_position);
+  const chooseSigner = (code: string) => setForm((f) => ({ ...f, signer_position: code }));
+  const wantedEn = signer ? (signer.person_en ?? null) : null;
+  const wantedKh = signer?.person_kh ?? null;
+  useEffect(() => {
+    if (!signer) return;
+    setForm((f) => (f.signer_name_kh === (wantedKh ?? f.signer_name_kh) && f.signer_name === (wantedEn ?? f.signer_name) ? f : { ...f, signer_name: wantedEn ?? f.signer_name, signer_name_kh: wantedKh ?? f.signer_name_kh }));
+  }, [signer, wantedEn, wantedKh]);
 
   // Certificate details: read from the certificate record, never typed here.
-  const recordDetail = useRequest((signal) => certificatesApi.get(picked?.id as number, signal), ["letter-record", picked?.id], { enabled: isCertificate && !!picked });
+  // Read as soon as a student is chosen: the server's answer on which documents they may get also locks the type tabs.
+  const recordDetail = useRequest((signal) => certificatesApi.get(picked?.id as number, signal), ["letter-record", picked?.id], { enabled: isNew && !!picked });
   const missing = recordDetail.data?.missing ?? [];
   const detailsLoading = isCertificate && !!picked && recordDetail.loading && !recordDetail.data;
+
+  // Why a type tab is locked (null = open). The rules are the server's (CertificateEligibility: degree, payment from
+  // accounting, គល់បញ្ជី, scores); the browser only shows them. The server checks again when the number is taken.
+  const checking = !!picked && recordDetail.loading && !recordDetail.data;
+  const lockOf = (code: string): string[] | null => {
+    if (!CERTIFICATE_TYPES.includes(code)) return null;
+    if (!picked) return ["Choose the student first"];
+    if (checking) return ["Checking the student…"];
+    const doc = recordDetail.data?.calc.documents.find((d) => d.key === code);
+    return doc && !doc.allowed ? doc.reasons : null;
+  };
 
   // After "Edit certificate details" in another tab, pick up the saved values when staff come back (keeps type and options).
   const refetchRecord = useRef(recordDetail.refetch);
@@ -206,7 +220,7 @@ export function LetterFormModal({
       open
       size="lg"
       title={letter ? `Edit letter ${letter.reference}` : "Take a number"}
-      description={letter ? undefined : "Choose the letter type and the student (found by ID or name in Certificates). The number is given when you click the button."}
+      description={letter ? undefined : "Choose the student first (found by ID or name in Certificates), then the letter type. Types the student is not eligible for are locked. The number is given when you click the button."}
       onClose={onClose}
       dismissible={!pending}
       footer={
@@ -260,29 +274,30 @@ export function LetterFormModal({
           )
         ) : (
           <>
-            <ChoiceSelect
-              label="Letter type"
-              required
-              value={form.letter_type}
-              onChange={(v) => {
-                set("letter_type")(v);
-                setShowMissing(false);
-              }}
-              options={types.filter((t) => t.value !== COPY_TYPE || isCopy)}
-              disabled={isCopy}
-              hint={isCopy ? "Untick Copy to choose another type." : undefined}
-              error={fieldError("letter_type")}
-            />
             <RecordPicker
               value={picked}
               required={isCertificate}
               onChange={(r) => {
                 setPicked(r);
                 setShowMissing(false);
+                // The new student may not be allowed the document chosen before: choose again.
+                setForm((f) => ({ ...f, letter_type: isCopy ? COPY_TYPE : "", copy_of_type: "" }));
               }}
               error={fieldError("certificate_record_id")}
             />
 
+            {/* With Copy ticked the letter's own type is "Copy"; the tab then picks what is copied. */}
+            <TypeTabs
+              options={types.filter((t) => t.value !== COPY_TYPE)}
+              value={isCopy ? form.copy_of_type : form.letter_type}
+              copy={isCopy}
+              lockOf={lockOf}
+              error={fieldError(isCopy ? "copy_of_type" : "letter_type")}
+              onChange={(v) => {
+                set(isCopy ? "copy_of_type" : "letter_type")(v);
+                setShowMissing(false);
+              }}
+            />
             <div className="grid items-end gap-x-4 gap-y-3 sm:col-span-2 sm:grid-cols-3">
               <ChoiceSelect
                 label="Campus"
@@ -299,22 +314,6 @@ export function LetterFormModal({
                 <Checkbox label="Copy" checked={isCopy} onCheckedChange={toggleCopy} />
               </div>
             </div>
-            {isCopy && (
-              <ChoiceSelect
-                label="Copy of"
-                required
-                emptyLabel="— Choose —"
-                containerClassName="sm:col-span-2"
-                value={form.copy_of_type}
-                onChange={(v) => {
-                  set("copy_of_type")(v);
-                  setShowMissing(false);
-                }}
-                options={types.filter((t) => t.value !== COPY_TYPE)}
-                error={fieldError("copy_of_type")}
-              />
-            )}
-
             {isCertificate && picked && (
               <CertificateReview
                 loading={detailsLoading}
@@ -357,22 +356,18 @@ export function LetterFormModal({
         <Input
           label="Signer's name"
           required={isNew || !!form.signer_position}
-          hint={form.signer_position && !nameTyped && form.signer_name ? "Filled from the last letter. Change it if someone new signs." : undefined}
+          disabled={!!wantedEn}
+          hint={!form.signer_position ? "Choose who signs first." : wantedEn ? "Fixed by the position." : "Type the English name: it is not set for this position yet."}
           value={form.signer_name}
-          onChange={(e) => {
-            setNameTyped(e.target.value.trim() !== "");
-            set("signer_name")(e.target.value);
-          }}
+          onChange={(e) => set("signer_name")(e.target.value)}
           error={fieldError("signer_name")}
         />
         <Input
           label="Signer's name (Khmer)"
-          hint={form.signer_position && !nameKhTyped && form.signer_name_kh ? "Filled from the last letter." : "Printed on the Status Certification."}
+          disabled={!!wantedKh}
+          hint={wantedKh ? "Fixed by the position. Printed on the Status Certification." : "Printed on the Status Certification."}
           value={form.signer_name_kh}
-          onChange={(e) => {
-            setNameKhTyped(e.target.value.trim() !== "");
-            set("signer_name_kh")(e.target.value);
-          }}
+          onChange={(e) => set("signer_name_kh")(e.target.value)}
           error={fieldError("signer_name_kh")}
         />
         {isStatus && picked && programYears > 0 && (
@@ -541,7 +536,7 @@ function CertificateReview({
     row("current_address", "Current address", record.current_address_en, record.current_address_kh),
     row("student_code", "Student ID", record.student_code),
     row("batch", "Batch", record.batch),
-    row("major", "Major", record.major),
+    row("major", "Major", record.major, record.status_hints.major_kh ?? "Not in Academic Setup"),
     row("degree", "Degree", record.degree_label),
     row("academic_year", "Academic year", record.academic_year),
   ];
@@ -670,6 +665,59 @@ export function RecordPicker({ value, onChange, error, required }: { value: Pick
           })}
         </ul>
       )}
+    </div>
+  );
+}
+
+/**
+ * The letter types as tabs across the top of the form. A tab is locked (key icon) while the student does not meet that
+ * document's requirements; hovering a locked tab shows why.
+ */
+function TypeTabs({
+  options,
+  value,
+  copy,
+  error,
+  lockOf,
+  onChange,
+}: {
+  options: { value: string; label: string }[];
+  value: string;
+  copy: boolean;
+  error?: string;
+  lockOf: (code: string) => string[] | null;
+  onChange: (v: string) => void;
+}) {
+  const tabs = options.map((o) => ({ ...o, name: o.label.split(" · ")[0], lock: lockOf(o.value) }));
+
+  return (
+    <div className="sm:col-span-2">
+      <p className="mb-1.5 text-sm font-medium text-fg">
+        {copy ? "Letter type (copy of)" : "Letter type"} <span className="text-danger">*</span>
+      </p>
+      <div role="tablist" aria-label="Letter type" className="flex flex-wrap gap-1.5 rounded-xl border border-border bg-surface-muted p-1.5">
+        {tabs.map((t) => {
+          const active = t.value === value && !t.lock;
+          return (
+            <button
+              key={t.value}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              aria-disabled={!!t.lock}
+              title={t.lock ? `Locked: ${t.lock.join("; ")}` : t.label}
+              onClick={() => !t.lock && onChange(t.value)}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
+                t.lock ? "cursor-not-allowed text-fg-muted/60" : active ? "bg-primary text-primary-fg shadow-sm" : "text-fg-muted hover:bg-surface hover:text-fg"
+              }`}
+            >
+              {t.lock && <Lock className="size-3.5" aria-hidden="true" />}
+              {t.name}
+            </button>
+          );
+        })}
+      </div>
+      {error && <p className="mt-1 text-xs text-danger">{error}</p>}
     </div>
   );
 }

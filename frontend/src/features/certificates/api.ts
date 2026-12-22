@@ -108,6 +108,8 @@ export type CertificateDetail = CertificateRecord & {
   transferred_from: Record<string, string>;
   semesters: Record<string, ScoreRow[]>;
   calc: Calc;
+  /** The Khmer name of the major as a Status Certification will print it (null = not in Academic Setup). */
+  status_hints: { major_kh: string | null };
   letters: RecordLetter[];
   letter_types: Record<string, string>;
 };
@@ -143,6 +145,9 @@ export const certificatesApi = {
   gradeScale: (signal?: AbortSignal) => api.get<{ data: GradeScaleData }>("/certificate-records/grade-scale", { signal }).then((r) => r.data),
   checkCode: (query: { student_code: string; ignore_id?: number }, signal?: AbortSignal) =>
     api.get<{ data: { existing: { id: number; student_code: string; name: string } | null } }>("/certificate-records/check-code", { query, signal }).then((r) => r.data.existing),
+  /** Details of the student with this ID, to pre-fill a new record; null when the ID is not in the system. */
+  fromStudent: (query: { student_code: string }, signal?: AbortSignal) =>
+    api.get<{ data: Record<string, string | number | null> | null }>("/certificate-records/from-student", { query, signal }).then((r) => r.data),
   setupSubjects: (query: { semester: number; major: string; degree: string; batch: string }, signal?: AbortSignal) =>
     api.get<{ data: SetupSubject[]; message: string | null }>("/certificate-records/setup-subjects", { query, signal }),
 };

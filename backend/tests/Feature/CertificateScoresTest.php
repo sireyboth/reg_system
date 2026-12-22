@@ -215,6 +215,14 @@ class CertificateScoresTest extends TestCase
         $this->assertSame(['3'], $codes('degree=bachelor'));
     }
 
+    public function test_foundation_is_locked_for_associate_even_when_paid_and_passed(): void
+    {
+        $r = $this->save([...$this->details(['degree' => 'Associate']), 'in_register_in' => true, 'paid_semesters' => [1, 2], 'semesters' => $this->passing([1, 2])])->assertCreated()->json();
+
+        $this->assertFalse($this->doc($r, 'foundation')['allowed']);
+        $this->assertSame(['No Foundation for Associate students (school and Ministry policy)'], $this->doc($r, 'foundation')['reasons']);
+    }
+
     public function test_missing_details_are_the_reason_on_every_document(): void
     {
         $r = $this->save([...$this->details(['nationality' => null]), 'in_register_in' => true, 'paid_semesters' => [1, 2], 'semesters' => $this->passing([1, 2])])->assertCreated()->json();

@@ -42,6 +42,7 @@ class OutgoingLettersTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->allowEveryDocument();
 
         // 5 Jan 2026, 10:00 in Phnom Penh.
         Carbon::setTestNow(Carbon::parse('2026-01-05 10:00:00', 'Asia/Phnom_Penh'));
@@ -530,18 +531,29 @@ class OutgoingLettersTest extends TestCase
         $letter = $this->take(['signer_position' => 'vice_president', 'signer_name' => 'Dr. Vice']);
         $this->assertSame('vice_president', $letter['signer_position']);
         $this->assertSame('Vice President', $letter['signer_position_name']);
-        $this->assertSame('Dr. Vice', $letter['signer_name']);
+        $this->assertSame('Im Saravuth', $letter['signer_name']);
     }
 
-    public function test_the_form_gets_the_name_last_typed_for_each_position(): void
+    public function test_a_position_fixes_the_signer_name_whatever_is_typed(): void
     {
-        $this->take(['letter_type' => 'general', 'certificate_record_id' => null, 'recipient' => 'A', 'signer_name' => 'Old President']);
-        $this->take(['letter_type' => 'general', 'certificate_record_id' => null, 'recipient' => 'B', 'signer_name' => 'New President']);
+        // The Director's name sent under "President" is replaced: a letter can never say President over another person.
+        $letter = $this->take(['letter_type' => 'general', 'certificate_record_id' => null, 'recipient' => 'A', 'signer_position' => 'president', 'signer_name' => 'Chheang Sokea', 'signer_name_kh' => 'ឈាង សុខគា']);
+        $this->assertSame(['Kieng Rotana, Ph.D.', 'បណ្ឌិត កៀង រតនា'], [$letter['signer_name'], $letter['signer_name_kh']]);
+
+        $director = $this->take(['letter_type' => 'general', 'certificate_record_id' => null, 'recipient' => 'B', 'signer_position' => 'director', 'signer_name' => 'anything']);
+        $this->assertSame(['Chheang Sokea', 'ឈាង សុខគា'], [$director['signer_name'], $director['signer_name_kh']]);
+
+        // The Vice President's English name is fixed too (never the Director's), whatever is typed.
+        $vice = $this->take(['letter_type' => 'general', 'certificate_record_id' => null, 'recipient' => 'C', 'signer_position' => 'vice_president', 'signer_name' => 'Chheang Sokea']);
+        $this->assertSame(['Im Saravuth', 'អ៊ឹម សារ៉ាវុធ'], [$vice['signer_name'], $vice['signer_name_kh']]);
+
+        // Editing a letter to another position changes the names with it.
+        $fixed = $this->actingAs($this->admin)->putJson("/api/letters/{$letter['id']}", ['recipient' => 'A', 'signer_position' => 'director', 'signer_name' => 'x'])->assertOk()->json('data');
+        $this->assertSame('Chheang Sokea', $fixed['signer_name']);
 
         $signers = collect($this->actingAs($this->admin)->getJson('/api/letters/numbering')->assertOk()->json('data.signers'))->keyBy('code');
-        $this->assertSame('New President', $signers['president']['last_name']);
-        $this->assertNull($signers['vice_president']['last_name']);
-        $this->assertSame('President', $signers['president']['name_en']);
+        $this->assertSame('Chheang Sokea', $signers['director']['person_en']);
+        $this->assertSame('Im Saravuth', $signers['vice_president']['person_en']);
     }
 
     public function test_an_old_letter_without_a_signer_can_still_be_edited_and_a_reissue_keeps_the_signer(): void
@@ -555,7 +567,7 @@ class OutgoingLettersTest extends TestCase
         $done = $this->done($this->take(['letter_type' => 'foundation', 'signer_position' => 'vice_president', 'signer_name' => 'Dr. Vice']));
         $request = $this->requestReissue($done)['pending_reissue'];
         $new = $this->actingAs($this->approver())->postJson("/api/letters/reissue-requests/{$request['id']}/approve")->assertCreated()->json('data');
-        $this->assertSame(['vice_president', 'Dr. Vice'], [$new['signer_position'], $new['signer_name']]);
+        $this->assertSame(['vice_president', 'Im Saravuth'], [$new['signer_position'], $new['signer_name']]);
     }
 
     public function test_letter_types_are_an_academic_setup_list(): void

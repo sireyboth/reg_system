@@ -259,6 +259,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     // Letters staff search these records in "Take number", so listing/reading is open to letters.create as well.
     Route::get('/certificate-records', [CertificateRecordController::class, 'index'])->middleware('permission:certificates.view|letters.create');
     Route::get('/certificate-records/check-code', [CertificateRecordController::class, 'checkCode'])->middleware('permission:certificates.create|certificates.update');
+    Route::get('/certificate-records/from-student', [CertificateRecordController::class, 'fromStudent'])->middleware('permission:certificates.create');
     Route::get('/certificate-records/setup-subjects', [CertificateRecordController::class, 'setupSubjects'])->middleware('permission:certificates.create|certificates.update');
     Route::get('/certificate-records/grade-scale', [CertificateRecordController::class, 'gradeScale'])->middleware('permission:certificates.create|certificates.update');
     Route::post('/certificate-records/preview', [CertificateRecordController::class, 'preview'])->middleware('permission:certificates.create|certificates.update');

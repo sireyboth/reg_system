@@ -13,7 +13,7 @@ import { lettersApi, type LetterFilters, type Numbering } from "./api";
 import { LetterImportModal } from "./import-modal";
 import { LetterFormModal } from "./letter-form-modal";
 import { LetterTable } from "./letter-table";
-import { letterCampusOptions, letterTypeOptions, STATUS_LABEL } from "./shared";
+import { CERTIFICATE_TYPES, letterCampusOptions, letterTypeOptions, STATUS_LABEL } from "./shared";
 
 /** Outgoing Letters register (លិខិតចុះលេខ): every letter number, who it is for and where it stands. */
 export function LettersView() {
@@ -90,6 +90,25 @@ export function LettersView() {
             </Button>
           </div>
         )}
+
+        {/* The important documents get a tab; each tab also lists that document's copies. */}
+        <div role="tablist" aria-label="Document" className="flex gap-1 overflow-x-auto border-b border-border px-4 pt-2">
+          {[{ value: "", label: "All" }, ...CERTIFICATE_TYPES.map((code) => ({ value: code, label: L?.options.letter_type.find((o) => o.code === code)?.name_en ?? code }))].map((tab) => {
+            const active = (filters.document ?? "") === tab.value;
+            return (
+              <button
+                key={tab.value}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setFilter("document")(tab.value)}
+                className={`-mb-px shrink-0 border-b-2 px-3 py-2 text-sm font-medium transition-colors ${active ? "border-primary text-fg" : "border-transparent text-fg-muted hover:text-fg"}`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
 
         <div className="grid gap-3 border-b border-border p-4 sm:grid-cols-2 lg:grid-cols-6">
           <SearchInput className="sm:col-span-2" placeholder="Search number, name or ID…" onSearch={setFilter("search")} debounceMs={300} />
@@ -190,7 +209,7 @@ function ExportModal({ onClose }: { onClose: () => void }) {
 
 /** The number a year starts from (switch-over from the sheet). It cannot go below a number already used. */
 function StartNumberModal({ numbering, onClose, onSaved }: { numbering: Numbering; onClose: () => void; onSaved: () => void }) {
-  const [start, setStart] = useState(String(numbering.next_number));
+  const [start, setStart] = useState(String(numbering.next_number).padStart(4, "0"));
   const { run, pending, error } = useAsyncAction(() => lettersApi.setStart(numbering.year, Number(start)), { onSuccess: onSaved });
   const message = error instanceof ApiError ? (error.fieldError("start") ?? getErrorMessage(error)) : error ? getErrorMessage(error) : undefined;
 
@@ -212,7 +231,7 @@ function StartNumberModal({ numbering, onClose, onSaved }: { numbering: Numberin
         </>
       }
     >
-      <Input label="Next number" type="number" min={1} value={start} onChange={(e) => setStart(e.target.value)} error={message} />
+      <Input label="Next number" inputMode="numeric" placeholder="0001" value={start} onChange={(e) => setStart(e.target.value.replace(/\D/g, ""))} error={message} />
     </Modal>
   );
 }

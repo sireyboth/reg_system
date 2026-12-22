@@ -47,7 +47,6 @@ const FIELDS: { key: keyof StatusCorrections; label: string }[] = [
   { key: "lunar_date", label: "Khmer lunar date" },
   { key: "academic_year", label: "Academic year" },
   { key: "major_kh", label: "Major (Khmer)" },
-  { key: "signer_name_kh", label: "Signer name (Khmer)" },
 ];
 
 /** "ក **bold** ខ" -> normal and bold parts. `bold` is the className of the bold span (Muol Light in Khmer). */
@@ -62,7 +61,7 @@ function Rich({ text, bold }: { text: string; bold: string }) {
 }
 
 function contentToEdits(d: StatusCertificationData): StatusCorrections {
-  return { lunar_date: d.content.lunar_date, academic_year: d.content.academic_year ?? "", major_kh: d.content.major_kh ?? "", signer_name_kh: d.content.signer_name_kh ?? "" };
+  return { lunar_date: d.content.lunar_date, academic_year: d.content.academic_year ?? "", major_kh: d.content.major_kh ?? "" };
 }
 
 export function StatusCertificationPrint({ id }: { id: number }) {
@@ -137,7 +136,7 @@ export function StatusCertificationPrint({ id }: { id: number }) {
         </div>
       </div>
       {editable && edits && (
-        <div className="grid gap-2 border-b border-[#ccc] bg-[#f5f5f5] px-4 py-3 text-[#111] print:hidden sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-2 border-b border-[#ccc] bg-[#f5f5f5] px-4 py-3 text-[#111] print:hidden sm:grid-cols-2 lg:grid-cols-3">
             {FIELDS.map((f) => (
               <Input
                 key={f.key}
@@ -145,10 +144,10 @@ export function StatusCertificationPrint({ id }: { id: number }) {
                 value={edits[f.key] ?? ""}
                 onChange={(e) => setTyped({ ...typed, [f.key]: e.target.value })}
                 onBlur={() => !data.frozen && setApplied(edits)}
-                error={!edits[f.key] && f.key !== "signer_name_kh" ? "Type it before printing" : undefined}
+                error={!edits[f.key] ? "Type it before printing" : undefined}
               />
             ))}
-            {data.frozen && <p className="text-xs sm:col-span-2 lg:col-span-4">Corrections to a saved certificate apply when you press Refresh from record.</p>}
+            {data.frozen && <p className="text-xs sm:col-span-2 lg:col-span-3">Corrections to a saved certificate apply when you press Refresh from record. The signer is changed in Edit letter.</p>}
         </div>
       )}
       {actionError && <p role="alert" className="bg-[#b42318] px-4 py-2 text-sm text-white print:hidden">{actionError}</p>}
@@ -219,10 +218,15 @@ function Sheet({ data }: { data: StatusCertificationData }) {
         <p className="kh sc-date-kh">{l.lunar_date}</p>
         <p className="kh sc-date-kh">{l.kh_issue_date}</p>
         <p className="en sc-date-en">{l.en_issue_date}</p>
-        <p className="kh-bold sc-position-kh">សាកលវិទ្យាធិការ</p>
-        <p className="en-bold sc-position-en">PRESIDENT</p>
+        {data.signer_title.kh.map((line) => (
+          <p key={line} className="kh-bold sc-position-kh">
+            {line}
+          </p>
+        ))}
+        <p className="en-bold sc-position-en">{data.signer_title.en}</p>
         {/* Room for the hand signature and the stamp. */}
-        <div className="sc-sign-space" />
+        {/* The extra Khmer title line of someone signing for the President comes out of this space, so the name stays put. */}
+        <div className="sc-sign-space" style={{ height: `calc(20.4mm - ${(data.signer_title.kh.length - 1) * 6}mm)` }} />
         <p className="kh-bold sc-signer">{c.signer_name_kh ?? ""}</p>
       </div>
     </div>
@@ -257,16 +261,16 @@ const SHEET_CSS = `
   .sc-kh .sc-row { grid-template-columns: var(--kh-label) 1fr; }
   .sc-en .sc-row { grid-template-columns: var(--en-label) 1fr; }
   .sc-head-kh { font-size: 11.1pt; padding-left: 9.3mm; margin-bottom: 2.7mm; }
-  .sc-head-en { font-size: 16pt; padding-left: 4mm; margin-bottom: 0.5mm; }
+  .sc-head-en { font-size: 16pt; padding-left: 8mm; margin-bottom: 0.5mm; }
   /* The paragraphs continue straight after the last row, like the Word sample. Left-aligned (not justified). */
   .sc-para { overflow-wrap: break-word; }
 
   .sc-date { width: var(--date-width); margin-left: var(--date-left); margin-top: 4px; text-align: center; white-space: nowrap; }
   .sc-date-kh { font-size: 9pt; line-height: 6mm; }
-  .sc-date-en { font-size: 11pt; line-height: 6mm; }
-  .sc-position-kh { font-size: 10.5pt; line-height: 6mm; }
+  .sc-date-en { font-size: 10pt; line-height: 6mm; }
+  .sc-position-kh { font-size: 10pt; line-height: 6mm; }
   .sc-position-en { font-size: 11pt; line-height: 6mm; padding-left: 1mm;}
   .sc-sign-space { height: 20.4mm; }
-  /* The signer name sits to the right of the block's centre line, as in the sample. */
-  .sc-signer { font-size: 10.5pt; line-height: 6mm; text-align: right; width: 91mm; margin-left: -22mm; padding-right: 22mm; white-space: nowrap; }
+  /* Every signer's name is centred under their title, in the date block's centre line. */
+  .sc-signer { font-size: 10pt; line-height: 6mm; text-align: center; white-space: nowrap; padding-left: 26mm;}
 `;

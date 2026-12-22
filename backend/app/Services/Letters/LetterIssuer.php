@@ -5,6 +5,7 @@ namespace App\Services\Letters;
 use App\Models\Letter;
 use App\Models\CertificateRecord;
 use App\Models\LetterReissueRequest;
+use App\Services\Certificates\CertificateRecordData;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -20,6 +21,7 @@ class LetterIssuer
         private LetterNumbering $numbering,
         private LetterRules $rules,
         private LetterSnapshot $snapshot,
+        private CertificateRecordData $recordData,
     ) {}
 
     /**
@@ -48,6 +50,10 @@ class LetterIssuer
                 $values = $this->snapshot->values($record);
                 if ($isCertificate) {
                     $this->assertComplete($values);
+                    // A reissue replaces a document that was already issued, so the student is not checked again.
+                    if (! $replaces) {
+                        $this->assertEligible($record, $data['letter_type'], $data['copy_of_type'] ?? null);
+                    }
                 }
                 $person = [...$this->snapshot->columns($values), 'certificate_record_id' => $record->id];
             } elseif ($isCertificate || $this->rules->isOneTime($data['letter_type'])) {
@@ -117,6 +123,20 @@ class LetterIssuer
         }
 
         return $old;
+    }
+
+    /**
+     * The Certificates rules (degree, payment from accounting, គល់បញ្ជី, scores) decide which documents a student may
+     * get: the same answer the form shows as locked tabs, enforced here because the browser is never trusted.
+     * A Copy follows the document it copies. Types the rules do not cover (Original Certificate) are not restricted.
+     */
+    private function assertEligible(CertificateRecord $record, string $type, ?string $copyOf): void
+    {
+        $key = $type === config('students.letters.copy_type') ? $copyOf : $type;
+        $document = collect($this->recordData->evaluate($record)['documents'])->firstWhere('key', $key);
+        if ($document && ! $document['allowed']) {
+            throw ValidationException::withMessages(['letter_type' => [$document['name'].' is not available yet: '.implode('; ', $document['reasons']).'.']]);
+        }
     }
 
     private function assertComplete(array $values): void

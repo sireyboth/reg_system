@@ -19,8 +19,11 @@ use Illuminate\Validation\ValidationException;
  */
 class StatusBuilder
 {
-    /** The fields staff may correct on the print page before the first print (or when refreshing). */
-    public const EDITABLE = ['lunar_date', 'academic_year', 'major_kh', 'signer_name_kh'];
+    /**
+     * The fields staff may correct on the print page before the first print (or when refreshing). The signer is NOT
+     * one: it is typed once, in Take number / Edit letter, and the paper always reads it from the letter.
+     */
+    public const EDITABLE = ['lunar_date', 'academic_year', 'major_kh'];
 
     public function __construct(private CertificateRecordData $data, private CertificateScores $scores) {}
 
@@ -93,6 +96,17 @@ class StatusBuilder
     }
 
     /**
+     * The Khmer major the paper will print, shown beside the English one in Take number so a gap is seen before a number
+     * is taken. Null = not in Academic Setup: it would have to be typed on the print page.
+     *
+     * @return array{major_kh: ?string}
+     */
+    public function hints(CertificateRecord $record): array
+    {
+        return ['major_kh' => $this->majorKhmer($record->major)];
+    }
+
+    /**
      * What the paper says, from the record's current state plus the staff's corrections.
      *
      * @param  array<string, ?string>  $overrides  keys of self::EDITABLE
@@ -111,16 +125,21 @@ class StatusBuilder
         $kind = CertificateRecord::degreeKind($p['degree']);
         $text = fn (string $key, ?string $fallback) => filled($overrides[$key] ?? null) ? trim($overrides[$key]) : $fallback;
 
+        // គល់បញ្ជីចេញ ticked = the student finished the whole degree: the paper says so, for the LAST year of the program.
+        $completed = (bool) $record->in_register_out;
+        $shownYear = $completed ? $this->programYears($record) : $year;
+
         return [
-            'year' => $year,
+            'year' => $shownYear,
             'semester' => $semester,
-            'academic_year' => $text('academic_year', $start ? ($start + $year - 1).'-'.($start + $year) : null),
+            'completed' => $completed,
+            'academic_year' => $text('academic_year', $start ? ($start + $shownYear - 1).'-'.($start + $shownYear) : null),
             'degree_en' => $kind ? config("students.certificates.degrees.{$kind}.en_print") : null,
             'degree_kh' => $kind ? config("students.certificates.degrees.{$kind}.kh") : null,
             'major_kh' => $text('major_kh', $this->majorKhmer($p['major'])),
             'lunar_date' => $text('lunar_date', KhmerCalendar::lunarDate($issue)),
             'issue_date' => $issue,
-            'signer_name_kh' => $text('signer_name_kh', $letter->signer_name_kh),
+            'signer_name_kh' => $letter->signer_name_kh,
         ];
     }
 
@@ -150,6 +169,7 @@ class StatusBuilder
             'frozen' => $frozen,
             'can_refresh' => $letter->status !== 'done',
             'signer_position_name' => config("students.letters.signer_positions.{$letter->signer_position}.en"),
+            'signer_title' => LetterSigner::title($letter->signer_position),
             'signer_name' => $letter->signer_name,
             'content' => $c,
             'person' => [
@@ -173,13 +193,18 @@ class StatusBuilder
         $k = fn ($v) => KhmerCalendar::digits($v);
         $dob = $p['date_of_birth'];
         $issue = $c['issue_date'];
+        $completed = $c['completed'] ?? false; // letters saved before this wording existed have no flag
 
         return [
-            'number' => 'លេខ: '.$k((int) $letter->number).'/'.$k(sprintf('%02d', $letter->year % 100)).' ស.វ/ក.ស',
+            'number' => 'លេខ: '.$k(sprintf('%04d', $letter->number)).'/'.$k(sprintf('%02d', $letter->year % 100)).' ស.វ/ក.ស',
             'kh_dob' => $dob ? KhmerCalendar::longDate($dob) : null,
             'en_dob' => $dob ? KhmerCalendar::englishDate($dob) : null,
-            'kh_paragraph' => "ជានិស្សិតកំពុងសិក្សាថ្នាក់ **{$c['degree_kh']}** ឯកទេស **{$c['major_kh']}** ឆ្នាំទី".$k($c['year']).' ឆមាសទី'.$k($c['semester']).' ឆ្នាំសិក្សា '.$k($c['academic_year']).' នៅ **សាកលវិទ្យាល័យវេស្ទើន** ពិតប្រាកដមែន។',
-            'en_paragraph' => "is currently pursuing year {$c['year']}, semester {$c['semester']} **{$c['degree_en']} Degree**, majoring in **{$p['major']}**, {$c['academic_year']}, at **WESTERN UNIVERSITY**.",
+            'kh_paragraph' => $completed
+                ? 'បានបញ្ចប់គ្រប់មុខវិជ្ជាដោយជោគជ័យក្នុងឆ្នាំទី'.$k($c['year'])." ថ្នាក់ **{$c['degree_kh']}** ឯកទេស **{$c['major_kh']}** ឆ្នាំសិក្សា ".$k($c['academic_year']).' នៅ **សាកលវិទ្យាល័យវេស្ទើន** ពិតប្រាកដមែន។'
+                : "ជានិស្សិតកំពុងសិក្សាថ្នាក់ **{$c['degree_kh']}** ឯកទេស **{$c['major_kh']}** ឆ្នាំទី".$k($c['year']).' ឆមាសទី'.$k($c['semester']).' ឆ្នាំសិក្សា '.$k($c['academic_year']).' នៅ **សាកលវិទ្យាល័យវេស្ទើន** ពិតប្រាកដមែន។',
+            'en_paragraph' => $completed
+                ? "has successfully completed all the required courses of year {$c['year']} of **{$c['degree_en']} Degree**, majoring in **{$p['major']}**, {$c['academic_year']}, at **WESTERN UNIVERSITY**."
+                : "is currently pursuing year {$c['year']}, semester {$c['semester']} **{$c['degree_en']} Degree**, majoring in **{$p['major']}**, {$c['academic_year']}, at **WESTERN UNIVERSITY**.",
             'lunar_date' => $c['lunar_date'],
             'kh_issue_date' => 'រាជធានីភ្នំពេញ '.KhmerCalendar::longDate($issue),
             'en_issue_date' => 'Phnom Penh, '.KhmerCalendar::englishDate($issue),
