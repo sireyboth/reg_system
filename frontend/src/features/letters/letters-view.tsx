@@ -13,7 +13,7 @@ import { lettersApi, type LetterFilters, type Numbering } from "./api";
 import { LetterImportModal } from "./import-modal";
 import { LetterFormModal } from "./letter-form-modal";
 import { LetterTable } from "./letter-table";
-import { CERTIFICATE_TYPES, letterCampusOptions, letterTypeOptions, STATUS_LABEL } from "./shared";
+import { CERTIFICATE_TYPES, letterCampusOptions, STATUS_LABEL } from "./shared";
 
 /** Outgoing Letters register (លិខិតចុះលេខ): every letter number, who it is for and where it stands. */
 export function LettersView() {
@@ -110,10 +110,8 @@ export function LettersView() {
           })}
         </div>
 
-        <div className="grid gap-3 border-b border-border p-4 sm:grid-cols-2 lg:grid-cols-6">
+        <div className="grid gap-3 border-b border-border p-4 sm:grid-cols-2 lg:grid-cols-4">
           <SearchInput className="sm:col-span-2" placeholder="Search number, name or ID…" onSearch={setFilter("search")} debounceMs={300} />
-          <Input aria-label="Month" type="month" value={filters.month ?? ""} onChange={(e) => setFilter("month")(e.target.value)} />
-          <ChoiceSelect aria-label="Letter type" emptyLabel="All types" value={filters.letter_type ?? ""} onChange={setFilter("letter_type")} options={letterTypeOptions(L)} />
           <ChoiceSelect
             aria-label="Status"
             emptyLabel="Any status"
