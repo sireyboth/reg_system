@@ -120,15 +120,29 @@ class IdCardController extends Controller
 
     public function updateSettings(Request $request): JsonResponse
     {
-        $data = $request->validate(['student_uploads_open' => ['required', 'boolean']]);
-        $open = (bool) $data['student_uploads_open'];
+        $data = $request->validate([
+            'student_uploads_open' => ['required', 'boolean'],
+            // Optional collection period. A field that is not sent keeps its saved value; null clears it.
+            'opens_at' => ['sometimes', 'nullable', 'date'],
+            'closes_at' => ['sometimes', 'nullable', 'date', Rule::when($request->filled('opens_at'), 'after:opens_at')],
+        ], [
+            'closes_at.after' => 'The closing date must be after the opening date.',
+        ]);
 
-        if ($open !== PhotoUploadWindow::isOpen()) {
-            PhotoUploadWindow::set($open, $request->user());
-            ActivityLog::record($request->user(), 'IdCardSettings', null, 'updated', [
-                'old' => ['student_uploads_open' => ! $open],
-                'new' => ['student_uploads_open' => $open],
-            ]);
+        $old = PhotoUploadWindow::state();
+        $date = fn (string $key) => array_key_exists($key, $data)
+            ? ($data[$key] ? Carbon::parse($data[$key])->utc() : null)
+            : ($old[$key] ? Carbon::parse($old[$key]) : null);
+        $new = [
+            'student_uploads_open' => (bool) $data['student_uploads_open'],
+            'opens_at' => $date('opens_at')?->toIso8601String(),
+            'closes_at' => $date('closes_at')?->toIso8601String(),
+        ];
+        $before = array_intersect_key($old, $new);
+
+        if ($new != $before) {
+            PhotoUploadWindow::set($new['student_uploads_open'], $date('opens_at'), $date('closes_at'), $request->user());
+            ActivityLog::record($request->user(), 'IdCardSettings', null, 'updated', ['old' => $before, 'new' => $new]);
         }
 
         return $this->settings();

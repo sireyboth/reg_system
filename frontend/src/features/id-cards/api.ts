@@ -3,6 +3,9 @@ import { api } from "@/lib/api";
 import { appConfig } from "@/config/app";
 import { downloadFile, type Lookup, type Paginated } from "@/features/students/api";
 
+/** Which card artwork a student gets (backend config students.id_card_designs). */
+export type CardDesign = "bachelor" | "master" | "phd";
+
 /** Exactly what is printed on a card (backend IdCardResource). */
 export type IdCardData = {
   id: number;
@@ -20,6 +23,8 @@ export type IdCardData = {
   qr_value: string;
   /** YYYY-MM-DD, the day the card is generated. */
   issue_date: string;
+  /** Card artwork, from the degree type: Bachelor blue, Master green, PhD gold. */
+  design: CardDesign;
   /** Status code of the current semester (active, dropout, deferred...), or null when there is none. Not printed. */
   term_status: string | null;
   /**
@@ -49,7 +54,13 @@ export type IdCardFilters = {
 
 /** Whether students may upload photos on the public portal (backend PhotoUploadWindow). */
 export type IdCardSettings = {
+  /** The on/off switch. */
   student_uploads_open: boolean;
+  /** Optional collection period (ISO instants): open from `opens_at`, closed from `closes_at` (the start of the day after the last day). */
+  opens_at: string | null;
+  closes_at: string | null;
+  /** What students get right now: the switch and the dates together. */
+  accepting_now: boolean;
   /** When and by whom it was last switched; null while it was never changed (open by default). */
   updated_at: string | null;
   updated_by: string | null;
@@ -95,8 +106,8 @@ export const idCardsApi = {
 
   settings: (signal?: AbortSignal) => api.get<{ data: IdCardSettings }>("/id-cards/settings", { signal }).then((r) => r.data),
 
-  updateSettings: (studentUploadsOpen: boolean) =>
-    api.put<{ data: IdCardSettings }>("/id-cards/settings", { student_uploads_open: studentUploadsOpen }).then((r) => r.data),
+  updateSettings: (settings: Pick<IdCardSettings, "student_uploads_open" | "opens_at" | "closes_at">) =>
+    api.put<{ data: IdCardSettings }>("/id-cards/settings", settings).then((r) => r.data),
 
   uploadPhoto: (studentId: number, file: File) => {
     const body = new FormData();
@@ -109,8 +120,13 @@ export const idCardsApi = {
 
 /** The portal gets exactly the card fields, for the student to review, and whether it takes photos now. */
 export type PublicStudent = IdCardData & {
-  /** False while the registrar has closed photo uploads (e.g. while cards are printed). */
+  /** False while the registrar has closed photo uploads (e.g. while cards are printed) or outside the collection dates. */
   uploads_open: boolean;
+  /** The collection period, when the registrar set one (ISO). `uploads_closes_at` is the instant uploads close. */
+  uploads_opens_at: string | null;
+  uploads_closes_at: string | null;
+  /** When this student may change their photo again (24 hours after the last upload); null when they may now. */
+  next_upload_at: string | null;
 };
 
 /** Sent again with every portal request; the server keeps no session. */

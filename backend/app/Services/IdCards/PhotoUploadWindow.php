@@ -3,7 +3,9 @@
 namespace App\Services\IdCards;
 
 use App\Models\AppSetting;
+use App\Models\Student;
 use App\Models\User;
+use Illuminate\Support\Carbon;
 
 /**
  * Whether students may upload their ID card photo on the public portal. The registrar opens it for a
@@ -11,32 +13,89 @@ use App\Models\User;
  * print list is made. Closed only stops the student portal: staff can still upload on the ID cards screen,
  * and students can still sign in to check and download their card.
  *
- * Open by default, so the portal keeps working as before until an admin closes it.
+ * Two controls, both must allow it:
+ *  - the switch (open by default, so the portal keeps working as before until an admin closes it);
+ *  - optional dates: uploads open from `opens_at` and close at `closes_at`. Either may be left empty.
+ *    They are exact instants (UTC): the screen sends the start of the first day and the start of the
+ *    day after the last one, in the admin's time zone, so the portal closes at midnight local time.
+ *
+ * On top of that, a student waits `students.portal_photo_wait_hours` after each upload (nextUploadAt).
  */
 class PhotoUploadWindow
 {
     private const KEY = 'id_cards.student_uploads_open';
 
+    private const OPENS_AT = 'id_cards.student_uploads_opens_at';
+
+    private const CLOSES_AT = 'id_cards.student_uploads_closes_at';
+
+    /** Whether the portal takes photos right now: switch on and today inside the dates. */
     public static function isOpen(): bool
     {
-        return AppSetting::get(self::KEY, '1') === '1';
+        $settings = self::read();
+
+        return $settings['switch'] && self::withinDates($settings['opens_at'], $settings['closes_at']);
     }
 
-    /** @return array{student_uploads_open: bool, updated_at: ?string, updated_by: ?string} */
+    /**
+     * @return array{student_uploads_open: bool, opens_at: ?string, closes_at: ?string, accepting_now: bool,
+     *               updated_at: ?string, updated_by: ?string}
+     */
     public static function state(): array
     {
-        $row = AppSetting::query()->whereKey(self::KEY)->first();
+        $settings = self::read();
+        $row = AppSetting::query()->whereKey([self::KEY, self::OPENS_AT, self::CLOSES_AT])->latest('updated_at')->first();
         $by = $row?->updated_by ? User::query()->whereKey($row->updated_by)->value('name') : null;
 
         return [
-            'student_uploads_open' => $row === null || $row->value === '1',
+            'student_uploads_open' => $settings['switch'],
+            'opens_at' => $settings['opens_at']?->toIso8601String(),
+            'closes_at' => $settings['closes_at']?->toIso8601String(),
+            // What students see now: the switch and the dates together.
+            'accepting_now' => $settings['switch'] && self::withinDates($settings['opens_at'], $settings['closes_at']),
             'updated_at' => $row?->updated_at?->toIso8601String(),
             'updated_by' => $by,
         ];
     }
 
-    public static function set(bool $open, User $by): void
+    public static function set(bool $open, ?Carbon $opensAt, ?Carbon $closesAt, User $by): void
     {
         AppSetting::put(self::KEY, $open ? '1' : '0', $by->id);
+        AppSetting::put(self::OPENS_AT, $opensAt?->utc()->toIso8601String(), $by->id);
+        AppSetting::put(self::CLOSES_AT, $closesAt?->utc()->toIso8601String(), $by->id);
+    }
+
+    /**
+     * When this student may send another photo from the portal, or null when they may now. The first
+     * photo is never held back. Staff uploads also set photo_uploaded_at, so they start the wait too;
+     * removing the photo on the student form lets the student upload again straight away.
+     */
+    public static function nextUploadAt(Student $student): ?Carbon
+    {
+        if (! $student->photo_path || ! $student->photo_uploaded_at) {
+            return null;
+        }
+
+        $next = $student->photo_uploaded_at->copy()->addHours(config('students.portal_photo_wait_hours'));
+
+        return $next->isFuture() ? $next : null;
+    }
+
+    /** @return array{switch: bool, opens_at: ?Carbon, closes_at: ?Carbon} */
+    private static function read(): array
+    {
+        $values = AppSetting::query()->whereKey([self::KEY, self::OPENS_AT, self::CLOSES_AT])->pluck('value', 'key');
+        $date = fn (?string $value) => $value ? Carbon::parse($value) : null;
+
+        return [
+            'switch' => ($values[self::KEY] ?? '1') === '1',
+            'opens_at' => $date($values[self::OPENS_AT] ?? null),
+            'closes_at' => $date($values[self::CLOSES_AT] ?? null),
+        ];
+    }
+
+    private static function withinDates(?Carbon $opensAt, ?Carbon $closesAt): bool
+    {
+        return (! $opensAt || ! $opensAt->isFuture()) && (! $closesAt || $closesAt->isFuture());
     }
 }

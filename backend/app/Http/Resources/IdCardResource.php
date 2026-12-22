@@ -39,11 +39,21 @@ class IdCardResource extends JsonResource
             // What the QR code contains: a signed link to the public page that shows this card.
             'qr_value' => CardLinks::url($this->resource),
             'issue_date' => now()->toDateString(),
+            // Which card artwork to print on: bachelor (blue), master (green) or phd (gold).
+            'design' => self::design($this->degreeType?->code),
             // Not printed: whether the card may be printed and scans as valid (CardValidity), and the
             // status of the current semester that decides it (Dropout, Deferred...).
             'term_status' => CardValidity::currentStatus($this->resource),
             'card_valid' => CardValidity::isValid($this->resource),
         ];
+    }
+
+    /** The card design for a degree type code (config students.id_card_designs), ignoring case; "bachelor" otherwise. */
+    public static function design(?string $degreeCode): string
+    {
+        $designs = array_change_key_case(config('students.id_card_designs'), CASE_UPPER);
+
+        return $designs[mb_strtoupper(trim((string) $degreeCode))] ?? 'bachelor';
     }
 
     /**

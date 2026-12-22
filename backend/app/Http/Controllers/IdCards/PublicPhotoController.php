@@ -50,6 +50,16 @@ class PublicPhotoController extends Controller
             'Photo uploads are closed for now. Please contact the Registrar\'s Office.',
             'ការបញ្ចូលរូបថតត្រូវបានបិទជាបណ្តោះអាសន្ន។ សូមទាក់ទងការិយាល័យសិក្សា។',
         ));
+        // One photo per wait period (24 hours by default), so a student cannot keep replacing it.
+        // 429 with Retry-After: the page shows when they may try again.
+        if ($next = PhotoUploadWindow::nextUploadAt($student)) {
+            $hours = config('students.portal_photo_wait_hours');
+            abort(429, $this->say(
+                $request,
+                "You already uploaded a photo. You can change it {$hours} hours after your last upload.",
+                "អ្នកបានបញ្ចូលរូបថតរួចហើយ។ អ្នកអាចប្តូររូបថតបាន {$hours} ម៉ោង បន្ទាប់ពីការបញ្ចូលចុងក្រោយ។",
+            ), ['Retry-After' => max(1, (int) ceil(now()->diffInSeconds($next)))]);
+        }
         $request->validate(['photo' => self::PHOTO_RULES], [
             'photo.required' => $this->say($request, 'Please choose a photo.', 'សូមជ្រើសរើសរូបថត។'),
             'photo.file' => $this->say($request, 'Please choose a photo.', 'សូមជ្រើសរើសរូបថត។'),
@@ -87,12 +97,20 @@ class PublicPhotoController extends Controller
         return response()->json(['data' => 'data:'.$mime.';base64,'.base64_encode($disk->get($student->photo_path))]);
     }
 
-    /** Only what is printed on the ID card, plus whether the portal takes photos right now. */
+    /**
+     * Only what is printed on the ID card, plus whether the portal takes photos right now, the
+     * collection dates (so a closed page can say when it opens) and when this student may upload again.
+     */
     private function summary(Student $student): array
     {
+        $window = PhotoUploadWindow::state();
+
         return [
             ...(new IdCardResource($student->load(Student::ID_CARD_RELATIONS)))->resolve(),
-            'uploads_open' => PhotoUploadWindow::isOpen(),
+            'uploads_open' => $window['accepting_now'],
+            'uploads_opens_at' => $window['opens_at'],
+            'uploads_closes_at' => $window['closes_at'],
+            'next_upload_at' => PhotoUploadWindow::nextUploadAt($student)?->toIso8601String(),
         ];
     }
 

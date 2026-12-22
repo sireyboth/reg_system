@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Check,
   CircleCheck,
+  Clock,
   Download,
   EyeOff,
   Focus,
@@ -232,13 +233,17 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
   );
   const onCardReady = useCallback((photo: string, png: Blob) => setCardImage({ photo, png }), []);
 
+  // One photo per 24 hours: until then the upload button is replaced by a notice. Re-render when the
+  // wait is over, so a student who keeps the page open can upload without signing in again.
+  const waitUntil = useWaitUntil(student.next_upload_at);
+
   /**
    * One step: the student picks, takes or drops a photo and it is uploaded straight away (shrunk to
    * under 2 MB first when large). The photo shows on the card while it uploads. A wrong photo is
    * fixed by uploading another one.
    */
   async function choose(picked: File | undefined) {
-    if (!picked || busy || !student.uploads_open) return;
+    if (!picked || busy || !student.uploads_open || waitUntil) return;
     setError(null);
     setDone(false);
     if (picked.type && !picked.type.startsWith("image/")) return setError(t("Please choose a photo (JPG or PNG).", "សូមជ្រើសរើសរូបថត (JPG ឬ PNG)។"));
@@ -335,7 +340,11 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
 
       {/* Everything under the card on a phone; the right-hand column on a laptop. */}
       <div className="flex min-w-0 shrink-0 flex-col gap-[clamp(0.625rem,1.5dvh,1rem)] landscape-phone:col-start-2 landscape-phone:row-start-2 lg:col-start-2 lg:row-start-3">
-        {student.uploads_open ? (
+        {!student.uploads_open ? (
+          <UploadsClosed opensAt={student.uploads_opens_at} />
+        ) : waitUntil ? (
+          <UploadWait until={waitUntil} justUploaded={done} />
+        ) : (
           <UploadZone
             hasPhoto={!!student.photo_url}
             shrinking={shrinking}
@@ -344,8 +353,6 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
             onPick={() => !busy && picker.current?.click()}
             onDropFile={(dropped) => void choose(dropped)}
           />
-        ) : (
-          <UploadsClosed />
         )}
 
         <input
@@ -356,7 +363,7 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
           className="sr-only"
           tabIndex={-1}
           aria-hidden="true"
-          disabled={busy || !student.uploads_open}
+          disabled={busy || !student.uploads_open || !!waitUntil}
           onChange={(e) => {
             void choose(e.target.files?.[0]);
             e.target.value = ""; // choosing the same file again still triggers onChange
@@ -554,24 +561,83 @@ function UploadZone({
   );
 }
 
+/** The wait end as a Date while it is still ahead, else null; updates itself when the time comes. */
+function useWaitUntil(iso: string | null): Date | null {
+  const [, setTick] = useState(0);
+  const until = iso ? new Date(iso) : null;
+  const waiting = !!until && until.getTime() > new Date().getTime();
+  useEffect(() => {
+    if (!iso) return;
+    const ms = new Date(iso).getTime() - new Date().getTime();
+    if (ms <= 0) return;
+    // setTimeout holds at most ~24.8 days; the wait is a day, but cap it anyway.
+    const timer = setTimeout(() => setTick((n) => n + 1), Math.min(ms + 500, 2_000_000_000));
+    return () => clearTimeout(timer);
+  }, [iso]);
+  return waiting ? until : null;
+}
+
 /**
- * Shown instead of the upload button while the registrar has closed photo uploads (for example while
- * cards are being printed). The student can still check and download their card.
+ * "23 Dec 2026, 11:25" (24-hour clock), the same in both languages: browsers' Khmer date formats
+ * differ (some fall back to "Dec 23, 2026, 11:25 AM"), and the card itself prints dates this way.
  */
-function UploadsClosed() {
-  const { t } = usePublicLang();
+const whenFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+const when = (date: Date) => whenFormat.format(date);
+
+/** A notice in the upload button's place: same size and shape, so the screen does not jump. */
+function UploadNotice({ tone, icon: NoticeIcon, title, children }: { tone: "warning" | "success" | "info"; icon: IconComponent; title: string; children: ReactNode }) {
+  const styles = {
+    warning: { box: "border-warning/40 bg-warning-soft/70", icon: "bg-warning", title: "text-warning-soft-fg" },
+    success: { box: "border-success/40 bg-success-soft/60", icon: "bg-success", title: "text-success-soft-fg" },
+    info: { box: "border-border bg-surface shadow-xs", icon: "bg-primary", title: "text-fg" },
+  }[tone];
   return (
-    <div role="status" className="flex w-full shrink-0 items-center gap-3.5 rounded-[22px] border border-warning/40 bg-warning-soft/70 px-3.5 py-[clamp(0.5rem,1.2dvh,0.75rem)]">
-      <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-warning text-white shadow-sm tiny:size-9 tiny:rounded-xl">
-        <Lock size={20} aria-hidden="true" />
+    <div role="status" className={cn("flex w-full shrink-0 items-center gap-3.5 rounded-[22px] border px-3.5 py-[clamp(0.5rem,1.2dvh,0.75rem)]", styles.box)}>
+      <span className={cn("grid size-11 shrink-0 place-items-center rounded-2xl text-white shadow-sm tiny:size-9 tiny:rounded-xl", styles.icon)}>
+        <NoticeIcon size={20} aria-hidden="true" />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block text-[15px] leading-[1.6] font-bold text-warning-soft-fg">{t("Photo uploads are closed", "ការបញ្ចូលរូបថតត្រូវបានបិទ")}</span>
-        <span className="block text-xs leading-[1.6] text-fg-muted">
-          {t("You can still view and download your card. Contact the Registrar's Office to change your photo.", "អ្នកនៅតែអាចមើល និងទាញយកកាតរបស់អ្នកបាន។ សូមទំនាក់ទំនងការិយាល័យសិក្សា ដើម្បីប្តូររូបថត។")}
-        </span>
+        <span className={cn("block text-[15px] leading-[1.6] font-bold", styles.title)}>{title}</span>
+        <span className="block text-xs leading-[1.6] text-fg-muted">{children}</span>
       </span>
     </div>
+  );
+}
+
+/**
+ * Shown instead of the upload button while the registrar has closed photo uploads (for example while
+ * cards are being printed), or before the collection period starts. The student can still check and
+ * download their card.
+ */
+function UploadsClosed({ opensAt }: { opensAt: string | null }) {
+  const { t } = usePublicLang();
+  const opens = opensAt ? new Date(opensAt) : null;
+
+  if (opens && opens > new Date()) {
+    return (
+      <UploadNotice tone="info" icon={Clock} title={t(`Photo uploads open on ${when(opens)}`, `ការបញ្ចូលរូបថតនឹងបើកនៅ ${when(opens)}`)}>
+        {t("Please come back then to upload your photo. You can already view your card.", "សូមត្រឡប់មកវិញនៅពេលនោះ ដើម្បីបញ្ចូលរូបថត។ អ្នកអាចមើលកាតរបស់អ្នកបានឥឡូវនេះ។")}
+      </UploadNotice>
+    );
+  }
+  return (
+    <UploadNotice tone="warning" icon={Lock} title={t("Photo uploads are closed", "ការបញ្ចូលរូបថតត្រូវបានបិទ")}>
+      {t("You can still view and download your card. Contact the Registrar's Office to change your photo.", "អ្នកនៅតែអាចមើល និងទាញយកកាតរបស់អ្នកបាន។ សូមទំនាក់ទំនងការិយាល័យសិក្សា ដើម្បីប្តូររូបថត។")}
+    </UploadNotice>
+  );
+}
+
+/** After an upload: the next photo may be sent 24 hours later (the server refuses it before then). */
+function UploadWait({ until, justUploaded }: { until: Date; justUploaded: boolean }) {
+  const { t } = usePublicLang();
+  return (
+    <UploadNotice
+      tone={justUploaded ? "success" : "info"}
+      icon={justUploaded ? CircleCheck : Clock}
+      title={justUploaded ? t("Photo uploaded", "បានបញ្ចូលរូបថតរួចរាល់") : t("Your photo is uploaded", "រូបថតរបស់អ្នកត្រូវបានបញ្ចូលរួចហើយ")}
+    >
+      {t(`You can change it again after ${when(until)}.`, `អ្នកអាចប្តូររូបថតម្តងទៀតបន្ទាប់ពី ${when(until)}។`)}
+    </UploadNotice>
   );
 }
 

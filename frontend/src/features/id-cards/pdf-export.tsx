@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { idCardsApi, type IdCardData } from "./api";
-import { CARD_BACKGROUND } from "./id-card";
+import { CARD_BACKGROUNDS } from "./id-card";
 import { CELL, drawPrintCard, loadPrintCardFont } from "./print-card";
 
 /** A4 portrait, in millimetres. */
@@ -80,14 +80,17 @@ function stamp(date: Date): string {
 }
 
 /**
- * The university banner (blue band with the Khmer and English name) cut from the top of the card
+ * The university banner (band with the Khmer and English name) cut from the top of the card
  * background, as a PNG data URL, with its height-to-width ratio. Khmer cannot be typed into the PDF
- * directly, so the banner is an image. Null if it cannot be loaded.
+ * directly, so the banner is an image. Its colour follows the cards on the list (green for a Master list,
+ * gold for PhD); a mixed list gets the blue one. Null if it cannot be loaded.
  */
-async function loadBanner(): Promise<{ data: string; ratio: number } | null> {
+async function loadBanner(cards: IdCardData[]): Promise<{ data: string; ratio: number } | null> {
+  const designs = new Set(cards.map((c) => c.design));
+  const design = designs.size === 1 ? [...designs][0] : "bachelor";
   try {
     const img = new Image();
-    img.src = CARD_BACKGROUND;
+    img.src = CARD_BACKGROUNDS[design] ?? CARD_BACKGROUNDS.bachelor;
     await img.decode();
     const band = Math.round(img.naturalHeight * 0.148); // the header band of the card artwork
     const canvas = document.createElement("canvas");
@@ -124,7 +127,7 @@ export async function buildStudentListPdf(cards: IdCardData[]) {
 
   // Banner, full width.
   let y = 0;
-  const banner = await loadBanner();
+  const banner = await loadBanner(students);
   if (banner) {
     const height = PAGE.width * banner.ratio;
     pdf.addImage(banner.data, "PNG", 0, 0, PAGE.width, height, undefined, "FAST");

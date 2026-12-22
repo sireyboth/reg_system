@@ -35,8 +35,8 @@ class Student extends Model
     /** Dropdown values shown in the student list. */
     public const LIST_RELATIONS = ['batch', 'degreeType', 'shift', 'major.faculty', 'campus', 'intake', 'classGroup'];
 
-    /** What the ID card needs. */
-    public const ID_CARD_RELATIONS = ['batch', 'shift', 'major.faculty', 'campus'];
+    /** What the ID card needs (the degree type picks the card's colour). */
+    public const ID_CARD_RELATIONS = ['batch', 'shift', 'major.faculty', 'campus', 'degreeType'];
 
     /** Everything the student profile page shows. */
     public const DETAIL_RELATIONS = [
