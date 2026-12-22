@@ -272,5 +272,5 @@ const SHEET_CSS = `
   .sc-position-en { font-size: 11pt; line-height: 6mm; padding-left: 1mm;}
   .sc-sign-space { height: 20.4mm; }
   /* Every signer's name is centred under their title, in the date block's centre line. */
-  .sc-signer { font-size: 10pt; line-height: 6mm; text-align: center; white-space: nowrap; padding-left: 26mm;}
+  .sc-signer { font-size: 10pt; line-height: 6mm; text-align: center; white-space: nowrap; padding-left: 28.5mm;}
 `;
