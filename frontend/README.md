@@ -120,6 +120,8 @@ group in `backend/routes/api.php`, under `/api/public/...`, and **always rate li
 | `/card/{token}` | Opened by scanning an ID card's QR code: university logo, the student's current photo, a green "VALID" seal and the student's details, or red "Not valid" for a dropped-out / deferred student (`CardValidity`) | `PublicCardController` | Printed on every card (QR) |
 | `/exam-schedule/{code}` | One exam period only (each term has its own link): day, time, room, seat | `PublicExamScheduleController` → `StudentExamSchedule` service | "Copy student link" on the exam period screen |
 | `/exam-schedule`  | Fallback: every recent published period for their ID       | same                                       | (none, share only if needed) |
+| `/docs`           | Digital Docs: signs in (student ID + the shared password `STUDENT_DOCS_PASSWORD`, `WU@123456` by default), sends a Drop Out / Long Leave request (phone, date, Long Leave also a return date at least 2 days later, reason, attachment, tick box), gets a receipt with QR, sees their request history | `StudentPortalController` (token sign-in, `student.portal` middleware) | Digital Docs screens (Drop Out / Long Leave) |
+| `/docs/check/{token}` | Opened by a request's QR code: reference, student, status and who approved. No reason, phone or attachment | `PublicRequestCheckController` | Shown on every request receipt |
 | `/attend/{code}?t=…` | Opened by scanning the lecturer's rotating QR (changes every 30 s): signs in once with student ID + portal password (that phone is then the only one for the ID), allows location, gets P or L. Refused off campus, with an old QR, or from another phone | `PublicAttendanceController` → `AttendanceScanner` service, `throttle:attendance` | Session screen in Class Attendance (QR on screen, never printed) |
 
 Each exam period has a random `public_code` (made automatically), so its link is
@@ -129,6 +131,15 @@ published yet". The general `/exam-schedule` shows every published period that e
 30 days ago (`StudentExamSchedule::VISIBLE_DAYS_AFTER_END`). Subjects without a seat are listed as
 "Not paid yet" or "Seat not given yet". Add `?id=0015764` to either link to open straight on that
 student's timetable (it searches automatically).
+
+The search box takes a student ID **or a name**: text with a digit is looked up as an ID, text without
+digits as a name (IDs always have digits, names never do). For a name, the page shows `NameMatches`
+(`features/exams/exam-name-search.tsx`). The server lists at
+most 8 matching students (name, major, batch, and the ID masked as `••••909`), or none and "type your
+full name" when more match, so the page cannot list every student. Tapping a row opens the timetable
+through a 30-minute encrypted key, and the pass keeps the ID masked: the full ID is never shown after
+a name search, because it is the sign-in name of `/id-photo`, `/docs` and `/attend`. Name search is
+rate limited on its own (`throttle:exam-name-search`: 15 a minute, 120 an hour per IP).
 
 ### Adding a new public page
 

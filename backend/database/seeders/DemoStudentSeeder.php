@@ -20,7 +20,8 @@ class DemoStudentSeeder extends Seeder
 {
     public function run(): void
     {
-        Campus::firstOrCreate(['code' => 'MAIN'], ['name_en' => 'Main Campus', 'name_kh' => 'សាខាកណ្តាល']);
+        Campus::firstOrCreate(['code' => 'TK'], ['name_en' => 'TK']);
+        Campus::firstOrCreate(['code' => 'SMC'], ['name_en' => 'SMC']);
 
         $faculties = [
             'FST' => ['Faculty of Science and Technology', 'មហាវិទ្យាល័យវិទ្យាសាស្ត្រ និងបច្ចេកវិទ្យា', [

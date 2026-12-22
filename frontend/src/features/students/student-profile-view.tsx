@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent, type ReactNode } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Activity,
@@ -427,6 +428,10 @@ function Overview({ student: s, lookups: L }: { student: StudentDetail; lookups:
     { label: "Group", value: s.class_group?.code ?? lookupLabel(s.class_group) },
     { label: "Date register", value: formatDate(s.registered_at) },
     { label: "Status", value: optionName(L, "student_status", s.status) },
+    { label: "Scored through", value: s.scoring.scored_through ? `Semester ${s.scoring.scored_through}` : null },
+    { label: "Paid through", value: s.scoring.paid_through ? `Semester ${s.scoring.paid_through}` : null },
+    { label: "Cumulative GPA", value: s.scoring.cumulative.gpa === null ? null : s.scoring.cumulative.gpa.toFixed(2) },
+    { label: "Credits completed", value: s.scoring.cumulative.subjects_entered ? s.scoring.cumulative.credits_completed.toFixed(2) : null },
     { label: "Absent", value: lookupLabel(s.absent) },
     // "PAID From ACC" is the payment plan (Semester / Yearly), not whether the student has paid.
     { label: "PAID From ACC (plan)", value: lookupLabel(s.paid_from_acc) },
@@ -560,6 +565,33 @@ function StudyHistory({ student, lookups: L, onChanged }: { student: StudentDeta
   const [editing, setEditing] = useState<TermRecord | "new" | null>(null);
   const [deleting, setDeleting] = useState<TermRecord | null>(null);
   const canEdit = can("students.update");
+  const [togglingPaid, setTogglingPaid] = useState<number | null>(null);
+
+  /** The "paid" tick is copied by hand from the WU system; it feeds "Paid through" on the overview. */
+  const setPaid = async (t: TermRecord, isPaid: boolean) => {
+    setTogglingPaid(t.id);
+    try {
+      await studentsApi.saveTerm(
+        student.id,
+        {
+          year_level: t.year_level,
+          semester: t.semester,
+          academic_year_id: t.academic_year_id,
+          class_group_id: t.class_group_id,
+          status: t.status,
+          registered_at: t.registered_at,
+          note: t.note,
+          is_paid: isPaid,
+        },
+        t.id,
+      );
+      onChanged();
+    } catch (err) {
+      toast.error("Could not update paid", { description: getErrorMessage(err) });
+    } finally {
+      setTogglingPaid(null);
+    }
+  };
   const actionsFor = (t: TermRecord) => (
     <RowActions
       subject={t.label}
@@ -573,6 +605,18 @@ function StudyHistory({ student, lookups: L, onChanged }: { student: StudentDeta
   const columns: DataTableColumn<TermRecord>[] = [
     { key: "label", header: "Semester", cell: (t) => <span className="font-medium">{t.label}</span> },
     { key: "status", header: "Status", cell: (t) => <StatusBadge code={t.status} label={optionName(L, "term_status", t.status)} /> },
+    {
+      key: "paid",
+      header: "Paid",
+      cell: (t) => (
+        <Checkbox
+          aria-label={`${t.label} paid`}
+          checked={t.is_paid}
+          disabled={!canEdit || togglingPaid === t.id}
+          onCheckedChange={(checked) => void setPaid(t, checked)}
+        />
+      ),
+    },
     { key: "academic_year", header: "Academic year", hideBelow: "md", cell: (t) => lookupLabel(t.academic_year) || "—" },
     { key: "group", header: "Group", hideBelow: "sm", cell: (t) => t.class_group?.code ?? (lookupLabel(t.class_group) || "—") },
     { key: "registered_at", header: "Registered", hideBelow: "md", cell: (t) => formatDate(t.registered_at, true) || "—" },
@@ -714,10 +758,11 @@ function TermModal({
     registered_at: record?.registered_at ? record.registered_at.slice(0, 16) : new Date().toISOString().slice(0, 16),
     note: record?.note ?? "",
   });
+  const [isPaid, setIsPaid] = useState(record?.is_paid ?? false);
   const set = (k: keyof typeof form) => (v: string) => setForm((f) => ({ ...f, [k]: v }));
 
   const { run, pending, error } = useAsyncAction(
-    () => studentsApi.saveTerm(studentId, Object.fromEntries(Object.entries(form).map(([k, v]) => [k, v || null])), record?.id),
+    () => studentsApi.saveTerm(studentId, { ...Object.fromEntries(Object.entries(form).map(([k, v]) => [k, v || null])), is_paid: isPaid }, record?.id),
     { onSuccess: onSaved },
   );
   const fieldError = (k: string) => (error instanceof ApiError ? error.fieldError(k) : undefined);
@@ -732,6 +777,7 @@ function TermModal({
       <ChoiceSelect label="Academic year" value={form.academic_year_id} onChange={set("academic_year_id")} options={toOptions(L.academic_years)} />
       <ChoiceSelect label="Group" value={form.class_group_id} onChange={set("class_group_id")} options={toOptions(L.class_groups)} />
       <Input label="Registered at" type="datetime-local" value={form.registered_at} onChange={(e) => set("registered_at")(e.target.value)} />
+      <Checkbox label="Paid" description="Tick when the WU system shows this semester as paid." checked={isPaid} onCheckedChange={setIsPaid} />
       <Input label="Note" containerClassName="sm:col-span-2" value={form.note} onChange={(e) => set("note")(e.target.value)} />
     </FormModal>
   );
@@ -1010,6 +1056,13 @@ function ChangeLog({ studentId, lookups: L }: { studentId: number; lookups: Look
                       {entry.event}
                     </Badge>
                     <span className="font-medium">{RECORD_NAMES[entry.record_type] ?? entry.record_type}</span>
+                    {entry.context?.letter && <span className="font-mono text-[13px]">{entry.context.letter}</span>}
+                    {entry.context?.subject && (
+                      <span className="text-fg-muted">
+                        {entry.context.subject}
+                        {entry.context.attempt && entry.context.attempt > 1 ? ` (attempt ${entry.context.attempt})` : ""}
+                      </span>
+                    )}
                     <span className="text-xs text-fg-muted">
                       {formatDate(entry.created_at, true)}
                       {entry.causer ? ` · ${entry.causer}` : ""}

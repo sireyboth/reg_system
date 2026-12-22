@@ -21,11 +21,10 @@ import { useRequest } from "@/hooks/use-request";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
+import { downloadFile } from "@/features/students/api";
 import { matches } from "../shared";
 import { Callout, CardHeading, SegmentedTabs, ToneIcon, toneStyle, type Tone } from "../ui";
 import { examsApi, type ExamImportReport, type ExamPeriodDetail, type ExamSubject, type ImportProblem, type Lecturer } from "../api";
-
-const TEMPLATE_HEADER = "N.O,Full Name,Student ID,Phone Number,Major,Subject,Lecturer,Batch\n";
 
 /**
  * Exam student file: Check file (nothing saved) shows what will happen and asks about names the
@@ -78,14 +77,10 @@ export function ImportStep({ period, onImported, onNext }: { period: ExamPeriodD
     },
   });
 
-  const downloadTemplate = () => {
-    const blob = new Blob(["﻿" + TEMPLATE_HEADER], { type: "text/csv;charset=utf-8" });
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(blob);
-    link.download = "exam-import-template.csv";
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 5000);
-  };
+  // .xlsx from the backend: Major, Subject, Lecturer and Batch are drop-downs of the names already in the system.
+  const template = useAsyncAction(() => downloadFile("/exam-import-template", {}, "exam-import-template.xlsx"), {
+    onError: (err) => toast.error("Could not download the template", { description: getErrorMessage(err) }),
+  });
 
   if (!can("exam-periods.import")) {
     return <Card title="Import" description="You do not have permission to import student files." />;
@@ -102,7 +97,7 @@ export function ImportStep({ period, onImported, onNext }: { period: ExamPeriodD
         title={<CardHeading icon={FileUp} tone="blue">Import student file</CardHeading>}
         description="Excel or CSV exported from the other system: one row per student and subject. Nothing is saved until you click Save import."
         actions={
-          <Button size="sm" variant="outline" leftIcon={Download} onClick={downloadTemplate}>
+          <Button size="sm" variant="outline" leftIcon={Download} onClick={() => void template.run()} loading={template.pending} loadingText="Preparing…">
             Template
           </Button>
         }

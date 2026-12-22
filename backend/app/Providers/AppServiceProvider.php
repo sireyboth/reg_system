@@ -23,6 +23,66 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->limitIdCardPortal();
+        $this->limitDigitalDocsPortal();
+        $this->limitExamNameSearch();
+    }
+
+    /**
+     * Name search on the public exam page (on top of the page's 30 a minute per IP): a student needs one
+     * or two tries, and a low limit makes it slow to collect names by trying letter after letter.
+     */
+    private function limitExamNameSearch(): void
+    {
+        RateLimiter::for('exam-name-search', function (Request $request) {
+            $tooMany = function (Request $request, array $headers) {
+                $message = $request->getPreferredLanguage(['en', 'km']) === 'km'
+                    ? 'ការស្វែងរកច្រើនពេក។ សូមរង់ចាំមួយនាទី ឬស្វែងរកតាមអត្តលេខ។'
+                    : 'Too many searches. Please wait a minute, or search by student ID.';
+
+                return response()->json(['message' => $message, 'errors' => ['name' => [$message]]], 429, $headers);
+            };
+
+            return [
+                Limit::perMinute(15)->by('exam-name:'.$request->ip())->response($tooMany),
+                Limit::perHour(120)->by('exam-name-hour:'.$request->ip())->response($tooMany),
+            ];
+        });
+    }
+
+    /**
+     * Rate limits of the Digital Docs portal (/docs). Same idea as the ID card portal (per student ID
+     * first, so a classroom on one Wi-Fi is not locked out); sign-in per ID is kept low so one
+     * student's ID cannot be hammered.
+     */
+    private function limitDigitalDocsPortal(): void
+    {
+        RateLimiter::for('docs-portal', function (Request $request) {
+            $tooMany = function (Request $request, array $headers) {
+                $message = $request->getPreferredLanguage(['en', 'km']) === 'km'
+                    ? 'ការព្យាយាមច្រើនពេក។ សូមរង់ចាំបន្តិច រួចព្យាយាមម្តងទៀត។'
+                    : 'Too many attempts. Please wait a little and try again.';
+
+                return response()->json(['message' => $message, 'errors' => ['student_code' => [$message]]], 429, $headers);
+            };
+            $limits = [Limit::perMinute(600)->by('docs-ip:'.$request->ip())->response($tooMany)];
+
+            if ($request->is('api/public/docs/login')) {
+                $input = $request->input('student_code');
+                $code = is_string($input) ? mb_strtolower(trim($input)) : '';
+                $limits[] = Limit::perMinute(10)->by('docs-login:'.$code)->response($tooMany);
+                $limits[] = Limit::perHour(40)->by('docs-login-hour:'.$code)->response($tooMany);
+            } else {
+                // Signed-in routes: counted per sign-in (token), hashed so the token is not a cache key.
+                $who = 'docs-token:'.sha1((string) $request->bearerToken());
+                $limits[] = Limit::perMinute(60)->by($who)->response($tooMany);
+                // Each request writes a file to the bucket.
+                if ($request->isMethod('post') && $request->is('api/public/docs/requests')) {
+                    $limits[] = Limit::perMinute(5)->by('docs-submit:'.$who)->response($tooMany);
+                }
+            }
+
+            return $limits;
+        });
     }
 
     /**

@@ -21,6 +21,7 @@ class StudentTermRecordResource extends JsonResource
             'class_group_id' => $this->class_group_id,
             'class_group' => StudentResource::lookup($this->classGroup),
             'status' => $this->status,
+            'is_paid' => $this->is_paid,
             'registered_at' => $this->registered_at?->toIso8601String(),
             'note' => $this->note,
             'created_at' => $this->created_at?->toIso8601String(),

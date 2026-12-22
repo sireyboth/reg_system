@@ -31,8 +31,10 @@ const MAX_SHOWN = 100;
 
 /** Every typed word must appear in the label, in any order ("eng bus" finds "Business English II"). */
 function matches(label: string, query: string) {
-  const text = label.toLowerCase();
-  return query.toLowerCase().split(/\s+/).filter(Boolean).every((word) => text.includes(word));
+  // Khmer writes one sound two ways ("្ត" and "្ដ", កណ្តាល / កណ្ដាល): either spelling finds the other.
+  const plain = (text: string) => text.toLowerCase().replaceAll("្ដ", "្ត");
+  const text = plain(label);
+  return plain(query).split(/\s+/).filter(Boolean).every((word) => text.includes(word));
 }
 
 /**

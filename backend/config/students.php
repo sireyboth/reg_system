@@ -19,6 +19,17 @@ return [
     // Password every student uses on the ID card portal (/id-photo), together with their student ID.
     'portal_password' => env('STUDENT_PORTAL_PASSWORD', '123'),
 
+    // Digital Docs portal (/docs): the password every student uses, together with their student ID.
+    'docs_default_password' => env('STUDENT_DOCS_PASSWORD', 'WU@123456'),
+
+    // How long a Digital Docs sign-in lasts (hours) before the student has to sign in again.
+    'docs_session_hours' => (int) env('STUDENT_DOCS_SESSION_HOURS', 8),
+
+    // Disk for Digital Docs files (Drop Out / Long Leave papers, contract score records). These are private documents: never a
+    // public disk. Defaults to the bucket that keeps ID photos in production (STUDENT_PHOTO_DISK), and to
+    // the private `local` disk in development, where photos use `public`.
+    'docs_disk' => env('STUDENT_DOCS_DISK', env('STUDENT_PHOTO_DISK', 'public') === 'public' ? 'local' : env('STUDENT_PHOTO_DISK')),
+
     // Disk that keeps ID card photos. Locally `public` (storage/app/public). On Laravel Cloud set
     // STUDENT_PHOTO_DISK to the name of the attached bucket's disk: the server's own disk is wiped on deploy.
     'photo_disk' => env('STUDENT_PHOTO_DISK', 'public'),
@@ -91,6 +102,19 @@ return [
     'retake_types' => [
         'retake' => ['en' => 'Retake Subject', 'kh' => 'រៀនសងមុខវិជ្ជា'],
         'add' => ['en' => 'Add Subject', 'kh' => 'បន្ថែមមុខវិជ្ជា'],
+    ],
+
+    // Majors renamed from B24 on: older batches keep studying under the old name (registrar, 2026-12-21).
+    // The registrar's sheets write the new name for every batch, so the Excel import puts a student of one of
+    // these batches under the old major instead. Matched by batch code / name and major English name, case ignored.
+    'legacy_major_names' => [
+        'batches' => ['B19', 'B20', 'B21', 'B22', 'B23'],
+        'names' => [
+            // new name => old name
+            'Computer Networking and Cybersecurity' => 'Computer Networking',
+            'Teaching English to Speakers of Other Languages' => 'TESOL',
+            'Hotel Tourism Management' => 'Tourism',
+        ],
     ],
 
     // Monthly report. A student is counted by the status of their current semester (term_status).
@@ -175,6 +199,129 @@ return [
                 ['code' => 'not_approved', 'name_en' => 'Not approved', 'name_kh' => 'មិនអនុម័ត'],
             ],
         ],
+        // Types of outgoing letter (Outgoing Letters register). Stored on a letter by code.
+        'letter_type' => [
+            'en' => 'Letter type', 'kh' => 'ប្រភេទលិខិត',
+            'defaults' => [
+                ['code' => 'transcript', 'name_en' => 'Transcript', 'name_kh' => 'ព្រឹត្តិប័ត្រពិន្ទុ'],
+                ['code' => 'status_certification', 'name_en' => 'Status Certification', 'name_kh' => 'លិខិតបញ្ជាក់ការសិក្សា'],
+                ['code' => 'foundation', 'name_en' => 'Foundation', 'name_kh' => 'សញ្ញាបត្រឆ្នាំមូលដ្ឋាន', 'is_one_time' => true],
+                ['code' => 'pro_certificate_aa', 'name_en' => 'Pro. Certificate-AA', 'name_kh' => 'សញ្ញាបត្របណ្ដោះអាសន្ន AA', 'is_one_time' => true],
+                ['code' => 'pro_certificate_ba', 'name_en' => 'Pro. Certificate-BA', 'name_kh' => 'សញ្ញាបត្របណ្ដោះអាសន្ន BA', 'is_one_time' => true],
+                ['code' => 'original_certificate', 'name_en' => 'Original Certificate', 'name_kh' => 'សញ្ញាបត្របរិញ្ញាបត្រ', 'is_one_time' => true],
+                ['code' => 'copy', 'name_en' => 'Copy', 'name_kh' => 'ច្បាប់ចម្លង'],
+            ],
+        ],
+    ],
+
+    // Subject results and GPA (see App\Services\Grading\GradingService). The letter / grade point scale
+    // itself is the grade_scale table. These are the codes typed instead of a score.
+    'grading' => [
+        // No grade point: left out of GPA and out of credits completed.
+        'special_codes' => ['R', 'S', 'U', 'W', 'WF', 'AUD', 'I', 'IP', 'WP', 'TR'],
+        // Codes that count as a failed attempt, so the subject may be retaken (together with letter F).
+        'failed_codes' => ['R', 'U', 'WF'],
+        // Codes that do not hold back "scored_through": the semester still counts as scored while these are open.
+        // S (satisfactory) and TR (transfer credit) also satisfy the subject; R, U, WF, AUD and F do not.
+        'non_blocking_codes' => ['IP', 'WP', 'W', 'I'],
+        'satisfied_codes' => ['S', 'TR'],
+        // Lowest score that passes (letter D).
+        'pass_score' => 50,
+        // Subjects with is_special (internship, thesis...) may only sit in these semesters (Y4S1, Y4S2).
+        'special_semesters' => [7, 8],
+        'default_credits' => 3,
+        'max_semester_no' => 8,
+    ],
+
+    // Certificates page: the degrees a certificate record can have, and how many semesters each has.
+    // The record stores the typed word; anything that does not contain a key below counts as "degree not set".
+    'certificates' => [
+        'degrees' => [
+            'associate' => ['label' => 'Associate', 'semesters' => 4],
+            'bachelor' => ['label' => 'Bachelor', 'semesters' => 8],
+        ],
+    ],
+
+    // Outgoing Letters register (លិខិតចុះលេខ).
+    'letters' => [
+        // Letter numbers restart at 1 each January. The year is read in Cambodian time, not the server's (UTC),
+        // so a letter taken just after midnight on 1 January gets the new year.
+        'timezone' => 'Asia/Phnom_Penh',
+
+        // Who signs a letter. The name is typed on the letter; the form fills in the name last used for the position.
+        'signer_positions' => [
+            'president' => ['en' => 'President', 'kh' => 'សាកលវិទ្យាធិការ'],
+            'vice_president' => ['en' => 'Vice President', 'kh' => 'សាកលវិទ្យាធិការរង'],
+        ],
+
+        // letter_type code of "Copy": such a letter also records which type it is a copy of.
+        'copy_type' => 'copy',
+
+        // status => label, and how the old sheet's Action / Remark columns show it.
+        'statuses' => [
+            'in_progress' => ['en' => 'In progress', 'action' => 'Inprogress', 'remark' => '50%'],
+            'done' => ['en' => 'Done', 'action' => 'Done', 'remark' => '100%'],
+            'cancelled' => ['en' => 'Cancelled', 'action' => 'Cancelled', 'remark' => ''],
+            'reissue_pending' => ['en' => 'Reissue pending', 'action' => 'Reissue pending', 'remark' => ''],
+            'replaced' => ['en' => 'Replaced', 'action' => 'Replaced', 'remark' => ''],
+        ],
+
+        // Documents issued only ONCE per certificate record are marked on the letter type itself (lookup_options.is_one_time:
+        // Foundation, Pro. Certificate-AA, Pro. Certificate-BA, Original Certificate; AA and BA count separately).
+        // The registrar decided which statuses mean "already issued": In progress (so two workers cannot both take a number),
+        // Done, Reissue pending and Replaced (the document was issued; a reissue replaced it). Cancelled never counts.
+        // A second one is only possible as a reissue, with the letters.reissue_one_time permission or an approved request.
+        'blocking_statuses' => ['in_progress', 'done', 'reissue_pending', 'replaced'],
+
+        // The live letter of a reissue chain (Replaced ones are history): used when linking old letters to records,
+        // where one record must never end up with two live copies of the same one-time document.
+        'live_statuses' => ['in_progress', 'done', 'reissue_pending'],
+
+        // Short labels for the one-time badges on the Certificates list (the type's English name is used when missing).
+        'one_time_badges' => ['foundation' => 'FND', 'pro_certificate_aa' => 'PRO-AA', 'pro_certificate_ba' => 'PRO-BA', 'original_certificate' => 'ORG'],
+
+        // Types printed from the student's details: taking a number needs every required field below (a Copy of
+        // one of these too). Other types (any added in Academic Setup) need none.
+        'certificate_types' => ['transcript', 'status_certification', 'foundation', 'pro_certificate_aa', 'pro_certificate_ba', 'original_certificate'],
+
+        // Why a one-time document may be reissued.
+        'reissue_reasons' => ['lost' => 'Lost', 'damaged' => 'Damaged', 'mistake' => 'Mistake on document'],
+
+        'languages' => ['english' => 'English', 'khmer' => 'Khmer'],
+
+        // Words in the old sheet's "Other" column (upper case) and what they mean.
+        'urgent_word' => 'ប្រញាប់',
+    ],
+
+    // The 25 provinces, Phnom Penh first then A-Z. Seeded by the provinces migration and AcademicSetupSeeder; after
+    // that staff edit them in Academic Setup > Provinces. name_kh is the BARE name: the printed prefix is added by
+    // App\Models\Province (one place), never stored.
+    'provinces' => [
+        ['code' => 'PHNOM_PENH', 'name_en' => 'Phnom Penh', 'name_kh' => 'ភ្នំពេញ', 'kind' => 'capital'],
+        ['code' => 'BANTEAY_MEANCHEY', 'name_en' => 'Banteay Meanchey', 'name_kh' => 'បន្ទាយមានជ័យ', 'kind' => 'province'],
+        ['code' => 'BATTAMBANG', 'name_en' => 'Battambang', 'name_kh' => 'បាត់ដំបង', 'kind' => 'province'],
+        ['code' => 'KAMPONG_CHAM', 'name_en' => 'Kampong Cham', 'name_kh' => 'កំពង់ចាម', 'kind' => 'province'],
+        ['code' => 'KAMPONG_CHHNANG', 'name_en' => 'Kampong Chhnang', 'name_kh' => 'កំពង់ឆ្នាំង', 'kind' => 'province'],
+        ['code' => 'KAMPONG_SPEU', 'name_en' => 'Kampong Speu', 'name_kh' => 'កំពង់ស្ពឺ', 'kind' => 'province'],
+        ['code' => 'KAMPONG_THOM', 'name_en' => 'Kampong Thom', 'name_kh' => 'កំពង់ធំ', 'kind' => 'province'],
+        ['code' => 'KAMPOT', 'name_en' => 'Kampot', 'name_kh' => 'កំពត', 'kind' => 'province'],
+        ['code' => 'KANDAL', 'name_en' => 'Kandal', 'name_kh' => 'កណ្ដាល', 'kind' => 'province'],
+        ['code' => 'KEP', 'name_en' => 'Kep', 'name_kh' => 'កែប', 'kind' => 'province'],
+        ['code' => 'KOH_KONG', 'name_en' => 'Koh Kong', 'name_kh' => 'កោះកុង', 'kind' => 'province'],
+        ['code' => 'KRATIE', 'name_en' => 'Kratie', 'name_kh' => 'ក្រចេះ', 'kind' => 'province'],
+        ['code' => 'MONDULKIRI', 'name_en' => 'Mondulkiri', 'name_kh' => 'មណ្ឌលគិរី', 'kind' => 'province'],
+        ['code' => 'ODDAR_MEANCHEY', 'name_en' => 'Oddar Meanchey', 'name_kh' => 'ឧត្ដរមានជ័យ', 'kind' => 'province'],
+        ['code' => 'PAILIN', 'name_en' => 'Pailin', 'name_kh' => 'ប៉ៃលិន', 'kind' => 'province'],
+        ['code' => 'PREAH_SIHANOUK', 'name_en' => 'Preah Sihanouk', 'name_kh' => 'ព្រះសីហនុ', 'kind' => 'province'],
+        ['code' => 'PREAH_VIHEAR', 'name_en' => 'Preah Vihear', 'name_kh' => 'ព្រះវិហារ', 'kind' => 'province'],
+        ['code' => 'PREY_VENG', 'name_en' => 'Prey Veng', 'name_kh' => 'ព្រៃវែង', 'kind' => 'province'],
+        ['code' => 'PURSAT', 'name_en' => 'Pursat', 'name_kh' => 'ពោធិ៍សាត់', 'kind' => 'province'],
+        ['code' => 'RATANAKIRI', 'name_en' => 'Ratanakiri', 'name_kh' => 'រតនគិរី', 'kind' => 'province'],
+        ['code' => 'SIEM_REAP', 'name_en' => 'Siem Reap', 'name_kh' => 'សៀមរាប', 'kind' => 'province'],
+        ['code' => 'STUNG_TRENG', 'name_en' => 'Stung Treng', 'name_kh' => 'ស្ទឹងត្រែង', 'kind' => 'province'],
+        ['code' => 'SVAY_RIENG', 'name_en' => 'Svay Rieng', 'name_kh' => 'ស្វាយរៀង', 'kind' => 'province'],
+        ['code' => 'TAKEO', 'name_en' => 'Takeo', 'name_kh' => 'តាកែវ', 'kind' => 'province'],
+        ['code' => 'TBONG_KHMUM', 'name_en' => 'Tbong Khmum', 'name_kh' => 'ត្បូងឃ្មុំ', 'kind' => 'province'],
     ],
 
 ];

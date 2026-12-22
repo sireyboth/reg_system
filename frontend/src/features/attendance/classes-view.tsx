@@ -120,6 +120,7 @@ export function AttendanceClassesView() {
         </div>
         <DataTable
           caption="Attendance classes"
+          rowNumberOffset={data ? (data.meta.current_page - 1) * data.meta.per_page : 0}
           columns={columns}
           rows={data?.data}
           getRowId={(c) => c.id}

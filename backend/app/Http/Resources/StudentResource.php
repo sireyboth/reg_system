@@ -5,6 +5,7 @@ namespace App\Http\Resources;
 use App\Models\Student;
 use App\Models\StudentPreviousEducation;
 use App\Models\StudentTransfer;
+use App\Services\Grading\GradingService;
 use App\Services\Students\StudentPhotos;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
@@ -33,6 +34,12 @@ class StudentResource extends JsonResource
             'student_code' => $this->student_code,
             'name_kh' => $this->name_kh,
             'name_en' => $this->name_en,
+            'surname' => $this->surname,
+            'given_name' => $this->given_name,
+            'en_surname' => $this->en_surname,
+            'en_given_name' => $this->en_given_name,
+            'kh_surname' => $this->kh_surname,
+            'kh_given_name' => $this->kh_given_name,
             // The ID card photo, so the edit form can show and replace it.
             'photo_url' => StudentPhotos::url($this->photo_path),
             'gender' => $this->gender,
@@ -72,6 +79,11 @@ class StudentResource extends JsonResource
                 'father_phone' => $this->father_phone,
                 'mother_phone' => $this->mother_phone,
                 'place_of_birth' => $this->place_of_birth,
+                'place_of_birth_en' => $this->place_of_birth_en,
+                'place_of_birth_kh' => $this->place_of_birth_kh,
+                'current_address_en' => $this->current_address_en,
+                'current_address_kh' => $this->current_address_kh,
+                'academic_year' => $this->academic_year,
                 'address' => $this->address,
                 'occupation' => $this->occupation,
                 'marital_status' => $this->marital_status,
@@ -89,6 +101,8 @@ class StudentResource extends JsonResource
                     'new_major' => self::lookup($this->transfer->newMajor),
                 ] : null,
                 'term_records' => StudentTermRecordResource::collection($this->termRecords),
+                // Calculated on demand from results and paid ticks, never typed.
+                'scoring' => app(GradingService::class)->summary($this->resource),
                 'scholarships' => StudentScholarshipResource::collection($this->scholarships),
                 'status_histories' => $this->statusHistories->map(fn ($h) => [
                     'id' => $h->id,

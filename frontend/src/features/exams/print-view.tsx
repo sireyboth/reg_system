@@ -394,7 +394,7 @@ function ScoreSheet({ title, termTitle, due, signers, rows, day }: { title: stri
     </p>
   );
   return (
-    <section className="print-page box-border w-[794px] bg-white px-8 py-7 text-[#111] shadow-lg print:w-auto print:p-0">
+    <section className="print-page  box-border w-[794px] bg-white px-8 py-7 text-[#111] shadow-lg print:w-auto print:p-0">
       <SheetHeader title={title} termTitle={termTitle}>
         {day && <p>{day.lunar_text}</p>}
         {day && <p>{day.solar_text}</p>}

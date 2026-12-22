@@ -184,6 +184,7 @@ export function UsersView() {
         </div>
         <DataTable
           caption="Users"
+          rowNumberOffset={data ? (data.meta.current_page - 1) * data.meta.per_page : 0}
           columns={columns}
           rows={data?.data}
           getRowId={(row) => row.id}

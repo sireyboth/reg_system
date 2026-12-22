@@ -98,6 +98,7 @@ export function DataView() {
           </div>
           <DataTable
             caption="Demo records"
+            rowNumberOffset={(page - 1) * PAGE_SIZE}
             columns={columns}
             rows={data?.data}
             getRowId={(row) => row.id}

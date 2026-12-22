@@ -154,6 +154,7 @@ export function PaymentStep({ period, onChanged }: { period: ExamPeriodDetail; o
         </div>
         <DataTable
           caption="Students and payment"
+          rowNumberOffset={data ? (data.meta.current_page - 1) * data.meta.per_page : 0}
           columns={columns}
           rows={rows}
           getRowId={(c) => c.id}

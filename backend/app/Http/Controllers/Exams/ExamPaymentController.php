@@ -8,6 +8,7 @@ use App\Models\Exam\ExamCandidate;
 use App\Models\Exam\ExamPeriod;
 use App\Models\Exam\ExamRegistration;
 use App\Services\Exams\ExamCandidateImporter;
+use App\Services\Exams\ExamImportTemplate;
 use App\Services\Exams\ExamReports;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -45,6 +46,17 @@ class ExamPaymentController extends Controller
             $file->getClientOriginalName(), $request->boolean('dry_run'), $mappings, $request->user()->id);
 
         return response()->json($report, $report['fatal'] ? 422 : 200);
+    }
+
+    /** GET /exam-import-template  The student file layout, with Major / Subject / Lecturer / Batch drop-downs. */
+    public function template(ExamImportTemplate $template): BinaryFileResponse
+    {
+        $path = tempnam(sys_get_temp_dir(), 'extpl');
+        $template->write($path);
+
+        return response()->download($path, 'exam-import-template.xlsx', [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ])->deleteFileAfterSend();
     }
 
     /** Students of the period with their subjects. Filters: search, batch, payment (paid | partial | none). */

@@ -4,6 +4,7 @@ namespace Database\Seeders;
 
 use App\Models\DegreeType;
 use App\Models\LookupOption;
+use App\Models\Province;
 use App\Models\Shift;
 use App\Services\Setup\AcademicSetupTransfer;
 use Illuminate\Database\Seeder;
@@ -42,6 +43,11 @@ class AcademicSetupSeeder extends Seeder
             foreach ($items as $order => $item) {
                 $model::query()->firstOrCreate(['code' => $item['code']], [...$item, 'sort_order' => $order]);
             }
+        }
+
+        // Normally already there from the provinces migration; this fills any that staff deleted.
+        foreach (config('students.provinces') as $order => $province) {
+            Province::query()->firstOrCreate(['code' => $province['code']], [...$province, 'sort_order' => $order]);
         }
 
         foreach (config('students.option_types') as $type => $definition) {

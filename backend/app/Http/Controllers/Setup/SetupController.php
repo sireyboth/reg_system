@@ -13,6 +13,7 @@ use App\Models\Intake;
 use App\Models\LookupModel;
 use App\Models\LookupOption;
 use App\Models\Major;
+use App\Models\Province;
 use App\Models\Shift;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
@@ -33,6 +34,7 @@ class SetupController extends Controller
         'majors' => Major::class,
         'degree-types' => DegreeType::class,
         'shifts' => Shift::class,
+        'provinces' => Province::class,
         'batches' => Batch::class,
         'intakes' => Intake::class,
         'academic-years' => AcademicYear::class,
@@ -133,6 +135,7 @@ class SetupController extends Controller
 
         $extra = match ($type) {
             'majors' => ['faculty_id' => ['required', 'integer', 'exists:faculties,id']],
+            'provinces' => ['kind' => ['required', Rule::in(Province::KINDS)]],
             'degree-types' => ['duration_years' => ['nullable', 'integer', 'between:1,10']],
             'batches' => ['start_year' => ['nullable', 'integer', 'between:1950,2100']],
             'intakes' => ['start_date' => ['nullable', 'date']],
@@ -169,6 +172,7 @@ class SetupController extends Controller
         return match ($option->type) {
             'student_status' => DB::table('students')->where('status', $option->code)->exists(),
             'term_status' => DB::table('student_term_records')->where('status', $option->code)->exists(),
+            'letter_type' => DB::table('letters')->where('letter_type', $option->code)->orWhere('copy_of_type', $option->code)->exists(),
             default => false, // Absent / PAID are foreign keys: the database refuses the delete.
         };
     }

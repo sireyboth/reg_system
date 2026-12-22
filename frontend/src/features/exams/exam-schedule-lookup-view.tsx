@@ -7,11 +7,13 @@ import { PublicBottomBar, PublicCard, PublicChip, PublicPageHeader, PublicStatus
 import { Button, Skeleton } from "@/components/ui";
 import { useRequest } from "@/hooks/use-request";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
-import { publicExamApi, type PublicExamPeriod, type StudentExamSchedule as Schedule } from "./api";
-import { ExamDayTips, StudentExamSchedule, StudentPass, useExamDates } from "./student-exam-schedule";
+import { NameMatches } from "./exam-name-search";
+import { publicExamApi, type PublicExamPeriod, type PublicNameMatch, type StudentExamSchedule as Schedule } from "./api";
+import { ExamGuidelinesDialog } from "./exam-guidelines-dialog";
+import { ExamDayTips,StudentExamSchedule, StudentPass, useExamDates } from "./student-exam-schedule";
 
 /**
- * Public page (no login): a student types their ID and sees their exam day, time, room and seat.
+ * Public page (no login): a student types their ID (or name, see ExamNameSearch) and sees their exam day, time, room and seat.
  * Khmer or English, from the switch in the app bar (usePublicLang).
  *  - With `periodCode` (/exam-schedule/{code}, one term's own link): only that exam period.
  *  - Without (/exam-schedule): every recent published period, as a fallback.
@@ -25,8 +27,8 @@ function useHeaderText() {
   return {
     title: t("Find my exam", "ស្វែងរកការប្រឡងរបស់ខ្ញុំ"),
     description: t(
-      "Enter your student ID to see your exam day, time, room and seat.",
-      "បញ្ចូលអត្តលេខនិស្សិត ដើម្បីមើលថ្ងៃ ម៉ោង បន្ទប់ និងលេខតុប្រឡងរបស់អ្នក។",
+      "Enter your student ID or name to see your exam day, time, room and seat.",
+      "បញ្ចូលអត្តលេខនិស្សិត ឬឈ្មោះ ដើម្បីមើលថ្ងៃ ម៉ោង បន្ទប់ និងលេខតុប្រឡងរបស់អ្នក។",
     ),
   };
 }
@@ -126,13 +128,24 @@ function LoadingHeader() {
   );
 }
 
-/** ID search, then the student's pass and tickets. */
+/** ID or name search, then the student's pass and tickets. */
 function Lookup({ header, periodCode }: { header: React.ReactNode; periodCode?: string }) {
   const { t } = usePublicLang();
   const params = useSearchParams();
   const [schedule, setSchedule] = useState<Schedule | null>(null);
   // Only the first visit auto-searches a ?id= link; "Search another ID" must show an empty form.
   const [searchedOnce, setSearchedOnce] = useState(false);
+  // Every found schedule opens the exam guidelines; the student must accept them to continue.
+  const [guidelinesAccepted, setGuidelinesAccepted] = useState(false);
+  // Students found when a name (not an ID) was typed; the student taps their own row.
+  const [matches, setMatches] = useState<PublicNameMatch[] | null>(null);
+
+  const show = (found: Schedule) => {
+    setSearchedOnce(true);
+    setGuidelinesAccepted(false);
+    setMatches(null);
+    setSchedule(found);
+  };
 
   if (!schedule) {
     // Phone: one column (hero, then the form). Computer: hero + steps on the left, form on the right.
@@ -142,17 +155,32 @@ function Lookup({ header, periodCode }: { header: React.ReactNode; periodCode?: 
           {header}
           <LookupSteps />
         </div>
-        <PublicCard className="exam-rise lg:p-8">
+        <PublicCard className="exam-rise space-y-5 lg:p-8">
           <StudentIdSearchForm
+            freeText
+            icon={Search}
+            label={t("Student ID or name", "អត្តលេខ ឬឈ្មោះនិស្សិត")}
+            placeholder={t("e.g. 0015764 or Sok Dara", "ឧ. 0015764 ឬ សុខ ដារា")}
             defaultValue={searchedOnce ? "" : (params.get("id") ?? "")}
             autoSubmit={!searchedOnce}
             submitLabel={t("Show my exam", "បង្ហាញការប្រឡងរបស់និស្សិត")}
-            onSearch={async (code) => {
-              setSearchedOnce(true);
-              setSchedule(await publicExamApi.lookup(code, periodCode));
+            onSearch={async (text) => {
+              setMatches(null);
+              // A student ID always has digits and a name never does, so one box serves both.
+              if (/\d/.test(text)) {
+                show(await publicExamApi.lookup(text, periodCode));
+              } else {
+                setMatches(await publicExamApi.searchName(text, periodCode));
+              }
             }}
-            hint={t("Your student ID is printed on your student ID card.", "អត្តលេខនិស្សិតមាននៅលើកាតសម្គាល់ខ្លួននិស្សិតរបស់អ្នក។")}
+            hint={t(
+              "Your student ID is printed on your student ID card. Forgot it? Type your name.",
+              "អត្តលេខនិស្សិតមាននៅលើកាតសម្គាល់ខ្លួននិស្សិតរបស់អ្នក។ ភ្លេចអត្តលេខ? សូមវាយឈ្មោះរបស់អ្នក។",
+            )}
           />
+          {matches && matches.length > 0 && (
+            <NameMatches matches={matches} onPick={async (match) => show(await publicExamApi.lookupByKey(match.key, periodCode))} />
+          )}
         </PublicCard>
       </div>
     );
@@ -165,7 +193,7 @@ function Lookup({ header, periodCode }: { header: React.ReactNode; periodCode?: 
   const actions = (
     <>
       <Button variant="outline" size="lg" leftIcon={Search} onClick={searchAgain} className="h-12 flex-1 rounded-2xl text-base">
-        {t("Search another ID", "ស្វែងរកអត្តលេខផ្សេង")}
+        {t("Search again", "ស្វែងរកម្តងទៀត")}
       </Button>
       <Button
         size="lg"
@@ -194,6 +222,8 @@ function Lookup({ header, periodCode }: { header: React.ReactNode; periodCode?: 
 
       {/* Main actions under the thumb, like a phone app. */}
       <PublicBottomBar phoneOnly>{actions}</PublicBottomBar>
+
+      {!guidelinesAccepted && <ExamGuidelinesDialog schedule={schedule} onAccept={() => setGuidelinesAccepted(true)} />}
     </div>
   );
 }
@@ -202,7 +232,7 @@ function Lookup({ header, periodCode }: { header: React.ReactNode; periodCode?: 
 function LookupSteps() {
   const { t } = usePublicLang();
   const steps = [
-    { icon: IdCard, text: t("Type your student ID", "វាយអត្តលេខនិស្សិតរបស់អ្នក") },
+    { icon: IdCard, text: t("Type your student ID or name", "វាយអត្តលេខនិស្សិត ឬឈ្មោះរបស់អ្នក") },
     { icon: MapPin, text: t("See your day, time, room and seat", "មើលថ្ងៃ ម៉ោង បន្ទប់ និងលេខតុ") },
     { icon: Printer, text: t("Save or print your timetable", "រក្សាទុក ឬបោះពុម្ពកាលវិភាគ") },
   ];

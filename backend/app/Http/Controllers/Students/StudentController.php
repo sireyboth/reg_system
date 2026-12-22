@@ -177,6 +177,7 @@ class StudentController extends Controller
             'event' => $log->event,
             'old' => $log->properties['old'] ?? null,
             'new' => $log->properties['new'] ?? null,
+            'context' => $log->properties['context'] ?? null,
             'causer' => $log->causer?->name,
             'created_at' => $log->created_at?->toIso8601String(),
         ]);

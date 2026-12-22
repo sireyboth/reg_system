@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Batch;
 use App\Models\Campus;
 use App\Models\Exam\ExamAssignment;
 use App\Models\Exam\ExamCandidate;
@@ -11,6 +12,8 @@ use App\Models\Exam\ExamRoom;
 use App\Models\Exam\ExamSection;
 use App\Models\Exam\ExamSubject;
 use App\Models\Exam\Lecturer;
+use App\Models\Faculty;
+use App\Models\Major;
 use App\Models\User;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -132,6 +135,88 @@ class ExamSetupAndPeriodTest extends TestCase
         $this->assertSame('សុខ ដារា', Lecturer::where('code', 'L-0012')->value('name_kh'));
 
         $this->actingAs($this->staff())->get('/api/exam-setup-export?format=xlsx')->assertForbidden();
+    }
+
+    public function test_import_template_has_dropdowns_of_known_names_on_a_hidden_sheet(): void
+    {
+        ExamSubject::create(['name_en' => 'Business English II']);
+        ExamSubject::create(['name_en' => 'Old Subject', 'is_active' => false]);
+        Lecturer::create(['name_en' => 'Sok Dara']);
+        Major::create(['name_en' => 'Computer Science', 'faculty_id' => Faculty::create(['name_en' => 'Science'])->id]);
+        Batch::create(['code' => 'B24', 'name_en' => 'B24']);
+
+        $this->actingAs($this->staff())->get('/api/exam-import-template')->assertForbidden();
+
+        $response = $this->actingAs($this->admin())->get('/api/exam-import-template')->assertOk();
+        $path = $response->getFile()->getPathname();
+        $zip = new \ZipArchive;
+        $this->assertTrue($zip->open($path));
+        $sheet = $zip->getFromName('xl/worksheets/sheet1.xml');
+        $workbook = $zip->getFromName('xl/workbook.xml');
+        $strings = (string) $zip->getFromName('xl/sharedStrings.xml').(string) $zip->getFromName('xl/worksheets/sheet2.xml');
+        $zip->close();
+
+        // Major E, Subject F, Lecturer G, Batch H point at the Lists sheet; the Lists sheet is hidden.
+        foreach (['E2:E3000' => 'A', 'F2:F3000' => 'B', 'G2:G3000' => 'C', 'H2:H3000' => 'D'] as $cells => $col) {
+            $this->assertMatchesRegularExpression('/sqref="'.$cells.'"><formula1>Lists!\$'.$col.'\$2:\$'.$col.'\$\d+<\/formula1>/', $sheet);
+        }
+        // Before <legacyDrawing>: Excel refuses the file when the parts are out of order.
+        $this->assertLessThan(strpos($sheet, '<legacyDrawing') ?: PHP_INT_MAX, strpos($sheet, '<dataValidations'));
+        $this->assertMatchesRegularExpression('/<sheet state="hidden" name="Lists"/', $workbook);
+        $this->assertStringContainsString('Business English II', $strings);
+        $this->assertStringContainsString('Sok Dara', $strings);
+        $this->assertStringNotContainsString('Old Subject', $strings);
+
+        // The importer reads the first sheet only: the empty template is a valid file with nothing to import.
+        $period = $this->newPeriod();
+        $report = $this->post("/api/exam-periods/{$period['id']}/import",
+            ['file' => new UploadedFile($path, 'exam-import-template.xlsx', null, null, true), 'dry_run' => 1],
+            ['Accept' => 'application/json'])->assertOk()->json();
+        $this->assertNull($report['fatal']);
+        $this->assertSame(0, $report['total_rows']);
+    }
+
+    public function test_public_page_finds_a_student_by_name_without_revealing_the_id(): void
+    {
+        $period = $this->newPeriod();
+        $this->scheduleOne($period);
+        $add = fn (string $code, string $name) => ExamCandidate::create(['exam_period_id' => $period['id'], 'student_code' => $code, 'full_name' => $name, 'major' => 'Law', 'batch' => 'B24']);
+        $add('0022909', 'Sok  Dara');
+        $add('0022910', "សុខ\u{200B} ដារា");
+        $url = '/api/public/exam-schedule';
+        $code = ExamPeriod::find($period['id'])->public_code;
+
+        // Not published yet: nothing to find.
+        $this->postJson("{$url}/search-name", ['name' => 'Sok Dara', 'period' => $code])->assertUnprocessable()->assertJsonValidationErrors('name');
+        ExamPeriod::whereKey($period['id'])->update(['status' => ExamPeriod::STATUS_LOCKED]);
+
+        // Any word order, extra spaces ignored; the full ID never leaves the server.
+        $found = $this->postJson("{$url}/search-name", ['name' => 'dara SOK', 'period' => $code])->assertOk();
+        $found->assertJsonCount(1, 'data')->assertJsonPath('data.0.masked_code', '••••909')->assertJsonPath('data.0.full_name', 'Sok  Dara');
+        $this->assertStringNotContainsString('0022909', $found->getContent());
+
+        // Khmer typed without the space (and the stored name has a zero-width space).
+        $this->postJson("{$url}/search-name", ['name' => 'សុខដារា', 'period' => $code])->assertOk()->assertJsonPath('data.0.masked_code', '••••910');
+
+        // The picked key opens the timetable, still with the ID masked.
+        $key = $found->json('data.0.key');
+        $this->postJson("{$url}/lookup", ['key' => $key, 'period' => $code])->assertOk()
+            ->assertJsonPath('data.student_code', '••••909')->assertJsonPath('data.full_name', 'Sok  Dara');
+        // A typed ID still shows the ID in full.
+        $this->postJson("{$url}/lookup", ['student_code' => '0022909', 'period' => $code])->assertOk()->assertJsonPath('data.student_code', '0022909');
+
+        // A forged key, or a key used on another period's page, is refused.
+        $this->postJson("{$url}/lookup", ['key' => 'forged', 'period' => $code])->assertUnprocessable()->assertJsonValidationErrors('name');
+        $this->postJson("{$url}/lookup", ['key' => $key])->assertUnprocessable()->assertJsonValidationErrors('name');
+
+        // Too short, or too many students with that name: no names are listed.
+        $this->postJson("{$url}/search-name", ['name' => 'so', 'period' => $code])->assertUnprocessable()->assertJsonValidationErrors('name');
+        foreach (range(1, 9) as $i) {
+            $add("00300{$i}", "Chan Student{$i}");
+        }
+        $this->postJson("{$url}/search-name", ['name' => 'Chan', 'period' => $code])->assertUnprocessable()->assertJsonMissingPath('data');
+        $this->postJson("{$url}/search-name", ['name' => 'Chan Student3', 'period' => $code])->assertOk()->assertJsonCount(1, 'data');
+        $this->postJson("{$url}/search-name", ['name' => 'Nobody Here', 'period' => $code])->assertUnprocessable();
     }
 
     public function test_room_capacity_cannot_drop_below_a_seat_in_use(): void
