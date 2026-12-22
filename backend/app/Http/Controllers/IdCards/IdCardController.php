@@ -10,6 +10,7 @@ use App\Models\Student;
 use App\Services\IdCards\CardValidity;
 use App\Services\IdCards\IdCardExporter;
 use App\Services\IdCards\PhotoUploadWindow;
+use App\Services\IdCards\PortalSignIns;
 use App\Services\Students\StudentPhotos;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -157,6 +158,43 @@ class IdCardController extends Controller
     {
         $request->validate(['photo' => PublicPhotoController::PHOTO_RULES]);
         abort_unless($photos->store($student, $request->file('photo')), 503, 'The photo could not be saved. Please try again in a moment.');
+
+        return new IdCardResource($student->refresh()->load(Student::ID_CARD_RELATIONS));
+    }
+
+    /**
+     * Special case: lets this one student upload a photo on the portal until `until`, even while uploads
+     * are closed, outside the dates or during their 24-hour wait. One upload uses it up. `until` null cancels it.
+     */
+    public function uploadPass(Request $request, Student $student): IdCardResource
+    {
+        $data = $request->validate([
+            'until' => ['present', 'nullable', 'date', 'after:now', 'before:'.now()->addDays(91)->toIso8601String()],
+        ], [
+            'until.after' => 'Choose a time in the future.',
+            'until.before' => 'A special upload can be allowed for at most 90 days.',
+        ]);
+        $until = $data['until'] ? Carbon::parse($data['until'])->utc() : null;
+        $had = PhotoUploadWindow::hasPass($student) ? $student->photo_upload_pass_until->toIso8601String() : null;
+
+        PhotoUploadWindow::setPass($student, $until);
+        ActivityLog::record($student, 'StudentUploadPass', null, $until ? ($had ? 'updated' : 'created') : 'deleted', [
+            'old' => ['until' => $had],
+            'new' => ['until' => $until?->toIso8601String()],
+        ]);
+
+        return new IdCardResource($student->refresh()->load(Student::ID_CARD_RELATIONS));
+    }
+
+    /** Lets a student who used up their portal sign-ins (PortalSignIns) sign in again, up to the limit. */
+    public function resetSignIns(Student $student): IdCardResource
+    {
+        $used = PortalSignIns::used($student);
+        PortalSignIns::reset($student);
+        ActivityLog::record($student, 'StudentPortalSignIn', null, 'updated', [
+            'old' => ['sign_ins' => $used],
+            'new' => ['sign_ins' => 0],
+        ]);
 
         return new IdCardResource($student->refresh()->load(Student::ID_CARD_RELATIONS));
     }

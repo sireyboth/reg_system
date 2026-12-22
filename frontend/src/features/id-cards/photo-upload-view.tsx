@@ -2,22 +2,16 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
-  BotOff,
   Camera,
   ChevronRight,
   Check,
   CircleCheck,
   Clock,
   Download,
-  EyeOff,
-  Focus,
-  IdCard as IdCardIcon,
   ListChecks,
   Lock,
   LogOut,
   Send,
-  Shirt,
-  Smartphone,
   TriangleExclamationPoint,
   User,
   X,
@@ -57,26 +51,36 @@ export function PhotoUploadView() {
   useNoZoom();
   const [session, setSession] = useState<Session | null>(null);
   const [resuming, setResuming] = useState(true);
+  // Why the student is back on the sign-in screen (session ended, sign-in limit reached...).
+  const [notice, setNotice] = useState<string | null>(null);
 
-  // Signed in already (on /login, or before a refresh): open the card straight away.
+  // Signed in already (on /login, or before a refresh): open the card straight away. The saved session
+  // key continues that sign-in, so this does not use up one of the student's sign-ins.
   useEffect(() => {
     const saved = portalSession.load();
     (saved ? publicPhotoApi.login(saved) : Promise.resolve(null))
-      .then((student) => {
-        if (student && saved) setSession({ student, credentials: saved });
+      .then((signed) => {
+        if (!signed) return;
+        portalSession.save(signed.credentials);
+        setSession(signed);
       })
-      .catch(() => portalSession.clear())
+      .catch((err) => {
+        portalSession.clear();
+        if (saved) setNotice(firstErrorMessage(err)); // messages come in the student's language
+      })
       .finally(() => setResuming(false));
   }, []);
 
-  function signOut() {
+  // Stable, so the card image (which depends on the error handler) is not prepared again on every render.
+  const signOut = useCallback((reason?: string) => {
     portalSession.clear();
     setSession(null);
+    setNotice(reason ?? null);
     window.scrollTo({ top: 0 });
-  }
+  }, []);
 
   if (resuming) return <PortalSkeleton />;
-  if (!session) return <SignIn onSignedIn={setSession} />;
+  if (!session) return <SignIn notice={notice} onSignedIn={setSession} />;
   return <CardPortal initial={session.student} credentials={session.credentials} onSignOut={signOut} />;
 }
 
@@ -107,12 +111,12 @@ function useNoZoom() {
 /* ───────────────────────────── Sign in ───────────────────────────── */
 
 /** One short screen: what this is, two fields, one big button. */
-function SignIn({ onSignedIn }: { onSignedIn: (session: Session) => void }) {
+function SignIn({ notice, onSignedIn }: { notice: string | null; onSignedIn: (session: Session) => void }) {
   const { t } = usePublicLang();
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(notice);
 
   async function signIn(e: FormEvent) {
     e.preventDefault();
@@ -121,9 +125,9 @@ function SignIn({ onSignedIn }: { onSignedIn: (session: Session) => void }) {
     setError(null);
     const attempt = { student_code: code.trim(), password };
     try {
-      const student = await publicPhotoApi.login(attempt);
-      portalSession.save(attempt);
-      onSignedIn({ student, credentials: attempt }); // this screen closes, so busy is not reset
+      const signed = await publicPhotoApi.login(attempt);
+      portalSession.save(signed.credentials); // with the session key: a refresh does not count again
+      onSignedIn(signed); // this screen closes, so busy is not reset
     } catch (err) {
       setError(firstErrorMessage(err, t));
       setBusy(false);
@@ -205,7 +209,7 @@ function SignIn({ onSignedIn }: { onSignedIn: (session: Session) => void }) {
  * Phone and tablet: name, card, upload, photo rules, contact; Download and Log out in the bottom bar.
  * Laptop: the card on the left; everything else, buttons included, in a column on the right.
  */
-function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStudent; credentials: PortalCredentials; onSignOut: () => void }) {
+function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStudent; credentials: PortalCredentials; onSignOut: (reason?: string) => void }) {
   const { t, lang } = usePublicLang();
   const [student, setStudent] = useState(initial);
   const [file, setFile] = useState<File | null>(null);
@@ -228,8 +232,13 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
 
   // Depends on the language, not on `t` (a new function every render): CardImagePreparer reloads when it changes.
   const fail = useCallback(
-    (err: unknown) => setError(firstErrorMessage(err, (en, km) => (lang === "km" ? km : en))),
-    [lang],
+    (err: unknown) => {
+      const message = firstErrorMessage(err, (en, km) => (lang === "km" ? km : en));
+      // 401: the session ended (signed in again on another phone): back to sign-in, saying why.
+      if (err instanceof ApiError && err.status === 401) return onSignOut(message);
+      setError(message);
+    },
+    [lang, onSignOut],
   );
   const onCardReady = useCallback((photo: string, png: Blob) => setCardImage({ photo, png }), []);
 
@@ -243,7 +252,7 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
    * fixed by uploading another one.
    */
   async function choose(picked: File | undefined) {
-    if (!picked || busy || !student.uploads_open || waitUntil) return;
+    if (!picked || busy || !student.can_upload_photo || !student.uploads_open || waitUntil) return;
     setError(null);
     setDone(false);
     if (picked.type && !picked.type.startsWith("image/")) return setError(t("Please choose a photo (JPG or PNG).", "សូមជ្រើសរើសរូបថត (JPG ឬ PNG)។"));
@@ -276,16 +285,23 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
 
   const busy = shrinking || uploading;
 
-  // Only a valid card, as saved (not while a new photo waits to be uploaded), can be downloaded.
-  const canDownload = student.card_valid && !!student.photo_url;
+  // Only a valid card, as saved (not while a new photo waits to be uploaded), can be downloaded, and
+  // only once per photo: after that the server refuses the photo the image is built from.
+  const hasCard = student.card_valid && !!student.photo_url;
+  const canDownload = hasCard && !student.card_downloaded;
   const png = canDownload && cardImage?.photo === student.photo_url ? cardImage.png : null;
 
   async function download() {
     if (!png || saving) return;
     setSaving(true);
     try {
-      await saveImage(png, `id-card-${student.student_code}.png`);
+      // Counted only once it was saved: closing the phone's share sheet keeps the student's turn.
+      if (await saveImage(png, `id-card-${student.student_code}.png`)) {
+        setStudent(await publicPhotoApi.markDownloaded(credentials));
+      }
     } catch (err) {
+      // 409: already downloaded (e.g. in another tab); show the downloaded state.
+      if (err instanceof ApiError && err.status === 409) setStudent((s) => ({ ...s, card_downloaded: true }));
       fail(err);
     } finally {
       setSaving(false);
@@ -295,7 +311,10 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
   // Download card · Log out, like a phone app's tab bar. Uploading has its own big button under the
   // card, so it is not repeated here.
   const actions = (
-    <div className={cn("grid w-full gap-2.5", canDownload ? "grid-cols-[2fr_1fr]" : "grid-cols-1")}>
+    <div className={cn("grid w-full gap-2.5", hasCard ? "grid-cols-[2fr_1fr]" : "grid-cols-1")}>
+      {hasCard && student.card_downloaded && (
+        <BarButton icon={CircleCheck} label={t("Card downloaded", "បានទាញយកកាតរួច")} onClick={() => undefined} disabled />
+      )}
       {canDownload && (
         <BarButton
           primary
@@ -306,7 +325,7 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
           disabled={!png || busy || saving}
         />
       )}
-      <BarButton icon={LogOut} label={t("Log out", "ចាកចេញ")} onClick={onSignOut} disabled={uploading} />
+      <BarButton icon={LogOut} label={t("Log out", "ចាកចេញ")} onClick={() => onSignOut()} disabled={uploading} />
     </div>
   );
 
@@ -340,7 +359,27 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
 
       {/* Everything under the card on a phone; the right-hand column on a laptop. */}
       <div className="flex min-w-0 shrink-0 flex-col gap-[clamp(0.625rem,1.5dvh,1rem)] landscape-phone:col-start-2 landscape-phone:row-start-2 lg:col-start-2 lg:row-start-3">
-        {!student.uploads_open ? (
+        {/* Special case: an admin let this student upload one photo outside the normal rules. */}
+        {student.special_upload && !busy && (
+          <p role="status" className="flex items-center gap-2 rounded-2xl border border-success/30 bg-success-soft/70 px-3.5 py-2 text-xs leading-[1.6] font-semibold text-success-soft-fg">
+            <CircleCheck size={16} aria-hidden="true" className="shrink-0" />
+            {t("You can upload a new photo now.", "អ្នកអាចដាក់បញ្ចូលរូបថតថ្មី")}
+          </p>
+        )}
+
+        {!student.can_upload_photo ? (
+          <UploadNotice tone="warning" icon={Lock} title={t("Photo upload is not available", "មិនអាចបញ្ចូលរូបថតបានទេ")}>
+            {t(
+              "Only students who are studying this semester can upload a photo. Please contact the Registrar's Office.",
+              "មានតែនិស្សិតដែលកំពុងសិក្សាក្នុងឆមាសនេះប៉ុណ្ណោះ ដែលអាចបញ្ចូលរូបថតបាន។ សូមទាក់ទងការិយាល័យសិក្សា។",
+            )}
+          </UploadNotice>
+        ) : !student.uploads_open && done ? (
+          // Just uploaded with a special pass while uploads are closed: confirm it rather than say "closed".
+          <UploadNotice tone="success" icon={CircleCheck} title={t("Photo uploaded", "បានបញ្ចូលរូបថតរួចរាល់")}>
+            {t("Your new photo is on your card.", "រូបថតថ្មីរបស់អ្នកមាននៅលើកាតហើយ។")}
+          </UploadNotice>
+        ) : !student.uploads_open ? (
           <UploadsClosed opensAt={student.uploads_opens_at} />
         ) : waitUntil ? (
           <UploadWait until={waitUntil} justUploaded={done} />
@@ -363,7 +402,7 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
           className="sr-only"
           tabIndex={-1}
           aria-hidden="true"
-          disabled={busy || !student.uploads_open || !!waitUntil}
+          disabled={busy || !student.can_upload_photo || !student.uploads_open || !!waitUntil}
           onChange={(e) => {
             void choose(e.target.files?.[0]);
             e.target.value = ""; // choosing the same file again still triggers onChange
@@ -376,6 +415,12 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
           <Notice tone="danger" icon={TriangleExclamationPoint} role="alert">
             {error}
           </Notice>
+        )}
+
+        {hasCard && student.card_downloaded && (
+          <p role="status" className="rounded-2xl border border-success/30 bg-success-soft/60 px-3.5 py-2 text-xs leading-[1.6] text-success-soft-fg">
+            {t("You downloaded your card. Upload a new photo to download it again.", "អ្នកបានទាញយកកាតរបស់អ្នករួចហើយ។ សូមបញ្ចូលរូបថតថ្មី ដើម្បីទាញយកម្តងទៀត។")}
+          </p>
         )}
 
         <PhotoRules />
@@ -657,32 +702,25 @@ function PhotoRules() {
         </h2>
         <span className="truncate text-[11px] font-medium text-fg-muted">{t("Other photos are refused", "រូបថតផ្សេងពីនេះនឹងត្រូវបដិសេធ")}</span>
       </div>
-      <ul className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-3 gap-y-1.5 tiny:gap-y-1">
-        <Tip icon={Focus}>{t("Sharp, clear, high quality", "រូបថតច្បាស់ មិនព្រិល គុណភាពខ្ពស់")}</Tip>
-        <Tip icon={Shirt}>{t("Coat, white background", "ពាក់អាវធំ ផ្ទៃខាងក្រោយពណ៌ស")}</Tip>
-        <Tip icon={EyeOff}>{t("No glasses, no dyed hair", "មិនពាក់វ៉ែនតា មិនលាបពណ៌សក់")}</Tip>
-        <Tip icon={BotOff}>{t("No Photoshop or AI", "មិនកែរូបដោយ Photoshop ឬ AI")}</Tip>
-        <Tip icon={Smartphone} wide>
-          {t("Not re-photographed from a phone screen", "មិនមែនជារូបថតដែលថតចម្លងពីអេក្រង់ទូរស័ព្ទ")}
-        </Tip>
+      {/* Green ✓ = what the photo must be; red ✕ = what is refused. */}
+      <ul className="flex flex-wrap gap-1.5 tiny:gap-1">
+        <Tip kind="do">{t("Sharp, clear, high quality", "រូបថតច្បាស់ មិនព្រិល គុណភាពខ្ពស់")}</Tip>
+        <Tip kind="do">{t("Coat, white background", "ពាក់អាវធំ ផ្ទៃខាងក្រោយពណ៌ស")}</Tip>
+        <Tip kind="dont">{t("No glasses, no dyed hair", "មិនពាក់វ៉ែនតា មិនលាបពណ៌សក់")}</Tip>
+        <Tip kind="dont">{t("No Photoshop or AI", "មិនកែរូបដោយ Photoshop ឬ AI")}</Tip>
+        <Tip kind="dont">{t("Not re-photographed from a phone screen", "មិនមែនជារូបថតដែលថតចម្លងពីអេក្រង់ទូរស័ព្ទ")}</Tip>
       </ul>
     </section>
   );
 }
 
-/**
- * Logo of the ID card system: the university crest on a white tile, with an ID-card badge in the
- * corner so it reads as "the university's ID card system".
- */
+/** Logo of the ID card system: the university crest on a white tile. */
 function SystemLogo({ className }: { className?: string }) {
   return (
     // Smaller on short screens (`short:`, globals.css) so the sign-in form fits without scrolling.
-    <span className={cn("relative grid size-24 place-items-center rounded-[28px] bg-white shadow-lg ring-1 ring-border short:size-16 short:rounded-[20px]", className)}>
+    <span className={cn("grid size-24 place-items-center rounded-[28px] bg-white shadow-lg ring-1 ring-border short:size-16 short:rounded-[20px]", className)}>
       {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
       <img src="/logo_wu.webp" alt="Western University" className="h-16 w-auto short:h-11" />
-      <span className="public-icon absolute -right-2 -bottom-2 size-10 rounded-2xl ring-4 ring-bg short:-right-1.5 short:-bottom-1.5 short:size-7 short:rounded-xl short:ring-2">
-        <IdCardIcon size={20} aria-hidden="true" className="short:size-3.5" />
-      </span>
     </span>
   );
 }
@@ -825,12 +863,21 @@ function Notice({ tone, icon: NoticeIcon, role, className, children }: { tone: "
   );
 }
 
-function Tip({ icon: TipIcon, wide = false, children }: { icon: IconComponent; wide?: boolean; children: ReactNode }) {
+/** One photo rule as a pill: green with ✓ for what the photo must be, red with ✕ for what is refused. */
+function Tip({ kind, children }: { kind: "do" | "dont"; children: ReactNode }) {
+  const ok = kind === "do";
+  const Mark = ok ? Check : X;
   return (
-    <li className={cn("flex min-w-0 items-center gap-2 text-xs leading-[1.55]", wide && "col-span-2")}>
-      <span className="grid size-6 shrink-0 place-items-center rounded-lg bg-danger-soft text-danger-soft-fg ring-1 ring-danger/15 ring-inset">
-        <TipIcon size={13} aria-hidden="true" />
+    <li
+      className={cn(
+        "inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border py-1 pr-3 pl-1 text-xs leading-[1.5] font-semibold shadow-xs",
+        ok ? "border-success/30 bg-success-soft/70 text-success-soft-fg" : "border-danger/25 bg-danger-soft/70 text-danger-soft-fg",
+      )}
+    >
+      <span className={cn("grid size-5 shrink-0 place-items-center rounded-full text-white shadow-sm", ok ? "bg-success" : "bg-danger")}>
+        <Mark size={12} strokeWidth={3} aria-hidden="true" />
       </span>
+      <span className="sr-only">{ok ? "Required:" : "Not allowed:"}</span>
       <span className="min-w-0 break-words">{children}</span>
     </li>
   );

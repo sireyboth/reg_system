@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { CalendarDays, Camera, ChevronDown, Download, Eye, FileSpreadsheet, FileText, IdCard as IdCardIcon, Lock, Maximize2, Pencil, Printer, Search, X } from "@/components/icons";
+import { CalendarDays, Camera, Check, ChevronDown, Download, Eye, FileSpreadsheet, FileText, IdCard as IdCardIcon, Lock, Maximize2, Pencil, Printer, Search, X } from "@/components/icons";
 import {
   Avatar,
   Badge,
@@ -36,6 +36,7 @@ import { idCardsApi, MAX_PRINT_CARDS, PUBLIC_PHOTO_PATH, type IdCardData, type I
 import { CardPreview, CardReviewModal, InvalidCardNotice, isPrintable, MissingPhotoNotice } from "./card-preview";
 import { formatCardId, PrintSheet } from "./id-card";
 import { PdfExport } from "./pdf-export";
+import { defaultPassDay, signInBlocked, SignInLimitPanel, UploadPassBadge, UploadPassSwitch, useResetSignIns, useUploadPass } from "./upload-pass";
 
 type Mode = "individual" | "setup";
 const PAGE_SIZE = 20;
@@ -131,11 +132,12 @@ export function IdCardsView() {
       />
 
       {mode === "individual" ? (
-        <Individual initialSearch={params.get("search") ?? ""} canPrint={canPrint} canEditStudent={can("students.update")} onPrint={print} onPdf={exportPdf} pdfBusy={!!pdfCards} />
+        <Individual initialSearch={params.get("search") ?? ""} canPrint={canPrint} canEditStudent={can("students.update")} canGrantUpload={can("id-cards.update")} onPrint={print} onPdf={exportPdf} pdfBusy={!!pdfCards} />
       ) : (
         <BySetup
           canPrint={canPrint}
           canEditStudent={can("students.update")}
+          canGrantUpload={can("id-cards.update")}
           onPrint={print}
           onPdf={exportPdf}
           pdfBusy={!!pdfCards}
@@ -340,6 +342,7 @@ function Individual({
   initialSearch,
   canPrint,
   canEditStudent,
+  canGrantUpload,
   onPrint,
   onPdf,
   pdfBusy,
@@ -348,6 +351,8 @@ function Individual({
   canPrint: boolean;
   /** Edit the student, including the ID card photo (on the student form). */
   canEditStudent: boolean;
+  /** Give a student a special photo upload pass (id-cards.update). */
+  canGrantUpload: boolean;
   onPrint: (cards: IdCardData[]) => void;
   onPdf: (cards: IdCardData[]) => void;
   pdfBusy: boolean;
@@ -403,15 +408,17 @@ function Individual({
                     {card.major?.name_en ? ` · ${card.major.name_en}` : ""}
                   </p>
                 </div>
-                {card.card_valid ? (
-                  <Badge tone={card.photo_url ? "success" : "warning"} dot className="shrink-0">
-                    {card.photo_url ? "Ready to print" : "No photo"}
-                  </Badge>
-                ) : (
-                  <Badge tone="danger" dot className="shrink-0">
-                    Not valid
-                  </Badge>
-                )}
+                <div className="flex flex-col items-end gap-1.5">
+                  {card.card_valid ? (
+                    <Badge tone={card.photo_url ? "success" : "warning"} dot className="shrink-0">
+                      {card.photo_url ? "Ready to print" : "No photo"}
+                    </Badge>
+                  ) : (
+                    <Badge tone="danger" dot className="shrink-0">
+                      Not valid
+                    </Badge>
+                  )}
+                </div>
               </div>
 
               <button
@@ -429,6 +436,9 @@ function Individual({
 
               {!card.card_valid && <InvalidCardNotice statusName={card.term_status ? statusName(card.term_status) : undefined} />}
               {card.card_valid && !card.photo_url && <MissingPhotoNotice canEdit={canEditStudent} />}
+
+              {canGrantUpload && <UploadPassSwitch card={card} onSaved={refetch} />}
+              {canGrantUpload && <SignInLimitPanel card={card} onSaved={refetch} />}
 
               <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:justify-end">
                 {canEditStudent && (
@@ -472,6 +482,7 @@ function Individual({
 function BySetup({
   canPrint,
   canEditStudent,
+  canGrantUpload,
   onPrint,
   onPdf,
   pdfBusy,
@@ -479,6 +490,8 @@ function BySetup({
   canPrint: boolean;
   /** Edit the student, including the ID card photo (on the student form). */
   canEditStudent: boolean;
+  /** Give a student a special photo upload pass (id-cards.update). */
+  canGrantUpload: boolean;
   onPrint: (cards: IdCardData[]) => void;
   onPdf: (cards: IdCardData[]) => void;
   pdfBusy: boolean;
@@ -516,6 +529,8 @@ function BySetup({
 
   const query = { ...allFilters, page, per_page: PAGE_SIZE, sort: sort?.key, direction: sort?.direction };
   const { data, loading, error, refetch } = useRequest((signal) => idCardsApi.list(query, signal), query);
+  const uploadPass = useUploadPass(refetch);
+  const resetSignIns = useResetSignIns(refetch);
 
   // Row actions: review, print, edit. The photo is changed on the student form (Edit student).
   // Removing photos and deleting students are deliberately not offered here.
@@ -674,7 +689,15 @@ function BySetup({
       header: "Photo",
       sortable: true,
       cell: (row) => (
-        <span className={row.photo_url ? "text-xs font-medium text-success" : "text-xs font-medium text-warning"}>{row.photo_url ? "Uploaded" : "Missing"}</span>
+        <div className="flex flex-col items-start gap-1">
+          <span className={row.photo_url ? "text-xs font-medium text-success" : "text-xs font-medium text-warning"}>{row.photo_url ? "Uploaded" : "Missing"}</span>
+          {row.upload_pass_until && <UploadPassBadge until={row.upload_pass_until} />}
+          {signInBlocked(row) && (
+            <Badge tone="danger" dot className="shrink-0">
+              Sign-in blocked
+            </Badge>
+          )}
+        </div>
       ),
     },
     {
@@ -696,6 +719,24 @@ function BySetup({
                 onSelect: () => onPrint([row]),
                 hidden: !canPrint,
                 disabled: !isPrintable(row),
+              },
+              {
+                // Special case: let only this student upload one photo (UploadPassSwitch on the card has the date).
+                id: "upload-pass",
+                label: row.upload_pass_until ? "Disable photo upload" : "Enable photo upload",
+                icon: row.upload_pass_until ? Lock : Camera,
+                onSelect: () => void uploadPass.run({ card: row, day: row.upload_pass_until ? null : defaultPassDay() }),
+                hidden: !canGrantUpload,
+                disabled: uploadPass.pending,
+              },
+              {
+                // The student used up their portal sign-ins (3): let them sign in again.
+                id: "reset-sign-ins",
+                label: "Allow sign-in again",
+                icon: Check,
+                onSelect: () => void resetSignIns.run(row),
+                hidden: !canGrantUpload || !signInBlocked(row),
+                disabled: resetSignIns.pending,
               },
               { id: "edit", label: "Edit student", icon: Pencil, onSelect: () => router.push(`/students/${row.id}/edit`), hidden: !canEditStudent },
             ]}

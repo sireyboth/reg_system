@@ -32,7 +32,10 @@ class Student extends Model
         'absent_option_id', 'paid_option_id', 'account_approval_option_id', 'account_approved_at', 'note',
     ];
 
-    protected $fillable = [...self::FORM_FIELDS, 'photo_path', 'photo_uploaded_at', 'current_year_level', 'current_semester', 'created_by', 'updated_by'];
+    /** Never in JSON: the hash of the student's ID card portal session key. */
+    protected $hidden = ['portal_session_hash'];
+
+    protected $fillable = [...self::FORM_FIELDS, 'photo_path', 'photo_uploaded_at', 'card_downloaded_at', 'photo_upload_pass_until', 'portal_sign_ins', 'current_year_level', 'current_semester', 'created_by', 'updated_by'];
 
     /** Dropdown values shown in the student list. */
     public const LIST_RELATIONS = ['batch', 'degreeType', 'shift', 'major.faculty', 'campus', 'intake', 'classGroup'];
@@ -55,6 +58,9 @@ class Student extends Model
             'registered_at' => 'date',
             'account_approved_at' => 'date',
             'photo_uploaded_at' => 'datetime',
+            'card_downloaded_at' => 'datetime',
+            'photo_upload_pass_until' => 'datetime',
+            'portal_sign_ins' => 'integer',
             'current_year_level' => 'integer',
             'current_semester' => 'integer',
         ];

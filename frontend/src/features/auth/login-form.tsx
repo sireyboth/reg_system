@@ -45,8 +45,9 @@ export function LoginForm() {
       // Students: no account, just their ID and the portal password. They go to their ID card page.
       if (isStudentId(email.trim())) {
         const credentials = { student_code: email.trim(), password };
-        await publicPhotoApi.login(credentials);
-        portalSession.save(credentials);
+        // Keep the session key, so /id-photo continues this sign-in instead of counting another.
+        const signedIn = await publicPhotoApi.login(credentials);
+        portalSession.save(signedIn.credentials);
         router.push("/id-photo");
         return;
       }

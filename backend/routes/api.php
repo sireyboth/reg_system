@@ -57,6 +57,7 @@ Route::prefix('public/id-photo')->middleware('throttle:id-portal')->group(functi
     Route::post('/login', [PublicPhotoController::class, 'login']);
     Route::post('/upload', [PublicPhotoController::class, 'upload']);
     Route::post('/photo', [PublicPhotoController::class, 'photo']);
+    Route::post('/downloaded', [PublicPhotoController::class, 'downloaded']);
 });
 
 // What an ID card's QR code opens: the card's details, by signed token. No sign-in. Rate limited per IP.
@@ -182,6 +183,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/id-cards/{student}/photo', [IdCardController::class, 'photo'])->whereNumber('student')->middleware('permission:id-cards.view');
     Route::get('/id-cards/{student}', [IdCardController::class, 'show'])->whereNumber('student')->middleware('permission:id-cards.view');
     Route::post('/id-cards/{student}/photo', [IdCardController::class, 'uploadPhoto'])->whereNumber('student')->middleware('permission:id-cards.update');
+    Route::post('/id-cards/{student}/portal-sign-ins/reset', [IdCardController::class, 'resetSignIns'])->whereNumber('student')->middleware('permission:id-cards.update');
+    Route::put('/id-cards/{student}/upload-pass', [IdCardController::class, 'uploadPass'])->whereNumber('student')->middleware('permission:id-cards.update');
     Route::delete('/id-cards/{student}/photo', [IdCardController::class, 'deletePhoto'])->whereNumber('student')->middleware('permission:id-cards.update');
 
     // ---- Attendance -----------------------------------------------------------------------------

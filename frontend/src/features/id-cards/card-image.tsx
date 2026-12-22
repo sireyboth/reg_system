@@ -66,16 +66,17 @@ export function CardImageRenderer({
  * Saves the image on the device. On phones, the share sheet offers "Save Image" (Photos / Gallery);
  * elsewhere, or if sharing is refused, the file is downloaded. Call it straight from a click.
  */
-export async function saveImage(png: Blob, fileName: string): Promise<void> {
+/** Saves or shares the image. False when the student closed the share sheet without saving. */
+export async function saveImage(png: Blob, fileName: string): Promise<boolean> {
   const file = new File([png], fileName, { type: "image/png" });
   const touch = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
 
   if (touch && navigator.canShare?.({ files: [file] })) {
     try {
       await navigator.share({ files: [file], title: fileName });
-      return;
+      return true;
     } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") return; // the student closed the sheet
+      if (err instanceof DOMException && err.name === "AbortError") return false; // the student closed the sheet
       // Otherwise fall back to a download.
     }
   }
@@ -88,6 +89,7 @@ export async function saveImage(png: Blob, fileName: string): Promise<void> {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  return true;
 }
 
 /** Waits until `expected` images exist and have loaded (or 15 s). */

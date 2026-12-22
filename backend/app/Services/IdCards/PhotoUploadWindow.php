@@ -20,6 +20,9 @@ use Illuminate\Support\Carbon;
  *    day after the last one, in the admin's time zone, so the portal closes at midnight local time.
  *
  * On top of that, a student waits `students.portal_photo_wait_hours` after each upload (nextUploadAt).
+ *
+ * Special case: an admin may give one student an upload pass (hasPass). Until it expires that student
+ * may upload one photo whatever the switch, the dates or the wait say; the upload uses the pass up.
  */
 class PhotoUploadWindow
 {
@@ -79,6 +82,19 @@ class PhotoUploadWindow
         $next = $student->photo_uploaded_at->copy()->addHours(config('students.portal_photo_wait_hours'));
 
         return $next->isFuture() ? $next : null;
+    }
+
+    /** Whether the student holds an unexpired special upload pass. */
+    public static function hasPass(Student $student): bool
+    {
+        return $student->photo_upload_pass_until?->isFuture() ?? false;
+    }
+
+    /** Gives (until a time) or cancels (null) the pass, on every registration of the student ID like the photo. */
+    public static function setPass(Student $student, ?Carbon $until): void
+    {
+        Student::withTrashed()->where('student_code', $student->student_code)
+            ->update(['photo_upload_pass_until' => $until]);
     }
 
     /** @return array{switch: bool, opens_at: ?Carbon, closes_at: ?Carbon} */
