@@ -132,6 +132,15 @@ published yet". The general `/exam-schedule` shows every published period that e
 "Not paid yet" or "Seat not given yet". Add `?id=0015764` to either link to open straight on that
 student's timetable (it searches automatically).
 
+The search box takes a student ID **or a name**: text with a digit is looked up as an ID, text without
+digits as a name (IDs always have digits, names never do). For a name, the page shows `NameMatches`
+(`features/exams/exam-name-search.tsx`). The server lists at
+most 8 matching students (name, major, batch, and the ID masked as `••••909`), or none and "type your
+full name" when more match, so the page cannot list every student. Tapping a row opens the timetable
+through a 30-minute encrypted key, and the pass keeps the ID masked: the full ID is never shown after
+a name search, because it is the sign-in name of `/id-photo`, `/docs` and `/attend`. Name search is
+rate limited on its own (`throttle:exam-name-search`: 15 a minute, 120 an hour per IP).
+
 ### Adding a new public page
 
 Reuse the pieces in `@/components/public`; a new page is only composition. The `(public)` layout

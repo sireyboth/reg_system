@@ -24,6 +24,29 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->limitIdCardPortal();
         $this->limitDigitalDocsPortal();
+        $this->limitExamNameSearch();
+    }
+
+    /**
+     * Name search on the public exam page (on top of the page's 30 a minute per IP): a student needs one
+     * or two tries, and a low limit makes it slow to collect names by trying letter after letter.
+     */
+    private function limitExamNameSearch(): void
+    {
+        RateLimiter::for('exam-name-search', function (Request $request) {
+            $tooMany = function (Request $request, array $headers) {
+                $message = $request->getPreferredLanguage(['en', 'km']) === 'km'
+                    ? 'ការស្វែងរកច្រើនពេក។ សូមរង់ចាំមួយនាទី ឬស្វែងរកតាមអត្តលេខ។'
+                    : 'Too many searches. Please wait a minute, or search by student ID.';
+
+                return response()->json(['message' => $message, 'errors' => ['name' => [$message]]], 429, $headers);
+            };
+
+            return [
+                Limit::perMinute(15)->by('exam-name:'.$request->ip())->response($tooMany),
+                Limit::perHour(120)->by('exam-name-hour:'.$request->ip())->response($tooMany),
+            ];
+        });
     }
 
     /**

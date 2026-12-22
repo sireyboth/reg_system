@@ -67,6 +67,7 @@ Route::get('/public/id-card/{token}', [PublicCardController::class, 'show'])->mi
 // /exam-schedule/{code} is one term's own link; /exam-schedule (no code) shows every recent published period.
 Route::prefix('public/exam-schedule')->middleware('throttle:30,1')->group(function () {
     Route::post('/lookup', [PublicExamScheduleController::class, 'lookup']);
+    Route::post('/search-name', [PublicExamScheduleController::class, 'searchName'])->middleware('throttle:exam-name-search');
     Route::get('/periods/{code}', [PublicExamScheduleController::class, 'period'])->where('code', '[A-Za-z0-9]{1,16}');
 });
 
@@ -304,6 +305,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::delete('/{type}/{id}', [ExamSetupController::class, 'destroy'])->whereNumber('id')->middleware('permission:exam-setup.delete');
     });
 
+    Route::get('/exam-import-template', [ExamPaymentController::class, 'template'])->middleware('permission:exam-periods.import');
     Route::get('/exam-periods', [ExamPeriodController::class, 'index'])->middleware('permission:exam-periods.view');
     Route::post('/exam-periods', [ExamPeriodController::class, 'store'])->middleware('permission:exam-periods.create');
     Route::get('/exam-periods/{period}', [ExamPeriodController::class, 'show'])->whereNumber('period')->middleware('permission:exam-periods.view');
