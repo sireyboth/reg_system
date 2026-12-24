@@ -64,7 +64,6 @@ export function ContractPrintView({ id }: { id: number }) {
 export function ContractPaper({ contract }: { contract: StudentContract }) {
   const s = contract.student;
   const campus = s.campus ? (s.campus.name_kh ? `${s.campus.name_kh} (${s.campus.name_en})` : s.campus.name_en) : "";
-  const year = contract.academic_year ? khmerDigits(contract.academic_year.code || contract.academic_year.name_en) : "";
   const [cy, cm, cd] = contract.contract_date.split("-").map(Number);
 
   return (
@@ -90,7 +89,7 @@ export function ContractPaper({ contract }: { contract: StudentContract }) {
         ខ្ញុំបាទ /នាងខ្ញុំ ឈ្មោះ <Value>{s.name_kh}</Value> អក្សរឡាតាំង <Value>{s.name_en.toUpperCase()}</Value> ភេទ <Value>{s.gender ? GENDER_KM[s.gender] : ""}</Value> អត្តលេខ{" "}
         <Value>{s.student_code}</Value> ថ្ងៃ ខែ ឆ្នាំកំណើត <Value>{khmerDate(s.date_of_birth)}</Value> ជានិស្សិតផ្នែក <Value>{s.major?.name_en}</Value> ជំនាន់ទី{" "}
         <Value>{s.batch?.code || s.batch?.name_en}</Value> វេនសិក្សា <Value>{s.shift?.name_kh || s.shift?.name_en}</Value> ឆ្នាំទី <Value>{khmerDigits(contract.year_level)}</Value> ឆមាស{" "}
-        <Value>{khmerDigits(contract.semester)}</Value> ក្នុងឆ្នាំសិក្សា <Value>{year}</Value> នៅសាកលវិទ្យាល័យវេស្ទើន សាខា <Value>{campus}</Value>។ លេខទូរស័ព្ទ <Value>{contract.phone}</Value>
+        <Value>{khmerDigits(contract.semester)}</Value> នៅសាកលវិទ្យាល័យវេស្ទើន សាខា <Value>{campus}</Value>។ លេខទូរស័ព្ទ <Value>{contract.phone}</Value>
       </p>
 
       <Statement title="ខ្ញុំបាទ /នាងខ្ញុំ ទទួលស្គាល់ថា៖">{contract.acknowledgement}</Statement>

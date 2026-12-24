@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AcademicYear;
 use App\Models\ClassGroup;
 use App\Models\Faculty;
 use App\Models\Major;
@@ -146,6 +147,26 @@ class AcademicSetupTransferTest extends TestCase
         $messages = collect($response->json('problems'))->pluck('message')->implode(' | ');
         $this->assertStringContainsString('Faculty "Nowhere" not found', $messages);
         $this->assertStringContainsString('English name is empty', $messages);
+    }
+
+    public function test_academic_years_import_years_and_older_files_with_dates(): void
+    {
+        $import = fn (string $csv) => $this->actingAs($this->admin())->post('/api/setup-import', [
+            'file' => $this->upload($csv, 'years.csv'), 'dry_run' => 0, 'list' => 'academic-years',
+        ])->assertOk()->assertJsonPath('problems', []);
+
+        $import("Code,English name,Start year,End year\nA,2030-2031,2030,2031\n");
+        $import("Code,English name,Start date,End date\nB,2031-2032,2031-10-01,2032-09-30\n");
+        (new AcademicSetupTransfer)->import(['format' => 1, 'academic_years' => [
+            ['code' => 'C', 'name_en' => '2032-2033', 'start_date' => '2032-10-01', 'end_date' => '2033-09-30', 'is_current' => false],
+        ]]);
+
+        $years = AcademicYear::whereIn('code', ['A', 'B', 'C'])->orderBy('code')->get()->map(fn ($y) => [$y->start_year, $y->end_year])->all();
+        $this->assertSame([[2030, 2031], [2031, 2032], [2032, 2033]], $years);
+
+        $row = collect((new AcademicSetupTransfer)->export()['academic_years'])->firstWhere('code', 'A');
+        $this->assertSame(2030, $row['start_year']);
+        $this->assertArrayNotHasKey('start_date', $row);
     }
 
     public function test_import_updates_existing_rows_only_when_asked(): void

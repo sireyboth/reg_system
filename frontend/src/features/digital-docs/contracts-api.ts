@@ -22,7 +22,6 @@ export type StudentContract = {
   reference: string;
   student_id: number;
   student: ContractStudent;
-  academic_year: (LookupBrief & { id: number }) | null;
   year_level: number;
   semester: number;
   phone: string;
@@ -47,7 +46,6 @@ export type ContractFormStudent = ContractStudent & {
 
 export type ContractForm = {
   student_id: number;
-  academic_year_id: number;
   year_level: number;
   semester: number;
   phone: string;
@@ -78,7 +76,6 @@ export const contractsApi = {
   create: (form: ContractForm) => {
     const body = new FormData();
     body.append("student_id", String(form.student_id));
-    body.append("academic_year_id", String(form.academic_year_id));
     body.append("year_level", String(form.year_level));
     body.append("semester", String(form.semester));
     body.append("phone", form.phone);

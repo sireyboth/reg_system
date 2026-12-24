@@ -9,6 +9,13 @@
     "lint": "eslint",
     "test": "node --test src/features/certificates/score-helpers.test.ts src/features/certificates/course-helpers.test.ts"
   },
+  "browserslist": [
+    "chrome 111",
+    "edge 111",
+    "firefox 111",
+    "safari 15.4",
+    "ios_saf 15.4"
+  ],
   "dependencies": {
     "@fontsource/metropolis": "^5.3.1",
     "@types/qrcode": "^1.5.6",

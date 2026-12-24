@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Models\AcademicYear;
 use App\Models\Batch;
 use App\Models\Campus;
 use App\Models\Faculty;
@@ -72,7 +71,6 @@ class StaffAlertTest extends TestCase
     {
         return $this->actingAs(User::where('email', 'admin@example.com')->firstOrFail())->post('/api/digital-docs/contracts', [
             'student_id' => $this->student->id,
-            'academic_year_id' => AcademicYear::firstOrCreate(['code' => '2025-2026'], ['name_en' => '2025-2026'])->id,
             'year_level' => 1,
             'semester' => 1,
             'phone' => '098 765 432',

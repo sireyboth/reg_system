@@ -22,7 +22,7 @@ class StudentContract extends Model
     public const ATTACHMENT_RULES = ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'mimetypes:application/pdf,image/jpeg,image/png', 'max:5120'];
 
     protected $fillable = [
-        'student_id', 'academic_year_id', 'year_level', 'semester', 'phone', 'contract_date',
+        'student_id', 'year_level', 'semester', 'phone', 'contract_date',
         'acknowledgement', 'promise', 'snapshot', 'attachment_path', 'attachment_name', 'attachment_mime',
         'attachment_size', 'is_special', 'special_reason', 'created_by',
     ];
@@ -37,11 +37,6 @@ class StudentContract extends Model
             'semester' => 'integer',
             'attachment_size' => 'integer',
         ];
-    }
-
-    public function academicYear(): BelongsTo
-    {
-        return $this->belongsTo(AcademicYear::class);
     }
 
     public function creator(): BelongsTo

@@ -30,7 +30,7 @@ class AcademicSetupSheets
         'provinces' => ['kind' => 'Kind'],
         'batches' => ['start_year' => 'Start year'],
         'intakes' => ['start_date' => 'Start date'],
-        'academic_years' => ['start_date' => 'Start date', 'end_date' => 'End date', 'is_current' => 'Current'],
+        'academic_years' => ['start_year' => 'Start year', 'end_year' => 'End year', 'is_current' => 'Current'],
         'class_groups' => ['major' => 'Major', 'shift' => 'Shift', 'campus' => 'Campus', 'year_level' => 'Year'],
     ];
 
@@ -57,15 +57,19 @@ class AcademicSetupSheets
         'kind' => 'kind', 'faculty' => 'faculty', 'major' => 'major', 'majors' => 'major', 'shift' => 'shift', 'campus' => 'campus',
         'years' => 'duration_years', 'duration' => 'duration_years', 'duration_years' => 'duration_years', 'duration years' => 'duration_years',
         'start year' => 'start_year', 'start_year' => 'start_year',
+        'end year' => 'end_year', 'end_year' => 'end_year',
         'start date' => 'start_date', 'start_date' => 'start_date', 'start' => 'start_date',
         'end date' => 'end_date', 'end_date' => 'end_date', 'end' => 'end_date',
         'current' => 'is_current', 'is_current' => 'is_current', 'current year' => 'is_current',
         'year' => 'year_level', 'year level' => 'year_level', 'year_level' => 'year_level',
     ];
 
-    private const DATE_FIELDS = ['start_date', 'end_date'];
+    /** Older academic year sheets have Start date / End date columns: only their year is used. */
+    private const YEAR_FROM_DATE = ['start_date' => 'start_year', 'end_date' => 'end_year'];
 
-    private const INT_FIELDS = ['duration_years', 'start_year', 'year_level'];
+    private const DATE_FIELDS = ['start_date'];
+
+    private const INT_FIELDS = ['duration_years', 'start_year', 'end_year', 'year_level'];
 
     private const BOOL_FIELDS = ['is_active', 'is_current'];
 
@@ -253,6 +257,9 @@ class AcademicSetupSheets
         $map = [];
         foreach ($header as $index => $raw) {
             $field = self::ALIASES[preg_replace('/\s+/u', ' ', mb_strtolower(trim((string) $raw)))] ?? null;
+            if ($key === 'academic_years') {
+                $field = self::YEAR_FROM_DATE[$field] ?? $field;
+            }
             if ($field !== null && in_array($field, $allowed, true) && ! in_array($field, $map, true)) {
                 $map[$index] = $field;
             }
@@ -338,6 +345,10 @@ class AcademicSetupSheets
                 }
                 $clean[$field] = $date?->toDateString();
             } elseif (in_array($field, self::INT_FIELDS, true)) {
+                // A date in a year column of an academic year (older sheets): keep its year. Plain "2026" stays a number.
+                if ($key === 'academic_years' && CellValue::integer($value) === null) {
+                    $value = CellValue::date($value)?->year ?? $value;
+                }
                 $clean[$field] = $this->integer($label, $rowNumber, $key, $field, $value);
             } elseif (in_array($field, self::BOOL_FIELDS, true)) {
                 $clean[$field] = $this->bool($value) ?? false;
@@ -362,7 +373,7 @@ class AcademicSetupSheets
         }
         [$min, $max] = match ($field) {
             'duration_years' => [1, 10],
-            'start_year' => [1950, 2100],
+            'start_year', 'end_year' => [1950, 2100],
             'year_level' => [1, (int) config('students.max_year_level')],
         };
         $int = CellValue::integer($value) ?? CellValue::ordinal($value);

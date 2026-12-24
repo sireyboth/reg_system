@@ -59,8 +59,8 @@ const LISTS: ListDef[] = [
     label: "Academic years",
     description: "Only one can be the current year.",
     extra: [
-      { key: "start_date", label: "Start", kind: "date" },
-      { key: "end_date", label: "End", kind: "date" },
+      { key: "start_year", label: "Start year", kind: "number" },
+      { key: "end_year", label: "End year", kind: "number" },
       { key: "is_current", label: "Current year", kind: "bool" },
     ],
   },

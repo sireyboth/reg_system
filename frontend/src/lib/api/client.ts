@@ -66,9 +66,15 @@ const csrfRetried = new WeakSet<RequestOptions>();
 export function ensureCsrfCookie(force = false): Promise<void> {
   if (authConfig.mode === "mock") return Promise.resolve();
   if (!force && readCookie(XSRF_COOKIE)) return Promise.resolve();
-  csrfRequest ??= fetch(`${appConfig.backendUrl}${authConfig.endpoints.csrfCookie}`, {
+  if (csrfRequest) return csrfRequest;
+  // Time-limited like every other call: on a stalled phone connection this request would otherwise
+  // never finish, and the page waiting for it would show its loading state forever.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), appConfig.requestTimeoutMs);
+  csrfRequest = fetch(`${appConfig.backendUrl}${authConfig.endpoints.csrfCookie}`, {
     credentials: "include",
     headers: { Accept: "application/json" },
+    signal: controller.signal,
   })
     .then((res) => {
       if (!res.ok) throw new ApiError("Could not initialise a secure session.", { status: res.status });
@@ -78,6 +84,7 @@ export function ensureCsrfCookie(force = false): Promise<void> {
       throw new ApiError("Unable to reach the server. Check your connection and try again.", { status: 0 });
     })
     .finally(() => {
+      clearTimeout(timer);
       csrfRequest = null;
     });
   return csrfRequest;

@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Models\AcademicYear;
 use App\Models\Batch;
 use App\Models\Campus;
 use App\Models\Faculty;
@@ -24,8 +23,6 @@ class StudentContractTest extends TestCase
 
     private Student $student;
 
-    private AcademicYear $year;
-
     protected function setUp(): void
     {
         parent::setUp();
@@ -40,7 +37,6 @@ class StudentContractTest extends TestCase
             'shift_id' => Shift::where('code', 'MOR')->value('id'), 'major_id' => $major->id, 'phone' => '0976181225',
             'campus_id' => Campus::create(['code' => 'TK', 'name_en' => 'Toul Kork', 'name_kh' => 'ទួលគោក'])->id, 'status' => 'new',
         ]);
-        $this->year = AcademicYear::create(['code' => '2025-2026', 'name_en' => '2025-2026']);
     }
 
     private function admin(): User
@@ -52,7 +48,6 @@ class StudentContractTest extends TestCase
     {
         return [
             'student_id' => $this->student->id,
-            'academic_year_id' => $this->year->id,
             'year_level' => 4,
             'semester' => 1,
             'phone' => '0976181225',
@@ -77,6 +72,7 @@ class StudentContractTest extends TestCase
             ->assertCreated()
             ->assertJsonPath('data.student.batch.code', 'B21')
             ->assertJsonPath('data.attachment.name', 'scores.pdf')
+            ->assertJsonMissingPath('data.academic_year')
             ->json('data.id');
 
         $contract = StudentContract::findOrFail($id);
@@ -159,9 +155,10 @@ class StudentContractTest extends TestCase
 
         $response = $this->get('/api/digital-docs/contracts/export')->assertOk()->assertDownload();
         $text = $this->xlsxText($response);
-        foreach (['Contract no.', '0015404', 'CHHAY MENGHONG', 'ឆាយ ម៉េងហុង', 'Come back with batch 24 in April 2027.', 'scores.pdf', '2025-2026'] as $expected) {
+        foreach (['Contract no.', '0015404', 'CHHAY MENGHONG', 'ឆាយ ម៉េងហុង', 'Come back with batch 24 in April 2027.', 'scores.pdf'] as $expected) {
             $this->assertStringContainsString($expected, $text);
         }
+        $this->assertStringNotContainsString('Academic year', $text);
         $this->assertDatabaseHas('activity_logs', ['record_type' => 'StudentContractExport', 'event' => 'exported']);
 
         // "Special cases" tab: none yet, so only the header row.

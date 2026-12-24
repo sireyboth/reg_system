@@ -23,7 +23,6 @@ import {
 } from "@/components/ui";
 import { ExamHero, SegmentedTabs, StatCard, useExamAccent } from "@/features/exams/ui";
 import { PhotoError, shrinkPhoto } from "@/features/id-cards/shrink-photo";
-import { studentsApi } from "@/features/students/api";
 import { Textarea } from "@/features/students/shared";
 import { StudentLine, StudentPicker, type StudentBrief } from "@/features/students/student-picker";
 import { useRequest } from "@/hooks/use-request";
@@ -261,7 +260,6 @@ function ContractDrawer({ contract, canDelete, onClose, onDeleted }: { contract:
 
           <Section title="Contract">
             <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
-              <Fact label="Academic year" value={contract.academic_year?.code || contract.academic_year?.name_en || "—"} />
               <Fact label="Year / Semester" value={`Year ${contract.year_level} · Semester ${contract.semester}`} />
               <Fact label="Phone" value={<span className="tabular-nums">{contract.phone}</span>} />
             </dl>
@@ -313,7 +311,7 @@ function ContractDrawer({ contract, canDelete, onClose, onDeleted }: { contract:
 
 type FormErrors = Partial<
   Record<
-    "student" | "academic_year_id" | "year_level" | "semester" | "phone" | "contract_date" | "acknowledgement" | "promise" | "special_reason" | "score_record" | "form",
+    "student" | "year_level" | "semester" | "phone" | "contract_date" | "acknowledgement" | "promise" | "special_reason" | "score_record" | "form",
     string
   >
 >;
@@ -321,7 +319,6 @@ type FormErrors = Partial<
 function NewContractModal({ onClose, onCreated }: { onClose: () => void; onCreated: (contract: StudentContract) => void }) {
   const toast = useToast();
   const [picked, setPicked] = useState<StudentBrief | null>(null);
-  const lookups = useRequest((signal) => studentsApi.lookups(signal), "lookups");
   const details = useRequest((signal) => contractsApi.student(picked!.id, signal), picked?.id ?? 0, { enabled: !!picked });
   const student = picked && details.data?.id === picked.id ? details.data : null;
 
@@ -362,7 +359,6 @@ function NewContractModal({ onClose, onCreated }: { onClose: () => void; onCreat
           <ContractFields
             key={student.id}
             student={student}
-            academicYears={lookups.data?.academic_years ?? []}
             pending={pending}
             errors={errors}
             onSubmit={async (form) => {
@@ -377,7 +373,6 @@ function NewContractModal({ onClose, onCreated }: { onClose: () => void; onCreat
                   err instanceof ApiError && err.isValidation
                     ? {
                         student: err.fieldError("student_id"),
-                        academic_year_id: err.fieldError("academic_year_id"),
                         year_level: err.fieldError("year_level"),
                         semester: err.fieldError("semester"),
                         phone: err.fieldError("phone"),
@@ -406,21 +401,17 @@ function NewContractModal({ onClose, onCreated }: { onClose: () => void; onCreat
 
 function ContractFields({
   student,
-  academicYears,
   pending,
   errors: serverErrors,
   onSubmit,
 }: {
   student: ContractFormStudent;
-  academicYears: { id: number; code: string | null; name_en: string; is_current: boolean }[];
   pending: boolean;
   errors: FormErrors;
   onSubmit: (form: Parameters<typeof contractsApi.create>[0]) => Promise<void>;
 }) {
   const hasContract = student.contracts.length > 0;
-  const currentYear = academicYears.find((y) => y.is_current) ?? academicYears[academicYears.length - 1];
   const [special, setSpecial] = useState(false);
-  const [academicYear, setAcademicYear] = useState(currentYear ? String(currentYear.id) : "");
   const [yearLevel, setYearLevel] = useState(student.year_level ? String(Math.min(student.year_level, 5)) : "");
   const [semester, setSemester] = useState(student.semester ? String(student.semester) : "");
   const [phone, setPhone] = useState(student.phone ?? "");
@@ -469,7 +460,6 @@ function ContractFields({
     e.preventDefault();
     if (busy || locked) return;
     const next: FormErrors = {
-      academic_year_id: academicYear ? undefined : "Choose the academic year.",
       year_level: yearLevel ? undefined : "Choose the year.",
       semester: semester ? undefined : "Choose the semester.",
       phone: /^[0-9+()\s-]{6,30}$/.test(phone.trim()) ? undefined : "Enter a phone number (digits only).",
@@ -482,7 +472,6 @@ function ContractFields({
     if (Object.values(next).some(Boolean)) return;
     void onSubmit({
       student_id: student.id,
-      academic_year_id: Number(academicYear),
       year_level: Number(yearLevel),
       semester: Number(semester),
       phone: phone.trim(),
@@ -552,16 +541,7 @@ function ContractFields({
       )}
 
       <fieldset disabled={locked} className={cn("flex flex-col gap-4 transition-opacity", locked && "pointer-events-none opacity-50")}>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <Select
-            label="Academic year"
-            required
-            options={academicYears.map((y) => ({ value: String(y.id), label: y.code || y.name_en }))}
-            value={academicYear}
-            onValueChange={setAcademicYear}
-            error={shown.academic_year_id}
-            disabled={busy || locked}
-          />
+        <div className="grid gap-4 sm:grid-cols-2">
           <Select label="Year" required options={YEAR_OPTIONS} value={yearLevel} onValueChange={setYearLevel} error={shown.year_level} disabled={busy || locked} />
           <Select label="Semester" required options={SEMESTER_OPTIONS} value={semester} onValueChange={setSemester} error={shown.semester} disabled={busy || locked} />
           <Input

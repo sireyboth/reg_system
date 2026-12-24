@@ -2,7 +2,6 @@
 
 namespace Database\Seeders;
 
-use App\Models\AcademicYear;
 use Illuminate\Database\Eloquent\Model;
 use App\Models\Student;
 use App\Models\StudentContract;
@@ -99,17 +98,13 @@ class DigitalDocsDemoSeeder extends Seeder
             return;
         }
 
-        $year = AcademicYear::query()->where('is_current', true)->first()
-            ?? AcademicYear::firstOrCreate(['code' => '2025-2026'], [
-                'name_en' => '2025-2026', 'start_date' => '2025-10-01', 'end_date' => '2026-09-30', 'is_current' => true,
-            ]);
         $admin = User::query()->orderBy('id')->first();
 
         // Without model events: sample data must not fill the students' Change log.
-        Model::withoutEvents(function () use ($students, $year, $admin) {
+        Model::withoutEvents(function () use ($students, $admin) {
             $this->removePrevious();
             $this->makeRequests($students->take(count(self::REQUESTS))->values(), $admin);
-            $this->makeContracts($students->slice(count(self::REQUESTS))->values(), $year, $admin);
+            $this->makeContracts($students->slice(count(self::REQUESTS))->values(), $admin);
         });
 
         $this->command?->info(sprintf('Made %d requests and %d contracts (on disk "%s").', count(self::REQUESTS), count(self::CONTRACTS) + 1, config('students.docs_disk')));
@@ -160,25 +155,24 @@ class DigitalDocsDemoSeeder extends Seeder
         }
     }
 
-    private function makeContracts($students, AcademicYear $year, ?User $admin): void
+    private function makeContracts($students, ?User $admin): void
     {
         foreach (self::CONTRACTS as $i => [$daysAgo, $yearLevel, $semester, $acknowledgement, $promise]) {
-            $this->makeContract($students[$i], $year, $admin, $daysAgo, $yearLevel, $semester, $acknowledgement, $promise, null);
+            $this->makeContract($students[$i], $admin, $daysAgo, $yearLevel, $semester, $acknowledgement, $promise, null);
         }
 
         // A special case: a second contract for the first student.
         [, , , $acknowledgement] = self::CONTRACTS[1];
-        $this->makeContract($students[0], $year, $admin, 1, 4, 2, $acknowledgement, 'ប្រឡងសងមុខវិជ្ជាដែលនៅសល់ ហើយបញ្ចប់ការសិក្សាជាមួយជំនាន់២៤។', 'Re-joined with batch 24; new terms agreed with the head of the academic office.');
+        $this->makeContract($students[0], $admin, 1, 4, 2, $acknowledgement, 'ប្រឡងសងមុខវិជ្ជាដែលនៅសល់ ហើយបញ្ចប់ការសិក្សាជាមួយជំនាន់២៤។', 'Re-joined with batch 24; new terms agreed with the head of the academic office.');
     }
 
-    private function makeContract(Student $student, AcademicYear $year, ?User $admin, int $daysAgo, int $yearLevel, int $semester, string $acknowledgement, string $promise, ?string $special): void
+    private function makeContract(Student $student, ?User $admin, int $daysAgo, int $yearLevel, int $semester, string $acknowledgement, string $promise, ?string $special): void
     {
         $date = Carbon::now()->subDays($daysAgo)->setTime(9, 30);
         $path = $this->writePdf(self::CONTRACT_FOLDER, 'Score record - '.$student->name_en);
 
         $contract = new StudentContract([
             'student_id' => $student->id,
-            'academic_year_id' => $year->id,
             'year_level' => $yearLevel,
             'semester' => $semester,
             'phone' => $student->phone,

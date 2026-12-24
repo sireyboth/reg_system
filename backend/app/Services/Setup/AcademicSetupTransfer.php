@@ -45,10 +45,13 @@ class AcademicSetupTransfer
         'provinces' => [Province::class, ['kind']],
         'batches' => [Batch::class, ['start_year']],
         'intakes' => [Intake::class, ['start_date']],
-        'academic_years' => [AcademicYear::class, ['start_date', 'end_date', 'is_current']],
+        'academic_years' => [AcademicYear::class, ['start_year', 'end_year', 'is_current']],
     ];
 
-    private const DATE_COLUMNS = ['start_date', 'end_date'];
+    private const DATE_COLUMNS = ['start_date'];
+
+    /** Files exported before academic years became year-only carry full dates: take the year from them. */
+    private const YEAR_FROM_DATE = ['start_year' => 'start_date', 'end_year' => 'end_date'];
 
     /** What the last import() could not link: list of [list, name, message]. */
     public array $problems = [];
@@ -203,6 +206,9 @@ class AcademicSetupTransfer
         ];
         foreach ($extra as $column) {
             $value = $row[$column] ?? null;
+            if ($value === null && ! empty($row[self::YEAR_FROM_DATE[$column] ?? ''])) {
+                $value = (int) substr((string) $row[self::YEAR_FROM_DATE[$column]], 0, 4);
+            }
             if ($column === 'kind') {
                 $value = $value ?: 'province'; // a sheet without the Kind column
             }

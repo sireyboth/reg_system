@@ -28,7 +28,7 @@ class StudentContractController extends Controller
         $base = $this->searched($filters);
 
         $page = $this->tab($base, $request->boolean('special'))
-            ->with(['academicYear:id,code,name_en,name_kh', 'creator:id,name'])
+            ->with('creator:id,name')
             ->latest('id')
             ->paginate($filters['per_page'] ?? 20);
 
@@ -94,7 +94,6 @@ class StudentContractController extends Controller
     {
         $data = $request->validate([
             'student_id' => ['required', 'integer'],
-            'academic_year_id' => ['required', 'integer', 'exists:academic_years,id'],
             'year_level' => ['required', 'integer', 'between:1,'.config('students.max_year_level')],
             'semester' => ['required', 'integer', 'between:1,'.config('students.semesters_per_year')],
             'phone' => ['required', 'string', 'max:30', 'regex:/^[0-9+()\s-]{6,30}$/'],
@@ -132,12 +131,12 @@ class StudentContractController extends Controller
 
         $alerts->contractMade($contract, $request->user()->name);
 
-        return response()->json(['data' => $this->present($contract->load(['academicYear', 'creator:id,name']))], 201);
+        return response()->json(['data' => $this->present($contract->load('creator:id,name'))], 201);
     }
 
     public function show(int $id): JsonResponse
     {
-        return response()->json(['data' => $this->present($this->visible()->with(['academicYear', 'creator:id,name'])->findOrFail($id))]);
+        return response()->json(['data' => $this->present($this->visible()->with('creator:id,name')->findOrFail($id))]);
     }
 
     public function attachment(int $id, StudentContracts $service): StreamedResponse
@@ -184,14 +183,11 @@ class StudentContractController extends Controller
 
     private function present(StudentContract $c): array
     {
-        $year = $c->academicYear;
-
         return [
             'id' => $c->id,
             'reference' => $c->reference,
             'student_id' => $c->student_id,
             'student' => $c->snapshot,
-            'academic_year' => $year ? ['id' => $year->id, 'code' => $year->code, 'name_en' => $year->name_en, 'name_kh' => $year->name_kh] : null,
             'year_level' => $c->year_level,
             'semester' => $c->semester,
             'phone' => $c->phone,

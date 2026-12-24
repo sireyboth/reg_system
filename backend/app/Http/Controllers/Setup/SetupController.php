@@ -140,8 +140,9 @@ class SetupController extends Controller
             'batches' => ['start_year' => ['nullable', 'integer', 'between:1950,2100']],
             'intakes' => ['start_date' => ['nullable', 'date']],
             'academic-years' => [
-                'start_date' => ['nullable', 'date'],
-                'end_date' => ['nullable', 'date', 'after_or_equal:start_date'],
+                'start_year' => ['nullable', 'integer', 'between:1950,2100'],
+                // gt fails against a blank start year, so only compare when there is one.
+                'end_year' => ['nullable', 'integer', 'between:1950,2100', ...($request->filled('start_year') ? ['gt:start_year'] : [])],
                 'is_current' => ['sometimes', 'boolean'],
             ],
             'class-groups' => [

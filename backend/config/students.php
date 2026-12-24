@@ -56,6 +56,10 @@ return [
     // After that the sign-in is refused until an admin allows it again on the ID cards screen.
     'portal_sign_in_limit' => (int) env('STUDENT_PORTAL_SIGN_IN_LIMIT', 3),
 
+    // Month an academic year starts (10 = October, so 2026-2027 runs October 2026 to September 2027).
+    // Staff enter only the years; the monthly report uses this to tell which academic year a month is in.
+    'academic_year_start_month' => 10,
+
     // Highest year level / semester a term record may have (Y1S1 ... Y6S2).
     'max_year_level' => 6,
     'semesters_per_year' => 2,

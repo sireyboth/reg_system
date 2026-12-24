@@ -44,7 +44,7 @@ class StudentContracts
      * Saves the score record (if any), then the contract. Returns null when the student ID already has a
      * contract and this is not marked as a special case.
      *
-     * @param  array{academic_year_id: int, year_level: int, semester: int, phone: string, contract_date: string, acknowledgement: string, promise: string, special_reason: ?string}  $data
+     * @param  array{year_level: int, semester: int, phone: string, contract_date: string, acknowledgement: string, promise: string, special_reason: ?string}  $data
      *
      * @throws \RuntimeException when the attachment could not be stored
      */
@@ -72,7 +72,6 @@ class StudentContracts
             return DB::transaction(function () use ($student, $data, $file, $path, $special, $userId) {
                 $contract = StudentContract::create([
                     'student_id' => $student->id,
-                    'academic_year_id' => $data['academic_year_id'],
                     'year_level' => $data['year_level'],
                     'semester' => $data['semester'],
                     'phone' => $data['phone'],

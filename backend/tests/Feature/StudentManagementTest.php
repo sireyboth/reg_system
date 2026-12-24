@@ -276,6 +276,18 @@ class StudentManagementTest extends TestCase
         $this->actingAs($this->admin)->postJson('/api/setup/academic-years', ['name_en' => '2027-2028', 'is_current' => true])->assertCreated();
         $this->assertFalse(AcademicYear::find($a)->is_current);
 
+        // Academic years are entered and returned as years only.
+        $year = $this->actingAs($this->admin)->postJson('/api/setup/academic-years', ['name_en' => '2028-2029', 'start_year' => '2028', 'end_year' => '2029'])
+            ->assertCreated()->assertJsonPath('data.start_year', 2028)->assertJsonPath('data.end_year', 2029)->assertJsonMissingPath('data.start_date')->json('data.id');
+        $this->assertSame(['2028-10-01', '2029-09-30'], [AcademicYear::find($year)->start_date->toDateString(), AcademicYear::find($year)->end_date->toDateString()]);
+        $this->actingAs($this->admin)->postJson('/api/setup/academic-years', ['name_en' => 'x', 'start_year' => 2029, 'end_year' => 2028])
+            ->assertUnprocessable()->assertJsonValidationErrors('end_year');
+        // Saving the same years keeps the stored month.
+        AcademicYear::find($year)->update(['start_date' => '2028-11-15']);
+        $this->actingAs($this->admin)->putJson("/api/setup/academic-years/{$year}", ['name_en' => '2028-2029', 'start_year' => 2028, 'end_year' => null])
+            ->assertOk()->assertJsonPath('data.end_year', null);
+        $this->assertSame('2028-11-15', AcademicYear::find($year)->start_date->toDateString());
+
         $this->actingAs($this->admin)->postJson('/api/setup/options', ['type' => 'paid_from_acc', 'code' => 'semester2', 'name_en' => 'Semester'])
             ->assertUnprocessable()->assertJsonValidationErrors('name_en');
         $this->actingAs($this->admin)->postJson('/api/setup/options', ['type' => 'student_status', 'code' => 'transfer', 'name_en' => 'Transfer'])

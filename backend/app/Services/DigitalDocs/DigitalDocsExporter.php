@@ -20,7 +20,7 @@ class DigitalDocsExporter
 
     private const CONTRACT_HEADERS = [
         'No', 'Contract no.', 'Student ID', 'Name (English)', 'Name (Khmer)', 'Sex', 'Date of birth', 'Major', 'Batch',
-        'Shift', 'Campus', 'Academic year', 'Year', 'Semester', 'Phone', 'Contract date',
+        'Shift', 'Campus', 'Year', 'Semester', 'Phone', 'Contract date',
         'Acknowledges (ទទួលស្គាល់ថា)', 'Promises and agrees (សន្យា និងយល់ព្រម)', 'Score record', 'Special case',
         'Why a second contract', 'Made by', 'Made at',
     ];
@@ -82,7 +82,7 @@ class DigitalDocsExporter
         $sheet = ExcelSheet::first($writer, 'Contracts')->header(self::CONTRACT_HEADERS);
 
         $count = 0;
-        foreach ($query->with(['academicYear:id,code,name_en', 'creator:id,name'])->lazy(500) as $c) {
+        foreach ($query->with('creator:id,name')->lazy(500) as $c) {
             // As printed on the contract (copied when it was made), not today's student record.
             /** @var StudentContract $c */
             $s = $c->snapshot;
@@ -98,7 +98,6 @@ class DigitalDocsExporter
                 ($s['batch']['code'] ?? null) ?: ($s['batch']['name_en'] ?? null),
                 $s['shift']['name_en'] ?? null,
                 $s['campus']['name_en'] ?? null,
-                $c->academicYear?->code ?: $c->academicYear?->name_en,
                 $c->year_level,
                 $c->semester,
                 $c->phone,
