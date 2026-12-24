@@ -31,6 +31,8 @@ export type CertificateRecord = {
   major: string | null;
   degree: string | null;
   academic_year: string | null;
+  /** Date of the comprehensive exam (YYYY-MM-DD), printed on the Provisional Certificate. */
+  exam_date: string | null;
   note: string | null;
   /** "associate" / "bachelor", or null when the degree is empty or not one of them. */
   degree_kind: DegreeKind | null;

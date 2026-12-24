@@ -48,6 +48,7 @@ Defined in `backend/routes/console.php`:
 - `students:clear [--permanent]`
 - `students:photos-check [--clear-missing]`
 - `students:deploy-check [--limit=30]` (read-only: ID+Major+Batch clashes, what a permanent clear deletes, students changed after import)
+- `students:fill-names [--dry-run] [--include-long] [--review=file.csv]` (blank surname/given name from the full name; names of 3+ words are only listed unless `--include-long`)
 - `reports:snapshot`
 - `logs:prune [--days=365] [--all] [--dry-run]` (sign-in lines only by default; `--all` also removes students' Change log history)
 - `setup:export`

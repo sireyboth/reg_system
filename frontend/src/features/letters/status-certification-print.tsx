@@ -38,7 +38,7 @@ const PAGE_CSS_VARIABLES = `
  * Fonts: only these three. The two Khmer fonts are served from /public/fonts so every PC prints the same,
  * whether or not the font is installed there. English is Times New Roman.
  */
-const FONT_CSS = `
+export const FONT_CSS = `
   @font-face { font-family: "Khmer OS Battambang"; src: url("/fonts/KhmerOSbattambang.ttf") format("truetype"); font-display: block; }
   @font-face { font-family: "Khmer OS Muol Light"; src: url("/fonts/KhmerOSmuollight.ttf") format("truetype"); font-display: block; }
 `;
@@ -50,7 +50,7 @@ const FIELDS: { key: keyof StatusCorrections; label: string }[] = [
 ];
 
 /** "ក **bold** ខ" -> normal and bold parts. `bold` is the className of the bold span (Muol Light in Khmer). */
-function Rich({ text, bold }: { text: string; bold: string }) {
+export function Rich({ text, bold }: { text: string; bold: string }) {
   return (
     <>
       {text.split("**").map((part, i) => (

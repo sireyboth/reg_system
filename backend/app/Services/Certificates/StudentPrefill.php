@@ -5,6 +5,7 @@ namespace App\Services\Certificates;
 use App\Models\CertificateRecord;
 use App\Models\Province;
 use App\Models\Student;
+use App\Services\Students\NameParts;
 
 /**
  * Details for a NEW certificate record, read from the student already in the system (current batches).
@@ -60,9 +61,8 @@ class StudentPrefill
         if (filled($surname) || filled($given)) {
             return [$surname, $given];
         }
-        $parts = preg_split('/\s+/u', trim((string) $full), 2);
 
-        return count($parts) === 2 ? [$parts[0], $parts[1]] : [null, null];
+        return NameParts::split($full) ?? [null, null];
     }
 
     /**

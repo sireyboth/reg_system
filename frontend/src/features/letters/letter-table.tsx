@@ -140,6 +140,9 @@ export function LetterTable({
               if (l.letter_type === "status_certification" && l.certificate_record_id && l.status !== "cancelled") {
                 actions.push({ id: "print-status", label: "Print status certification", icon: Printer, onSelect: () => window.open(`/letters/${l.id}/status-certification`, "_blank", "noopener") });
               }
+              if ((l.letter_type === "pro_certificate_aa" || l.letter_type === "pro_certificate_ba") && l.certificate_record_id && l.status !== "cancelled") {
+                actions.push({ id: "print-provisional", label: "Print provisional certificate", icon: Printer, onSelect: () => window.open(`/letters/${l.id}/provisional`, "_blank", "noopener") });
+              }
               if (canEdit && open) {
                 actions.push({ id: "edit", label: "Edit", icon: Pencil, onSelect: () => setEditing(l) });
                 actions.push(

@@ -160,8 +160,6 @@ class StatusBuilder
         $frozen = $letter->snap_status !== null;
         $c = $letter->snap_status ?? $this->build($letter, $overrides);
         $p = $letter->person();
-        $sex = strtolower(trim((string) $p['sex']));
-        $isMale = in_array($sex, ['m', 'male'], true);
 
         return [
             'reference' => $letter->reference(),
@@ -172,15 +170,24 @@ class StatusBuilder
             'signer_title' => LetterSigner::title($letter->signer_position),
             'signer_name' => $letter->signer_name,
             'content' => $c,
-            'person' => [
-                'name_kh' => $p['name_kh'], 'name_en' => mb_strtoupper(trim($p['en_surname'].' '.$p['en_given_name'])),
-                'sex_kh' => $isMale ? 'ប្រុស' : 'ស្រី', 'sex_en' => $isMale ? 'Male' : 'Female',
-                'student_code' => $p['student_code'], 'nationality' => $p['nationality'],
-                'place_of_birth_kh' => $p['place_of_birth_kh'], 'place_of_birth_en' => $p['place_of_birth_en'],
-                'current_address_kh' => $p['current_address_kh'], 'current_address_en' => $p['current_address_en'],
-                'major_en' => $p['major'],
-            ],
+            'person' => $this->person($p),
             'lines' => $this->lines($letter, $c, $p),
+        ];
+    }
+
+    /** The person block printed by the Status Certification and the Provisional Certificate, from a letter's snapshot. */
+    public function person(array $p): array
+    {
+        $sex = strtolower(trim((string) $p['sex']));
+        $isMale = in_array($sex, ['m', 'male'], true);
+
+        return [
+            'name_kh' => $p['name_kh'], 'name_en' => mb_strtoupper(trim($p['en_surname'].' '.$p['en_given_name'])),
+            'sex_kh' => $isMale ? 'ប្រុស' : 'ស្រី', 'sex_en' => $isMale ? 'Male' : 'Female',
+            'student_code' => $p['student_code'], 'nationality' => $p['nationality'],
+            'place_of_birth_kh' => $p['place_of_birth_kh'], 'place_of_birth_en' => $p['place_of_birth_en'],
+            'current_address_kh' => $p['current_address_kh'], 'current_address_en' => $p['current_address_en'],
+            'major_en' => $p['major'],
         ];
     }
 
