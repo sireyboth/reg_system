@@ -13,8 +13,9 @@ use function Illuminate\Support\defer;
  * Telegram alerts to the staff group: a student sent a Drop Out / Long Leave request, or a contract was
  * made. Off until the bot token and group ID are set (config services.telegram).
  *
- * A group message can be forwarded and stays on people's phones, so it only says who and what. Phone,
- * reason and attachments stay in the system, behind staff sign-in.
+ * A group message can be forwarded and stays on people's phones, so it mostly says who and what. Phone
+ * and attachments stay in the system, behind staff sign-in. The reason is sent for Drop Out only (the
+ * registrar's choice); a Long Leave reason stays in the system.
  *
  * Alerts are sent after the response (there is no queue worker) and are not retried: a failure is logged,
  * and the request or contract is still in its list.
@@ -40,6 +41,7 @@ class StaffAlerts
             ...$this->studentLines(StudentContracts::snapshot($student), $student->current_year_level, $student->current_semester),
             '',
             $when,
+            ...($leave ? [] : ['', '📝 <b>Reason</b>', $this->escape($request->reason)]),
         ], 'Review request', $leave ? '/digital-docs/long-leave' : '/digital-docs/drop-out');
     }
 

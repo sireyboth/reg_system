@@ -88,7 +88,7 @@ class StaffAlertTest extends TestCase
         return Http::recorded()->map(fn (array $pair) => $pair[0]['text'])->all();
     }
 
-    public function test_staff_are_alerted_of_a_drop_out_and_a_long_leave_without_private_details(): void
+    public function test_alerts_leave_out_private_details_except_the_drop_out_reason(): void
     {
         Http::fake(['api.telegram.org/*' => Http::response(['ok' => true])]);
 
@@ -106,7 +106,8 @@ class StaffAlertTest extends TestCase
         $this->assertStringContainsString('🟠 <b>NEW LONG LEAVE REQUEST</b>', $longLeave);
         $this->assertStringContainsString('→ '.now()->addMonth()->format('j M Y').'</b> (', $longLeave);
         $this->assertStringNotContainsString('098 765 432', $dropOut.$longLeave);
-        $this->assertStringNotContainsString('Family moved', $dropOut.$longLeave);
+        $this->assertStringContainsString("📝 <b>Reason</b>\nFamily moved to another province.", $dropOut);
+        $this->assertStringNotContainsString('Family moved', $longLeave);
     }
 
     public function test_a_public_https_site_gets_a_button_and_names_are_escaped(): void
