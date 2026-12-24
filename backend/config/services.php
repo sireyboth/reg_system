@@ -28,6 +28,14 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    // Alerts to the staff group (Digital Docs requests and contracts). Empty token or group ID = off.
+    'telegram' => [
+        'bot_token' => env('TELEGRAM_BOT_TOKEN'),
+        'staff_chat_id' => env('TELEGRAM_STAFF_CHAT_ID'),
+        // The staff site the message links to.
+        'staff_url' => rtrim(trim(explode(',', env('FRONTEND_URLS', 'http://localhost:3000'))[0]), '/'),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),

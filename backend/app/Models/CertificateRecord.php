@@ -41,7 +41,7 @@ class CertificateRecord extends Model
         'student_code', 'en_surname', 'en_given_name', 'kh_surname', 'kh_given_name', 'gender', 'date_of_birth', 'nationality',
         'place_of_birth_province_id', 'place_of_birth_other_en', 'place_of_birth_other_kh',
         'current_address_province_id', 'current_address_other_en', 'current_address_other_kh',
-        'batch', 'major', 'degree', 'academic_year', 'note',
+        'batch', 'major', 'degree', 'academic_year', 'exam_date', 'note',
     ];
 
     protected $guarded = ['id', 'created_at', 'updated_at', 'deleted_at'];
@@ -50,6 +50,7 @@ class CertificateRecord extends Model
     {
         return [
             'date_of_birth' => 'date:Y-m-d',
+            'exam_date' => 'date:Y-m-d',
             'paid_semesters' => 'array',
             'transferred_from' => 'array',
             'in_register_in' => 'boolean',

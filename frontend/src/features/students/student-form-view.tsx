@@ -43,6 +43,32 @@ const NAME_PARTS = {
   name_kh: ["kh_surname", "kh_given_name"],
 } as const;
 
+/**
+ * Imported students only have a full name. Split it at the first space (Khmer and English names both put the
+ * family name first), the same rule as StudentPrefill on the server. A one-word name is not split: staff see
+ * the gap instead of a wrong guess.
+ */
+function splitFullName(full: string): [surname: string, givenName: string] | null {
+  const [surname, ...rest] = full.trim().split(/\s+/);
+  return rest.length > 0 ? [surname, rest.join(" ")] : null;
+}
+
+/** Fills surname + given name from the full name when both are blank. Returns true if anything was filled. */
+function fillNameParts(form: Form): boolean {
+  let filled = false;
+  for (const [full, [surnameKey, givenKey]] of Object.entries(NAME_PARTS)) {
+    if (form[surnameKey] || form[givenKey]) continue;
+    const parts = splitFullName(form[full] ?? "");
+    if (!parts) continue;
+    [form[surnameKey], form[givenKey]] = parts;
+    filled = true;
+  }
+  return filled;
+}
+
+/** Form-only flag (never sent): the name parts were split from the full name and staff should check them. */
+const NAMES_SUGGESTED = "names_suggested";
+
 const EDUCATION = ["high_school", "track", "exam_result", "exam_year", "certificate_no", "grade", "overall_score"];
 const TRANSFER = ["from_school", "old_major", "new_major_id", "entry_year_level", "entry_semester", "note"];
 
@@ -85,6 +111,7 @@ function initialForm(student: StudentDetail | null, lookups: Lookups | undefined
   // The old single-column names still count until staff retype them (same rule as the letter snapshot).
   form.en_surname ||= str(student.surname);
   form.en_given_name ||= str(student.given_name);
+  if (fillNameParts(form)) form[NAMES_SUGGESTED] = "1";
   form.faculty_id = str(student.faculty?.id);
   for (const f of EDUCATION) form[`previous_education.${f}`] = str(student.previous_education?.[f as keyof typeof student.previous_education]);
   for (const f of TRANSFER) form[`transfer.${f}`] = str(student.transfer?.[f as keyof typeof student.transfer]);
@@ -93,7 +120,7 @@ function initialForm(student: StudentDetail | null, lookups: Lookups | undefined
 
 /** Flat form → API payload: "a.b" keys become nested objects, "" becomes null. */
 function toPayload(form: Form, isEdit: boolean, statusChanged: boolean) {
-  const skip = new Set(["faculty_id"]);
+  const skip = new Set(["faculty_id", NAMES_SUGGESTED]);
   if (isEdit) ["year_level", "semester", "academic_year_id", "term_status"].forEach((k) => skip.add(k));
   if (!statusChanged) ["status_reason", "status_effective_date"].forEach((k) => skip.add(k));
 
@@ -326,6 +353,9 @@ function StudentForm({ lookups, student }: { lookups: Lookups; student: StudentD
           <Input id="f-en_given_name" label={cert("f-en_given_name", "Given name")} className={emptyWarn("f-en_given_name")} {...input("en_given_name")} />
           <Input id="f-kh_given_name" label={cert("f-kh_given_name", "នាមខ្លួន")} className={emptyWarn("f-kh_given_name")} {...input("kh_given_name")} />
         </div>
+        {form[NAMES_SUGGESTED] && (
+          <p className="text-xs text-fg-muted">Surname and given name were filled in from the full name. Check them, then save to keep them.</p>
+        )}
         {/* The full names (kept for lists and search) are built from the four fields above, so they are not typed twice. */}
         <div id="f-name_en" className="rounded-lg bg-surface-muted px-3 py-2 text-sm">
           <span className="text-fg-muted">Full name: </span>

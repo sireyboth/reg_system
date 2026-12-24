@@ -9,6 +9,7 @@ use App\Services\Courses\CourseBackfill;
 use App\Services\Letters\LetterRecordLinker;
 use App\Services\Reports\MonthlySnapshotTaker;
 use App\Services\Setup\AcademicSetupTransfer;
+use App\Services\Students\NameParts;
 use App\Services\Students\StudentImporter;
 use App\Services\Students\StudentPhotos;
 use Illuminate\Database\Eloquent\Builder;
@@ -387,6 +388,52 @@ Artisan::command('students:deploy-check {--limit=30 : How many clashes / changed
 
     return $groups->isEmpty() ? 0 : 1;
 })->purpose('READ-ONLY check before deploying the ID + Major + Batch rule or clearing students: clashes, what a clear deletes, later edits');
+
+/*
+| students:fill-names
+| Fills blank surname + given name from the full name (English and Khmer), for students imported with only a full
+| name. Names already typed are never replaced. Names of three or more words are only listed, because the surname
+| may be two words: check them, then run again with --include-long. Safe to run again after an import.
+*/
+Artisan::command('students:fill-names
+    {--dry-run : Only count and list, save nothing}
+    {--include-long : Also fill names of three or more words (first word = surname)}
+    {--review= : Write the names that need checking to this CSV file}', function (NameParts $names) {
+    $pending = $names->pending();
+    $this->table(['Names (English and Khmer counted separately)', 'Count'], [
+        ['Two words, can be filled', count($pending['ready'])],
+        ['Three or more words, please check', count($pending['review'])],
+        ['Cannot be split, type by hand', count($pending['unsplit'])],
+    ]);
+
+    if ($path = $this->option('review')) {
+        $file = @fopen($path, 'w');
+        if (! $file) {
+            $this->error("Cannot write {$path}");
+
+            return 1;
+        }
+        fwrite($file, "\u{FEFF}"); // so Excel shows the Khmer text correctly
+        fputcsv($file, ['Student ID', 'Language', 'Full name', 'Surname', 'Given name'], escape: '');
+        foreach ([...$pending['review'], ...$pending['unsplit']] as $n) {
+            fputcsv($file, [$n['student_code'], $n['column'] === 'name_en' ? 'English' : 'Khmer', $n['full'], $n['surname'], $n['given']], escape: '');
+        }
+        fclose($file);
+        $this->line("Names to check: {$path}");
+    }
+
+    if ($this->option('dry-run')) {
+        $this->line('Dry run: nothing was saved.');
+
+        return 0;
+    }
+
+    $fill = $this->option('include-long') ? [...$pending['ready'], ...$pending['review']] : $pending['ready'];
+    $names->save($fill);
+    $this->info('Filled '.count($fill).' names.');
+
+    return 0;
+})->purpose('Fill blank surname and given name from the full name (try --dry-run first)');
 
 Artisan::command('setup:export {--path= : Where to write the JSON (default: database/data/academic-setup.json)}', function () {
     $path = $this->option('path') ?: AcademicSetupTransfer::defaultPath();

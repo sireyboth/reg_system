@@ -287,6 +287,10 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/letters/{letter}/status-certification', [LetterController::class, 'statusCertification'])->whereNumber('letter')->middleware('permission:letters.view');
     Route::post('/letters/{letter}/status-certification/print', [LetterController::class, 'printStatusCertification'])->whereNumber('letter')->middleware('permission:letters.view');
     Route::post('/letters/{letter}/status-certification/refresh', [LetterController::class, 'refreshStatusCertification'])->whereNumber('letter')->middleware('permission:letters.update');
+    Route::get('/letters/{letter}/provisional', [LetterController::class, 'provisional'])->whereNumber('letter')->middleware('permission:letters.view');
+    Route::post('/letters/{letter}/provisional/print', [LetterController::class, 'printProvisional'])->whereNumber('letter')->middleware('permission:letters.view');
+    Route::post('/letters/{letter}/provisional/refresh', [LetterController::class, 'refreshProvisional'])->whereNumber('letter')->middleware('permission:letters.update');
+    Route::put('/letters/{letter}/provisional/exam-date', [LetterController::class, 'saveExamDate'])->whereNumber('letter')->middleware('permission:letters.update');
     Route::put('/letters/{letter}/status', [LetterController::class, 'status'])->whereNumber('letter')->middleware('permission:letters.update');
     Route::post('/letters/{letter}/cancel', [LetterController::class, 'cancel'])->whereNumber('letter')->middleware('permission:letters.update');
     Route::put('/letters/{letter}/certificate-record', [LetterController::class, 'linkRecord'])->whereNumber('letter')->middleware('permission:letters.update');

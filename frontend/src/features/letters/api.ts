@@ -224,6 +224,42 @@ export type StatusCertificationData = {
   };
 };
 
+/** The Provisional Certificate (Pro. Certificate-AA / BA). Same shape of flow as the status certification. */
+export type ProvisionalData = {
+  reference: string;
+  status: LetterStatus;
+  frozen: boolean;
+  can_refresh: boolean;
+  signer_title: { en: string; kh: string[] };
+  signer_name: string | null;
+  content: {
+    degree_en: string;
+    degree_kh: string;
+    /** null when it cannot be found: staff type it before printing. */
+    major_kh: string | null;
+    /** YYYY-MM-DD, null until typed (or set on the record). */
+    exam_date: string | null;
+    lunar_date: string;
+    issue_date: string;
+    signer_name_kh: string | null;
+  };
+  person: StatusCertificationData["person"];
+  lines: {
+    number: string;
+    kh_dob: string | null;
+    en_dob: string | null;
+    kh_paragraph: string;
+    en_paragraph: string;
+    kh_exam: string | null;
+    en_exam: string | null;
+    lunar_date: string;
+    kh_issue_date: string;
+    en_issue_date: string;
+  };
+};
+
+export type ProvisionalCorrections = Partial<Record<"lunar_date" | "major_kh" | "exam_date", string>>;
+
 /** Values staff may correct on the page before printing. */
 export type StatusCorrections = Partial<Record<"lunar_date" | "academic_year" | "major_kh", string>>;
 
@@ -235,6 +271,15 @@ export const lettersApi = {
     api.post<{ data: StatusCertificationData }>(`/letters/${id}/status-certification/print`, corrections).then((r) => r.data),
   refreshStatusCertification: (id: number, corrections: StatusCorrections) =>
     api.post<{ data: StatusCertificationData }>(`/letters/${id}/status-certification/refresh`, corrections).then((r) => r.data),
+  provisional: (id: number, corrections: ProvisionalCorrections, signal?: AbortSignal) =>
+    api.get<{ data: ProvisionalData }>(`/letters/${id}/provisional`, { query: corrections, signal }).then((r) => r.data),
+  /** Keeps the typed exam date on the certificate record, so it survives a page reload. */
+  saveProvisionalExamDate: (id: number, examDate: string) => api.put(`/letters/${id}/provisional/exam-date`, { exam_date: examDate }),
+  /** First call saves the content and the print date; later calls change nothing. */
+  printProvisional: (id: number, corrections: ProvisionalCorrections) =>
+    api.post<{ data: ProvisionalData }>(`/letters/${id}/provisional/print`, corrections).then((r) => r.data),
+  refreshProvisional: (id: number, corrections: ProvisionalCorrections) =>
+    api.post<{ data: ProvisionalData }>(`/letters/${id}/provisional/refresh`, corrections).then((r) => r.data),
   transcript: (id: number, signal?: AbortSignal) => api.get<{ data: TranscriptData }>(`/letters/${id}/transcript`, { signal }).then((r) => r.data),
   /** First call saves the printed rows and the print date; later calls change nothing. */
   printTranscript: (id: number) => api.post<{ data: TranscriptData }>(`/letters/${id}/transcript/print`, {}).then((r) => r.data),

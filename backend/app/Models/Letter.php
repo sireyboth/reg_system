@@ -40,6 +40,7 @@ class Letter extends Model
             'snap_date_of_birth' => 'date',
             'snap_transcript' => 'array',
             'snap_status' => 'array',
+            'snap_provisional' => 'array',
             'status_year' => 'integer',
         ];
     }

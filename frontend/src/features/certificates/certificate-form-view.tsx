@@ -24,7 +24,7 @@ const FIELDS = [
   "student_code", "en_surname", "en_given_name", "kh_surname", "kh_given_name", "gender", "date_of_birth", "nationality",
   "place_of_birth_province_id", "place_of_birth_other_en", "place_of_birth_other_kh",
   "current_address_province_id", "current_address_other_en", "current_address_other_kh",
-  "batch", "major", "degree", "academic_year", "note",
+  "batch", "major", "degree", "academic_year", "exam_date", "note",
 ] as const;
 
 const PLACES = ["place_of_birth", "current_address"] as const;
@@ -381,6 +381,7 @@ function CertificateForm({ record, onSaved }: { record: CertificateDetail | null
                 hint={!form.degree && record?.degree ? `Was typed as “${record.degree}”. Choose Associate or Bachelor.` : undefined}
               />
               <Input id="f-academic_year" label={label("academic_year", "Academic year")} hint="e.g. 2022-2026" className={emptyWarn("academic_year")} {...input("academic_year")} />
+              <Input id="f-exam_date" label="Date of comprehensive exam" type="date" hint="Printed on the Provisional Certificate" {...input("exam_date")} />
             </div>
             <p className="text-xs text-fg-muted">
               <span className="font-semibold text-warning" aria-hidden="true">*</span> Needed for certificates.

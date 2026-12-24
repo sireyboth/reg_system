@@ -16,12 +16,14 @@ use App\Services\Letters\LetterReissue;
 use App\Services\Letters\LetterRuleViolation;
 use App\Services\Letters\LetterRules;
 use App\Services\Letters\LetterSigner;
+use App\Services\Letters\ProvisionalBuilder;
 use App\Services\Letters\StatusBuilder;
 use App\Services\Letters\TranscriptBuilder;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -42,6 +44,7 @@ class LetterController extends Controller
         private LetterRules $rules,
         private LetterReissue $reissue,
         private StatusBuilder $statusBuilder,
+        private ProvisionalBuilder $provisionalBuilder,
     ) {}
 
     /** Relations every response needs (the chain of reissues and an open request). */
@@ -256,6 +259,53 @@ class LetterController extends Controller
     private function statusCorrections(Request $request): array
     {
         return $request->validate(array_fill_keys(StatusBuilder::EDITABLE, ['nullable', 'string', 'max:255']));
+    }
+
+    // ---- Provisional Certificate print (Pro. Certificate-AA / BA; same flow as the status certification) ------
+
+    public function provisional(Request $request, Letter $letter): JsonResponse
+    {
+        $letter->load('certificateRecord');
+
+        return response()->json(['data' => $this->provisionalBuilder->view($letter, $this->provisionalCorrections($request))]);
+    }
+
+    /** The first call saves the content and the print date, later calls change nothing. */
+    public function printProvisional(Request $request, Letter $letter): JsonResponse
+    {
+        $letter->load('certificateRecord');
+        $this->provisionalBuilder->freeze($letter, $request->user()->id, $this->provisionalCorrections($request));
+
+        return response()->json(['data' => $this->provisionalBuilder->view($letter->refresh()->load('certificateRecord'))]);
+    }
+
+    public function refreshProvisional(Request $request, Letter $letter): JsonResponse
+    {
+        $letter->load('certificateRecord');
+        $this->provisionalBuilder->refresh($letter, $request->user()->id, $this->provisionalCorrections($request));
+
+        return response()->json(['data' => $this->provisionalBuilder->view($letter->refresh()->load('certificateRecord'))]);
+    }
+
+    /**
+     * The exam date typed on the print page is kept on the record as soon as it is entered, so reloading the page
+     * before the first print does not lose it. A printed certificate keeps its saved content until refreshed.
+     */
+    public function saveExamDate(Request $request, Letter $letter): Response
+    {
+        $data = $request->validate(['exam_date' => ['required', 'date']]);
+        $this->provisionalBuilder->assertPrintable($letter)->update([...$data, 'updated_by' => $request->user()->id]);
+
+        return response()->noContent();
+    }
+
+    /** The values staff typed over the page's defaults (lunar date, Khmer major, exam date). */
+    private function provisionalCorrections(Request $request): array
+    {
+        return $request->validate([
+            ...array_fill_keys(ProvisionalBuilder::EDITABLE, ['nullable', 'string', 'max:255']),
+            'exam_date' => ['nullable', 'date'],
+        ]);
     }
 
     /** One letter's own history (the log row is filed under the student when there is one). */

@@ -32,5 +32,7 @@
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
+        <!-- Tests must never post to the real staff group. -->
+        <env name="TELEGRAM_BOT_TOKEN" value=""/>
     </php>
 </phpunit>
