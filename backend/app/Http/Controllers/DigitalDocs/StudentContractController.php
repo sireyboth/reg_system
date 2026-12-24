@@ -7,6 +7,7 @@ use App\Models\ActivityLog;
 use App\Models\Student;
 use App\Models\StudentContract;
 use App\Services\DigitalDocs\DigitalDocsExporter;
+use App\Services\DigitalDocs\StaffAlerts;
 use App\Services\DigitalDocs\StudentContracts;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -89,7 +90,7 @@ class StudentContractController extends Controller
         ]]);
     }
 
-    public function store(Request $request, StudentContracts $service): JsonResponse
+    public function store(Request $request, StudentContracts $service, StaffAlerts $alerts): JsonResponse
     {
         $data = $request->validate([
             'student_id' => ['required', 'integer'],
@@ -128,6 +129,8 @@ class StudentContractController extends Controller
                 'special_reason' => 'This student already has a contract. To make another one, mark it as a special case and write the reason.',
             ]);
         }
+
+        $alerts->contractMade($contract, $request->user()->name);
 
         return response()->json(['data' => $this->present($contract->load(['academicYear', 'creator:id,name']))], 201);
     }
