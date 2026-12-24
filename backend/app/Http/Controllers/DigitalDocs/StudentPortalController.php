@@ -9,6 +9,7 @@ use App\Http\Resources\StudentRequestResource;
 use App\Models\Student;
 use App\Models\StudentPortalAccount;
 use App\Models\StudentRequest;
+use App\Services\DigitalDocs\StaffAlerts;
 use App\Services\DigitalDocs\StudentRequests;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
@@ -87,7 +88,7 @@ class StudentPortalController extends Controller
         return response()->json(['data' => StudentRequestResource::collection($requests)->resolve($request)]);
     }
 
-    public function store(Request $request, StudentRequests $service): JsonResponse
+    public function store(Request $request, StudentRequests $service, StaffAlerts $alerts): JsonResponse
     {
         $account = $this->account($request);
         $data = $request->validate([
@@ -148,6 +149,7 @@ class StudentPortalController extends Controller
             ]);
         }
 
+        $alerts->requestSent($saved, $student);
         $saved->load(['student' => fn ($q) => $q->withTrashed()->with(PortalRegistrationResource::RELATIONS)]);
 
         return response()->json(['data' => (new StudentRequestResource($saved))->resolve($request)], 201);
