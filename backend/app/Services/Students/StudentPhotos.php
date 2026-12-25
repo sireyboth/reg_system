@@ -4,6 +4,7 @@ namespace App\Services\Students;
 
 use App\Models\ActivityLog;
 use App\Models\Student;
+use App\Services\IdCards\CardOutput;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\UploadedFile;
@@ -82,8 +83,8 @@ class StudentPhotos
 
         try {
             Student::withTrashed()->where('student_code', $student->student_code)
-                // A new photo means a new card: the student may download it again (one download per photo).
-                ->update(['photo_path' => $path, 'photo_uploaded_at' => now(), 'card_downloaded_at' => null]);
+                // A new photo means a new card: the student may download it again (one download per photo), and staff may print it.
+                ->update(['photo_path' => $path, 'photo_uploaded_at' => now(), 'card_downloaded_at' => null, ...CardOutput::CLEARED]);
         } catch (\Throwable $e) {
             // The database did not take it: remove the new file so the bucket keeps no orphan.
             self::disk()->delete($path);
@@ -104,7 +105,7 @@ class StudentPhotos
             ->whereNotNull('photo_path')->pluck('photo_path')->unique();
 
         Student::withTrashed()->where('student_code', $student->student_code)
-            ->update(['photo_path' => null, 'photo_uploaded_at' => null, 'card_downloaded_at' => null]);
+            ->update(['photo_path' => null, 'photo_uploaded_at' => null, 'card_downloaded_at' => null, ...CardOutput::CLEARED]);
 
         self::disk()->delete($old->all());
         ActivityLog::record($student, 'StudentPhoto', null, 'deleted');

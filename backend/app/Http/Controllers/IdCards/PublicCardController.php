@@ -31,7 +31,7 @@ class PublicCardController extends Controller
         }
 
         $card = (new IdCardResource($student->load(Student::ID_CARD_RELATIONS)))->resolve();
-        unset($card['qr_value'], $card['upload_pass_until'], $card['portal_sign_ins']);
+        unset($card['qr_value'], $card['upload_pass_until'], $card['portal_sign_ins'], $card['printed_at'], $card['exported_at']);
 
         return response()->json(['data' => ['status' => 'active', 'card' => $card]]);
     }

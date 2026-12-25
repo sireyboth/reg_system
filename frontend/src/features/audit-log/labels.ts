@@ -21,6 +21,7 @@ export const RECORD_NAMES: Record<string, string> = {
   StudentRetake: "Retake / added subject",
   StudentProblem: "Student's problem",
   StudentPhoto: "ID photo",
+  StudentCardOutput: "ID card printed / exported",
   StudentUploadPass: "Special photo upload",
   StudentPortalSignIn: "ID card page sign-ins",
   StudentImport: "Student import",

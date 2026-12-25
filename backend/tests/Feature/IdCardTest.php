@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\ActivityLog;
 use App\Models\Batch;
 use App\Models\Campus;
 use App\Models\DegreeType;
@@ -118,6 +119,91 @@ class IdCardTest extends TestCase
         $this->assertSame(['ST0001', 'ST0002', 'ST0003'], $codes(''));
     }
 
+    public function test_stats_count_photos_valid_expired_blocked_and_downloaded_cards(): void
+    {
+        $admin = User::where('email', 'admin@example.com')->firstOrFail();
+        $this->studying('active');
+        $this->student->forceFill(['photo_path' => 'a.jpg', 'photo_uploaded_at' => now(), 'card_downloaded_at' => now()])->save();
+        $dropped = $this->studying('dropout', $this->otherStudent('ST0002'));
+        $dropped->forceFill(['photo_path' => 'b.jpg', 'photo_uploaded_at' => now(), 'portal_sign_ins' => 3])->save();
+        $this->otherStudent('ST0003'); // no current semester, no photo
+        $this->otherStudent('ST0004')->delete(); // soft-deleted rows are not counted
+
+        $this->actingAs($admin)->getJson('/api/id-cards/stats')->assertOk()->assertExactJson(['data' => [
+            'programs' => ['bachelor' => 3, 'master' => 0, 'phd' => 0], 'total' => 3, 'uploaded' => 2, 'not_uploaded' => 1, 'valid' => 1, 'expired' => 2,
+            'sign_in_blocked' => 1, 'card_downloaded' => 1, 'printed' => 0, 'exported' => 0,
+        ]]);
+
+        $staff = User::where('email', 'staff@example.com')->firstOrFail();
+        $this->actingAs($staff)->getJson('/api/id-cards/stats')->assertForbidden();
+    }
+
+    public function test_printed_and_exported_cards_are_marked_until_allowed_again(): void
+    {
+        $admin = User::where('email', 'admin@example.com')->firstOrFail();
+        $other = $this->otherStudent('ST0002');
+        $third = $this->otherStudent('ST0003');
+        $updatedAt = $this->student->fresh()->updated_at;
+        $codes = fn (string $output) => array_column($this->getJson('/api/id-cards?output='.$output)->assertOk()->json('data'), 'student_code');
+
+        $this->travel(5)->minutes();
+        $this->actingAs($admin)->postJson('/api/id-cards/output', ['action' => 'printed', 'ids' => [$this->student->id]])
+            ->assertOk()->assertJsonPath('data.count', 1);
+        $this->postJson('/api/id-cards/output', ['action' => 'exported', 'ids' => [$other->id]])->assertOk();
+
+        $this->assertNotNull($this->listCard('ST0001')['printed_at']);
+        $this->assertNull($this->listCard('ST0001')['exported_at']);
+        $this->assertSame(['ST0001'], $codes('printed'));
+        $this->assertSame(['ST0002'], $codes('exported'));
+        $this->assertSame(['ST0003'], $codes('none'));
+        $this->getJson('/api/id-cards/stats')->assertJsonPath('data.printed', 1)->assertJsonPath('data.exported', 1);
+        $this->assertEquals($updatedAt, $this->student->fresh()->updated_at); // the student's own record did not change
+
+        // Only the two locked cards change; the third was never printed.
+        $this->postJson('/api/id-cards/output/allow-again', ['ids' => [$this->student->id, $other->id, $third->id]])
+            ->assertOk()->assertJsonPath('data.count', 2);
+        $this->assertCount(3, $codes('none'));
+
+        $log = ActivityLog::where('record_type', 'StudentCardOutput')->where('subject_id', $this->student->id)->orderBy('id')->get();
+        $this->assertCount(2, $log);
+        $this->assertSame($admin->id, $log[1]->causer_id);
+        $this->assertNotNull($log[1]->properties['old']['card_printed_at']);
+        $this->assertNull($log[1]->properties['new']['card_printed_at']);
+    }
+
+    public function test_new_photo_lets_the_card_be_printed_again(): void
+    {
+        $admin = User::where('email', 'admin@example.com')->firstOrFail();
+        $this->student->forceFill(['card_printed_at' => now(), 'card_exported_at' => now()])->save();
+
+        $this->actingAs($admin)->postJson("/api/id-cards/{$this->student->id}/photo", ['photo' => $this->photo()])
+            ->assertOk()->assertJsonPath('data.printed_at', null)->assertJsonPath('data.exported_at', null);
+    }
+
+    public function test_marking_and_allowing_cards_needs_permission_and_valid_input(): void
+    {
+        $ids = ['ids' => [$this->student->id]];
+        $staff = User::where('email', 'staff@example.com')->firstOrFail();
+        $this->actingAs($staff)->postJson('/api/id-cards/output', ['action' => 'printed', ...$ids])->assertForbidden();
+        $this->postJson('/api/id-cards/output/allow-again', $ids)->assertForbidden();
+
+        $admin = User::where('email', 'admin@example.com')->firstOrFail();
+        $this->actingAs($admin)->postJson('/api/id-cards/output', ['action' => 'burned', ...$ids])->assertUnprocessable();
+        $this->postJson('/api/id-cards/output', ['action' => 'printed', 'ids' => range(1, 501)])->assertUnprocessable();
+    }
+
+    public function test_public_pages_do_not_show_when_the_card_was_printed(): void
+    {
+        $this->student->forceFill(['card_printed_at' => now()])->save();
+        $credentials = $this->signIn();
+        $this->postJson('/api/public/id-photo/login', $credentials)->assertOk()
+            ->assertJsonMissingPath('data.printed_at')->assertJsonMissingPath('data.exported_at');
+
+        $token = basename(parse_url($this->listCard('ST0001')['qr_value'], PHP_URL_PATH));
+        $this->getJson('/api/public/id-card/'.$token)->assertOk()->assertJsonPath('data.status', 'active')
+            ->assertJsonMissingPath('data.card.printed_at')->assertJsonMissingPath('data.card.exported_at');
+    }
+
     /**
      * Signs in to the ID card portal; returns what later portal requests send (ID, password, session key).
      * A student without a current semester is first put in an Active one: only studying students upload.
@@ -147,7 +233,7 @@ class IdCardTest extends TestCase
             ->assertOk()->json('data.0');
 
         $this->assertSame(
-            ['id', 'student_code', 'name_en', 'name_kh', 'major', 'faculty', 'shift', 'campus', 'batch', 'year_level', 'semester', 'photo_url', 'qr_value', 'issue_date', 'design', 'portal_sign_ins', 'upload_pass_until', 'term_status', 'card_valid'],
+            ['id', 'student_code', 'name_en', 'name_kh', 'major', 'faculty', 'shift', 'campus', 'batch', 'year_level', 'semester', 'photo_url', 'qr_value', 'issue_date', 'design', 'portal_sign_ins', 'upload_pass_until', 'printed_at', 'exported_at', 'term_status', 'card_valid'],
             array_keys($card),
         );
         $this->assertSame('Science', $card['faculty']['name_en']);
@@ -440,6 +526,27 @@ class IdCardTest extends TestCase
         $this->assertSame('phd', $this->listCard('ST0001')['design']);
         $this->postJson('/api/public/id-photo/login', ['student_code' => 'ST0001', 'password' => '123'])
             ->assertOk()->assertJsonPath('data.design', 'phd');
+    }
+
+    public function test_list_and_totals_by_program_group_other_degrees_as_bachelor(): void
+    {
+        $admin = User::where('email', 'admin@example.com')->firstOrFail();
+        $degree = fn (string $code) => DegreeType::firstOrCreate(['code' => $code], ['name_en' => $code])->id;
+        // ST0001 has no degree type.
+        foreach (['ST0002' => 'ASSOC', 'ST0003' => 'BACH', 'ST0004' => 'MAST', 'ST0005' => 'PHD'] as $code => $type) {
+            $this->otherStudent($code)->forceFill(['degree_type_id' => $degree($type)])->save();
+        }
+        $this->actingAs($admin);
+        $codes = fn (string $program) => array_column($this->getJson('/api/id-cards?program='.$program)->assertOk()->json('data'), 'student_code');
+
+        $this->assertSame(['ST0001', 'ST0002', 'ST0003'], $codes('bachelor'));
+        $this->assertSame(['ST0004'], $codes('master'));
+        $this->assertSame(['ST0005'], $codes('phd'));
+        $this->getJson('/api/id-cards?program=diploma')->assertUnprocessable();
+
+        $this->getJson('/api/id-cards/stats?program=master')->assertOk()->assertJsonPath('data.total', 1)
+            ->assertJsonPath('data.programs', ['bachelor' => 3, 'master' => 1, 'phd' => 1]);
+        $this->get('/api/id-cards/export?program=phd')->assertOk();
     }
 
     public function test_student_uploads_only_inside_the_collection_dates(): void

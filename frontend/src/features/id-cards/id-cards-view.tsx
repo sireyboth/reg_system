@@ -2,13 +2,13 @@
 
 import { useCallback, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { CalendarDays, Camera, Check, ChevronDown, Download, Eye, FileSpreadsheet, FileText, IdCard as IdCardIcon, Lock, Maximize2, Pencil, Printer, Search, X } from "@/components/icons";
+import { Camera, Check, ChevronDown, ChevronUp, Download, Eye, FileSpreadsheet, FileText, IdCard as IdCardIcon, List, Lock, Pencil, Printer, RotateCcw, X, type IconComponent } from "@/components/icons";
 import {
   Avatar,
   Badge,
   Button,
-  Card,
   Checkbox,
+  ConfirmationDialog,
   Input,
   DataTable,
   Dropdown,
@@ -18,44 +18,69 @@ import {
   Pagination,
   RowActions,
   SearchInput,
-  Skeleton,
-  Switch,
-  Tabs,
   useToast,
   type DataTableColumn,
   type SortState,
 } from "@/components/ui";
 import { SharePublicLink } from "@/components/public";
+import { SegmentedTabs, useExamAccent } from "@/features/exams/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api/errors";
 import { dayStart } from "@/lib/utils";
 import { useAuth } from "@/providers/auth-provider";
 import { ChoiceSelect, optionName, toOptions, useLookups } from "@/features/students/shared";
-import { idCardsApi, MAX_PRINT_CARDS, PUBLIC_PHOTO_PATH, type IdCardData, type IdCardFilters, type IdCardSettings } from "./api";
-import { CardPreview, CardReviewModal, InvalidCardNotice, isPrintable, MissingPhotoNotice } from "./card-preview";
-import { formatCardId, PrintSheet } from "./id-card";
+import { cn } from "@/lib/cn";
+import { idCardsApi, MAX_PRINT_CARDS, PUBLIC_PHOTO_PATH, type IdCardData, type IdCardFilters } from "./api";
+import { CardManageModal } from "./card-manage-modal";
+import { canOutput, isDone, OutputBadges, useAllowAgain } from "./card-output";
+import { CardStats } from "./card-stats";
+import { CARD_GRID, CardTile, CardTileSkeleton } from "./card-tile";
+import { ProgramLabel, PROGRAMS } from "./card-program";
+import { PrintSheet } from "./id-card";
 import { PdfExport } from "./pdf-export";
-import { defaultPassDay, signInBlocked, SignInLimitPanel, UploadPassBadge, UploadPassSwitch, useResetSignIns, useUploadPass } from "./upload-pass";
+import { StudentUploadSwitch } from "./upload-settings";
+import { defaultPassDay, signInBlocked, UploadPassBadge, useResetSignIns, useUploadPass } from "./upload-pass";
 
-type Mode = "individual" | "setup";
-const PAGE_SIZE = 20;
-const FILTER_KEYS = ["campus_id", "faculty_id", "major_id", "batch_id", "shift_id", "year_level", "semester", "has_photo", "card_valid"] as const;
+/** How the list is shown: ID cards (default), or a table for ticking many students. */
+type View = "cards" | "table";
+/** Fills complete rows of 2, 3 or 4 cards. */
+const PAGE_SIZE = 24;
+
+const FILTER_KEYS = ["campus_id", "faculty_id", "major_id", "batch_id", "shift_id", "year_level", "semester", "has_photo", "card_valid", "output", "program"] as const;
+
+/** Sort choices above the cards; the table sorts by its column headers. */
+const SORTS = [
+  { value: "default", label: "Student ID" },
+  { value: "name_en:asc", label: "Name (A–Z)" },
+  { value: "photo_uploaded_at:desc", label: "Newest photo" },
+];
 
 export function IdCardsView() {
-  const params = useSearchParams();
+  useExamAccent();
   const toast = useToast();
   const { can } = useAuth();
-  const [mode, setMode] = useState<Mode>(params.get("tab") === "setup" ? "setup" : "individual");
   const [printCards, setPrintCards] = useState<IdCardData[] | null>(null);
-  const donePrinting = useCallback(() => setPrintCards(null), []);
+  // Printed cards waiting for "Did the cards print?": the browser does not tell whether Print or Cancel was pressed.
+  const [askPrinted, setAskPrinted] = useState<IdCardData[] | null>(null);
+  const donePrinting = useCallback(() => {
+    setAskPrinted(printCards);
+    setPrintCards(null);
+  }, [printCards]);
+  // Goes up when cards were marked, to reload the list and clear the ticks.
+  const [marked, setMarked] = useState(0);
   const [pdfCards, setPdfCards] = useState<IdCardData[] | null>(null);
   const pdfDone = useCallback(
     (count: number) => {
+      const ids = (pdfCards ?? []).map((c) => c.id);
       setPdfCards(null);
       toast.success("Printing PDF downloaded", { description: `Student list and ${count} card${count === 1 ? "" : "s"} for the print house, 4 per page` });
+      idCardsApi
+        .markOutput("exported", ids)
+        .then(() => setMarked((n) => n + 1))
+        .catch((err) => toast.error("The PDF was made, but the cards could not be marked as exported", { description: getErrorMessage(err) }));
     },
-    [toast],
+    [toast, pdfCards],
   );
   const pdfFailed = useCallback(
     (err: unknown) => {
@@ -69,81 +94,97 @@ export function IdCardsView() {
 
   /**
    * A card is only printed (or put in a PDF) when it is valid (the student studies this semester:
-   * not dropped out, deferred...) and the student has a photo. Leaves out the others and says how
+   * not dropped out, deferred...), the student has a photo, and it was not printed or exported before. Leaves out the others and says how
    * many; returns null when none is left.
    */
   const onlyPrintable = (cards: IdCardData[]): IdCardData[] | null => {
-    const ready = cards.filter(isPrintable);
+    const ready = cards.filter(canOutput);
+    const done = cards.filter((c) => c.card_valid && c.photo_url && isDone(c)).length;
     const invalid = cards.filter((c) => !c.card_valid).length;
     const noPhoto = cards.filter((c) => c.card_valid && !c.photo_url).length;
     if (ready.length === 0) {
       toast.error("No cards to print", {
-        description: invalid > 0 && noPhoto === 0
+        description: done > 0
+          ? "Already printed or exported. Open the card and choose “Allow print and export again” to make it again."
+          : invalid > 0 && noPhoto === 0
           ? "These cards are not valid: the students dropped out, deferred or are not studying this semester."
           : "Cards are printed only for students who are studying this semester and have a photo.",
       });
       return null;
     }
     const left = [
+      done > 0 ? `${done} already printed or exported` : null,
       invalid > 0 ? `${invalid} not valid (dropped out, deferred…)` : null,
       noPhoto > 0 ? `${noPhoto} without a photo` : null,
     ].filter(Boolean);
     if (left.length > 0) {
-      toast.warning(`${invalid + noPhoto} student${invalid + noPhoto === 1 ? "" : "s"} left out`, { description: `${left.join(", ")}: their cards are not printed.` });
+      const count = done + invalid + noPhoto;
+      toast.warning(`${count} student${count === 1 ? "" : "s"} left out`, { description: `${left.join(", ")}: their cards are not printed.` });
     }
     return ready;
   };
-  const print = (cards: IdCardData[]) => {
-    const ready = onlyPrintable(cards);
-    if (ready) setPrintCards(ready);
-  };
-  const exportPdf = (cards: IdCardData[]) => {
-    const ready = onlyPrintable(cards);
-    if (ready) setPdfCards(ready);
-  };
+  // Read the cards again first: someone else may have printed them since the list was loaded.
+  const output = useAsyncAction(
+    async (target: "print" | "pdf", cards: IdCardData[]) => {
+      if (cards.length > MAX_PRINT_CARDS) throw new Error(`Choose ${MAX_PRINT_CARDS} cards or fewer.`);
+      return { target, cards: await idCardsApi.byIds(cards.map((c) => c.id)) };
+    },
+    {
+      onSuccess: ({ target, cards }) => {
+        const ready = onlyPrintable(cards);
+        if (ready) (target === "print" ? setPrintCards : setPdfCards)(ready);
+      },
+      onError: (err) => toast.error("Could not prepare cards", { description: getErrorMessage(err) }),
+    },
+  );
+  const print = (cards: IdCardData[]) => void output.run("print", cards);
+  const exportPdf = (cards: IdCardData[]) => void output.run("pdf", cards);
 
   return (
-    <PageContainer>
-      <PageHeader
-        title="ID Cards"
-        description="Preview and print student ID cards from the student list. Photos come from the public upload page or from staff."
-        actions={
-          <SharePublicLink
-            path={PUBLIC_PHOTO_PATH}
-            copyLabel="Copy photo upload link"
-            openLabel="Open upload page"
-            copiedDescription="Send it to students so they can upload their own photo."
-          />
-        }
-      />
+    <PageContainer width="full" className="relative isolate min-h-[calc(100dvh-var(--topbar-height))]">
+      <div className="idc-backdrop" aria-hidden="true">
+        <div />
+      </div>
+      <div className="mx-auto w-full max-w-[1600px]">
+        <PageHeader
+          title="ID Cards"
+          description="Click a card to upload its photo, enable the student's own upload, edit or print it."
+          actions={
+            <SharePublicLink
+              path={PUBLIC_PHOTO_PATH}
+              copyLabel="Copy photo upload link"
+              openLabel="Open upload page"
+              copiedDescription="Send it to students so they can upload their own photo."
+            />
+          }
+        />
 
-      <StudentUploadSwitch canChange={can("id-cards.update")} />
+        <StudentUploadSwitch canChange={can("id-cards.update")} />
 
-      <Tabs<Mode>
-        variant="segmented"
-        label="How to export ID cards"
-        value={mode}
-        onChange={setMode}
-        className="mb-5"
-        items={[
-          { value: "individual", label: "Individually", icon: Search },
-          { value: "setup", label: "By academic setup", icon: IdCardIcon },
-        ]}
-      />
-
-      {mode === "individual" ? (
-        <Individual initialSearch={params.get("search") ?? ""} canPrint={canPrint} canEditStudent={can("students.update")} canGrantUpload={can("id-cards.update")} onPrint={print} onPdf={exportPdf} pdfBusy={!!pdfCards} />
-      ) : (
-        <BySetup
+        <CardBrowser
           canPrint={canPrint}
           canEditStudent={can("students.update")}
           canGrantUpload={can("id-cards.update")}
           onPrint={print}
           onPdf={exportPdf}
-          pdfBusy={!!pdfCards}
+          pdfBusy={!!pdfCards || output.pending}
+          marked={marked}
         />
-      )}
+      </div>
 
+      <ConfirmationDialog
+        open={!!askPrinted}
+        onClose={() => setAskPrinted(null)}
+        onConfirm={async () => {
+          await idCardsApi.markOutput("printed", (askPrinted ?? []).map((c) => c.id));
+          setMarked((n) => n + 1);
+        }}
+        title={askPrinted?.length === 1 ? "Did the card print?" : `Did the ${askPrinted?.length ?? 0} cards print?`}
+        description="Printed cards are marked and locked, so they are not printed twice. You can allow them again at any time."
+        confirmLabel="Yes, mark as printed"
+        pendingLabel="Saving…"
+        cancelLabel="No, not printed"
+      />
       {printCards && <PrintSheet cards={printCards} onDone={donePrinting} />}
       {pdfCards && (
         <PdfExport cards={pdfCards} onDone={pdfDone} onError={pdfFailed} />
@@ -152,349 +193,33 @@ export function IdCardsView() {
   );
 }
 
-// ---- Student photo uploads on / off -------------------------------------------------------------
-
-const changedFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
-const dayFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
-
-/** "2026-12-19" in this browser's time zone, for a date input. */
-function localDay(date: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
-/** The days picked on screen for a saved period: `closes_at` is the start of the day after the last day. */
-function periodDays(settings: IdCardSettings) {
-  return {
-    from: settings.opens_at ? localDay(new Date(settings.opens_at)) : "",
-    to: settings.closes_at ? localDay(new Date(new Date(settings.closes_at).getTime() - 1)) : "",
-  };
-}
-
-/** Why the portal does or does not take photos now, for the badge and the line under the title. */
-function uploadStatus(settings: IdCardSettings, days: { from: string; to: string }) {
-  if (!settings.student_uploads_open) {
-    return { tone: "warning" as const, badge: "Closed", text: "Students cannot upload or change their photo. Staff can still change photos on the student form." };
-  }
-  if (!settings.accepting_now && settings.opens_at && new Date(settings.opens_at) > new Date()) {
-    return { tone: "info" as const, badge: `Opens ${dayFormat.format(new Date(`${days.from}T00:00:00`))}`, text: "Students can sign in and download their card; photo uploads start on the opening day." };
-  }
-  if (!settings.accepting_now) {
-    return { tone: "warning" as const, badge: "Period ended", text: "The collection period is over. Change or clear the dates to let students upload again." };
-  }
-  return {
-    tone: "success" as const,
-    badge: "Open",
-    text: days.to
-      ? `Students can upload or change their photo until the end of ${dayFormat.format(new Date(`${days.to}T00:00:00`))}.`
-      : "Students can upload or change their photo on the public page.",
-  };
-}
-
 /**
- * Opens or closes the public photo upload page. Closed: students can still sign in and download their
- * card but cannot send a new photo (staff still can, on the student form). Close it before a print run
- * so photos do not change after the list is made.
- *
- * Optionally a collection period: with the switch on, uploads open at the start of the first day and
- * close at the end of the last day (this browser's time zone). Either day may be left empty.
+ * Cards print IDs with leading zeros ("0013554") but many records are stored without ("13554"). The
+ * search matches part of an ID, so dropping the zeros finds both; stored IDs are never changed.
  */
-function StudentUploadSwitch({ canChange }: { canChange: boolean }) {
-  const toast = useToast();
-  const { data, loading, error, refetch } = useRequest((signal) => idCardsApi.settings(signal), "id-card-settings");
-  const [saved, setSaved] = useState<IdCardSettings | null>(null);
-  const settings = saved ?? data;
-  // Days being edited; null = showing the saved period.
-  const [draft, setDraft] = useState<{ from: string; to: string } | null>(null);
+const searchText = (text: string) => (/^0+[1-9]\d*$/.test(text) ? text.replace(/^0+/, "") : text);
 
-  const update = useAsyncAction((next: Pick<IdCardSettings, "student_uploads_open" | "opens_at" | "closes_at">) => idCardsApi.updateSettings(next), {
-    onSuccess: (next) => {
-      setSaved(next);
-      setDraft(null);
-      toast.success(next.accepting_now ? "Student photo uploads are open" : "Student photo uploads are closed", {
-        description: next.accepting_now
-          ? "Students can upload their photo on the public page."
-          : next.student_uploads_open && next.opens_at && new Date(next.opens_at) > new Date()
-            ? `Uploads open on ${dayFormat.format(new Date(next.opens_at))}.`
-            : "Students can still view and download their card, but cannot change their photo.",
-      });
-    },
-    onError: (err) => toast.error("Could not save photo uploads", { description: getErrorMessage(err) }),
-  });
+// ---- The student list: search, filters, and the cards or the table --------------------------------
 
-  if (error) {
-    return (
-      <Card className="mb-5 flex items-center justify-between gap-3">
-        <p className="text-sm text-fg-muted">Could not load the photo upload setting. {getErrorMessage(error)}</p>
-        <Button size="sm" variant="outline" onClick={refetch}>
-          Try again
-        </Button>
-      </Card>
-    );
-  }
-  if (loading && !settings) return <Skeleton className="mb-5 h-[140px] w-full rounded-xl" />;
-  if (!settings) return null;
-
-  const savedDays = periodDays(settings);
-  const days = draft ?? savedDays;
-  const changed = days.from !== savedDays.from || days.to !== savedDays.to;
-  const badDays = !!days.from && !!days.to && days.to < days.from;
-  const status = uploadStatus(settings, savedDays);
-  const open = settings.accepting_now;
-  const Icon = open ? Camera : Lock;
-  const setDay = (key: "from" | "to", value: string) => setDraft({ ...days, [key]: value });
-  const save = (switchOn: boolean, period = days) =>
-    void update.run({
-      student_uploads_open: switchOn,
-      opens_at: period.from ? dayStart(period.from) : null,
-      closes_at: period.to ? dayStart(period.to, true) : null,
-    });
-
-  return (
-    <Card className="mb-5 flex flex-col gap-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex min-w-0 items-start gap-3">
-          <span className={open ? "grid size-10 shrink-0 place-items-center rounded-xl bg-success-soft text-success-soft-fg" : "grid size-10 shrink-0 place-items-center rounded-xl bg-warning-soft text-warning-soft-fg"}>
-            <Icon size={20} aria-hidden="true" />
-          </span>
-          <div className="min-w-0">
-            <p className="flex flex-wrap items-center gap-2 font-semibold">
-              Student photo uploads
-              <Badge tone={status.tone} dot>
-                {status.badge}
-              </Badge>
-            </p>
-            <p className="text-sm text-fg-muted">{status.text}</p>
-            <p className="mt-0.5 text-xs text-fg-muted">
-              Each student can change their photo once every 24 hours.
-              {settings.updated_at && (
-                <>
-                  {" "}Last changed {changedFormat.format(new Date(settings.updated_at))}
-                  {settings.updated_by ? ` by ${settings.updated_by}` : ""}.
-                </>
-              )}
-            </p>
-          </div>
-        </div>
-        {canChange ? (
-          <Switch
-            className="shrink-0"
-            label={<span className="sr-only">Allow students to upload photos</span>}
-            checked={settings.student_uploads_open}
-            loading={update.pending}
-            disabled={changed}
-            onChange={(next) => save(next, savedDays)}
-          />
-        ) : (
-          <p className="shrink-0 text-xs text-fg-muted">Only staff who may update ID cards can change this.</p>
-        )}
-      </div>
-
-      {/* Collection period: e.g. open from 5 Jan to 20 Jan, then cards go to print. */}
-      <div className="flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-end">
-        <div className="grid flex-1 gap-3 sm:grid-cols-2">
-          <Input
-            label="Open from"
-            type="date"
-            value={days.from}
-            max={days.to || undefined}
-            disabled={!canChange || update.pending}
-            hint={days.from ? undefined : "Empty: open now"}
-            onChange={(e) => setDay("from", e.target.value)}
-          />
-          <Input
-            label="Open until (last day)"
-            type="date"
-            value={days.to}
-            min={days.from || undefined}
-            disabled={!canChange || update.pending}
-            hint={days.to ? undefined : "Empty: no end date"}
-            error={badDays ? "The last day must be on or after the first day." : undefined}
-            onChange={(e) => setDay("to", e.target.value)}
-          />
-        </div>
-        {canChange && (
-          <div className="flex shrink-0 gap-2 sm:mb-6">
-            {changed ? (
-              <Button variant="outline" onClick={() => setDraft(null)} disabled={update.pending}>
-                Cancel
-              </Button>
-            ) : (
-              (savedDays.from || savedDays.to) && (
-                <Button variant="outline" onClick={() => save(settings.student_uploads_open, { from: "", to: "" })} loading={update.pending}>
-                  Clear dates
-                </Button>
-              )
-            )}
-            <Button leftIcon={CalendarDays} onClick={() => save(settings.student_uploads_open)} disabled={!changed || badDays} loading={update.pending && changed}>
-              Save dates
-            </Button>
-          </div>
-        )}
-      </div>
-    </Card>
-  );
-}
-
-// ---- Individually: search by student ID --------------------------------------------------------
-
-function Individual({
-  initialSearch,
+function CardBrowser({
   canPrint,
   canEditStudent,
   canGrantUpload,
   onPrint,
   onPdf,
   pdfBusy,
+  marked,
 }: {
-  initialSearch: string;
   canPrint: boolean;
-  /** Edit the student, including the ID card photo (on the student form). */
+  /** Edit the student (on the student form). */
   canEditStudent: boolean;
-  /** Give a student a special photo upload pass (id-cards.update). */
+  /** Upload photos, enable a student's own upload, allow sign-in again (id-cards.update). */
   canGrantUpload: boolean;
   onPrint: (cards: IdCardData[]) => void;
   onPdf: (cards: IdCardData[]) => void;
   pdfBusy: boolean;
-}) {
-  const router = useRouter();
-  const lookups = useLookups();
-  const statusName = (code: string | null) => optionName(lookups.data, "term_status", code);
-  const [search, setSearch] = useState(initialSearch);
-  const query = { search, per_page: 10 };
-  const { data, loading, error, refetch } = useRequest((signal) => idCardsApi.list(query, signal), query, { enabled: search.length > 0 });
-
-  const cards = search ? (data?.data ?? []) : [];
-  const [reviewing, setReviewing] = useState<IdCardData | null>(null);
-
-  return (
-    <div className="space-y-5">
-      <Card>
-        <SearchInput
-          className="sm:max-w-md"
-          label="Search by student ID"
-          placeholder="Enter student ID, e.g. ST0001"
-          defaultValue={initialSearch}
-          loading={loading && !!search}
-          autoFocus
-          onSearch={setSearch}
-        />
-        <p className="mt-2 text-xs text-fg-muted">Type a student ID (names also work). The card shows today&apos;s date as its issue date.</p>
-      </Card>
-
-      {!search ? (
-        <EmptyState icon={Search} title="Search for a student" description="Enter a student ID above to preview and print their ID card." />
-      ) : error ? (
-        <EmptyState icon={X} title="Could not load students" description={getErrorMessage(error)} action={<Button onClick={refetch}>Try again</Button>} />
-      ) : loading && cards.length === 0 ? (
-        <div className="mx-auto w-full max-w-3xl">
-          <Card className="space-y-4">
-            <Skeleton className="h-5 w-48" />
-            <Skeleton className="aspect-[85.6/54] w-full rounded-2xl" />
-          </Card>
-        </div>
-      ) : cards.length === 0 ? (
-        <EmptyState icon={Search} title="No student found" description={`Nothing matches “${search}”.`} />
-      ) : (
-        // One match gets the full width; several sit two across on large screens.
-        <div className={cards.length === 1 ? "mx-auto w-full max-w-3xl" : "grid gap-5 lg:grid-cols-2"}>
-          {cards.map((card) => (
-            <Card key={card.id} className="flex flex-col gap-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="truncate text-base font-semibold">{card.name_en}</p>
-                  <p className="truncate text-sm text-fg-muted">
-                    <span className="font-mono tabular-nums">{formatCardId(card.student_code)}</span>
-                    {card.major?.name_en ? ` · ${card.major.name_en}` : ""}
-                  </p>
-                </div>
-                <div className="flex flex-col items-end gap-1.5">
-                  {card.card_valid ? (
-                    <Badge tone={card.photo_url ? "success" : "warning"} dot className="shrink-0">
-                      {card.photo_url ? "Ready to print" : "No photo"}
-                    </Badge>
-                  ) : (
-                    <Badge tone="danger" dot className="shrink-0">
-                      Not valid
-                    </Badge>
-                  )}
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setReviewing(card)}
-                aria-label={`View the ID card of ${card.name_en} larger`}
-                className="group relative rounded-2xl bg-surface-muted p-3 outline-none transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring sm:p-5"
-              >
-                <CardPreview card={card} />
-                <span className="absolute right-2 top-2 inline-flex items-center gap-1.5 rounded-full bg-surface/90 px-2.5 py-1 text-xs font-medium text-fg-muted shadow-sm transition-colors group-hover:text-fg">
-                  <Maximize2 size={13} aria-hidden="true" />
-                  View larger
-                </span>
-              </button>
-
-              {!card.card_valid && <InvalidCardNotice statusName={card.term_status ? statusName(card.term_status) : undefined} />}
-              {card.card_valid && !card.photo_url && <MissingPhotoNotice canEdit={canEditStudent} />}
-
-              {canGrantUpload && <UploadPassSwitch card={card} onSaved={refetch} />}
-              {canGrantUpload && <SignInLimitPanel card={card} onSaved={refetch} />}
-
-              <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:justify-end">
-                {canEditStudent && (
-                  <Button variant="outline" leftIcon={Pencil} onClick={() => router.push(`/students/${card.id}/edit`)} className="col-span-2 sm:col-span-1">
-                    Edit student
-                  </Button>
-                )}
-                {canPrint && (
-                  <>
-                    <Button variant="outline" leftIcon={FileText} disabled={!isPrintable(card)} loading={pdfBusy} loadingText="Making PDF…" onClick={() => onPdf([card])}>
-                      PDF
-                    </Button>
-                    <Button leftIcon={Printer} disabled={!isPrintable(card)} onClick={() => onPrint([card])}>
-                      Print card
-                    </Button>
-                  </>
-                )}
-              </div>
-            </Card>
-          ))}
-        </div>
-      )}
-
-      <CardReviewModal
-        card={reviewing}
-        onClose={() => setReviewing(null)}
-        canPrint={canPrint}
-        canEdit={canEditStudent}
-        pdfBusy={pdfBusy}
-        onPrint={(card) => onPrint([card])}
-        onPdf={(card) => onPdf([card])}
-        onEdit={(card) => router.push(`/students/${card.id}/edit`)}
-        statusName={statusName}
-      />
-    </div>
-  );
-}
-
-// ---- By academic setup: faculty / major / batch / shift / year / semester --------------------------
-
-function BySetup({
-  canPrint,
-  canEditStudent,
-  canGrantUpload,
-  onPrint,
-  onPdf,
-  pdfBusy,
-}: {
-  canPrint: boolean;
-  /** Edit the student, including the ID card photo (on the student form). */
-  canEditStudent: boolean;
-  /** Give a student a special photo upload pass (id-cards.update). */
-  canGrantUpload: boolean;
-  onPrint: (cards: IdCardData[]) => void;
-  onPdf: (cards: IdCardData[]) => void;
-  pdfBusy: boolean;
+  /** Goes up when cards were marked as printed or exported. */
+  marked: number;
 }) {
   const params = useSearchParams();
   const router = useRouter();
@@ -507,11 +232,15 @@ function BySetup({
     const initial: IdCardFilters = {};
     for (const key of FILTER_KEYS) {
       const v = params.get(key);
-      if (v) initial[key] = v;
+      // A program the page does not know would be refused by the API, so it is left out.
+      if (key === "program") initial.program = PROGRAMS.find((p) => p.id === v)?.id;
+      else if (v) initial[key] = v;
     }
     return initial;
   });
   const [search, setSearch] = useState(params.get("search") ?? "");
+  const [view, setView] = useState<View>("cards");
+  const [searchKey, setSearchKey] = useState(0);
   const [page, setPage] = useState(1);
   const [sort, setSort] = useState<SortState>(null);
   // Photo submission days as picked ("2026-12-19"); the API gets the exact instants in this browser's time zone.
@@ -525,16 +254,15 @@ function BySetup({
     uploaded_to: days.to ? dayStart(days.to, true) : undefined,
   };
   // Every filter the list, print-all, PDF and Excel share.
-  const allFilters: IdCardFilters = { ...filters, ...submitted, search: search || undefined };
+  const allFilters: IdCardFilters = { ...filters, ...submitted, search: searchText(search) || undefined };
 
   const query = { ...allFilters, page, per_page: PAGE_SIZE, sort: sort?.key, direction: sort?.direction };
-  const { data, loading, error, refetch } = useRequest((signal) => idCardsApi.list(query, signal), query);
-  const uploadPass = useUploadPass(refetch);
-  const resetSignIns = useResetSignIns(refetch);
+  const { data, loading, error, refetch } = useRequest((signal) => idCardsApi.list(query, signal), [query, marked]);
 
-  // Row actions: review, print, edit. The photo is changed on the student form (Edit student).
-  // Removing photos and deleting students are deliberately not offered here.
-  const [reviewing, setReviewing] = useState<IdCardData | null>(null);
+  // The open card (CardManageModal). Removing photos and deleting students are deliberately not offered here.
+  const [opened, setOpened] = useState<IdCardData | null>(null);
+  // Goes up after every change, to reload the totals.
+  const [version, setVersion] = useState(0);
 
   // Ticked rows, kept across pages. Any row can be ticked (Excel lists everyone); print and PDF
   // leave out the ticked students who have no photo yet.
@@ -548,6 +276,36 @@ function BySetup({
       else next.delete(row.id);
       return next;
     });
+  /** After a change to one card: show it in the open dialog and the selection, and reload the list and totals. */
+  const changed = (card: IdCardData) => {
+    setOpened((o) => (o?.id === card.id ? card : o));
+    setSelected((prev) => (prev.has(card.id) ? new Map(prev).set(card.id, card) : prev));
+    setVersion((n) => n + 1);
+    refetch();
+  };
+  const uploadPass = useUploadPass(changed);
+  const resetSignIns = useResetSignIns(changed);
+  const edit = (card: IdCardData) => {
+    setOpened(null);
+    router.push(`/students/${card.id}/edit`);
+  };
+  const [lastMarked, setLastMarked] = useState(marked);
+  if (lastMarked !== marked) {
+    setLastMarked(marked);
+    setSelected(new Map()); // those cards are done
+  }
+  const allowed = () => {
+    setOpened((o) => o && { ...o, printed_at: null, exported_at: null });
+    setSelected(new Map());
+    setVersion((n) => n + 1);
+    refetch();
+  };
+  const allowAgain = useAllowAgain(allowed);
+  /** Print or export from the open card: close it first, as the print window takes over the screen. */
+  const fromCard = (action: (cards: IdCardData[]) => void) => (card: IdCardData) => {
+    setOpened(null);
+    action([card]);
+  };
   const togglePage = (on: boolean) =>
     setSelected((prev) => {
       const next = new Map(prev);
@@ -558,8 +316,9 @@ function BySetup({
       return next;
     });
   const selectedCards = [...selected.values()];
-  // Only valid cards with a photo are printed; Excel lists everyone ticked.
-  const selectedPrintable = selectedCards.filter(isPrintable).length;
+  // Only valid cards with a photo, not made before, are printed; Excel lists everyone ticked.
+  const selectedPrintable = selectedCards.filter(canOutput).length;
+  const selectedDone = selectedCards.filter(isDone).map((c) => c.id);
   const hasSelection = selected.size > 0;
 
   const setFilter = (key: keyof IdCardFilters, value: string) => {
@@ -577,16 +336,21 @@ function BySetup({
   );
 
   const total = data?.meta.total ?? 0;
-  const active = Object.values(filters).filter(Boolean).length + (search ? 1 : 0) + (days.from ? 1 : 0) + (days.to ? 1 : 0);
+  // Filters inside the fold-out panel; opened from the start when the student list passed some.
+  // The program is not counted: its tabs above the totals show it.
+  const panelCount = Object.entries(filters).filter(([key, value]) => key !== "program" && value).length + (days.from ? 1 : 0) + (days.to ? 1 : 0);
+  const [showFilters, setShowFilters] = useState(panelCount > 0);
+  const active = panelCount + (search ? 1 : 0) + (filters.program ? 1 : 0);
 
   // Everything that matches the filters, for "print all" / "PDF of all": only students with a photo.
   const loadAll = useAsyncAction(
     async (target: "print" | "pdf") => {
       if (filters.has_photo === "0") throw new Error("The Photo filter is set to Missing: those students have no photo to print.");
       if (filters.card_valid === "0") throw new Error("The Card filter is set to Not valid: those cards are not printed.");
-      // Only valid cards with a photo: dropped-out or deferred students are never printed.
-      const all = await idCardsApi.list({ ...query, has_photo: "1", card_valid: "1", page: 1, per_page: MAX_PRINT_CARDS });
-      if (all.meta.total === 0) throw new Error("No valid card with a photo matches these filters.");
+      if (filters.output && filters.output !== "none") throw new Error("The Print status filter shows cards that are already done. Tick them and choose Allow again first.");
+      // Only valid cards with a photo that were not made before: dropped-out or deferred students are never printed.
+      const all = await idCardsApi.list({ ...query, has_photo: "1", card_valid: "1", output: "none", page: 1, per_page: MAX_PRINT_CARDS });
+      if (all.meta.total === 0) throw new Error("No card is ready: every match is printed, exported, not valid or without a photo.");
       if (all.meta.total > MAX_PRINT_CARDS) {
         throw new Error(`${all.meta.total} valid cards with photos match. Narrow the filters to ${MAX_PRINT_CARDS} or fewer.`);
       }
@@ -634,7 +398,7 @@ function BySetup({
       header: "ID",
       sortable: true,
       className: "w-28",
-      cell: (row) => <span className="font-mono text-xs font-medium tabular-nums">{row.student_code}</span>,
+      cell: (row) => <span className="text-xs font-semibold tabular-nums">{row.student_code}</span>,
     },
     {
       key: "name_en",
@@ -649,6 +413,12 @@ function BySetup({
           </div>
         </div>
       ),
+    },
+    {
+      key: "program",
+      header: "Program",
+      hideBelow: "md",
+      cell: (row) => <ProgramLabel program={row.design} />,
     },
     {
       key: "major",
@@ -681,6 +451,11 @@ function BySetup({
             {row.card_valid ? "Valid" : "Not valid"}
           </Badge>
           <p className="mt-0.5 truncate text-xs text-fg-muted">{row.term_status ? statusName(row.term_status) : "No semester"}</p>
+          {isDone(row) && (
+            <div className="mt-1 flex flex-wrap gap-1">
+              <OutputBadges card={row} />
+            </div>
+          )}
         </div>
       ),
     },
@@ -709,19 +484,27 @@ function BySetup({
         <div onClick={(e) => e.stopPropagation()}>
           <RowActions
             subject={row.name_en}
-            inlineLimit={6}
+            inlineLimit={7}
             actions={[
-              { id: "review", label: "Review card", icon: Eye, onSelect: () => setReviewing(row) },
+              { id: "review", label: "Open card", icon: Eye, onSelect: () => setOpened(row) },
               {
                 id: "print",
-                label: !row.card_valid ? "Print card (not valid)" : row.photo_url ? "Print card" : "Print card (needs a photo)",
+                label: !row.card_valid ? "Print card (not valid)" : !row.photo_url ? "Print card (needs a photo)" : isDone(row) ? "Print card (already done)" : "Print card",
                 icon: Printer,
                 onSelect: () => onPrint([row]),
                 hidden: !canPrint,
-                disabled: !isPrintable(row),
+                disabled: !canOutput(row),
               },
               {
-                // Special case: let only this student upload one photo (UploadPassSwitch on the card has the date).
+                id: "allow-again",
+                label: "Allow print and export again",
+                icon: RotateCcw,
+                onSelect: () => void allowAgain.run([row.id]),
+                hidden: !canGrantUpload || !isDone(row),
+                disabled: allowAgain.pending,
+              },
+              {
+                // Special case: let only this student upload one photo (the open card has the date).
                 id: "upload-pass",
                 label: row.upload_pass_until ? "Disable photo upload" : "Enable photo upload",
                 icon: row.upload_pass_until ? Lock : Camera,
@@ -738,7 +521,7 @@ function BySetup({
                 hidden: !canGrantUpload || !signInBlocked(row),
                 disabled: resetSignIns.pending,
               },
-              { id: "edit", label: "Edit student", icon: Pencil, onSelect: () => router.push(`/students/${row.id}/edit`), hidden: !canEditStudent },
+              { id: "edit", label: "Edit student", icon: Pencil, onSelect: () => edit(row), hidden: !canEditStudent },
             ]}
           />
         </div>
@@ -747,13 +530,21 @@ function BySetup({
   ];
 
   return (
-    <Card flush>
-      <div className="flex flex-col gap-3 border-b border-border p-3 sm:p-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <SearchInput className="w-full sm:max-w-sm" placeholder="Search student ID or name…" defaultValue={search} onSearch={(v) => { setSearch(v); setPage(1); }} />
-          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+    <>
+      <CardStats filters={filters} onFilter={setFilter} version={version + marked} />
+
+      <section aria-label="Find students" className="idc-glass mb-4 flex flex-col gap-3 p-3 sm:p-4">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex w-full items-center gap-2 lg:max-w-xl">
+            {/* Keyed so Clear filters also empties the box, which keeps its own text. */}
+            <SearchInput key={searchKey} placeholder="Search student ID or name…" defaultValue={search} loading={loading && !!search} onSearch={(v) => { setSearch(v); setPage(1); }} />
+            <Button variant="outline" rightIcon={showFilters ? ChevronUp : ChevronDown} aria-expanded={showFilters} onClick={() => setShowFilters(!showFilters)} className="shrink-0">
+              Filters{panelCount > 0 ? ` (${panelCount})` : ""}
+            </Button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 lg:justify-end">
             {active > 0 && (
-              <Button variant="ghost" size="sm" leftIcon={X} onClick={() => { setFilters({}); setSearch(""); setDays({ from: "", to: "" }); setPage(1); }}>
+              <Button variant="ghost" size="sm" leftIcon={X} onClick={() => { setFilters({}); setSearch(""); setDays({ from: "", to: "" }); setPage(1); setSearchKey((k) => k + 1); }}>
                 Clear filters
               </Button>
             )}
@@ -782,7 +573,7 @@ function BySetup({
                             id: "pdf",
                             label: "PDF (.pdf)",
                             icon: FileText,
-                            description: `Student list and cards of the ${selectedPrintable} selected student${selectedPrintable === 1 ? "" : "s"} with a valid card and photo`,
+                            description: `Student list and cards of the ${selectedPrintable} selected student${selectedPrintable === 1 ? "" : "s"} whose card is ready`,
                             disabled: selectedPrintable === 0,
                             onSelect: () => onPdf(selectedCards),
                           },
@@ -795,7 +586,7 @@ function BySetup({
                           },
                         ]
                       : [
-                          { id: "pdf", label: "PDF (.pdf)", icon: FileText, description: "For the print house: valid cards with a photo, student list first, 4 cards per page", onSelect: () => void loadAll.run("pdf") },
+                          { id: "pdf", label: "PDF (.pdf)", icon: FileText, description: "For the print house: valid cards with a photo, not made before. Student list first, 4 cards per page", onSelect: () => void loadAll.run("pdf") },
                           { id: "excel", label: "Excel (.xlsx)", icon: FileSpreadsheet, description: "List of every matching student, with card and photo status", onSelect: () => void excel.run(undefined) },
                         ]
                   }
@@ -806,7 +597,7 @@ function BySetup({
                   </Button>
                 ) : (
                   <Button leftIcon={Printer} disabled={total === 0} loading={loadAll.pending} loadingText="Preparing…" onClick={() => void loadAll.run("print")}>
-                    Print all valid cards
+                    Print all ready cards
                   </Button>
                 )}
               </>
@@ -820,95 +611,219 @@ function BySetup({
               {selected.size} student{selected.size === 1 ? "" : "s"} selected
               {selectedPrintable < selected.size && (
                 <span className="ml-2 font-normal text-warning">
-                  {selected.size - selectedPrintable} not valid or without a photo: not printed, but included in Excel
+                  {selected.size - selectedPrintable} not ready (already done, not valid or no photo): not printed, but included in Excel
                 </span>
               )}
             </p>
-            <Button size="sm" variant="ghost" leftIcon={X} onClick={() => setSelected(new Map())}>
-              Clear selection
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              {canGrantUpload && selectedDone.length > 0 && (
+                <Button
+                  size="sm"
+                  leftIcon={RotateCcw}
+                  loading={allowAgain.pending}
+                  disabled={selectedDone.length > MAX_PRINT_CARDS}
+                  onClick={() => void allowAgain.run(selectedDone)}
+                  className="bg-success text-white hover:bg-success/90"
+                >
+                  Allow {selectedDone.length} again
+                </Button>
+              )}
+              <Button size="sm" variant="ghost" leftIcon={X} onClick={() => setSelected(new Map())}>
+                Clear selection
+              </Button>
+            </div>
           </div>
         )}
 
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
-          <ChoiceSelect label="Campus" emptyLabel="All campuses" value={filters.campus_id ?? ""} onChange={(v) => setFilter("campus_id", v)} options={toOptions(L?.campuses)} />
-          <ChoiceSelect label="Faculty" emptyLabel="All faculties" value={filters.faculty_id ?? ""} onChange={(v) => setFilter("faculty_id", v)} options={toOptions(L?.faculties)} />
-          <ChoiceSelect label="Major" emptyLabel="All majors" value={filters.major_id ?? ""} onChange={(v) => setFilter("major_id", v)} options={toOptions(majors)} />
-          <ChoiceSelect label="Batch" emptyLabel="All batches" value={filters.batch_id ?? ""} onChange={(v) => setFilter("batch_id", v)} options={(L?.batches ?? []).map((b) => ({ value: String(b.id), label: b.code ?? b.name_en }))} />
-          <ChoiceSelect label="Shift" emptyLabel="All shifts" value={filters.shift_id ?? ""} onChange={(v) => setFilter("shift_id", v)} options={toOptions(L?.shifts)} />
-          <ChoiceSelect
-            label="Year"
-            emptyLabel="Any year"
-            value={filters.year_level ?? ""}
-            onChange={(v) => setFilter("year_level", v)}
-            options={Array.from({ length: L?.max_year_level ?? 5 }, (_, i) => ({ value: String(i + 1), label: `Year ${i + 1}` }))}
-          />
-          <ChoiceSelect
-            label="Semester"
-            emptyLabel="Any semester"
-            value={filters.semester ?? ""}
-            onChange={(v) => setFilter("semester", v)}
-            options={Array.from({ length: L?.semesters_per_year ?? 2 }, (_, i) => ({ value: String(i + 1), label: `Semester ${i + 1}` }))}
-          />
-          <ChoiceSelect
-            label="Card"
-            emptyLabel="Valid and not valid"
-            value={filters.card_valid ?? ""}
-            onChange={(v) => setFilter("card_valid", v)}
-            options={[
-              { value: "1", label: "Valid (studying this semester)" },
-              { value: "0", label: "Not valid (dropped out, deferred…)" },
+        {showFilters && (
+          <div className="grid grid-cols-2 gap-3 border-t border-border/70 pt-3 md:grid-cols-3 lg:grid-cols-5">
+            <ChoiceSelect label="Campus" emptyLabel="All campuses" value={filters.campus_id ?? ""} onChange={(v) => setFilter("campus_id", v)} options={toOptions(L?.campuses)} />
+            <ChoiceSelect label="Faculty" emptyLabel="All faculties" value={filters.faculty_id ?? ""} onChange={(v) => setFilter("faculty_id", v)} options={toOptions(L?.faculties)} />
+            <ChoiceSelect label="Major" emptyLabel="All majors" value={filters.major_id ?? ""} onChange={(v) => setFilter("major_id", v)} options={toOptions(majors)} />
+            <ChoiceSelect label="Batch" emptyLabel="All batches" value={filters.batch_id ?? ""} onChange={(v) => setFilter("batch_id", v)} options={(L?.batches ?? []).map((b) => ({ value: String(b.id), label: b.code ?? b.name_en }))} />
+            <ChoiceSelect label="Shift" emptyLabel="All shifts" value={filters.shift_id ?? ""} onChange={(v) => setFilter("shift_id", v)} options={toOptions(L?.shifts)} />
+            <ChoiceSelect
+              label="Year"
+              emptyLabel="Any year"
+              value={filters.year_level ?? ""}
+              onChange={(v) => setFilter("year_level", v)}
+              options={Array.from({ length: L?.max_year_level ?? 5 }, (_, i) => ({ value: String(i + 1), label: `Year ${i + 1}` }))}
+            />
+            <ChoiceSelect
+              label="Semester"
+              emptyLabel="Any semester"
+              value={filters.semester ?? ""}
+              onChange={(v) => setFilter("semester", v)}
+              options={Array.from({ length: L?.semesters_per_year ?? 2 }, (_, i) => ({ value: String(i + 1), label: `Semester ${i + 1}` }))}
+            />
+            <ChoiceSelect
+              label="Card"
+              emptyLabel="Valid and not valid"
+              value={filters.card_valid ?? ""}
+              onChange={(v) => setFilter("card_valid", v)}
+              options={[
+                { value: "1", label: "Valid (studying this semester)" },
+                { value: "0", label: "Not valid (dropped out, deferred…)" },
+              ]}
+            />
+            <ChoiceSelect
+              label="Photo"
+              emptyLabel="Any"
+              value={filters.has_photo ?? ""}
+              onChange={(v) => setFilter("has_photo", v)}
+              options={[
+                { value: "1", label: "Uploaded" },
+                { value: "0", label: "Missing" },
+              ]}
+            />
+            <ChoiceSelect
+              label="Print status"
+              emptyLabel="Any"
+              value={filters.output ?? ""}
+              onChange={(v) => setFilter("output", v)}
+              options={[
+                { value: "none", label: "Not printed or exported yet" },
+                { value: "printed", label: "Printed" },
+                { value: "exported", label: "Exported" },
+              ]}
+            />
+            {/* Photo submission date: e.g. print only the photos sent since the last print run. */}
+            <Input label="Photo submitted from" type="date" value={days.from} max={days.to || undefined} onChange={(e) => setDay("from", e.target.value)} />
+            <Input label="Photo submitted to" type="date" value={days.to} min={days.from || undefined} onChange={(e) => setDay("to", e.target.value)} />
+          </div>
+        )}
+      </section>
+
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-h-9 items-center gap-4 text-sm">
+          {view === "cards" && canPrint && (
+            <Checkbox
+              label="Select page"
+              checked={tickable.length > 0 && tickedOnPage === tickable.length}
+              indeterminate={tickedOnPage > 0 && tickedOnPage < tickable.length}
+              disabled={tickable.length === 0}
+              onCheckedChange={togglePage}
+            />
+          )}
+          <p className="text-fg-muted" aria-live="polite">
+            {data ? `${total.toLocaleString()} student${total === 1 ? "" : "s"}` : "Loading students…"}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {view === "cards" && (
+            <ChoiceSelect
+              aria-label="Sort cards by"
+              required
+              value={sort ? `${sort.key}:${sort.direction}` : "default"}
+              onChange={(v) => {
+                const [key, direction] = v.split(":");
+                setSort(v === "default" ? null : { key, direction: direction === "desc" ? "desc" : "asc" });
+                setPage(1);
+              }}
+              options={SORTS}
+            />
+          )}
+          <SegmentedTabs<View>
+            value={view}
+            onChange={(next) => {
+              // The table can sort in ways the card view has no choice for, so each starts by student ID.
+              setView(next);
+              setSort(null);
+            }}
+            items={[
+              { id: "cards", label: <ViewLabel icon={IdCardIcon} text="Cards" /> },
+              { id: "table", label: <ViewLabel icon={List} text="Table" /> },
             ]}
           />
-          <ChoiceSelect
-            label="Photo"
-            emptyLabel="Any"
-            value={filters.has_photo ?? ""}
-            onChange={(v) => setFilter("has_photo", v)}
-            options={[
-              { value: "1", label: "Uploaded" },
-              { value: "0", label: "Missing" },
-            ]}
-          />
-          {/* Photo submission date: e.g. print only the photos sent since the last print run. */}
-          <Input label="Photo submitted from" type="date" value={days.from} max={days.to || undefined} onChange={(e) => setDay("from", e.target.value)} />
-          <Input label="Photo submitted to" type="date" value={days.to} min={days.from || undefined} onChange={(e) => setDay("to", e.target.value)} />
         </div>
       </div>
 
-      <DataTable
-        caption="Students to print ID cards for"
-        rowNumberOffset={data ? (data.meta.current_page - 1) * data.meta.per_page : 0}
-        columns={columns}
-        rows={data?.data}
-        getRowId={(row) => row.id}
-        loading={loading}
-        error={error}
-        onRetry={refetch}
-        sort={sort}
-        onSortChange={(next) => {
-          setSort(next);
-          setPage(1);
-        }}
-        onRowClick={(row) => setReviewing(row)}
-        empty={<EmptyState compact icon={IdCardIcon} title="No matching students" description="Try other filters." />}
-      />
-      <div className="border-t border-border px-4 py-3">
+      {view === "cards" ? (
+        error ? (
+          <div className="idc-glass">
+            <EmptyState icon={X} title="Could not load students" description={getErrorMessage(error)} action={<Button onClick={refetch}>Try again</Button>} />
+          </div>
+        ) : !data ? (
+          <div className={CARD_GRID}>
+            {Array.from({ length: 6 }, (_, i) => (
+              <CardTileSkeleton key={i} />
+            ))}
+          </div>
+        ) : data.data.length === 0 ? (
+          <div className="idc-glass">
+            <EmptyState icon={IdCardIcon} title="No matching students" description="Try another ID or name, or clear the filters." />
+          </div>
+        ) : (
+          <div className={cn(CARD_GRID, "transition-opacity", loading && "opacity-60")} aria-busy={loading}>
+            {data.data.map((card) => (
+              <CardTile
+                key={card.id}
+                card={card}
+                statusName={card.term_status ? statusName(card.term_status) : undefined}
+                selected={selected.has(card.id)}
+                onSelect={canPrint ? (on) => toggle(card, on) : undefined}
+                canGrantUpload={canGrantUpload}
+                canEditStudent={canEditStudent}
+                canPrint={canPrint}
+                onOpen={() => setOpened(card)}
+                onEdit={() => edit(card)}
+                onPrint={() => onPrint([card])}
+                onChanged={changed}
+                onAllowed={allowed}
+              />
+            ))}
+          </div>
+        )
+      ) : (
+        <div className="idc-glass overflow-hidden">
+
+        <DataTable
+          caption="Students to print ID cards for"
+          rowNumberOffset={data ? (data.meta.current_page - 1) * data.meta.per_page : 0}
+          columns={columns}
+          rows={data?.data}
+          getRowId={(row) => row.id}
+          loading={loading}
+          error={error}
+          onRetry={refetch}
+          sort={sort}
+          onSortChange={(next) => {
+            setSort(next);
+            setPage(1);
+          }}
+          onRowClick={(row) => setOpened(row)}
+          empty={<EmptyState compact icon={IdCardIcon} title="No matching students" description="Try other filters." />}
+        />
+        </div>
+      )}
+
+      <div className="idc-glass mt-4 px-4 py-3">
         <Pagination page={page} pageCount={data?.meta.last_page ?? 1} total={data?.meta.total} pageSize={PAGE_SIZE} onPageChange={setPage} disabled={loading} />
       </div>
 
-      <CardReviewModal
-        card={reviewing}
-        onClose={() => setReviewing(null)}
+      <CardManageModal
+        card={opened}
+        onClose={() => setOpened(null)}
+        canManage={canGrantUpload}
+        canEditStudent={canEditStudent}
         canPrint={canPrint}
-        canEdit={canEditStudent}
         pdfBusy={pdfBusy}
-        onPrint={(card) => onPrint([card])}
-        onPdf={(card) => onPdf([card])}
-        onEdit={(card) => router.push(`/students/${card.id}/edit`)}
+        onPrint={fromCard(onPrint)}
+        onPdf={fromCard(onPdf)}
+        onEdit={edit}
+        onChanged={changed}
+        onAllowed={allowed}
         statusName={statusName}
       />
+    </>
+  );
+}
 
-    </Card>
+function ViewLabel({ icon: Icon, text }: { icon: IconComponent; text: string }) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <Icon size={15} aria-hidden="true" />
+      {text}
+    </span>
   );
 }

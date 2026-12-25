@@ -181,7 +181,7 @@ class PublicPhotoController extends Controller
         $studying = CardValidity::isValid($student);
         $pass = $studying && PhotoUploadWindow::hasPass($student);
         $card = (new IdCardResource($student->load(Student::ID_CARD_RELATIONS)))->resolve();
-        unset($card['upload_pass_until'], $card['portal_sign_ins']); // staff-only
+        unset($card['upload_pass_until'], $card['portal_sign_ins'], $card['printed_at'], $card['exported_at']); // staff-only
 
         return [
             ...$card,

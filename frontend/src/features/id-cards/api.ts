@@ -3,7 +3,7 @@ import { api } from "@/lib/api";
 import { appConfig } from "@/config/app";
 import { downloadFile, type Lookup, type Paginated } from "@/features/students/api";
 
-/** Which card artwork a student gets (backend config students.id_card_designs). */
+/** The student's program, which also decides the card artwork (backend CardProgram): any degree that is not Master or PhD is "bachelor". */
 export type CardDesign = "bachelor" | "master" | "phd";
 
 /** Exactly what is printed on a card (backend IdCardResource). */
@@ -29,6 +29,9 @@ export type IdCardData = {
   upload_pass_until?: string | null;
   /** Staff screens only: ID card portal sign-ins used out of the limit (3); at the limit the student cannot sign in. */
   portal_sign_ins?: { used: number; limit: number };
+  /** Staff screens only: when the card was printed / exported as PDF (ISO); either one locks it until allowed again. */
+  printed_at?: string | null;
+  exported_at?: string | null;
   /** Status code of the current semester (active, dropout, deferred...), or null when there is none. Not printed. */
   term_status: string | null;
   /**
@@ -50,6 +53,9 @@ export type IdCardFilters = {
   has_photo?: string;
   /** "1" valid cards only, "0" invalid only. */
   card_valid?: string;
+  program?: CardDesign;
+  /** "none" (not printed or exported yet), "printed" or "exported". */
+  output?: string;
   /** Photo submitted on or after this instant (ISO); see dayStart. */
   uploaded_from?: string;
   /** Photo submitted before this instant (ISO): the start of the day after the last picked day. */
@@ -69,6 +75,29 @@ export type IdCardSettings = {
   updated_at: string | null;
   updated_by: string | null;
 };
+
+/** Totals at the top of the ID cards page (backend IdCardController::stats), counted per registration. */
+export type IdCardStats = {
+  /** Cards of each program; the other totals follow the chosen program. */
+  programs: Record<CardDesign, number>;
+  total: number;
+  /** Has a photo / has none yet. */
+  uploaded: number;
+  not_uploaded: number;
+  /** Studying this semester / every other card, which scans as expired. */
+  valid: number;
+  expired: number;
+  /** Used up their portal sign-ins: cannot sign in until staff allow it again. */
+  sign_in_blocked: number;
+  /** Downloaded their card with the QR code from the portal (a new photo clears it). */
+  card_downloaded: number;
+  /** Printed / exported as PDF, and not allowed again since. */
+  printed: number;
+  exported: number;
+};
+
+/** What was done with a card (backend CardOutput). */
+export type CardOutputAction = "printed" | "exported";
 
 export type IdCardQuery = IdCardFilters & {
   page?: number;
@@ -108,6 +137,8 @@ export const idCardsApi = {
     });
   },
 
+  stats: (program?: CardDesign, signal?: AbortSignal) => api.get<{ data: IdCardStats }>("/id-cards/stats", { query: { program }, signal }).then((r) => r.data),
+
   settings: (signal?: AbortSignal) => api.get<{ data: IdCardSettings }>("/id-cards/settings", { signal }).then((r) => r.data),
 
   updateSettings: (settings: Pick<IdCardSettings, "student_uploads_open" | "opens_at" | "closes_at">) =>
@@ -119,6 +150,24 @@ export const idCardsApi = {
 
   /** Lets a student who used up their portal sign-ins sign in again. */
   resetSignIns: (studentId: number) => api.post<{ data: IdCardData }>(`/id-cards/${studentId}/portal-sign-ins/reset`).then((r) => r.data),
+
+  /** These cards as they are now: rows ticked a while ago may have been printed by someone else since. */
+  byIds: async (ids: number[]): Promise<IdCardData[]> => {
+    const cards = new Map<number, IdCardData>();
+    // 100 at a time, so the web address does not get too long.
+    for (let i = 0; i < ids.length; i += 100) {
+      const page = await api.get<Paginated<IdCardData>>("/id-cards", { query: { "ids[]": ids.slice(i, i + 100), per_page: 100 } });
+      for (const card of page.data) cards.set(card.id, card);
+    }
+    return ids.flatMap((id) => cards.get(id) ?? []);
+  },
+
+  /** Records that these cards were printed or exported; they are locked until allowed again. */
+  markOutput: (action: CardOutputAction, ids: number[]) =>
+    api.post<{ data: { count: number } }>("/id-cards/output", { action, ids }).then((r) => r.data),
+
+  /** Lets cards be printed and exported again. */
+  allowOutputAgain: (ids: number[]) => api.post<{ data: { count: number } }>("/id-cards/output/allow-again", { ids }).then((r) => r.data),
 
   uploadPhoto: (studentId: number, file: File) => {
     const body = new FormData();
@@ -190,7 +239,7 @@ export const publicPhotoApi = {
 /** What a scanned ID card QR code opens: the card, by the signed token in the link. */
 /** What a scanned QR code returns: the card while the student is active, otherwise only "expired". */
 /** A scanned card's details: everything printed except the QR link (PublicCardController). */
-export type ScannedCard = Omit<IdCardData, "qr_value" | "upload_pass_until">;
+export type ScannedCard = Omit<IdCardData, "qr_value" | "upload_pass_until" | "printed_at" | "exported_at">;
 
 export type CardScanResult = { status: "active"; card: ScannedCard } | { status: "expired"; student_code: string };
 

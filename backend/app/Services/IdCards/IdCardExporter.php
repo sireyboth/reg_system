@@ -13,8 +13,8 @@ use Illuminate\Database\Eloquent\Builder;
 class IdCardExporter
 {
     private const HEADERS = [
-        'No', 'Student ID', 'Name (English)', 'Name (Khmer)', 'Sex', 'Faculty', 'Major', 'Shift', 'Batch',
-        'Campus', 'Card', 'Semester status', 'Photo', 'Photo uploaded at',
+        'No', 'Student ID', 'Name (English)', 'Name (Khmer)', 'Sex', 'Program', 'Faculty', 'Major', 'Shift', 'Batch',
+        'Campus', 'Card', 'Semester status', 'Photo', 'Photo uploaded at', 'Card printed at', 'Card exported at',
     ];
 
     public function write(Builder $query, string $path): int
@@ -35,6 +35,7 @@ class IdCardExporter
                 mb_strtoupper((string) $s->name_en), // as printed on the card
                 $s->name_kh,
                 $s->gender === 'F' ? 'Female' : ($s->gender === 'M' ? 'Male' : $s->gender),
+                ['bachelor' => 'Bachelor', 'master' => 'Master', 'phd' => 'PhD'][CardProgram::of($s->degreeType?->code)],
                 $s->major?->faculty?->name_en,
                 $s->major?->name_en,
                 $s->shift?->name_en,
@@ -44,6 +45,8 @@ class IdCardExporter
                 ($status = CardValidity::currentStatus($s)) ? ($statusNames[$status] ?? $status) : null,
                 $s->photo_path ? 'Uploaded' : 'Missing',
                 $s->photo_uploaded_at?->format('Y-m-d H:i'),
+                $s->card_printed_at?->format('Y-m-d H:i'),
+                $s->card_exported_at?->format('Y-m-d H:i'),
             ]);
         }
 

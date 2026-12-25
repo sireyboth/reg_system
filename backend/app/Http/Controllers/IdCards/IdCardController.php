@@ -7,6 +7,8 @@ use App\Http\Controllers\Students\StudentController;
 use App\Http\Resources\IdCardResource;
 use App\Models\ActivityLog;
 use App\Models\Student;
+use App\Services\IdCards\CardOutput;
+use App\Services\IdCards\CardProgram;
 use App\Services\IdCards\CardValidity;
 use App\Services\IdCards\IdCardExporter;
 use App\Services\IdCards\PhotoUploadWindow;
@@ -91,6 +93,9 @@ class IdCardController extends Controller
             'uploaded_to' => ['nullable', 'date'],
             // Valid / invalid card (CardValidity): dropped-out or deferred students are invalid.
             'card_valid' => ['nullable', 'boolean'],
+            'program' => ['nullable', Rule::in(CardProgram::ALL)],
+            // Printed or exported before (CardOutput): "none" = neither yet.
+            'output' => ['nullable', Rule::in(['none', ...array_keys(CardOutput::COLUMNS)])],
             'ids' => ['nullable', 'array', 'max:'.self::MAX_CARDS],
             'ids.*' => ['integer'],
             'sort' => ['nullable', Rule::in(self::SORTABLE)],
@@ -109,8 +114,60 @@ class IdCardController extends Controller
             ->when($filters['uploaded_from'] ?? null, fn ($q, $from) => $q->where('photo_uploaded_at', '>=', Carbon::parse($from)->utc()))
             ->when($filters['uploaded_to'] ?? null, fn ($q, $to) => $q->where('photo_uploaded_at', '<', Carbon::parse($to)->utc()))
             ->when($request->filled('card_valid'), fn ($q) => CardValidity::filter($q, $request->boolean('card_valid')))
+            ->when($filters['program'] ?? null, fn ($q, $program) => CardProgram::filter($q, $program))
+            ->when($filters['output'] ?? null, fn ($q, $output) => CardOutput::filter($q, $output))
             ->when($filters['sort'] ?? null, fn ($q, $sort) => $q->orderBy($sort, $filters['direction'] ?? 'asc'))
             ->orderBy('student_code')->orderBy('id');
+    }
+
+    /**
+     * Totals for the cards at the top of the ID cards page. Counts registrations (one row per Student ID +
+     * Major + Batch), like the list; soft-deleted rows are left out. With `program`, only that program's
+     * cards; `programs` always counts each program, for the tabs.
+     */
+    public function stats(Request $request): JsonResponse
+    {
+        $program = $request->validate(['program' => ['nullable', Rule::in(CardProgram::ALL)]])['program'] ?? null;
+        $students = fn () => Student::query()->when($program, fn ($q) => CardProgram::filter($q, $program));
+        $count = fn (callable $scope) => $scope($students())->count();
+
+        return response()->json(['data' => [
+            'programs' => collect(CardProgram::ALL)->mapWithKeys(fn ($p) => [$p => CardProgram::filter(Student::query(), $p)->count()]),
+            'total' => $students()->count(),
+            'uploaded' => $count(fn ($q) => $q->whereNotNull('photo_path')),
+            'not_uploaded' => $count(fn ($q) => $q->whereNull('photo_path')),
+            // Valid = studying this semester (CardValidity); every other card scans as expired.
+            'valid' => $count(fn ($q) => CardValidity::filter($q, true)),
+            'expired' => $count(fn ($q) => CardValidity::filter($q, false)),
+            // Used up their portal sign-ins (PortalSignIns): cannot sign in until staff allow it again.
+            'sign_in_blocked' => $count(fn ($q) => $q->where('portal_sign_ins', '>=', PortalSignIns::limit())),
+            // Downloaded their card image with the QR code from the portal (cleared by a new photo).
+            'card_downloaded' => $count(fn ($q) => $q->whereNotNull('card_downloaded_at')),
+            'printed' => $count(fn ($q) => CardOutput::filter($q, 'printed')),
+            'exported' => $count(fn ($q) => CardOutput::filter($q, 'exported')),
+        ]]);
+    }
+
+    /** Marks cards as printed, or exported as PDF; they are then locked until allowed again (CardOutput). */
+    public function markOutput(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'action' => ['required', Rule::in(array_keys(CardOutput::COLUMNS))],
+            ...$this->idRules(),
+        ]);
+
+        return response()->json(['data' => ['count' => CardOutput::mark($data['action'], $data['ids'])]]);
+    }
+
+    /** Lets cards that were printed or exported be printed and exported again. */
+    public function allowOutputAgain(Request $request): JsonResponse
+    {
+        return response()->json(['data' => ['count' => CardOutput::allowAgain($request->validate($this->idRules())['ids'])]]);
+    }
+
+    private function idRules(): array
+    {
+        return ['ids' => ['required', 'array', 'max:'.self::MAX_CARDS], 'ids.*' => ['integer']];
     }
 
     /** Whether students may upload photos on the public portal (PhotoUploadWindow). */

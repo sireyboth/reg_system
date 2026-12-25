@@ -34,7 +34,7 @@ function lastDay(until: string): Date {
  * Turns a student's special upload on (to the end of `day`, default UPLOAD_PASS_DAYS from today) or off,
  * with a toast. Shared by the switch on the card and the row action in the list.
  */
-export function useUploadPass(onSaved: () => void) {
+export function useUploadPass(onSaved: (card: IdCardData) => void) {
   const toast = useToast();
   return useAsyncAction(
     ({ card, day }: { card: IdCardData; day: string | null }) => idCardsApi.setUploadPass(card.id, day ? dayStart(day, true) : null),
@@ -45,7 +45,7 @@ export function useUploadPass(onSaved: () => void) {
             ? `${next.name_en} can upload one photo until the end of ${dayFormat.format(lastDay(next.upload_pass_until))}.`
             : `${next.name_en} follows the normal upload rules again.`,
         });
-        onSaved();
+        onSaved(next);
       },
       onError: (err) => toast.error("Could not change the photo upload", { description: getErrorMessage(err) }),
     },
@@ -54,6 +54,9 @@ export function useUploadPass(onSaved: () => void) {
 
 /** Default last day when an admin switches a special upload on. */
 export const defaultPassDay = () => dayFromToday(UPLOAD_PASS_DAYS);
+
+/** "Jan 1, 2027": the last day a special upload covers. */
+export const passDayLabel = (until: string) => dayFormat.format(lastDay(until));
 
 /** Small badge for a student who may upload outside the normal rules. */
 export function UploadPassBadge({ until }: { until: string }) {
@@ -71,13 +74,13 @@ export function UploadPassBadge({ until }: { until: string }) {
  * UPLOAD_PASS_DAYS; while on, the last day can be changed and red "Disable" turns it off. One upload, or
  * the end of that day, turns it off by itself.
  */
-export function UploadPassSwitch({ card, onSaved }: { card: IdCardData; onSaved: () => void }) {
+export function UploadPassSwitch({ card, onSaved }: { card: IdCardData; onSaved: (card: IdCardData) => void }) {
   const pass = useUploadPass(onSaved);
   const on = !!card.upload_pass_until;
   const today = dayFromToday(0);
 
   return (
-    <div className={cn("flex flex-col gap-3 rounded-xl border px-4 py-3 sm:flex-row sm:items-center", on ? "border-success/30 bg-success-soft/50" : "border-border bg-surface-muted/40")}>
+    <div className={cn("flex flex-col gap-3 rounded-xl border px-4 py-3", on ? "border-success/30 bg-success-soft/50" : "border-border bg-surface-muted/40")}>
       <div className="min-w-0 flex-1">
         <p className="text-sm font-semibold">Photo upload for this student</p>
         <p className="text-xs text-fg-muted">
@@ -87,7 +90,6 @@ export function UploadPassSwitch({ card, onSaved }: { card: IdCardData; onSaved:
       {on && (
         <Input
           aria-label="Last day this student can upload"
-          containerClassName="sm:w-44"
           type="date"
           value={localDay(lastDay(card.upload_pass_until!))}
           min={today}
@@ -118,14 +120,14 @@ export function UploadPassSwitch({ card, onSaved }: { card: IdCardData; onSaved:
 export const signInBlocked = (card: IdCardData) => !!card.portal_sign_ins && card.portal_sign_ins.used >= card.portal_sign_ins.limit;
 
 /** Lets a student who used up their portal sign-ins sign in again, with a toast. */
-export function useResetSignIns(onSaved: () => void) {
+export function useResetSignIns(onSaved: (card: IdCardData) => void) {
   const toast = useToast();
   return useAsyncAction((card: IdCardData) => idCardsApi.resetSignIns(card.id), {
     onSuccess: (next) => {
       toast.success("Sign-in allowed again", {
         description: `${next.name_en} can sign in to the ID card page ${next.portal_sign_ins?.limit ?? 3} more times.`,
       });
-      onSaved();
+      onSaved(next);
     },
     onError: (err) => toast.error("Could not allow sign-in", { description: getErrorMessage(err) }),
   });
@@ -135,14 +137,14 @@ export function useResetSignIns(onSaved: () => void) {
  * On the student's card: how many of their portal sign-ins are used. Each student ID may sign in a few
  * times (3); then the portal shows a warning and refuses, until an admin allows it again here.
  */
-export function SignInLimitPanel({ card, onSaved }: { card: IdCardData; onSaved: () => void }) {
+export function SignInLimitPanel({ card, onSaved }: { card: IdCardData; onSaved: (card: IdCardData) => void }) {
   const reset = useResetSignIns(onSaved);
   if (!card.portal_sign_ins) return null;
   const { used, limit } = card.portal_sign_ins;
   const blocked = used >= limit;
 
   return (
-    <div className={cn("flex flex-col gap-3 rounded-xl border px-4 py-3 sm:flex-row sm:items-center", blocked ? "border-danger/30 bg-danger-soft/50" : "border-border bg-surface-muted/40")}>
+    <div className={cn("flex flex-col gap-3 rounded-xl border px-4 py-3", blocked ? "border-danger/30 bg-danger-soft/50" : "border-border bg-surface-muted/40")}>
       <div className="min-w-0 flex-1">
         <p className="flex flex-wrap items-center gap-2 text-sm font-semibold">
           Sign-ins to the ID card page
