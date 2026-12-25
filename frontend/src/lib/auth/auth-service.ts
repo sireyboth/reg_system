@@ -1,16 +1,17 @@
 import { authConfig } from "@/config/app";
 import { api, ensureCsrfCookie } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/errors";
-import type { LoginCredentials, User } from "./types";
+import type { LoginCredentials, PasswordChange, User } from "./types";
 
 /**
  * Transport for authentication. Swapping auth strategy (Sanctum cookies today, something else later)
- * only changes this file; AuthProvider and the UI depend on these four functions.
+ * only changes this file; AuthProvider and the UI depend on these functions.
  */
 export type AuthService = {
   getCurrentUser: (signal?: AbortSignal) => Promise<User | null>;
   login: (credentials: LoginCredentials) => Promise<void>;
   logout: () => Promise<void>;
+  changePassword: (input: PasswordChange) => Promise<void>;
 };
 
 const sanctumAuthService: AuthService = {
@@ -26,11 +27,15 @@ const sanctumAuthService: AuthService = {
   async login(credentials) {
     // Always refresh the CSRF token before login: Laravel regenerates the session on sign-in.
     await ensureCsrfCookie(true);
-    await api.post(authConfig.endpoints.login, credentials, { base: "backend", skipAuthRedirect: true });
+    await api.post(credentials.code !== undefined ? authConfig.endpoints.lecturerLogin : authConfig.endpoints.login, credentials, { base: "backend", skipAuthRedirect: true });
   },
 
   async logout() {
     await api.post(authConfig.endpoints.logout, undefined, { base: "backend", skipAuthRedirect: true });
+  },
+
+  async changePassword(input) {
+    await api.put(authConfig.endpoints.password, input);
   },
 };
 
@@ -52,8 +57,9 @@ const mockAuthService: AuthService = {
       return null;
     }
   },
-  async login({ email, password }) {
+  async login({ email, code, password }) {
     await delay(700);
+    email ??= code;
     if (!email || !password) {
       throw new ApiError("Please correct the highlighted fields.", {
         status: 422,
@@ -70,6 +76,9 @@ const mockAuthService: AuthService = {
   async logout() {
     await delay(400);
     sessionStorage.removeItem(MOCK_KEY);
+  },
+  async changePassword() {
+    await delay(400);
   },
 };
 

@@ -6,7 +6,7 @@ import { AttendanceClassView } from "@/features/attendance/class-view";
 // so this route renders on request instead of being prerendered.
 export const instant = false;
 
-export const metadata: Metadata = { title: "Class Attendance" };
+export const metadata: Metadata = { title: "Attendance Class" };
 
 export default async function AttendanceClassPage({ params }: { params: Promise<{ id: string }> }) {
   const id = Number((await params).id);

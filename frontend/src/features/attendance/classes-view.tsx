@@ -2,34 +2,30 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ClipboardCheck, Clock, Plus, Settings } from "@/components/icons";
-import {
-  Button,
-  ButtonLink,
-  Card,
-  DataTable,
-  EmptyState,
-  PageContainer,
-  PageHeader,
-  Pagination,
-  SearchInput,
-  Select,
-  type DataTableColumn,
-} from "@/components/ui";
-import { useRequest } from "@/hooks/use-request";
-import { useAuth } from "@/providers/auth-provider";
+import { CalendarDays, ClipboardCheck, ClipboardList, Plus, QrCode, TriangleExclamationPoint, Users, type IconComponent } from "@/components/icons";
+import { Button, EmptyState, ErrorState, Pagination, SearchInput, Select, Skeleton } from "@/components/ui";
+import { SegmentedTabs, ToneIcon, type Tone } from "@/features/exams/ui";
 import { toOptions, useLookups } from "@/features/students/shared";
-import { attendanceApi, type AttendanceClass } from "./api";
+import { useRequest } from "@/hooks/use-request";
+import { cn } from "@/lib/cn";
+import { useAuth } from "@/providers/auth-provider";
+import { attendanceApi, type AttendanceSummary } from "./api";
 import { ClassFormModal } from "./class-form";
-import { classLine, weekdayText } from "./ui";
+import { ClassTile } from "./class-tile";
+import { AttendanceShell } from "./shell";
 
-const PAGE_SIZE = 20;
+const PAGE_SIZE = 12;
 const ALL = "all";
+type Tab = "today" | "all";
+
+const longDate = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long" });
 
 export function AttendanceClassesView() {
   const router = useRouter();
   const { can } = useAuth();
   const lookups = useLookups();
+  const summary = useRequest((signal) => attendanceApi.summary(signal), "attendance-summary");
+  const [picked, setPicked] = useState<Tab | null>(null);
   const [search, setSearch] = useState("");
   const [campus, setCampus] = useState("");
   const [batch, setBatch] = useState("");
@@ -37,116 +33,120 @@ export function AttendanceClassesView() {
   const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
 
-  const query = { search, campus_id: campus, batch_id: batch, shift_id: shift, page, per_page: PAGE_SIZE };
-  const { data, loading, error, refetch } = useRequest((signal) => attendanceApi.classes(query, signal), query);
+  // Start on today's classes; on a day without classes (or if the totals fail) start on the full list.
+  const tab: Tab = picked ?? (summary.data?.today ? "today" : "all");
+  const ready = picked !== null || !!summary.data || !!summary.error;
+
+  const query = { today: tab === "today" ? (1 as const) : undefined, search, campus_id: campus, batch_id: batch, shift_id: shift, page, per_page: PAGE_SIZE };
+  const { data, loading, error, refetch } = useRequest((signal) => attendanceApi.classes(query, signal), query, { enabled: ready });
   const filtered = !!(search || campus || batch || shift);
 
   const filter = (setter: (v: string) => void) => (v: string) => {
     setter(v === ALL ? "" : v);
     setPage(1);
   };
+  const showTab = (next: Tab) => {
+    setPicked(next);
+    setPage(1);
+  };
 
-  const columns: DataTableColumn<AttendanceClass>[] = [
-    {
-      key: "subject",
-      header: "Subject",
-      cell: (c) => (
-        <div className="min-w-0">
-          <p className="font-medium">{c.subject}</p>
-          <p className="text-xs text-fg-muted">{c.lecturer ? c.lecturer.name : "No lecturer"}</p>
-        </div>
-      ),
-    },
-    { key: "class", header: "Class", cell: (c) => <span className="text-sm">{classLine(c)}</span>, hideBelow: "md" },
-    {
-      key: "when",
-      header: "When",
-      cell: (c) => (
-        <div className="text-sm">
-          <p>{weekdayText(c.weekdays)}</p>
-          <p className="inline-flex items-center gap-1 text-xs text-fg-muted">
-            <Clock className="size-3" />
-            {c.start_time}–{c.end_time}
-          </p>
-        </div>
-      ),
-    },
-    { key: "room", header: "Room", cell: (c) => c.room || "—", hideBelow: "sm" },
-    { key: "students", header: "Students", align: "right", cell: (c) => <span className="tabular-nums">{c.students_count ?? 0}</span> },
-    { key: "meetings", header: "Meetings", align: "right", cell: (c) => <span className="tabular-nums">{c.sessions_count ?? 0}</span>, hideBelow: "sm" },
-  ];
+  const count = (n: number | undefined) => n !== undefined && <span className="ml-1.5 text-xs font-normal tabular-nums text-fg-muted">{n}</span>;
 
   return (
-    <PageContainer>
-      <PageHeader
-        title="Class Attendance"
-        description="Class lists come from the main student list. The lecturer shows a QR code that changes every 30 seconds; students scan it on campus with their own phone."
-        actions={
-          can("attendance.create") && (
-            <>
-              <ButtonLink href="/attendance/settings" variant="outline" leftIcon={Settings}>
-                Settings
-              </ButtonLink>
-              <Button leftIcon={Plus} onClick={() => setCreating(true)}>
-                New class
-              </Button>
-            </>
-          )
-        }
-      />
+    <AttendanceShell
+      description="Open a class session, show the QR code, and students scan it with their own phone."
+      actions={
+        can("attendance.create") && (
+          <Button leftIcon={Plus} onClick={() => setCreating(true)}>
+            New class
+          </Button>
+        )
+      }
+    >
+      {summary.error && !summary.data ? (
+        <ErrorState compact className="mb-5" title="Could not load the totals" error={summary.error} onRetry={summary.refetch} />
+      ) : (
+        <Totals data={summary.data} />
+      )}
 
-      <Card flush>
-        <div className="flex flex-col gap-3 border-b border-border p-4 lg:flex-row lg:items-center">
-          <SearchInput
-            className="lg:max-w-xs"
-            placeholder="Search subject or room…"
-            loading={loading && !!search}
-            onSearch={(v) => {
-              setSearch(v);
-              setPage(1);
-            }}
+      <div className="mb-4 flex flex-col gap-3 xl:flex-row xl:items-center">
+        <div className="shrink-0">
+          <SegmentedTabs<Tab>
+            value={tab}
+            onChange={showTab}
+            items={[
+              { id: "today", label: <span className="whitespace-nowrap">Today{count(summary.data?.today)}</span> },
+              { id: "all", label: <span className="whitespace-nowrap">All classes{count(summary.data?.classes)}</span> },
+            ]}
           />
-          <div className="grid grid-cols-3 gap-3 lg:ml-auto lg:flex">
-            <Select aria-label="Campus" className="lg:w-40" value={campus || ALL} onValueChange={filter(setCampus)} options={[{ value: ALL, label: "Any campus" }, ...toOptions(lookups.data?.campuses)]} />
-            <Select
-              aria-label="Batch"
-              className="lg:w-36"
-              value={batch || ALL}
-              onValueChange={filter(setBatch)}
-              options={[{ value: ALL, label: "Any batch" }, ...(lookups.data?.batches ?? []).map((b) => ({ value: String(b.id), label: b.code || b.name_en }))]}
-            />
-            <Select aria-label="Shift" className="lg:w-36" value={shift || ALL} onValueChange={filter(setShift)} options={[{ value: ALL, label: "Any shift" }, ...toOptions(lookups.data?.shifts)]} />
-          </div>
         </div>
-        <DataTable
-          caption="Attendance classes"
-          rowNumberOffset={data ? (data.meta.current_page - 1) * data.meta.per_page : 0}
-          columns={columns}
-          rows={data?.data}
-          getRowId={(c) => c.id}
-          loading={loading}
-          error={error}
-          onRetry={refetch}
-          onRowClick={(c) => router.push(`/attendance/classes/${c.id}`)}
-          empty={
-            <EmptyState
-              compact
-              icon={ClipboardCheck}
-              title={filtered ? "No matching classes" : "No classes yet"}
-              description={
-                filtered
-                  ? "Try another search or filter."
+        <SearchInput
+          className="xl:ml-auto xl:w-72"
+          placeholder="Search subject or room…"
+          loading={loading && !!search}
+          onSearch={(v) => {
+            setSearch(v);
+            setPage(1);
+          }}
+        />
+        <div className="grid grid-cols-3 gap-2 xl:flex">
+          <Select aria-label="Campus" className="xl:w-40" value={campus || ALL} onValueChange={filter(setCampus)} options={[{ value: ALL, label: "Any campus" }, ...toOptions(lookups.data?.campuses)]} />
+          <Select
+            aria-label="Batch"
+            className="xl:w-36"
+            value={batch || ALL}
+            onValueChange={filter(setBatch)}
+            options={[{ value: ALL, label: "Any batch" }, ...(lookups.data?.batches ?? []).map((b) => ({ value: String(b.id), label: b.code || b.name_en }))]}
+          />
+          <Select aria-label="Shift" className="xl:w-36" value={shift || ALL} onValueChange={filter(setShift)} options={[{ value: ALL, label: "Any shift" }, ...toOptions(lookups.data?.shifts)]} />
+        </div>
+      </div>
+
+      {error ? (
+        <ErrorState title="Could not load the classes" error={error} onRetry={refetch} />
+      ) : !data ? (
+        <div role="status" aria-label="Loading classes" className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {Array.from({ length: 6 }, (_, i) => (
+            <Skeleton key={i} className="h-56 rounded-[20px]" />
+          ))}
+        </div>
+      ) : data.data.length === 0 ? (
+        <div className="idc-glass">
+          <EmptyState
+            icon={ClipboardCheck}
+            title={filtered ? "No matching classes" : tab === "today" ? "No classes today" : "No classes yet"}
+            description={
+              filtered
+                ? "Try another search or filter."
+                : tab === "today"
+                  ? "No class has a lesson on this day of the week."
                   : can("attendance.create")
                     ? "Create a class: its list is filled from the main student list."
                     : "Classes you teach appear here once the registrar sets them up."
-              }
-            />
-          }
-        />
-        <div className="border-t border-border px-4 py-3">
-          <Pagination page={page} pageCount={data?.meta.last_page ?? 1} total={data?.meta.total} pageSize={PAGE_SIZE} onPageChange={setPage} disabled={loading} />
+            }
+            action={
+              tab === "today" ? (
+                <Button variant="outline" onClick={() => showTab("all")}>
+                  See all classes
+                </Button>
+              ) : undefined
+            }
+          />
         </div>
-      </Card>
+      ) : (
+        <>
+          <ul aria-busy={loading} className={cn("grid gap-4 transition-opacity md:grid-cols-2 xl:grid-cols-3", loading && "opacity-60")}>
+            {data.data.map((c) => (
+              <li key={c.id}>
+                <ClassTile item={c} canOpen={can("attendance.update")} showOpen={tab === "today"} />
+              </li>
+            ))}
+          </ul>
+          <div className="mt-5">
+            <Pagination page={page} pageCount={data.meta.last_page} total={data.meta.total} pageSize={PAGE_SIZE} onPageChange={setPage} disabled={loading} />
+          </div>
+        </>
+      )}
 
       {creating && (
         <ClassFormModal
@@ -158,6 +158,47 @@ export function AttendanceClassesView() {
           }}
         />
       )}
-    </PageContainer>
+    </AttendanceShell>
+  );
+}
+
+function Totals({ data }: { data: AttendanceSummary | undefined }) {
+  if (!data) {
+    return (
+      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {Array.from({ length: 4 }, (_, i) => (
+          <Skeleton key={i} className="h-[104px] rounded-[18px]" />
+        ))}
+      </div>
+    );
+  }
+  const open = data.open_today + data.open_earlier;
+  return (
+    <section aria-label="Attendance totals" className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <Total icon={CalendarDays} tone="indigo" label="Classes today" value={data.today} hint={longDate.format(new Date(`${data.date}T00:00:00`))} />
+      {/* A forgotten session is a problem: students who did not scan get no U until it is closed. */}
+      <Total
+        icon={data.open_earlier ? TriangleExclamationPoint : QrCode}
+        tone={data.open_earlier ? "orange" : "green"}
+        label="Open sessions"
+        value={open}
+        hint={data.open_earlier ? `${data.open_earlier} not closed from earlier days` : open ? "Students can scan now" : "None open right now"}
+      />
+      <Total icon={ClipboardList} tone="blue" label="All classes" value={data.classes} hint="Set up in the system" />
+      <Total icon={Users} tone="purple" label="Students" value={data.students} hint="On at least one class list" />
+    </section>
+  );
+}
+
+function Total({ icon, tone, label, value, hint }: { icon: IconComponent; tone: Tone; label: string; value: number; hint: string }) {
+  return (
+    <div className="idc-glass flex items-start justify-between gap-2 p-4">
+      <div className="min-w-0">
+        <p className="text-[13px] text-fg-muted">{label}</p>
+        <p className="mt-1.5 text-2xl font-bold leading-none tabular-nums">{value.toLocaleString()}</p>
+        <p className="mt-2 text-xs text-fg-muted">{hint}</p>
+      </div>
+      <ToneIcon icon={icon} tone={tone} className="hidden sm:inline-grid" />
+    </div>
   );
 }

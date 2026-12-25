@@ -6,10 +6,12 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\AttendanceClassResource;
 use App\Models\Attendance\AttendanceClass;
 use App\Models\Attendance\AttendanceRecord;
+use App\Models\Attendance\AttendanceSession;
 use App\Models\Student;
 use App\Services\Attendance\AbsenceRules;
 use App\Services\Attendance\AttendanceSheetExporter;
 use App\Services\Attendance\ClassRoster;
+use App\Services\Attendance\EGrade;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -32,18 +34,20 @@ class AttendanceClassController extends Controller
             'batch_id' => ['nullable', 'integer'],
             'shift_id' => ['nullable', 'integer'],
             'lecturer_id' => ['nullable', 'integer'],
+            'today' => ['nullable', 'boolean'],
             'search' => ['nullable', 'string', 'max:100'],
             'per_page' => ['nullable', 'integer', 'between:1,100'],
         ]);
 
         $classes = AttendanceClass::query()
             ->visibleTo($request->user())
+            ->when($filters['today'] ?? null, fn ($q) => $q->meetingToday())
             ->when($filters['campus_id'] ?? null, fn ($q, $v) => $q->where('campus_id', $v))
             ->when($filters['batch_id'] ?? null, fn ($q, $v) => $q->where('batch_id', $v))
             ->when($filters['shift_id'] ?? null, fn ($q, $v) => $q->where('shift_id', $v))
             ->when($filters['lecturer_id'] ?? null, fn ($q, $v) => $q->where('lecturer_id', $v))
             ->when($filters['search'] ?? null, fn ($q, $v) => $q->where(fn ($w) => $w->where('subject', 'like', "%{$v}%")->orWhere('room', 'like', "%{$v}%")))
-            ->with(self::RELATIONS)
+            ->with([...self::RELATIONS, 'todaySession'])
             ->withCount(['students', 'sessions'])
             ->orderBy('start_time')
             ->orderBy('subject')
@@ -52,12 +56,40 @@ class AttendanceClassController extends Controller
         return AttendanceClassResource::collection($classes);
     }
 
+    /** Totals at the top of the Attendance page, over the classes this user may see. */
+    public function summary(Request $request): JsonResponse
+    {
+        $classes = fn () => AttendanceClass::query()->visibleTo($request->user());
+        $open = fn () => AttendanceSession::query()
+            ->whereIn('attendance_class_id', $classes()->select('id'))
+            ->whereNotNull('opened_at')
+            ->whereNull('closed_at');
+        $today = AttendanceClass::localToday()->format('Y-m-d');
+
+        return response()->json(['data' => [
+            'date' => $today,
+            'classes' => $classes()->count(),
+            // Each student once, however many subjects they take.
+            'students' => DB::table('attendance_class_students')
+                ->join('students', 'students.id', '=', 'attendance_class_students.student_id')
+                ->whereNull('students.deleted_at')
+                ->whereNull('left_on')
+                ->whereIn('attendance_class_id', $classes()->select('id'))
+                ->distinct()
+                ->count('student_id'),
+            'today' => $classes()->meetingToday()->count(),
+            'open_today' => $open()->where('date', $today)->count(),
+            // Forgotten sessions: until they are closed, students who did not scan have no U mark.
+            'open_earlier' => $open()->where('date', '<', $today)->count(),
+        ]]);
+    }
+
     public function store(Request $request, ClassRoster $roster): JsonResponse
     {
         $data = $this->validated($request);
         $class = DB::transaction(function () use ($data, $request, $roster) {
             $class = AttendanceClass::create([...$data, 'created_by' => $request->user()->id]);
-            $roster->fill($class);
+            $roster->sync($class);
 
             return $class;
         });
@@ -65,17 +97,47 @@ class AttendanceClassController extends Controller
         return response()->json(['data' => $this->detail($class)], 201);
     }
 
-    public function show(Request $request, AttendanceClass $class): JsonResponse
+    public function show(Request $request, AttendanceClass $class, ClassRoster $roster): JsonResponse
     {
         $this->authorizeClass($request, $class);
+        $roster->sync($class); // changes of shift, major or status in the main list show up here by themselves
 
         return response()->json(['data' => $this->detail($class)]);
     }
 
-    public function update(Request $request, AttendanceClass $class): JsonResponse
+    public function update(Request $request, AttendanceClass $class, ClassRoster $roster): JsonResponse
     {
         $this->authorizeClass($request, $class);
         $class->update($this->validated($request));
+        $roster->sync($class);
+
+        return response()->json(['data' => $this->detail($class)]);
+    }
+
+    /** What a lecturer may change on their own class: the days, the time and the room. */
+    public function schedule(Request $request, AttendanceClass $class): JsonResponse
+    {
+        $this->authorizeClass($request, $class);
+        $data = $request->validate([
+            'weekdays' => ['required', 'array', 'min:1'],
+            'weekdays.*' => ['integer', 'between:1,7', 'distinct'],
+            'start_time' => ['required', 'date_format:H:i'],
+            'end_time' => ['required', 'date_format:H:i', 'after:start_time'],
+            'room' => ['nullable', 'string', 'max:50'],
+        ]);
+        $data['weekdays'] = AttendanceClass::sortedIds($data['weekdays']);
+        $class->update($data);
+
+        return response()->json(['data' => $this->detail($class)]);
+    }
+
+    /** A note from the office about one student, shown to the lecturer. */
+    public function studentNote(Request $request, AttendanceClass $class, int $student): JsonResponse
+    {
+        $this->authorizeClass($request, $class);
+        $data = $request->validate(['admin_note' => ['nullable', 'string', 'max:255']]);
+        abort_unless($class->students()->whereKey($student)->exists(), 422, 'This student is not on the class list.');
+        $class->students()->updateExistingPivot($student, ['admin_note' => $data['admin_note'] ?? null]);
 
         return response()->json(['data' => $this->detail($class)]);
     }
@@ -100,13 +162,13 @@ class AttendanceClassController extends Controller
         return response()->download($path, $name, ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'])->deleteFileAfterSend();
     }
 
-    /** Add every Active student of the class from the main list who is not on the list yet. */
+    /** Bring the list up to date with the main list now (it also happens whenever the class is opened). */
     public function fill(Request $request, AttendanceClass $class, ClassRoster $roster): JsonResponse
     {
         $this->authorizeClass($request, $class);
-        $added = $roster->fill($class);
+        $changes = $roster->sync($class);
 
-        return response()->json(['added' => $added, 'data' => $this->detail($class)]);
+        return response()->json([...$changes, 'data' => $this->detail($class)]);
     }
 
     /** Add one student by ID (e.g. a student retaking the subject with this class). */
@@ -118,7 +180,12 @@ class AttendanceClassController extends Controller
         // The newest registration of the ID; the campus limit applies (CampusScope).
         $student = Student::query()->whereRaw('lower(student_code) = ?', [mb_strtolower(trim($data['student_code']))])->orderByDesc('id')->first();
         abort_unless($student, 422, 'No student with this ID.');
-        $class->students()->syncWithoutDetaching([$student->id => ['added_by_hand' => true]]);
+        $listed = $class->everyStudent()->whereKey($student->id)->first();
+        $class->everyStudent()->syncWithoutDetaching([$student->id => [
+            'added_by_hand' => true, 'removed_by_hand' => false, 'left_on' => null,
+            // Attendance counts from the day the student is on the list.
+            'joined_on' => $listed?->pivot->joined_on ?? AttendanceClass::localToday()->format('Y-m-d'),
+        ]]);
 
         return response()->json(['data' => $this->detail($class)]);
     }
@@ -128,7 +195,7 @@ class AttendanceClassController extends Controller
     {
         $this->authorizeClass($request, $class);
         $data = $request->validate(['remark' => ['nullable', 'string', 'max:100']]);
-        abort_unless($class->students()->withTrashed()->whereKey($student)->exists(), 422, 'This student is not on the class list.');
+        abort_unless($class->students()->whereKey($student)->exists(), 422, 'This student is not on the class list.');
         $class->students()->updateExistingPivot($student, ['remark' => $data['remark'] ?? null]);
 
         return response()->json(['data' => $this->detail($class)]);
@@ -137,7 +204,9 @@ class AttendanceClassController extends Controller
     public function removeStudent(Request $request, AttendanceClass $class, int $student): JsonResponse
     {
         $this->authorizeClass($request, $class);
-        $class->students()->detach($student);
+        $class->students()->updateExistingPivot($student, [
+            'left_on' => AttendanceClass::localToday()->format('Y-m-d'), 'removed_by_hand' => true, 'added_by_hand' => false,
+        ]);
 
         return response()->json(['data' => $this->detail($class)]);
     }
@@ -150,9 +219,12 @@ class AttendanceClassController extends Controller
     {
         $class->load(self::RELATIONS)->loadCount(['students', 'sessions']);
 
-        $students = $class->students()->withTrashed()->with(['major', 'classGroup', 'degreeType'])
+        // Students who left are listed apart, with the day they left; their marks are kept.
+        [$left, $students] = $class->everyStudent()->withTrashed()->with(['major', 'classGroup', 'degreeType'])
             ->orderBy('name_en')
-            ->get(['students.id', 'student_code', 'name_en', 'name_kh', 'gender', 'major_id', 'class_group_id', 'degree_type_id', 'deleted_at']);
+            ->get(['students.id', 'student_code', 'name_en', 'name_kh', 'gender', 'major_id', 'class_group_id', 'degree_type_id', 'deleted_at'])
+            ->partition(fn ($s) => $s->pivot->left_on !== null);
+        $retakes = EGrade::retakeLabels($class, $students);
 
         // Oldest first, like the columns of the registrar's sheet.
         $sessions = $class->sessions()->orderBy('date')->get();
@@ -170,7 +242,8 @@ class AttendanceClassController extends Controller
         return [
             ...(new AttendanceClassResource($class))->resolve(),
             'periods_held' => $periodsHeld,
-            'students' => $students->map(function (Student $s) use ($byStudent, $counts, $sessions, $periods, $periodsHeld) {
+            'left' => $left->map(fn ($s) => ['id' => $s->id, 'student_code' => $s->student_code, 'name_en' => $s->name_en, 'name_kh' => $s->name_kh, 'left_on' => $s->pivot->left_on])->values()->all(),
+            'students' => $students->map(function (Student $s) use ($byStudent, $counts, $sessions, $periods, $retakes) {
                 $mine = $byStudent[$s->id] ?? collect();
                 $totals = $counts($mine->countBy('status'));
                 $absences = AbsenceRules::absences($totals);
@@ -183,9 +256,11 @@ class AttendanceClassController extends Controller
                     'name_kh' => $s->name_kh,
                     'gender' => $s->gender,
                     'major' => $s->major?->code ?: $s->major?->name_en,
-                    'degree' => $s->degreeType?->code,
+                    'degree' => $retakes[$s->id] ?? EGrade::degree($s->degreeType?->code),
                     'class_group' => $s->classGroup?->code ?: $s->classGroup?->name_en,
                     'added_by_hand' => (bool) $s->pivot->added_by_hand,
+                    'joined_on' => $s->pivot->joined_on,
+                    'admin_note' => $s->pivot->admin_note,
                     'remark' => $s->pivot->remark,
                     'removed_from_list' => $s->deleted_at !== null,
                     // One list per session, one mark per period (null = no mark), in the order of `sessions`.
@@ -193,7 +268,7 @@ class AttendanceClassController extends Controller
                     'totals' => $totals,
                     'absences' => $absences,
                     'alert' => AbsenceRules::alert($absences),
-                    'score' => AbsenceRules::score($totals, $periodsHeld),
+                    'score' => AbsenceRules::score($totals),
                 ];
             })->values()->all(),
             'sessions' => $sessions->values()->map(fn ($s, $i) => [
@@ -230,7 +305,9 @@ class AttendanceClassController extends Controller
             'academic_year_id' => ['nullable', 'integer', Rule::exists('academic_years', 'id')],
             'batch_id' => ['required', 'integer', Rule::exists('batches', 'id')],
             'shift_id' => ['required', 'integer', Rule::exists('shifts', 'id')],
-            'major_id' => ['nullable', 'integer', Rule::exists('majors', 'id')],
+            'major_ids' => ['nullable', 'array'],
+            'major_ids.*' => ['integer', 'distinct', Rule::exists('majors', 'id')],
+            'admin_note' => ['nullable', 'string', 'max:2000'],
             'class_group_id' => ['nullable', 'integer', Rule::exists('class_groups', 'id')],
             'year_level' => ['required', 'integer', 'between:1,'.config('students.max_year_level')],
             'semester' => ['required', 'integer', 'between:1,'.config('students.semesters_per_year')],
@@ -251,7 +328,8 @@ class AttendanceClassController extends Controller
         $data['weekdays'] = array_values(array_unique(array_map('intval', $data['weekdays'])));
         sort($data['weekdays']);
         $data['late_after_minutes'] ??= (int) config('attendance.late_after_minutes');
-        $data['periods_per_meeting'] ??= 1;
+        $data['periods_per_meeting'] ??= (int) config('attendance.periods_per_meeting');
+        $data = [...$data, ...AttendanceClass::majorColumns($data['major_ids'] ?? [])];
 
         return $data;
     }

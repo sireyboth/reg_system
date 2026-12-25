@@ -10,7 +10,7 @@ import {
   CalendarDays,
   ChevronLeft,
   Clock,
-  FileSpreadsheet,
+  MessageSquareWarning,
   Pencil,
   QrCode,
   RefreshCw,
@@ -26,10 +26,13 @@ import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
-import { Chip, ExamHero, StatCard } from "@/features/exams/ui";
+import { Callout, Chip, ExamHero, SegmentedTabs, StatCard, useExamAccent } from "@/features/exams/ui";
 import { attendanceApi, type ClassDetail, type ClassStudent } from "./api";
 import { ClassFormModal } from "./class-form";
-import { AlertBadge, MarkKey, MarkLetter, classLine, scoreText, weekdayText } from "./ui";
+import { EGradePanel } from "./e-grade-panel";
+import { ExportMenu } from "./export-menu";
+import { ScheduleModal } from "./schedule-fields";
+import { AlertBadge, MarkKey, MarkLetter, classLine, dayText, localToday, scoreText, timeRange, weekdayText } from "./ui";
 
 const shortDate = (date: string) => {
   const [, m, d] = date.split("-");
@@ -37,6 +40,7 @@ const shortDate = (date: string) => {
 };
 
 export function AttendanceClassView({ id }: { id: number }) {
+  useExamAccent();
   const router = useRouter();
   const toast = useToast();
   const { can } = useAuth();
@@ -46,6 +50,9 @@ export function AttendanceClassView({ id }: { id: number }) {
   const data = fresh && fresh.id === id ? fresh : request.data;
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [tab, setTab] = useState<"attendance" | "grades">("attendance");
+  const [scheduling, setScheduling] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [student, setStudent] = useState<ClassStudent | null>(null);
 
   const open = useAsyncAction(() => attendanceApi.openToday(id), {
@@ -55,21 +62,18 @@ export function AttendanceClassView({ id }: { id: number }) {
   const fill = useAsyncAction(() => attendanceApi.fill(id), {
     onSuccess: (r) => {
       setFresh(r.data);
-      toast.success(r.added ? `${r.added} student${r.added === 1 ? "" : "s"} added from the main list` : "The list is already up to date");
+      toast.success(r.added || r.removed ? `${r.added} added, ${r.removed} left` : "The list is already up to date");
     },
     onError: (e) => toast.error("Could not update the list", { description: getErrorMessage(e) }),
   });
-  const exporting = useAsyncAction(() => attendanceApi.export(id), {
-    onError: (e) => toast.error("Export failed", { description: getErrorMessage(e) }),
-  });
-
   if (request.error && !data) return <PageContainer><ErrorState error={request.error} onRetry={request.refetch} /></PageContainer>;
   if (!data) return <PageSkeleton />;
 
   const canUpdate = can("attendance.update");
+  const isOffice = can("attendance.create");
   const withAlert = data.students.filter((s) => s.alert);
-  const atRisk = data.students.filter((s) => s.alert && s.alert.key !== "warning").length;
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Phnom_Penh" }).format(new Date());
+  const atRisk = data.students.filter((s) => s.alert && s.alert.from >= 13).length;
+  const today = localToday();
   const todaySession = data.sessions.find((s) => s.date === today);
 
   return (
@@ -95,8 +99,8 @@ export function AttendanceClassView({ id }: { id: number }) {
               {data.room ? ` · Room ${data.room}` : ""}
             </Chip>
             <Chip icon={Clock}>
-              {weekdayText(data.weekdays)} · {data.start_time}–{data.end_time}
-              {data.periods_per_meeting > 1 ? ` · ${data.periods_per_meeting} periods` : ""}
+              {weekdayText(data.weekdays)} · {timeRange(data.start_time, data.end_time)}
+              {data.periods_per_meeting > 1 ? ` · ${data.periods_per_meeting} sessions` : ""}
             </Chip>
             <Chip icon={CalendarDays}>
               {data.starts_on} → {data.ends_on}
@@ -115,15 +119,22 @@ export function AttendanceClassView({ id }: { id: number }) {
                   {todaySession ? "Reopen today's session" : "Open today's session"}
                 </Button>
               ))}
-            {can("attendance.export") && (
-              <Button variant="outline" leftIcon={FileSpreadsheet} loading={exporting.pending} onClick={() => exporting.run()}>
-                Export Excel
+            {canUpdate && data.starts_on <= today && (
+              <Button variant="outline" leftIcon={CalendarDays} onClick={() => setAdding(true)}>
+                Add a past class day
               </Button>
             )}
-            {can("attendance.create") && (
+            <ExportMenu classId={id} />
+            {isOffice ? (
               <Button variant="outline" leftIcon={Pencil} onClick={() => setEditing(true)}>
                 Edit
               </Button>
+            ) : (
+              canUpdate && (
+                <Button variant="outline" leftIcon={Pencil} onClick={() => setScheduling(true)}>
+                  Days and time
+                </Button>
+              )
             )}
             {can("attendance.delete") && data.sessions.length === 0 && (
               <Button variant="ghost" leftIcon={Trash} onClick={() => setDeleting(true)}>
@@ -134,37 +145,90 @@ export function AttendanceClassView({ id }: { id: number }) {
         }
       />
 
+      {data.admin_note && (
+        <Callout tone="info" icon={MessageSquareWarning} title="Note from the Registrar's Office" className="mb-5">
+          <span className="whitespace-pre-line">{data.admin_note}</span>
+        </Callout>
+      )}
+
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard icon={Users} tone="indigo" label="Students" value={data.students.length} />
-        <StatCard icon={CalendarDays} tone="blue" label="Meetings held" value={data.sessions.length} hint={`${data.periods_held} period${data.periods_held === 1 ? "" : "s"}`} />
+        <StatCard icon={CalendarDays} tone="blue" label="Class days held" value={data.sessions.length} hint={`${data.periods_held} session${data.periods_held === 1 ? "" : "s"}`} />
         <StatCard icon={TriangleExclamationPoint} tone="orange" label="With an absence alert" value={withAlert.length} hint="6 or more E + U" />
-        <StatCard icon={BookOpen} tone="rose" label="Must retake" value={atRisk} hint="13+ supplementary exam, 16+ course" />
+        <StatCard icon={BookOpen} tone="rose" label="Exam or course at risk" value={atRisk} hint="13+ supplementary exam, 16+ retake" />
       </div>
 
-      <Card
-        flush
-        title="Attendance record"
-        description="Same layout as the registrar's sheet. Click a date to change marks for that day; click a student for the remark."
-        actions={
-          canUpdate && (
-            <>
-              <AddStudent classId={id} onAdded={setFresh} />
-              <Button variant="outline" size="sm" leftIcon={RefreshCw} loading={fill.pending} onClick={() => fill.run()}>
-                Update from main list
-              </Button>
-            </>
-          )
-        }
-      >
-        {data.students.length === 0 ? (
-          <EmptyState compact icon={Users} title="No students on the list" description="Use “Update from main list” or add a student by ID." />
-        ) : (
-          <RecordGrid data={data} onStudent={setStudent} />
-        )}
-        <div className="border-t border-border px-4 py-3">
-          <MarkKey />
-        </div>
-      </Card>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <SegmentedTabs
+          value={tab}
+          onChange={setTab}
+          items={[
+            { id: "attendance", label: "Attendance" },
+            { id: "grades", label: "E-Grade" },
+          ]}
+        />
+      </div>
+
+      {tab === "grades" ? (
+        <EGradePanel classId={id} canUpdate={canUpdate} canExport={can("attendance.export")} />
+      ) : (
+        <>
+          <Card
+            flush
+            title="Attendance record"
+            description="Click a date to change marks for that day; click a student for the remark."
+            actions={
+              isOffice && (
+                <>
+                  <AddStudent classId={id} onAdded={setFresh} />
+                  <Button variant="outline" size="sm" leftIcon={RefreshCw} loading={fill.pending} onClick={() => fill.run()}>
+                    Update from main list
+                  </Button>
+                </>
+              )
+            }
+          >
+            {data.students.length === 0 ? (
+              <EmptyState compact icon={Users} title="No students on the list" description="Active students of this class in the main student list appear here by themselves." />
+            ) : (
+              <RecordGrid data={data} onStudent={setStudent} />
+            )}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3">
+              <MarkKey />
+              {!isOffice && <p className="text-xs text-fg-muted">A student is missing? Contact the Enrollment Office, 0968000113.</p>}
+            </div>
+          </Card>
+
+          {data.left.length > 0 && (
+            <Card flush className="mt-5" title={`No longer in this class (${data.left.length})`} description="Changed shift, major or class, or stopped studying. Their marks are kept.">
+              <ul className="divide-y divide-border">
+                {data.left.map((st) => (
+                  <li key={st.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+                    <span className="min-w-0">
+                      <span className="font-medium">{st.name_en || st.name_kh}</span>
+                      <span className="ml-2 text-xs tabular-nums text-fg-muted">{st.student_code}</span>
+                    </span>
+                    <span className="shrink-0 text-xs text-fg-muted">Left {dayText(st.left_on)}</span>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+        </>
+      )}
+
+      {adding && <PastDayModal data={data} onClose={() => setAdding(false)} onAdded={(sessionId) => router.push(`/attendance/sessions/${sessionId}`)} />}
+
+      {scheduling && (
+        <ScheduleModal
+          value={data}
+          onClose={() => setScheduling(false)}
+          onSaved={(saved) => {
+            setScheduling(false);
+            setFresh(saved);
+          }}
+        />
+      )}
 
       {editing && (
         <ClassFormModal
@@ -182,6 +246,7 @@ export function AttendanceClassView({ id }: { id: number }) {
           classId={id}
           student={student}
           canUpdate={canUpdate}
+          isOffice={isOffice}
           onClose={() => setStudent(null)}
           onSaved={(next) => {
             setFresh(next);
@@ -253,6 +318,7 @@ function RecordGrid({ data, onStudent }: { data: ClassDetail; onStudent: (s: Cla
               <td className={cn(sticky, "left-10 border-b border-r border-border px-2 py-1.5 group-hover:bg-surface-muted")}>
                 <p className="font-medium leading-tight">{st.name_en || st.name_kh}</p>
                 {st.name_kh && st.name_en && <p className="text-xs text-fg-muted">{st.name_kh}</p>}
+                {st.joined_on && st.joined_on > data.starts_on && <p className="text-[11px] text-fg-muted">Joined {shortDate(st.joined_on)}</p>}
               </td>
               <td className="border-b border-border px-2 text-center text-xs group-hover:bg-surface-muted">{st.gender?.charAt(0).toUpperCase() ?? ""}</td>
               <td className="border-b border-border px-2 text-xs tabular-nums group-hover:bg-surface-muted">{st.student_code}</td>
@@ -271,6 +337,7 @@ function RecordGrid({ data, onStudent }: { data: ClassDetail; onStudent: (s: Cla
               <td className="border-b border-border px-2 py-1.5 group-hover:bg-surface-muted">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <AlertBadge alert={st.alert} />
+                  {st.admin_note && <span className="text-xs text-info">Office: {st.admin_note}</span>}
                   {st.remark && <span className="text-xs font-medium">{st.remark}</span>}
                   {st.removed_from_list && <Badge tone="neutral">Removed from main list</Badge>}
                 </div>
@@ -312,21 +379,29 @@ function StudentModal({
   classId,
   student,
   canUpdate,
+  isOffice,
   onClose,
   onSaved,
 }: {
   classId: number;
   student: ClassStudent;
   canUpdate: boolean;
+  isOffice: boolean;
   onClose: () => void;
   onSaved: (d: ClassDetail) => void;
 }) {
   const toast = useToast();
   const [remark, setRemark] = useState(student.remark ?? "");
+  const [note, setNote] = useState(student.admin_note ?? "");
   const [removing, setRemoving] = useState(false);
-  const save = useAsyncAction(() => attendanceApi.remark(classId, student.id, remark.trim()), {
+  const save = useAsyncAction(async () => {
+    // The office writes the note, the lecturer the remark; only what changed is sent.
+    const noteChanged = isOffice && note.trim() !== (student.admin_note ?? "");
+    const saved = noteChanged ? await attendanceApi.studentNote(classId, student.id, note.trim()) : null;
+    return saved && remark.trim() === (student.remark ?? "") ? saved : attendanceApi.remark(classId, student.id, remark.trim());
+  }, {
     onSuccess: (d) => {
-      toast.success("Remark saved");
+      toast.success("Saved");
       onSaved(d);
     },
     onError: (e) => toast.error("Could not save", { description: getErrorMessage(e) }),
@@ -343,14 +418,16 @@ function StudentModal({
       footer={
         canUpdate && (
           <>
-            <Button variant="ghost" leftIcon={Trash} onClick={() => setRemoving(true)} className="mr-auto">
-              Remove from class
-            </Button>
+            {isOffice && (
+              <Button variant="ghost" leftIcon={Trash} onClick={() => setRemoving(true)} className="mr-auto">
+                Remove from class
+              </Button>
+            )}
             <Button variant="outline" onClick={onClose}>
               Cancel
             </Button>
             <Button loading={save.pending} onClick={() => save.run()}>
-              Save remark
+              Save
             </Button>
           </>
         )
@@ -391,6 +468,15 @@ function StudentModal({
           onChange={(e) => setRemark(e.target.value)}
           disabled={!canUpdate}
         />
+        {isOffice ? (
+          <Input id="att-admin-note" label="Note from the office" hint="The lecturer sees it on the class list." maxLength={255} value={note} onChange={(e) => setNote(e.target.value)} />
+        ) : (
+          student.admin_note && (
+            <Callout tone="info" title="Note from the Registrar's Office">
+              {student.admin_note}
+            </Callout>
+          )
+        )}
         <p className="flex items-center gap-1 text-xs text-fg-muted">
           To change a mark, click the date in the record <ArrowRight className="size-3" /> pick P, L, E or U.
         </p>
@@ -401,7 +487,7 @@ function StudentModal({
         onClose={() => setRemoving(false)}
         tone="danger"
         title="Remove from this class?"
-        description="The student leaves this class list only. Their marks are kept and come back if they are added again."
+        description="The student leaves this class list only and is not added back automatically. Their marks are kept and come back if you add them again."
         confirmLabel="Remove"
         onConfirm={async () => {
           const d = await attendanceApi.removeStudent(classId, student.id);
@@ -409,6 +495,63 @@ function StudentModal({
           onSaved(d);
         }}
       />
+    </Modal>
+  );
+}
+
+/** Class days of the last weeks that have no attendance yet are offered; any other day of the term can be picked too. */
+function PastDayModal({ data, onClose, onAdded }: { data: ClassDetail; onClose: () => void; onAdded: (sessionId: number) => void }) {
+  const today = localToday();
+  const held = new Set(data.sessions.map((s) => s.date));
+  const last = [today, data.makeup_ends_on ?? data.ends_on].sort()[0];
+  const missing: string[] = [];
+  for (const d = new Date(`${last}T00:00:00Z`); missing.length < 8 && d.toISOString().slice(0, 10) >= data.starts_on; d.setUTCDate(d.getUTCDate() - 1)) {
+    const date = d.toISOString().slice(0, 10);
+    if (data.weekdays.includes(d.getUTCDay() || 7) && !held.has(date)) missing.push(date);
+  }
+  const [date, setDate] = useState(missing[0] ?? "");
+  const add = useAsyncAction(() => attendanceApi.addByHand(data.id, date), { onSuccess: (s) => onAdded(s.id) });
+
+  return (
+    <Modal
+      open
+      title="Add a past class day"
+      description="For a day when the QR code was not shown. You mark the students on the next screen, from anywhere."
+      onClose={onClose}
+      dismissible={!add.pending}
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose} disabled={add.pending}>
+            Cancel
+          </Button>
+          <Button loading={add.pending} disabled={!date} onClick={() => void add.run()}>
+            Mark this day
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {!!add.error && <Callout tone="danger">{getErrorMessage(add.error)}</Callout>}
+        {missing.length > 0 && (
+          <div>
+            <p className="mb-1.5 text-sm font-medium">Class days without attendance</p>
+            <div className="grid grid-cols-2 gap-2">
+              {missing.map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  aria-pressed={date === d}
+                  onClick={() => setDate(d)}
+                  className={cn("min-h-10 rounded-lg border px-3 text-sm transition-colors", date === d ? "border-primary bg-primary font-semibold text-primary-fg" : "border-border hover:bg-surface-muted")}
+                >
+                  {dayText(d)}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        <Input id="past-day" type="date" label="Another day" hint="For example a make-up class." min={data.starts_on} max={today} value={date} onChange={(e) => setDate(e.target.value)} />
+      </div>
     </Modal>
   );
 }

@@ -34,8 +34,10 @@ export const authConfig = {
   endpoints: {
     csrfCookie: "/sanctum/csrf-cookie", // backendUrl
     login: "/login", // backendUrl
+    lecturerLogin: "/lecturer/login", // backendUrl
     logout: "/logout", // backendUrl
     currentUser: "/user", // apiUrl
+    password: "/user/password", // apiUrl
   },
   routes: {
     login: "/login",

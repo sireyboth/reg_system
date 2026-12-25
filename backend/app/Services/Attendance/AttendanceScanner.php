@@ -5,7 +5,6 @@ namespace App\Services\Attendance;
 use App\Models\Attendance\AttendanceDevice;
 use App\Models\Attendance\AttendanceRecord;
 use App\Models\Attendance\AttendanceSession;
-use App\Models\Campus;
 use App\Models\Student;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -19,12 +18,12 @@ use Illuminate\Support\Facades\DB;
  * that phone can scan for the ID; the registrar removes the link when the student changes phone.
  *
  * A scan is accepted only when, in this order: the session is open, the QR code is the current one
- * (AttendanceQr), the student is on the class list, and the phone is inside the campus circle.
- * Scanning after start time + the late limit marks the student Late.
+ * (AttendanceQr) and the student is on the class list. It marks the period that is running (SessionClock):
+ * the student scans once in each session of the day, Late after the late limit of that session.
  */
 class AttendanceScanner
 {
-    public function __construct(private AttendanceQr $qr) {}
+    public function __construct(private AttendanceQr $qr, private SessionClock $clock, private ClassRoster $roster) {}
 
     /**
      * @param  string|null  $phoneToken  the token this phone already has, if any
@@ -71,9 +70,9 @@ class AttendanceScanner
     }
 
     /**
-     * @return array{record: AttendanceRecord, already: bool, session: AttendanceSession}
+     * @return array{record: AttendanceRecord, already: bool, session: AttendanceSession, period: int}
      */
-    public function scan(AttendanceDevice $device, string $sessionCode, string $qrToken, float $latitude, float $longitude, float $accuracy): array
+    public function scan(AttendanceDevice $device, string $sessionCode, string $qrToken): array
     {
         $session = AttendanceSession::query()->with('attendanceClass')->where('code', $sessionCode)->first();
         if (! $session || ! $session->isOpen()) {
@@ -83,84 +82,45 @@ class AttendanceScanner
             throw new AttendanceRefused('expired', 'This QR code has expired. Scan the code on the screen again.', 'កូដ QR នេះផុតកំណត់ហើយ។ សូមស្កេនកូដនៅលើអេក្រង់ម្តងទៀត។');
         }
 
-        // Any registration of this student ID on the class list (an ID may have several registrations).
-        $studentId = DB::table('attendance_class_students as c')
-            ->join('students as s', 's.id', '=', 'c.student_id')
-            ->where('c.attendance_class_id', $session->attendance_class_id)
-            ->whereRaw('lower(s.student_code) = ?', [$device->student_code])
-            ->whereNull('s.deleted_at')
-            ->value('s.id');
+        $studentId = $this->listed($session, $device->student_code);
+        if ($studentId === null) {
+            // Moved to this class a moment ago: bring the list up to date and look once more.
+            $this->roster->sync($session->attendanceClass);
+            $studentId = $this->listed($session, $device->student_code);
+        }
         if ($studentId === null) {
             throw new AttendanceRefused('not_in_class', 'You are not on the list of this class. Ask your lecturer or the Registrar\'s Office.', 'អ្នកមិនមានឈ្មោះក្នុងបញ្ជីថ្នាក់នេះទេ។ សូមសួរសាស្ត្រាចារ្យ ឬការិយាល័យសិក្សា។');
         }
 
-        $distance = $this->checkLocation($session->attendanceClass->campus_id, $latitude, $longitude, $accuracy);
-
         $device->update(['last_used_at' => now()]);
 
-        // The first period's mark is the student's answer for the meeting.
-        $firstPeriod = fn () => AttendanceRecord::query()->where('attendance_session_id', $session->id)->where('student_id', $studentId)->orderBy('period')->first();
-        if ($existing = $firstPeriod()) {
-            return ['record' => $existing, 'already' => true, 'session' => $session];
-        }
-
+        $period = $this->clock->tick($session);
+        $key = ['attendance_session_id' => $session->id, 'student_id' => $studentId, 'period' => $period];
         $now = CarbonImmutable::now();
-        $lateAfter = $session->starts_at->addMinutes($session->attendanceClass->late_after_minutes);
-        $periods = range(1, max(1, (int) $session->attendanceClass->periods_per_meeting));
         try {
-            // One scan marks every period of the meeting (the lecturer may change one later), except a period
-            // the lecturer already marked.
-            DB::transaction(function () use ($session, $studentId, $periods, $now, $lateAfter, $distance) {
-                $taken = AttendanceRecord::query()->where('attendance_session_id', $session->id)->where('student_id', $studentId)->pluck('period')->all();
-                foreach (array_diff($periods, $taken) as $period) {
-                    AttendanceRecord::create([
-                        'attendance_session_id' => $session->id,
-                        'student_id' => $studentId,
-                        'period' => $period,
-                        'status' => $now->greaterThan($lateAfter) ? 'late' : 'present',
-                        'source' => 'scan',
-                        'scanned_at' => $now,
-                        'distance_m' => $distance,
-                    ]);
-                }
-            });
+            // The first scan of the session counts; scanning again, or after the lecturer marked, changes nothing.
+            $record = AttendanceRecord::query()->firstOrCreate($key, [
+                'status' => $now->greaterThan($this->clock->lateAt($session, $period)) ? 'late' : 'present',
+                'source' => 'scan',
+                'scanned_at' => $now,
+            ]);
         } catch (UniqueConstraintViolationException) {
-            // The same phone scanned twice at the same moment: keep the first.
-            return ['record' => $firstPeriod(), 'already' => true, 'session' => $session];
+            $record = AttendanceRecord::query()->where($key)->firstOrFail();
         }
 
-        return ['record' => $firstPeriod(), 'already' => false, 'session' => $session];
+        return ['record' => $record, 'already' => ! $record->wasRecentlyCreated, 'session' => $session, 'period' => $period];
     }
 
-    /** @return int metres from the campus location; refused when outside the campus or too rough. */
-    private function checkLocation(int $campusId, float $latitude, float $longitude, float $accuracy): int
+    /** Any registration of this student ID on the class list (an ID may have several registrations). */
+    private function listed(AttendanceSession $session, string $studentCode): ?int
     {
-        $campus = Campus::query()->find($campusId);
-        if (! $campus || $campus->latitude === null || $campus->longitude === null) {
-            throw new AttendanceRefused('no_campus_location', 'The campus location is not set yet. Tell your lecturer.', 'ទីតាំងសាខាមិនទាន់បានកំណត់ទេ។ សូមប្រាប់សាស្ត្រាចារ្យ។');
-        }
-        if ($accuracy > (int) config('attendance.max_gps_accuracy_m')) {
-            throw new AttendanceRefused('gps_rough', 'Your location is not exact enough. Turn on GPS (precise location), move near a window and try again.', 'ទីតាំងរបស់អ្នកមិនច្បាស់គ្រប់គ្រាន់ទេ។ សូមបើក GPS (ទីតាំងច្បាស់លាស់) ទៅជិតបង្អួច ហើយព្យាយាមម្តងទៀត។');
-        }
-
-        $distance = (int) round(self::distance((float) $campus->latitude, (float) $campus->longitude, $latitude, $longitude));
-        $radius = (int) ($campus->attendance_radius_m ?: config('attendance.campus_radius_m'));
-        if ($distance > $radius) {
-            throw new AttendanceRefused('outside', "You are not inside the campus (about {$distance} m away). Scan from the classroom.", "អ្នកមិននៅក្នុងសាខាទេ (ចម្ងាយប្រហែល {$distance} ម៉ែត្រ)។ សូមស្កេនពីក្នុងថ្នាក់។");
-        }
-
-        return $distance;
-    }
-
-    /** Metres between two points (haversine). */
-    public static function distance(float $lat1, float $lng1, float $lat2, float $lng2): float
-    {
-        $r = 6371000;
-        $dLat = deg2rad($lat2 - $lat1);
-        $dLng = deg2rad($lng2 - $lng1);
-        $a = sin($dLat / 2) ** 2 + cos(deg2rad($lat1)) * cos(deg2rad($lat2)) * sin($dLng / 2) ** 2;
-
-        return 2 * $r * asin(min(1, sqrt($a)));
+        return DB::table('attendance_class_students as c')
+            ->join('students as s', 's.id', '=', 'c.student_id')
+            ->where('c.attendance_class_id', $session->attendance_class_id)
+            ->whereNull('c.left_on')
+            ->whereRaw('lower(s.student_code) = ?', [$studentCode])
+            ->whereNull('s.deleted_at')
+            ->value('s.id');
     }
 
     private function otherPhone(): AttendanceRefused

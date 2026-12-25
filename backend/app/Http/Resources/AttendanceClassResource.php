@@ -2,10 +2,11 @@
 
 namespace App\Http\Resources;
 
+use App\Models\Attendance\AttendanceClass;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
-/** @mixin \App\Models\Attendance\AttendanceClass */
+/** @mixin AttendanceClass */
 class AttendanceClassResource extends JsonResource
 {
     public function toArray(Request $request): array
@@ -19,6 +20,8 @@ class AttendanceClassResource extends JsonResource
             'batch' => $name($this->batch),
             'shift' => $name($this->shift),
             'major' => $name($this->major),
+            'major_ids' => $this->majorIds(),
+            'admin_note' => $this->admin_note,
             'class_group' => $name($this->classGroup),
             'lecturer' => $this->lecturer ? ['id' => $this->lecturer->id, 'code' => $this->lecturer->code, 'name' => $this->lecturer->name_en, 'name_kh' => $this->lecturer->name_kh] : null,
             'academic_year_id' => $this->academic_year_id,
@@ -37,6 +40,8 @@ class AttendanceClassResource extends JsonResource
             'ends_on' => $this->ends_on?->format('Y-m-d'),
             'students_count' => $this->whenCounted('students'),
             'sessions_count' => $this->whenCounted('sessions'),
+            // Only on the class list: today's session, or null when it was not opened yet.
+            'today_session' => $this->whenLoaded('todaySession', fn () => $this->todaySession ? ['id' => $this->todaySession->id, 'is_open' => $this->todaySession->isOpen()] : null),
         ];
     }
 }

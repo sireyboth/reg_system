@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { Icon, Info, Lock, TriangleExclamationPoint, User } from "@/components/icons";
@@ -153,12 +154,15 @@ export function LoginForm() {
         </Button>
       </form>
 
-      <p className="mt-7 text-center text-xs text-fg-muted">For staff and students of Western University.</p>
+      <Link href="/lecturer" className="mt-6 block rounded-md text-center text-sm font-medium text-fg underline-offset-4 hover:underline">
+        Lecturer? Sign in with your lecturer ID
+      </Link>
+      <p className="mt-5 text-center text-xs text-fg-muted">For staff and students of Western University.</p>
     </div>
   );
 }
 
-function Notice({
+export function Notice({
   tone,
   role,
   children,

@@ -6,6 +6,7 @@ import { ErrorState } from "@/components/ui/error-state";
 import { PageLoader } from "@/components/ui/loading-spinner";
 import { useToast } from "@/components/ui/toast";
 import { authConfig } from "@/config/app";
+import { FirstPasswordScreen } from "@/features/auth/change-password";
 import { buildLoginUrl, safeRedirectPath } from "@/lib/auth/redirect";
 import { useAuth } from "@/providers/auth-provider";
 
@@ -19,7 +20,7 @@ import { useAuth } from "@/providers/auth-provider";
  * UI protection only — the backend must authorise every API request.
  */
 export function AuthGuard({ children }: { children: ReactNode }) {
-  const { status, error, refresh, signedOutReason } = useAuth();
+  const { status, user, error, refresh, signedOutReason } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const toast = useToast();
@@ -34,6 +35,8 @@ export function AuthGuard({ children }: { children: ReactNode }) {
   }, [status, signedOutReason, pathname, router, toast]);
 
   const authenticated = status === "authenticated";
+  // The backend refuses everything else until the password is changed, so no page may load yet.
+  const firstPassword = authenticated && !!user?.must_change_password;
   return (
     <>
       {status === "error" ? (
@@ -45,21 +48,24 @@ export function AuthGuard({ children }: { children: ReactNode }) {
           <PageLoader fullScreen label={status === "loading" ? "Checking your session…" : "Redirecting to sign in…"} />
         )
       )}
-      <Activity mode={authenticated ? "visible" : "hidden"}>{children}</Activity>
+      {firstPassword && <FirstPasswordScreen />}
+      <Activity mode={authenticated && !firstPassword ? "visible" : "hidden"}>{children}</Activity>
     </>
   );
 }
 
 /** Wraps public auth pages (login). Sends already-signed-in users to their destination. */
 export function GuestGuard({ children }: { children: ReactNode }) {
-  const { status } = useAuth();
+  const { status, user } = useAuth();
+  // Lecturers go straight to their classes.
+  const home = user?.is_lecturer ? "/attendance" : authConfig.routes.home;
   const router = useRouter();
 
   useEffect(() => {
     if (status !== "authenticated") return;
     const next = new URLSearchParams(window.location.search).get("next");
-    router.replace(safeRedirectPath(next ?? authConfig.routes.home));
-  }, [status, router]);
+    router.replace(safeRedirectPath(next ?? home));
+  }, [status, home, router]);
 
   const showForm = status === "unauthenticated" || status === "error";
   return (

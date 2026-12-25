@@ -3,9 +3,8 @@
 namespace App\Services\Attendance;
 
 /**
- * The registrar's absence rules for one class (config attendance.absence_rules): Excused + Unexcused
- * are added up (Late does not count), and the highest rule reached is the student's alert:
- * 6 = warning, 13 = 2nd supplementary exam, 16 = retake the course.
+ * The registrar's rules for one student in one class: absences, the alert they lead to, and the
+ * attendance score out of 10. All numbers are in config/attendance.php.
  */
 class AbsenceRules
 {
@@ -16,20 +15,25 @@ class AbsenceRules
     }
 
     /**
-     * "Total Score" of the registrar's sheet: the marks' weights (config attendance.score.weights) out of
-     * every period the class has held, scaled to the maximum (10). 0 when nothing was held yet.
+     * (P + L + 0.5 E - U - 1 for every 3 L) / the student's marks x 10, from 0 to 10. Only sessions with a
+     * mark count, so a student who joined late is not punished for the sessions before. Null before the first mark.
      *
-     * @param  array<string, int>  $totals  status => count of period marks
+     * @param  array<string, int>  $totals  status => count of marks
      */
-    public static function score(array $totals, int $periodsHeld): float
+    public static function score(array $totals): ?float
     {
-        if ($periodsHeld <= 0) {
-            return 0.0;
+        $marks = array_sum($totals);
+        if ($marks <= 0) {
+            return null;
         }
-        $weights = (array) config('attendance.score.weights');
-        $points = array_sum(array_map(fn ($status, $n) => ((float) ($weights[$status] ?? 0)) * $n, array_keys($totals), $totals));
+        $rule = (array) config('attendance.score');
+        $points = 0.0;
+        foreach ($totals as $status => $n) {
+            $points += (float) ($rule['weights'][$status] ?? 0) * $n;
+        }
+        $points -= intdiv((int) ($totals['late'] ?? 0), max(1, (int) $rule['late_group'])) * (float) $rule['late_group_penalty'];
 
-        return round($points / $periodsHeld * (float) config('attendance.score.max', 10), 2);
+        return round(max(0, min(1, $points / $marks)) * (float) $rule['max'], 2);
     }
 
     /** @return array{key: string, en: string, kh: string, from: int}|null */
@@ -43,5 +47,13 @@ class AbsenceRules
         }
 
         return $reached;
+    }
+
+    /** Every status with its count, 0 when there is none. @return array<string, int> */
+    public static function totals(iterable $counts): array
+    {
+        $counts = collect($counts);
+
+        return collect(array_keys(config('attendance.statuses')))->mapWithKeys(fn ($s) => [$s => (int) ($counts[$s] ?? 0)])->all();
     }
 }

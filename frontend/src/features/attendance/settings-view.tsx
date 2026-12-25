@@ -1,46 +1,33 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import Link from "next/link";
-import { ChevronLeft, MapPin, Search, Smartphone, Unlink, UserCheck } from "@/components/icons";
-import { Badge, Button, Card, ConfirmationDialog, EmptyState, ErrorState, Input, PageContainer, PageHeader, PageSkeleton, useToast } from "@/components/ui";
+import { useState } from "react";
+import { Search, Smartphone, Unlink, UserCheck } from "@/components/icons";
+import { Button, Card, ConfirmationDialog, EmptyState, ErrorState, Input, PageSkeleton, useToast } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api/errors";
 import { ChoiceSelect } from "@/features/students/shared";
 import { attendanceApi, type AttendanceSettings } from "./api";
+import { AttendanceShell } from "./shell";
 
 export function AttendanceSettingsView() {
   const request = useRequest((signal) => attendanceApi.settings(signal), "attendance-settings");
   const [fresh, setFresh] = useState<AttendanceSettings | null>(null);
   const data = fresh ?? request.data;
 
-  if (request.error && !data) return <PageContainer><ErrorState error={request.error} onRetry={request.refetch} /></PageContainer>;
+  if (request.error && !data) return <AttendanceShell><ErrorState error={request.error} onRetry={request.refetch} /></AttendanceShell>;
   if (!data) return <PageSkeleton />;
+  const linkable = data.lecturers.filter((l) => !l.own_account);
 
   return (
-    <PageContainer>
-      <Link href="/attendance" className="mb-3 inline-flex items-center gap-1 text-sm text-fg-muted hover:text-fg">
-        <ChevronLeft className="size-4" />
-        Class Attendance
-      </Link>
-      <PageHeader title="Attendance Settings" description="Where each campus is, which login belongs to which lecturer, and which phone each student uses." />
-
+    <AttendanceShell description="Staff who also teach, and which phone each student uses.">
       <div className="space-y-5">
-        <Card title="Campus locations" description={`A scan counts only from inside this circle. Stand in the middle of the campus and press “Use my location”. Default radius ${data.default_radius_m} m.`}>
-          <div className="divide-y divide-border">
-            {data.campuses.map((c) => (
-              <CampusRow key={c.id} campus={c} defaultRadius={data.default_radius_m} onSaved={setFresh} />
-            ))}
-          </div>
-        </Card>
-
-        <Card title="Lecturer logins" description="Link a lecturer to a user account. That user then sees only the classes of this lecturer. Give the user the Lecturer role.">
-          {data.lecturers.length === 0 ? (
-            <EmptyState compact icon={UserCheck} title="No lecturers yet" description="Add lecturers in Exam Setup → Lecturers." />
+        <Card title="Staff who also teach" description="Only for a lecturer who already has a staff account: link it here and it shows only their own classes. Everyone else signs in with their lecturer ID (Lecturers tab).">
+          {linkable.length === 0 ? (
+            <EmptyState compact icon={UserCheck} title="Nothing to link" description="Every lecturer has their own sign-in." />
           ) : (
             <div className="divide-y divide-border">
-              {data.lecturers.map((l) => (
+              {linkable.map((l) => (
                 <LecturerRow key={l.id} lecturer={l} users={data.users} onSaved={setFresh} />
               ))}
             </div>
@@ -49,75 +36,7 @@ export function AttendanceSettingsView() {
 
         <PhoneLink />
       </div>
-    </PageContainer>
-  );
-}
-
-function CampusRow({ campus, defaultRadius, onSaved }: { campus: AttendanceSettings["campuses"][number]; defaultRadius: number; onSaved: (d: AttendanceSettings) => void }) {
-  const toast = useToast();
-  const [lat, setLat] = useState(campus.latitude?.toString() ?? "");
-  const [lng, setLng] = useState(campus.longitude?.toString() ?? "");
-  const [radius, setRadius] = useState(campus.radius_m?.toString() ?? "");
-  const [locating, setLocating] = useState(false);
-  const save = useAsyncAction(
-    () => attendanceApi.saveCampus(campus.id, { latitude: lat ? Number(lat) : null, longitude: lng ? Number(lng) : null, radius_m: radius ? Number(radius) : null }),
-    {
-      onSuccess: (d) => {
-        toast.success("Location saved", { description: campus.label });
-        onSaved(d);
-      },
-      onError: (e) => toast.error("Could not save", { description: getErrorMessage(e) }),
-    },
-  );
-
-  const locate = () => {
-    if (!navigator.geolocation) return toast.error("This browser cannot read the location");
-    setLocating(true);
-    navigator.geolocation.getCurrentPosition(
-      (p) => {
-        setLocating(false);
-        setLat(p.coords.latitude.toFixed(7));
-        setLng(p.coords.longitude.toFixed(7));
-        toast.info(`Location read (±${Math.round(p.coords.accuracy)} m)`, { description: "Press Save to keep it." });
-      },
-      (e) => {
-        setLocating(false);
-        toast.error("Could not read the location", { description: e.message });
-      },
-      { enableHighAccuracy: true, timeout: 15000 },
-    );
-  };
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    save.run();
-  };
-  const set = campus.latitude !== null && campus.longitude !== null;
-
-  return (
-    <form onSubmit={submit} className="grid gap-3 py-4 first:pt-0 last:pb-0 md:grid-cols-[minmax(0,1fr)_9rem_9rem_7rem_auto] md:items-end">
-      <div className="min-w-0">
-        <p className="font-medium">{campus.label}</p>
-        {set ? (
-          <a className="text-xs text-primary hover:underline" target="_blank" rel="noreferrer" href={`https://www.google.com/maps?q=${campus.latitude},${campus.longitude}`}>
-            Open on the map
-          </a>
-        ) : (
-          <Badge tone="warning">Not set: students of this campus cannot scan</Badge>
-        )}
-      </div>
-      <Input id={`lat-${campus.id}`} label="Latitude" inputMode="decimal" value={lat} onChange={(e) => setLat(e.target.value)} />
-      <Input id={`lng-${campus.id}`} label="Longitude" inputMode="decimal" value={lng} onChange={(e) => setLng(e.target.value)} />
-      <Input id={`radius-${campus.id}`} label="Radius (m)" type="number" min={20} max={2000} placeholder={String(defaultRadius)} value={radius} onChange={(e) => setRadius(e.target.value)} />
-      <div className="flex gap-2">
-        <Button type="button" variant="outline" leftIcon={MapPin} loading={locating} onClick={locate}>
-          Use my location
-        </Button>
-        <Button type="submit" loading={save.pending}>
-          Save
-        </Button>
-      </div>
-    </form>
+    </AttendanceShell>
   );
 }
 
@@ -149,7 +68,7 @@ function LecturerRow({
       </div>
       <ChoiceSelect
         aria-label={`Login of ${lecturer.name}`}
-        emptyLabel="— No login —"
+        emptyLabel="— No staff account —"
         value={lecturer.user_id ? String(lecturer.user_id) : ""}
         onChange={(v) => link.run(v ? Number(v) : null)}
         disabled={link.pending}

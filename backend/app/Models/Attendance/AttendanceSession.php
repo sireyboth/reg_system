@@ -21,6 +21,7 @@ class AttendanceSession extends Model
             'ends_at' => 'datetime',
             'opened_at' => 'datetime',
             'closed_at' => 'datetime',
+            'period_starts' => 'array',
         ];
     }
 

@@ -11,6 +11,7 @@ use App\Models\Role;
 use App\Models\Shift;
 use App\Models\Student;
 use App\Models\User;
+use App\Services\Attendance\AbsenceRules;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -30,13 +31,6 @@ class AttendanceTest extends TestCase
 
     private int $shift;
 
-    /** Campus centre used by the tests, and a point about 30 m away (inside) / 1 km away (outside). */
-    private const CAMPUS = [11.5564, 104.9282];
-
-    private const INSIDE = [11.5566, 104.9284];
-
-    private const OUTSIDE = [11.5654, 104.9282];
-
     protected function setUp(): void
     {
         parent::setUp();
@@ -45,7 +39,7 @@ class AttendanceTest extends TestCase
         Carbon::setTestNow(CarbonImmutable::getTestNow());
 
         $this->admin = User::where('email', 'admin@example.com')->firstOrFail();
-        $this->campus = Campus::create(['code' => 'MAIN', 'name_en' => 'Main', 'latitude' => self::CAMPUS[0], 'longitude' => self::CAMPUS[1], 'attendance_radius_m' => 100]);
+        $this->campus = Campus::create(['code' => 'MAIN', 'name_en' => 'Main']);
         $this->batch = Batch::create(['code' => 'B24', 'name_en' => 'Batch 24'])->id;
         $this->shift = Shift::firstOrCreate(['code' => 'MOR'], ['name_en' => 'Morning'])->id;
     }
@@ -71,7 +65,7 @@ class AttendanceTest extends TestCase
             'campus_id' => $this->campus->id, 'batch_id' => $this->batch, 'shift_id' => $this->shift,
             'year_level' => 2, 'semester' => 1, 'subject' => 'Database Systems', 'room' => 'A201',
             'weekdays' => [1, 3], 'start_time' => '08:00', 'end_time' => '10:00',
-            'starts_on' => '2026-12-01', 'ends_on' => '2027-03-31', ...$overrides,
+            'periods_per_meeting' => 1, 'starts_on' => '2026-12-01', 'ends_on' => '2027-03-31', ...$overrides,
         ];
     }
 
@@ -98,10 +92,10 @@ class AttendanceTest extends TestCase
             ->postJson('/api/public/attendance/sign-in', ['student_code' => $student->student_code, 'password' => '123']);
     }
 
-    private function scan(string $phone, AttendanceSession $session, string $token, array $at = self::INSIDE, float $accuracy = 20)
+    private function scan(string $phone, AttendanceSession $session, string $token)
     {
         return $this->withHeaders(['Authorization' => "Bearer {$phone}"])->postJson('/api/public/attendance/scan', [
-            'session' => $session->code, 'token' => $token, 'latitude' => $at[0], 'longitude' => $at[1], 'accuracy' => $accuracy,
+            'session' => $session->code, 'token' => $token,
         ]);
     }
 
@@ -138,8 +132,8 @@ class AttendanceTest extends TestCase
         // Scanning again changes nothing.
         $this->scan($phone, $session, $token)->assertOk()->assertJsonPath('data.status', 'present')->assertJsonPath('data.already', true);
 
-        // 08:25 local: more than 20 minutes after the start, with the QR code shown at that time.
-        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-21 01:25:00', 'UTC'));
+        // 16 minutes after the QR code was first shown (07:55): late, whatever the class start time says.
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-21 01:11:00', 'UTC'));
         Carbon::setTestNow(CarbonImmutable::getTestNow());
         $token = $this->openSession($class)[1];
         $phone2 = $this->signIn($second)->assertOk()->json('data.token');
@@ -163,15 +157,13 @@ class AttendanceTest extends TestCase
         $this->assertDatabaseHas('attendance_records', ['attendance_session_id' => $session->id, 'student_id' => $missing->id, 'status' => 'excused', 'source' => 'manual', 'changed_by' => $this->admin->id]);
     }
 
-    public function test_an_old_qr_code_a_far_location_and_a_rough_location_are_refused(): void
+    public function test_an_old_qr_code_is_refused(): void
     {
         $student = $this->student();
         $class = $this->createClass();
         [$session, $token] = $this->openSession($class);
         $phone = $this->signIn($student)->json('data.token');
 
-        $this->scan($phone, $session, $token, self::OUTSIDE)->assertStatus(422)->assertJsonPath('reason', 'outside');
-        $this->scan($phone, $session, $token, self::INSIDE, accuracy: 500)->assertStatus(422)->assertJsonPath('reason', 'gps_rough');
         $this->scan($phone, $session, 'not-a-real-token')->assertStatus(422)->assertJsonPath('reason', 'expired');
 
         // A photo of the code sent to a friend: two minutes later it no longer works.
@@ -247,26 +239,130 @@ class AttendanceTest extends TestCase
         $this->getJson('/api/attendance/classes')->assertUnauthorized();
     }
 
-    public function test_weekend_class_has_two_marks_per_day_and_the_lecturer_can_change_one(): void
+    public function test_summary_and_today_filter_cover_only_the_classes_the_user_may_see(): void
+    {
+        $role = Role::where('name', 'Lecturer')->firstOrFail();
+        $user = User::factory()->create(['is_active' => true]);
+        $user->roles()->attach($role->id);
+        $mine = Lecturer::create(['code' => 'L1', 'name_en' => 'Dr. Mine', 'user_id' => $user->id]);
+
+        // "Now" is Monday 2026-12-21. The same student is on every list.
+        $this->student();
+        $monday = $this->createClass(['lecturer_id' => $mine->id]);
+        $this->createClass(['subject' => 'Tuesday only', 'weekdays' => [2]]);
+        $this->createClass(['subject' => 'Term over', 'ends_on' => '2026-12-20']);
+        $makeup = $this->createClass(['subject' => 'Make-up', 'ends_on' => '2026-12-18', 'makeup_starts_on' => '2026-12-19', 'makeup_ends_on' => '2026-12-31']);
+        $moved = $this->createClass(['subject' => 'Moved lesson', 'weekdays' => [5]]);
+        $sessionId = $this->actingAs($this->admin)->postJson("/api/attendance/classes/{$moved->id}/sessions")->assertOk()->json('data.id');
+        $monday->sessions()->create(['date' => '2026-12-16', 'starts_at' => now()->subDays(5), 'ends_at' => now()->subDays(5), 'opened_at' => now()->subDays(5), 'code' => 'forgotten001', 'secret' => str_repeat('a', 64)]);
+
+        $rows = collect($this->actingAs($this->admin)->getJson('/api/attendance/classes?today=1')->assertOk()->json('data'))->keyBy('id');
+        $this->assertEqualsCanonicalizing([$monday->id, $makeup->id, $moved->id], $rows->keys()->all());
+        $this->assertSame(['id' => $sessionId, 'is_open' => true], $rows[$moved->id]['today_session']);
+        $this->assertNull($rows[$monday->id]['today_session']); // last week's session is not today's
+
+        $this->actingAs($this->admin)->getJson('/api/attendance/summary')->assertOk()
+            ->assertExactJson(['data' => ['date' => '2026-12-21', 'classes' => 5, 'students' => 1, 'today' => 3, 'open_today' => 1, 'open_earlier' => 1]]);
+        $this->actingAs($user)->getJson('/api/attendance/summary')->assertOk()
+            ->assertExactJson(['data' => ['date' => '2026-12-21', 'classes' => 1, 'students' => 1, 'today' => 1, 'open_today' => 0, 'open_earlier' => 1]]);
+
+        $this->actingAs(User::factory()->create(['is_active' => true]))->getJson('/api/attendance/summary')->assertForbidden();
+    }
+
+    private function at(string $utc): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse($utc, 'UTC'));
+        Carbon::setTestNow(CarbonImmutable::getTestNow());
+    }
+
+    public function test_each_session_of_the_day_is_scanned_on_its_own_and_late_counts_from_its_qr_code(): void
     {
         $student = $this->student();
-        $class = $this->createClass(['weekdays' => [6], 'periods_per_meeting' => 2]);
-        [$session, $token] = $this->openSession($class);
-
-        // One scan marks both periods.
+        $late = $this->student();
+        $class = $this->createClass(['start_time' => '08:00', 'end_time' => '11:00', 'periods_per_meeting' => 2]);
+        [$session, $token] = $this->openSession($class); // 07:55
         $phone = $this->signIn($student)->json('data.token');
-        $this->scan($phone, $session, $token)->assertOk()->assertJsonPath('data.status', 'present');
-        $this->assertSame(2, $session->records()->count());
+        $this->scan($phone, $session, $token)->assertOk()->assertJsonPath('data.status', 'present')->assertJsonPath('data.period', 1);
+        $this->assertSame(1, $session->records()->count()); // the second session is not given away
 
-        // Left after the break: period 2 only becomes U.
-        $this->actingAs($this->admin)->putJson("/api/attendance/sessions/{$session->id}/students/{$student->id}", ['status' => 'unexcused', 'period' => 2])->assertOk()
-            ->assertJsonPath('data.students.0.marks', ['present', 'unexcused']);
+        // The QR code comes back at 09:35, 10 minutes after the first 90 were over: Late counts from 09:35.
+        $this->at('2026-12-21 02:35:00');
+        $token = $this->openSession($class)[1];
+        $this->at('2026-12-21 02:50:00'); // exactly 15 minutes: still present
+        $token = $this->openSession($class)[1];
+        $this->scan($phone, $session, $token)->assertOk()->assertJsonPath('data.status', 'present')->assertJsonPath('data.period', 2)->assertJsonPath('data.already', false);
+        $this->at('2026-12-21 02:51:00');
+        $token = $this->openSession($class)[1];
+        $this->scan($this->signIn($late)->json('data.token'), $session, $token)->assertOk()->assertJsonPath('data.status', 'late');
 
-        $detail = $this->actingAs($this->admin)->getJson("/api/attendance/classes/{$class->id}")->assertOk()->json('data');
-        $this->assertSame(2, $detail['periods_held']);
-        $this->assertSame([['present', 'unexcused']], $detail['students'][0]['marks']);
-        $this->assertSame(['present' => 1, 'late' => 0, 'excused' => 0, 'unexcused' => 1], $detail['students'][0]['totals']);
-        $this->assertEquals(5.0, $detail['students'][0]['score']);
+        $this->actingAs($this->admin)->postJson("/api/attendance/sessions/{$session->id}/close")->assertOk();
+        $rows = collect($this->actingAs($this->admin)->getJson("/api/attendance/classes/{$class->id}")->json('data.students'))->keyBy('id');
+        $this->assertSame([['present', 'present']], $rows[$student->id]['marks']);
+        $this->assertSame([['unexcused', 'late']], $rows[$late->id]['marks']);
+
+        // The lecturer changes one session only.
+        $this->actingAs($this->admin)->putJson("/api/attendance/sessions/{$session->id}/students/{$late->id}", ['status' => 'excused', 'period' => 1])->assertOk();
+        $this->assertDatabaseHas('attendance_records', ['student_id' => $late->id, 'period' => 1, 'status' => 'excused']);
+        $this->assertDatabaseHas('attendance_records', ['student_id' => $late->id, 'period' => 2, 'status' => 'late']);
+    }
+
+    public function test_closing_before_the_second_session_does_not_mark_it_absent(): void
+    {
+        $this->student();
+        $class = $this->createClass(['end_time' => '11:00', 'periods_per_meeting' => 2]);
+        [$session] = $this->openSession($class);
+        $this->actingAs($this->admin)->postJson("/api/attendance/sessions/{$session->id}/close")->assertOk()->assertJsonPath('data.students.0.marks', ['unexcused', null]);
+    }
+
+    public function test_a_forgotten_day_is_marked_by_hand_and_a_new_student_counts_from_the_day_they_join(): void
+    {
+        $old = $this->student();
+        $class = $this->createClass(['periods_per_meeting' => 2]);
+        $this->openSession($class);
+        $new = $this->student(); // appears in the main list after the first class day opened
+        $this->actingAs($this->admin)->getJson("/api/attendance/classes/{$class->id}")->assertOk()->assertJsonCount(2, 'data.students');
+
+        $id = $this->actingAs($this->admin)->postJson("/api/attendance/classes/{$class->id}/sessions/by-hand", ['date' => '2026-12-16'])->assertOk()
+            ->assertJsonPath('data.is_open', false)->json('data.id');
+        $this->actingAs($this->admin)->putJson("/api/attendance/sessions/{$id}/rest", ['status' => 'present'])->assertOk();
+        $this->assertSame(2, AttendanceSession::find($id)->records()->where('student_id', $old->id)->count());
+        $this->assertSame(0, AttendanceSession::find($id)->records()->where('student_id', $new->id)->count());
+
+        $byHand = fn (string $date) => $this->actingAs($this->admin)->postJson("/api/attendance/classes/{$class->id}/sessions/by-hand", ['date' => $date]);
+        $byHand('2026-12-22')->assertStatus(422); // tomorrow
+        $byHand('2026-11-30')->assertStatus(422); // before the term
+    }
+
+    public function test_the_class_list_follows_the_main_list(): void
+    {
+        $moves = $this->student();
+        $drops = $this->student();
+        $stays = $this->student();
+        $class = $this->createClass();
+        $this->giveMarks($class, $moves, ['present']);
+        $evening = Shift::firstOrCreate(['code' => 'EVE'], ['name_en' => 'Evening'])->id;
+        $moves->update(['shift_id' => $evening]);
+        $drops->termRecords()->update(['status' => 'dropout']);
+        $hand = $this->student('active', ['shift_id' => $evening]);
+        $this->actingAs($this->admin)->postJson("/api/attendance/classes/{$class->id}/students", ['student_code' => $hand->student_code])->assertOk();
+
+        $data = $this->actingAs($this->admin)->getJson("/api/attendance/classes/{$class->id}")->assertOk()->json('data');
+        $this->assertEqualsCanonicalizing([$stays->id, $hand->id], array_column($data['students'], 'id'));
+        $this->assertEqualsCanonicalizing([$moves->id, $drops->id], array_column($data['left'], 'id'));
+        $this->assertDatabaseHas('attendance_records', ['student_id' => $moves->id, 'status' => 'present']); // marks kept
+
+        // Back again: on the list again, once.
+        $moves->update(['shift_id' => $this->shift]);
+        $this->assertCount(3, $this->getJson("/api/attendance/classes/{$class->id}")->json('data.students'));
+
+        // Removed by hand: the automatic update does not bring them back.
+        $this->deleteJson("/api/attendance/classes/{$class->id}/students/{$stays->id}")->assertOk();
+        $this->assertNotContains($stays->id, array_column($this->getJson("/api/attendance/classes/{$class->id}")->json('data.students'), 'id'));
+
+        // The batch moves to semester 2 before the term is over: the class keeps its students.
+        $moves->termRecords()->create(['year_level' => 2, 'semester' => 2, 'status' => 'active']);
+        $moves->forceFill(['current_year_level' => 2, 'current_semester' => 2])->save();
+        $this->assertContains($moves->id, array_column($this->getJson("/api/attendance/classes/{$class->id}")->json('data.students'), 'id'));
     }
 
     public function test_score_and_absence_alerts_follow_the_registrar_sheet(): void
@@ -282,13 +378,17 @@ class AttendanceTest extends TestCase
         $this->assertNull($row['alert']);
 
         // Absences = E + U: 6 = warning, 13 = 2nd supplementary exam, 16 = retake the course.
-        foreach ([[6, 'warning'], [13, 'supplementary_exam'], [16, 'retake_course']] as [$absences, $key]) {
+        foreach ([[6, 'warning'], [9, 'warning'], [10, 'second_warning'], [12, 'second_warning'], [13, 'supplementary_exam'], [16, 'retake_course']] as [$absences, $key]) {
             AttendanceSession::query()->where('attendance_class_id', $class->id)->delete();
             $this->giveMarks($class, $student, [...array_fill(0, $absences - 1, 'unexcused'), 'excused', 'late', 'present']);
             $row = $this->actingAs($this->admin)->getJson("/api/attendance/classes/{$class->id}")->json('data.students.0');
             $this->assertSame($absences, $row['absences']);
             $this->assertSame($key, $row['alert']['key']);
         }
+        // P = +1, E = +0.5, U = -1, every 3 L = -1 (1 or 2 L lose nothing); never below 0.
+        $score = fn (int $p, int $l, int $e, int $u) => AbsenceRules::score(['present' => $p, 'late' => $l, 'excused' => $e, 'unexcused' => $u]);
+        $this->assertSame([5.56, 0.0, 10.0, 9.0, null], [$score(7, 0, 0, 2), $score(5, 0, 0, 6), $score(8, 2, 0, 0), $score(7, 3, 0, 0), $score(0, 0, 0, 0)]);
+
         // One short of the first rule: no alert.
         AttendanceSession::query()->where('attendance_class_id', $class->id)->delete();
         $this->giveMarks($class, $student, array_fill(0, 5, 'unexcused'));
@@ -327,14 +427,19 @@ class AttendanceTest extends TestCase
         $this->assertStringContainsString('<dxfs count="4">', $styles);
         $this->assertStringContainsString('<autoFilter ref="A10:AP12"/>', $sheet);
         // Totals are formulas with their values filled in. 1P + 1L + 1E + 1U of 4 periods: E counts half
-        // like the sheet (shows 0.5), score (1 + 1 + 0.5) / 4 x 10 = 6.25.
+        // like the sheet (shows 0.5), score (1 + 1 + 0.5 - 1) / 4 x 10 = 3.75.
         $this->assertStringContainsString('<c r="AM12" s="', $sheet);
         $this->assertMatchesRegularExpression('/<c r="AM12"[^>]*><f>COUNTIF\(G12:AJ12,&quot;E&quot;\)\*0.5<\/f><v>0.5<\/v>/', $sheet);
-        $this->assertMatchesRegularExpression('/<c r="AO12"[^>]*><f>IF\(COUNT\(\$G\$7:\$AJ\$7\)=0.*?<\/f><v>6.25<\/v>/', $sheet);
+        $this->assertMatchesRegularExpression('/<c r="AO12"[^>]*><f>IF\(\(COUNTIF.*?INT\(AL12\/3\).*?<\/f><v>3.75<\/v>/', $sheet);
 
-        // Export needs its own permission: a lecturer does not have it by default.
+        // Under the students: marks of each day, the signature box and the office's banner.
+        foreach (['Total Present', 'Total Late', 'Total Unexcuse Absent', 'Total Excuse Absent', "Lecturer's Signature", 'Adding names is not allowed.', 'Time: 8:00 - 10:00 AM'] as $text) {
+            $this->assertStringContainsString($text, $all);
+        }
+        $this->assertMatchesRegularExpression('/<c r="G13"[^>]*><f>COUNTIF\(G12:G12,&quot;P&quot;\)<\/f><v>1<\/v>/', $sheet);
+
+        // Export needs its own permission.
         $user = User::factory()->create(['is_active' => true]);
-        $user->roles()->attach(Role::where('name', 'Lecturer')->value('id'));
         $this->actingAs($user)->get("/api/attendance/classes/{$class->id}/export")->assertForbidden();
     }
 
