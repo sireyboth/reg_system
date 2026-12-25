@@ -13,31 +13,31 @@ import { FONT_CSS, Rich } from "./status-certification-print";
 /*
  * Page geometry. Like the Status Certification, this is printed on LETTERHEAD paper: the border, logo, Kingdom header,
  * watermark and address footer are already on the paper, so none of them is drawn here. Measured from the registrar's
- * scanned sample (A4, 4.4 px per mm). After a test print, adjust ONLY these values.
+ * scanned work copy (A4). After a test print, adjust ONLY these values.
  */
 const PAGE_CSS_VARIABLES = `
   --page-width: 210mm;
   --page-height: 296.8mm;      /* a hair under A4 (297mm) so Chrome never adds a blank second page */
-  --margin-top: 86mm;          /* blank space for the letterhead; the Khmer title starts here */
-  --margin-left: 30.7mm;       /* left edge of the Khmer labels */
+  --margin-top: 89mm;          /* blank space for the letterhead; the Khmer title starts here */
+  --margin-left: 28.7mm;       /* left edge of the Khmer labels */
   --margin-right: 28.3mm;
   --margin-bottom: 15mm;
-  --number-top: 80mm;          /* "លេខ: ..." line, under the letterhead logo */
+  --number-top: 81.2mm;          /* "លេខ: ..." line, under the letterhead logo */
   --number-left: 31.5mm;
   --left-col: 73mm;            /* Khmer column */
-  --right-col: 74mm;           /* English column */
-  --col-gap: 3.3mm;
+  --right-col: 73mm;           /* English column */
+  --col-gap: 3.5mm;
   --kh-label: 24.5mm;          /* width of the Khmer label column (values line up after it) */
   --en-label: 25mm;            /* width of the English label column; "Place of Birth:" must fit on one line */
-  --row: 6.8mm;                /* line pitch of the rows and paragraphs */
-  --date-left: 76.3mm;         /* date block, measured from the left margin */
+  --row: 6.2mm;                /* line pitch of the rows and paragraphs */
+  --date-left: 74mm;         /* date block, measured from the left margin */
   --date-width: 74mm;
   --photo-left: 34mm;          /* the empty frame for the stuck-on 4x6 photo */
-  --photo-top: 203mm;          /* midway between the last Khmer line (exam date) and the note */
+  --photo-top: 195mm;          /* midway between the last Khmer line (exam date) and the note */
   --photo-width: 22mm;
   --photo-height: 30mm;
   --note-left: 30mm;           /* "Note: this certificate is issued once only." */
-  --note-top: 243mm;
+  --note-top: 237.5mm;
 `;
 
 const FIELDS: { key: keyof ProvisionalCorrections; label: string; type?: string }[] = [
@@ -170,27 +170,58 @@ function Row({ label, children, bold }: { label: string; children: React.ReactNo
   );
 }
 
+/** Starts a new line before `phrase`, where the work copy breaks it. The phrases come from the wording in ProvisionalBuilder. */
+function breakBefore(text: string, phrase: string) {
+  return text.replace(` ${phrase}`, `\n${phrase}`);
+}
+
 /**
- * The English "has successfully fulfilled..." paragraph. For a long major it follows the registrar's sample: "majoring in"
- * starts its own line and the full name is squeezed sideways (same letter height) to fit beside it.
+ * A line tightened to exactly the column width (same letter height), so it stays inside the letterhead's right border.
+ * SVG because textLength fits the glyphs to a width, on screen and in print. `**bold**` as in Rich.
+ */
+function FitLine({ text, className = "" }: { text: string; className?: string }) {
+  return (
+    <svg className={`pv-fit ${className}`} role="img" aria-label={text.replaceAll("**", "")}>
+      <text x="0" y="100%" textLength="100%" lengthAdjust="spacingAndGlyphs">
+        {text.split("**").map((part, i) => (
+          <tspan key={i} className={i % 2 ? "en-bold" : undefined}>
+            {part}
+          </tspan>
+        ))}
+      </text>
+    </svg>
+  );
+}
+
+/**
+ * The English "has successfully fulfilled..." paragraph, broken like the work copy. A long major name is squeezed
+ * sideways (same letter height) to fit beside "majoring in".
  */
 function EnglishParagraph({ text, major }: { text: string; major: string | null }) {
-  if (!LONG_MAJORS.includes((major ?? "").trim().toLowerCase())) {
-    return <p className="pv-para"><Rich text={text} bold="en-bold" /></p>;
-  }
+  const [intro, degree] = breakBefore(text.split(" majoring in ")[0], "university to be").split("\n");
+  const isLong = LONG_MAJORS.includes((major ?? "").trim().toLowerCase());
 
   return (
     <p className="pv-para">
-      <Rich text={text.split(" majoring in ")[0]} bold="en-bold" />
+      <FitLine text={intro} />
       <br />
-      majoring in{" "}
-      {/* SVG because textLength fits the glyphs to an exact width, on screen and in print. */}
-      <svg className="pv-major" role="img" aria-label={major ?? ""}>
-        <text x="0" y="100%" textLength="100%" lengthAdjust="spacingAndGlyphs">
-          {major}
-        </text>
-      </svg>
-      .
+      <FitLine text={degree ?? ""} />
+      <br />
+      {/* The squeezed line never wraps, so the full stop cannot drop to a line of its own when .pv-major is widened. */}
+      <span className={isLong ? "pv-major-line" : undefined}>
+        majoring in{" "}
+        {isLong ? (
+          // SVG because textLength fits the glyphs to an exact width, on screen and in print.
+          <svg className="pv-major" role="img" aria-label={major ?? ""}>
+            <text x="0" y="100%" textLength="100%" lengthAdjust="spacingAndGlyphs">
+              {major}
+            </text>
+          </svg>
+        ) : (
+          <span className="en-bold">{major}</span>
+        )}
+        .
+      </span>
     </p>
   );
 }
@@ -222,8 +253,12 @@ function Sheet({ data }: { data: ProvisionalData }) {
           <Row label="សញ្ជាតិ:">{khmerNationality}</Row>
           <Row label="ថ្ងៃខែឆ្នាំកំណើត:">{l.kh_dob}</Row>
           <Row label="ទីកន្លែងកំណើត:">{p.place_of_birth_kh}</Row>
-          <p className="pv-para"><Rich text={l.kh_paragraph} bold="kh-bold" /></p>
-          <p>វិញ្ញាបនបត្រនេះចេញឲ្យសាមីខ្លួនប្រើប្រាស់តាមការដែលអាចប្រើបាន។</p>
+          <p className="pv-para pv-breaks"><Rich text={breakBefore(breakBefore(l.kh_paragraph, "ដើម្បី"), "ឯកទេស")} bold="kh-bold" /></p>
+          <p>
+              វិញ្ញាបនបត្រនេះចេញឲ្យសាមីខ្លួនប្រើប្រាស់តាមការ
+              <br />
+              ដែលអាចប្រើបាន។
+            </p>
           <p>{l.kh_exam}</p>
         </div>
 
@@ -236,7 +271,7 @@ function Sheet({ data }: { data: ProvisionalData }) {
           <Row label="Place of Birth:">{p.place_of_birth_en}</Row>
           <EnglishParagraph text={l.en_paragraph} major={p.major_en} />
           <p>This certificate is presented to the bearer with all rights and privileges thereto pertaining.</p>
-          <p>{l.en_exam}</p>
+          <p>{l.en_exam && <FitLine text={l.en_exam} className="pv-exam" />}</p>
         </div>
       </div>
 
@@ -251,7 +286,7 @@ function Sheet({ data }: { data: ProvisionalData }) {
         ))}
         <p className="en-bold pv-position-en">{data.signer_title.en}</p>
         {/* Room for the hand signature and the stamp. The extra Khmer title line of someone signing for the President comes out of this space, so the name stays put. */}
-        <div style={{ height: `calc(17mm - ${(data.signer_title.kh.length - 1) * 6}mm)` }} />
+        <div style={{ height: `calc(12.5mm - ${(data.signer_title.kh.length - 1) * 5}mm)` }} />
         <p className="kh-bold pv-signer">{c.signer_name_kh ?? ""}</p>
       </div>
 
@@ -281,31 +316,38 @@ const SHEET_CSS = `
 
   .pv-number { position: absolute; top: var(--number-top); left: var(--number-left); font-family: "Khmer OS Battambang", serif; font-size: 9pt; line-height: 6mm; white-space: nowrap; padding-top: 3px; }
 
-  .pv-title { text-align: center; margin-right: 0; }
+  .pv-title { text-align: center; margin-right: 2.5mm; } /* keeps the title where it was: the columns sit further left */
   .pv-title-kh { font-size: 15pt; line-height: 10mm;  }
   .pv-title-en { font-family: "Old English Text MT", Times, serif; font-weight: bold; font-size: 22pt; line-height: 8.5mm; }
-  .pv-ornament { display: block; width: 28mm; height: auto; margin: 1.5mm auto 0; }
+  .pv-ornament { display: block; width: 25mm; height: auto; margin: 1.5mm auto 0; }
 
-  .pv-columns { display: grid; grid-template-columns: var(--left-col) var(--right-col); column-gap: var(--col-gap); align-items: start; margin-top: 2.4mm; }
-  .pv-kh { font-size: 10.5pt; line-height: var(--row); }
-  .pv-en { font-size: 11pt; line-height: var(--row); }
+  .pv-columns { display: grid; grid-template-columns: var(--left-col) var(--right-col); column-gap: var(--col-gap); align-items: start; margin-top: -1.5mm; }
+  .pv-sheet .pv-kh { font-size: 9pt; line-height: var(--row); }
+  .pv-sheet .pv-en { font-size: 10pt; line-height: var(--row); }
   .pv-row { display: grid; overflow-wrap: break-word; }
   .pv-kh .pv-row { grid-template-columns: var(--kh-label) 1fr; }
-  .pv-en .pv-row { grid-template-columns: var(--en-label) 1fr; font-size: 11pt; }
+  .pv-en .pv-row { grid-template-columns: var(--en-label) 1fr; font-size: 10pt; }
   .pv-head-kh { font-size: 10.5pt; margin-bottom: 1mm; padding-left: 8px; }
   .pv-head-en { font-size: 14pt; font-weight: bold; margin-bottom: 0.5mm; padding-left: 8px;}
   .pv-para { overflow-wrap: break-word; }
   /* The English paragraphs (not the heading or the label rows). */
-  .pv-en > p:not(.pv-head-en) { font-size: 11pt; }
-  .pv-major { display: inline-block; vertical-align: baseline; width: 53mm; height: 1em; overflow: visible; font-weight: bold; fill: currentColor; }
+  .pv-en > p:not(.pv-head-en) { font-size: 10pt; }
+  /* The forced breaks above; a line that is still too long wraps as usual. */
+  .pv-breaks { white-space: pre-line; }
+  .pv-fit { display: inline-block; vertical-align: baseline; width: 100%; height: 1em; overflow: visible; fill: currentColor; }
+  /* The exam date is set tighter than the other lines. */
+  .pv-exam { width: 71.8mm; }
+  .pv-major-line { white-space: nowrap; }
+  .pv-major { display: inline-block; vertical-align: baseline; width: 54.7mm; height: 1em; overflow: visible; font-weight: bold; fill: currentColor; }
 
-  .pv-date { width: var(--date-width); margin-left: var(--date-left); margin-top: 4mm; text-align: center; white-space: nowrap; padding-right: 12px; }
-  .pv-date-kh { font-size: 8pt; line-height: 6mm; }
-  .pv-date-en { font-size: 9pt; line-height: 6mm; }
-  .pv-position-kh { font-size: 10pt; line-height: 6mm; }
-  .pv-position-en { font-size: 11pt; line-height: 6mm; }
-  /* Signer name sits right of the title's centre line, the same format as the Status Certification. */
-  .pv-signer { font-size: 10pt; line-height: 6mm; padding-left: 28.5mm; }
+  .pv-date { width: var(--date-width); margin-left: var(--date-left); margin-top: 1mm; text-align: center; white-space: nowrap; padding-right: 12px; }
+  /* Flex keeps a lunar date wider than the block centred on it; text-align alone lets it spill to the right only. */
+  .pv-sheet .pv-date-kh { display: flex; justify-content: center; line-height: 5mm; font-size: 8pt; padding-left: 8pt;}
+  .pv-sheet .pv-date-en { font-size: 9pt; line-height: 5mm; padding-left: 4pt;}
+  .pv-position-kh { font-size: 10pt; line-height: 5mm; }
+  .pv-position-en { font-size: 11pt; line-height: 5mm; }
+  /* Signer name sits well right of the title's centre line, as on the work copy. */
+  .pv-signer { font-size: 10pt; line-height: 5mm; padding-left: 36mm; padding-top: 3  mm; }
 
   .pv-photo { position: absolute; left: var(--photo-left); top: var(--photo-top); width: var(--photo-width); height: var(--photo-height); box-sizing: border-box; border: 0.3mm solid #000; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 3mm; font-size: 11pt; }
   .pv-note { position: absolute; left: var(--note-left); top: var(--note-top); font-size: 9.5pt; line-height: 5.5mm; }
