@@ -22,6 +22,7 @@ class AttendanceClassResource extends JsonResource
             'major' => $name($this->major),
             'major_ids' => $this->majorIds(),
             'admin_note' => $this->admin_note,
+            'auto_fill' => $this->auto_fill ?? true,
             'class_group' => $name($this->classGroup),
             'lecturer' => $this->lecturer ? ['id' => $this->lecturer->id, 'code' => $this->lecturer->code, 'name' => $this->lecturer->name_en, 'name_kh' => $this->lecturer->name_kh] : null,
             'academic_year_id' => $this->academic_year_id,

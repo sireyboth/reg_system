@@ -115,8 +115,11 @@ function CardTable({ card }: { card: ReportCardData }) {
               {[s.totals.present, s.totals.late, s.totals.excused, s.totals.unexcused].map((v, i) => (
                 <td key={i} className={td}>{v}</td>
               ))}
-              {[s.attendance, s.homework, s.assignment, s.midterm, s.final].map((v, i) => (
-                <td key={i} className={td}>{scoreText(v)}</td>
+              {(["attendance", "homework", "assignment", "midterm", "final"] as const).map((part) => (
+                <td key={part} className={td}>
+                  {scoreText(s[part])}
+                  <span className="block text-[11px] text-fg-muted">/{s.max[part]}</span>
+                </td>
               ))}
               <td className={cn(td, "bg-surface-muted font-bold")}>{scoreText(s.total)}</td>
               <td className={cn(td, "font-bold", !s.passed && "text-danger")}>{s.letter}</td>

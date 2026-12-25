@@ -9,9 +9,11 @@ use App\Models\Attendance\AttendanceRecord;
 use App\Models\Attendance\AttendanceSession;
 use App\Models\Student;
 use App\Services\Attendance\AbsenceRules;
-use App\Services\Attendance\AttendanceSheetExporter;
 use App\Services\Attendance\ClassRoster;
+use App\Services\Attendance\ClassStudentImporter;
+use App\Services\Attendance\ClassWorkbook;
 use App\Services\Attendance\EGrade;
+use App\Services\Attendance\ScheduleClashes;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -84,9 +86,39 @@ class AttendanceClassController extends Controller
         ]]);
     }
 
-    public function store(Request $request, ClassRoster $roster): JsonResponse
+    /** The timetable for the office: every class whose term is not over, with its clashes. */
+    public function timetable(Request $request, ScheduleClashes $clashes): JsonResponse
+    {
+        $today = AttendanceClass::localToday()->format('Y-m-d');
+        $classes = AttendanceClass::query()->visibleTo($request->user())
+            ->where(fn ($q) => $q->whereDate('ends_on', '>=', $today)->orWhereDate('makeup_ends_on', '>=', $today))
+            ->with(self::RELATIONS)->withCount('students')
+            ->orderBy('start_time')->orderBy('subject')->get();
+        $found = $clashes->among($classes);
+
+        return response()->json(['data' => $classes->map(fn ($c) => [...(new AttendanceClassResource($c))->resolve(), 'clashes' => $found[$c->id]])->all()]);
+    }
+
+    /** Give the class to a lecturer, or to nobody. */
+    public function assignLecturer(Request $request, AttendanceClass $class, ScheduleClashes $clashes): JsonResponse
+    {
+        $this->authorizeClass($request, $class);
+        $data = $request->validate(['lecturer_id' => ['present', 'nullable', 'integer', Rule::exists('lecturers', 'id')]]);
+        $class->fill($data);
+        if ($data['lecturer_id'] && $clash = $this->clash($request, $class, $clashes)) {
+            return $clash;
+        }
+        $class->save();
+
+        return response()->json(['data' => $this->detail($class)]);
+    }
+
+    public function store(Request $request, ClassRoster $roster, ScheduleClashes $clashes): JsonResponse
     {
         $data = $this->validated($request);
+        if ($clash = $this->clash($request, new AttendanceClass($data), $clashes)) {
+            return $clash;
+        }
         $class = DB::transaction(function () use ($data, $request, $roster) {
             $class = AttendanceClass::create([...$data, 'created_by' => $request->user()->id]);
             $roster->sync($class);
@@ -105,10 +137,14 @@ class AttendanceClassController extends Controller
         return response()->json(['data' => $this->detail($class)]);
     }
 
-    public function update(Request $request, AttendanceClass $class, ClassRoster $roster): JsonResponse
+    public function update(Request $request, AttendanceClass $class, ClassRoster $roster, ScheduleClashes $clashes): JsonResponse
     {
         $this->authorizeClass($request, $class);
-        $class->update($this->validated($request));
+        $class->fill($this->validated($request));
+        if ($clash = $this->clash($request, $class, $clashes)) {
+            return $clash;
+        }
+        $class->save();
         $roster->sync($class);
 
         return response()->json(['data' => $this->detail($class)]);
@@ -151,13 +187,13 @@ class AttendanceClassController extends Controller
         return response()->json(null, 204);
     }
 
-    /** The class's attendance sheet as .xlsx (Excel / Google Sheets). */
-    public function export(Request $request, AttendanceClass $class, AttendanceSheetExporter $exporter): BinaryFileResponse
+    /** The class's attendance sheet and E-Grade, two sheets of one .xlsx (Excel / Google Sheets). */
+    public function export(Request $request, AttendanceClass $class, ClassWorkbook $workbook): BinaryFileResponse
     {
         $this->authorizeClass($request, $class);
         $path = tempnam(sys_get_temp_dir(), 'attendance').'.xlsx';
-        $exporter->write($class, $path);
-        $name = 'attendance-'.(preg_replace('/[^A-Za-z0-9]+/', '-', $class->subject) ?: 'class').'-'.$class->id.'.xlsx';
+        $workbook->write($class, $path);
+        $name = 'attendance-e-grade-'.(preg_replace('/[^A-Za-z0-9]+/', '-', $class->subject) ?: 'class').'-'.$class->id.'.xlsx';
 
         return response()->download($path, $name, ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'])->deleteFileAfterSend();
     }
@@ -171,23 +207,71 @@ class AttendanceClassController extends Controller
         return response()->json([...$changes, 'data' => $this->detail($class)]);
     }
 
-    /** Add one student by ID (e.g. a student retaking the subject with this class). */
-    public function addStudent(Request $request, AttendanceClass $class): JsonResponse
+    /** Add students: ticked in the student list (student_ids), or one typed ID (student_code). */
+    public function addStudents(Request $request, AttendanceClass $class, ClassRoster $roster): JsonResponse
     {
         $this->authorizeClass($request, $class);
-        $data = $request->validate(['student_code' => ['required', 'string', 'max:30']]);
+        $data = $request->validate([
+            'student_code' => ['required_without:student_ids', 'string', 'max:30'],
+            'student_ids' => ['required_without:student_code', 'array', 'min:1', 'max:500'],
+            'student_ids.*' => ['integer', 'distinct'],
+        ]);
 
-        // The newest registration of the ID; the campus limit applies (CampusScope).
-        $student = Student::query()->whereRaw('lower(student_code) = ?', [mb_strtolower(trim($data['student_code']))])->orderByDesc('id')->first();
-        abort_unless($student, 422, 'No student with this ID.');
-        $listed = $class->everyStudent()->whereKey($student->id)->first();
-        $class->everyStudent()->syncWithoutDetaching([$student->id => [
-            'added_by_hand' => true, 'removed_by_hand' => false, 'left_on' => null,
-            // Attendance counts from the day the student is on the list.
-            'joined_on' => $listed?->pivot->joined_on ?? AttendanceClass::localToday()->format('Y-m-d'),
-        ]]);
+        // The campus limit of the signed-in user applies to both (CampusScope).
+        if (isset($data['student_ids'])) {
+            $students = Student::query()->whereIn('id', $data['student_ids'])->get(['id', 'student_code']);
+            abort_unless($students->count() === count($data['student_ids']), 422, 'Some of these students are no longer in the student list. Search again.');
+        } else {
+            // The newest registration of the ID.
+            $students = Student::query()->whereRaw('lower(student_code) = ?', [mb_strtolower(trim($data['student_code']))])->orderByDesc('id')->limit(1)->get(['id', 'student_code']);
+            abort_if($students->isEmpty(), 422, 'No student with this ID.');
+        }
+        $added = $roster->addByHand($class, $students);
+        abort_if($added === 0, 422, 'Already on the class list.');
 
-        return response()->json(['data' => $this->detail($class)]);
+        return response()->json(['added' => $added, 'data' => $this->detail($class)]);
+    }
+
+    /** Add the students of an Excel list (their IDs). dry_run only shows what would happen. */
+    public function importStudents(Request $request, AttendanceClass $class, ClassStudentImporter $importer): JsonResponse
+    {
+        $this->authorizeClass($request, $class);
+        $request->validate(['file' => ['required', 'file', 'max:5120', 'mimes:xlsx,csv,txt'], 'dry_run' => ['sometimes', 'boolean']]);
+        $file = $request->file('file');
+        $report = $importer->import($class, $file->getRealPath(), $file->getClientOriginalExtension(), $request->boolean('dry_run'));
+
+        return response()->json($report, $report['fatal'] ? 422 : 200);
+    }
+
+    /** The main student list, to pick students for this class. `listed`: already on the class list. */
+    public function candidates(Request $request, AttendanceClass $class): JsonResponse
+    {
+        $this->authorizeClass($request, $class);
+        $filters = $request->validate([
+            'search' => ['nullable', 'string', 'max:100'],
+            ...array_fill_keys(['campus_id', 'batch_id', 'shift_id', 'major_id', 'year_level', 'semester'], ['nullable', 'integer']),
+            'active' => ['nullable', 'boolean'],
+            'per_page' => ['nullable', 'integer', 'between:1,100'],
+        ]);
+        $page = Student::query()
+            ->filter([...$filters, 'term_status' => ($filters['active'] ?? false) ? 'active_group' : null])
+            ->with(['major:id,code,name_en', 'batch:id,code,name_en', 'shift:id,code,name_en', 'campus:id,code,name_en'])
+            ->orderBy('name_en')->orderBy('id')
+            ->paginate($filters['per_page'] ?? 50, ['id', 'student_code', 'name_en', 'name_kh', 'gender', 'major_id', 'batch_id', 'shift_id', 'campus_id', 'current_year_level', 'current_semester']);
+
+        // By ID, not by registration: the same person must not be listed twice.
+        $listed = $class->students()->withTrashed()->pluck('student_code')->mapWithKeys(fn ($c) => [mb_strtolower($c) => true]);
+        $label = fn ($m) => $m?->code ?: $m?->name_en;
+
+        return response()->json([
+            'data' => $page->getCollection()->map(fn (Student $s) => [
+                'id' => $s->id, 'student_code' => $s->student_code, 'name_en' => $s->name_en, 'name_kh' => $s->name_kh, 'gender' => $s->gender,
+                'major' => $label($s->major), 'batch' => $label($s->batch), 'shift' => $s->shift?->name_en, 'campus' => $s->campus?->name_en,
+                'year_level' => $s->current_year_level, 'semester' => $s->current_semester,
+                'listed' => isset($listed[mb_strtolower($s->student_code)]),
+            ])->all(),
+            'meta' => ['current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'per_page' => $page->perPage(), 'total' => $page->total()],
+        ]);
     }
 
     /** The lecturer's remark for a student on the sheet (e.g. STOPPED). */
@@ -297,6 +381,14 @@ class AttendanceClassController extends Controller
         abort_unless(AttendanceClass::query()->visibleTo($request->user())->whereKey($class->id)->exists(), 404);
     }
 
+    /** 409 with the clashes, unless the office already saw them and saves anyway (allow_clash). */
+    private function clash(Request $request, AttendanceClass $class, ScheduleClashes $clashes): ?JsonResponse
+    {
+        $found = $request->boolean('allow_clash') ? [] : $clashes->of($class);
+
+        return $found ? response()->json(['message' => implode(' ', array_column($found, 'message')), 'clashes' => $found], 409) : null;
+    }
+
     private function validated(Request $request): array
     {
         $campusIds = $request->user()->campusIds();
@@ -308,6 +400,7 @@ class AttendanceClassController extends Controller
             'major_ids' => ['nullable', 'array'],
             'major_ids.*' => ['integer', 'distinct', Rule::exists('majors', 'id')],
             'admin_note' => ['nullable', 'string', 'max:2000'],
+            'auto_fill' => ['sometimes', 'boolean'],
             'class_group_id' => ['nullable', 'integer', Rule::exists('class_groups', 'id')],
             'year_level' => ['required', 'integer', 'between:1,'.config('students.max_year_level')],
             'semester' => ['required', 'integer', 'between:1,'.config('students.semesters_per_year')],

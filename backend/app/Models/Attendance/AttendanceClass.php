@@ -29,6 +29,8 @@ class AttendanceClass extends Model
         return [
             'weekdays' => 'array',
             'major_ids' => 'array',
+            'grade_max' => 'array',
+            'auto_fill' => 'boolean',
             'starts_on' => 'date:Y-m-d',
             'ends_on' => 'date:Y-m-d',
             'year_level' => 'integer',
@@ -116,6 +118,19 @@ class AttendanceClass extends Model
     public function majorIds(): array
     {
         return array_map('intval', $this->major_ids ?: array_filter([$this->major_id]));
+    }
+
+    /**
+     * The most each part of the E-Grade gives in this class (100 together): the lecturer's own, or the standard.
+     *
+     * @return array<string, int>
+     */
+    public function gradeMax(): array
+    {
+        $standard = (array) config('attendance.grade_max');
+
+        // The standard's order, whatever order the database returns the JSON in.
+        return $this->grade_max ? array_map('intval', [...$standard, ...array_intersect_key($this->grade_max, $standard)]) : $standard;
     }
 
     /** One major goes in major_id, several in major_ids. @param  list<int>  $ids */

@@ -10,14 +10,10 @@ use OpenSpout\Common\Entity\Row;
 use OpenSpout\Writer\AutoFilter;
 use OpenSpout\Writer\XLSX\Entity\SheetView;
 use OpenSpout\Writer\XLSX\Options;
-use OpenSpout\Writer\XLSX\Options\PageMargin;
-use OpenSpout\Writer\XLSX\Options\PageOrientation;
-use OpenSpout\Writer\XLSX\Options\PageSetup;
-use OpenSpout\Writer\XLSX\Options\PaperSize;
 use OpenSpout\Writer\XLSX\Writer;
 
 /**
- * One class's "OFFICIAL E-GRADE" as .xlsx in the registrar's layout. Homework, total, grade, grade point and
+ * One class's "OFFICIAL E-GRADE" sheet (a sheet of ClassWorkbook) in the registrar's layout. Homework, total, grade, grade point and
  * result are formulas, so scores typed in Excel recalculate with the same rules as the system (EGrade).
  *
  *   A Nº, B NAME, C SEX, D ID, E Major, F Degree, G Att., H-K Homework (3 scores + average), L Assignment,
@@ -35,23 +31,24 @@ class EGradeExporter
 
     public function __construct(private EGrade $grades, private GradingService $grading) {}
 
-    public function write(AttendanceClass $class, string $path): void
+    /**
+     * Writes the class on the writer's current sheet.
+     *
+     * @return \Closure(\ZipArchive): void what to add to the finished file (ClassWorkbook runs it)
+     */
+    public function addSheet(Writer $writer, Options $options, AttendanceClass $class): \Closure
     {
         $class->load('batch', 'major.faculty', 'classGroup', 'lecturer');
         $rows = $this->grades->rows($class);
         $students = $class->students()->with('major.faculty')->get(['students.id', 'major_id']);
-        $max = config('attendance.grade_max');
+        $max = $class->gradeMax();
         $year = $class->academic_year_id ? AcademicYear::query()->find($class->academic_year_id)?->name_en : null;
 
-        $options = new Options;
-        foreach (self::WIDTHS as $i => $w) {
-            $options->setColumnWidth($w, $i + 1);
-        }
-        $options->setPageSetup(new PageSetup(PageOrientation::PORTRAIT, PaperSize::A4, 0, 1));
-        $options->setPageMargin(new PageMargin(0.4, 0.3, 0.4, 0.3, 0.2, 0.2));
-        $writer = new Writer($options);
-        $writer->openToFile($path);
         $sheet = $writer->getCurrentSheet();
+        $index = $sheet->getIndex();
+        foreach (self::WIDTHS as $i => $w) {
+            $sheet->setColumnWidth($w, $i + 1);
+        }
         $sheet->setName('E-Grade');
         $sheet->setSheetView((new SheetView)->setFreezeRow(self::FIRST_STUDENT_ROW)->setFreezeColumn('C'));
         $sheet->setPrintTitleRows('$7:$8');
@@ -68,7 +65,7 @@ class EGradeExporter
             $writer->addRow((new Row($cells))->setHeight($height));
             $row++;
         };
-        $merge = fn (int $c1, int $c2, int $r1, ?int $r2 = null) => $options->mergeCells($c1, $r1, $c2, $r2 ?? $r1);
+        $merge = fn (int $c1, int $c2, int $r1, ?int $r2 = null) => $options->mergeCells($c1, $r1, $c2, $r2 ?? $r1, $index);
 
         // ---- Rows 1-4: logo, kingdom, title ----
         $add([14 => ['KINGDOM OF CAMBODIA', ['size' => 12, 'align' => 'center']]], [], 22);
@@ -175,16 +172,13 @@ class EGradeExporter
             $merge(5, 12, $row);
             $merge(13, self::LAST, $row);
         }
-        $writer->close();
 
-        $zip = new \ZipArchive;
-        if ($zip->open($path) !== true) {
-            throw new \RuntimeException('Could not finish the E-Grade sheet.');
-        }
-        $file = 'xl/worksheets/sheet1.xml';
-        $xml = $this->withFormulaValues((string) $zip->getFromName($file), $cached);
-        $zip->addFromString($file, $this->withLogo($zip, $xml, array_slice(self::WIDTHS, 0, 3)));
-        $this->recalculateOnOpen($zip);
-        $zip->close();
+        return function (\ZipArchive $zip) use ($cached, $index) {
+            $file = 'xl/worksheets/sheet'.($index + 1).'.xml';
+            $xml = $this->withFormulaValues((string) $zip->getFromName($file), $cached);
+            // The library has one page setup for the whole file (the attendance sheet's): this sheet prints upright.
+            $xml = str_replace('orientation="landscape"', 'orientation="portrait"', $xml);
+            $zip->addFromString($file, $this->withLogo($zip, $xml, array_slice(self::WIDTHS, 0, 3), $index + 1));
+        };
     }
 }

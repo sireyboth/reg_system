@@ -36,7 +36,7 @@ class LecturerAccountController extends Controller
 
         return response()->json([
             'data' => $page->getCollection()->map(fn (Lecturer $l) => [
-                'id' => $l->id, 'code' => $l->code, 'name' => $l->name_en, 'name_kh' => $l->name_kh, 'phone' => $l->phone,
+                'id' => $l->id, 'code' => $l->code, 'name' => $l->name_en, 'name_kh' => $l->name_kh, 'phone' => $l->phone, 'is_active' => (bool) $l->is_active,
                 'classes' => (int) ($classes[$l->id] ?? 0),
                 'account' => LecturerAccounts::status($l, $users[$l->user_id] ?? null),
                 'last_login_at' => ($users[$l->user_id] ?? null)?->last_login_at?->toIso8601String(),
@@ -44,6 +44,71 @@ class LecturerAccountController extends Controller
             'meta' => ['current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'per_page' => $page->perPage(), 'total' => $page->total()],
             'locked' => Lecturer::query()->whereIn('user_id', $locked)->count(),
         ]);
+    }
+
+    /** One new lecturer, with a sign-in (first-time password). A whole list comes from the import. */
+    public function store(Request $request, LecturerAccounts $accounts): JsonResponse
+    {
+        $data = $this->validated($request);
+        DB::transaction(fn () => $accounts->create(Lecturer::create([...$data, 'is_active' => true])));
+
+        return response()->json(['message' => 'Lecturer added.'], 201);
+    }
+
+    /** Name, ID and phone; is_active off = this lecturer can no longer sign in. Their classes and marks stay. */
+    public function update(Request $request, Lecturer $lecturer, LecturerAccounts $accounts): JsonResponse
+    {
+        $data = $this->validated($request, $lecturer) + $request->validate(['is_active' => ['required', 'boolean']]);
+        DB::transaction(function () use ($lecturer, $data, $accounts) {
+            $lecturer->update($data);
+            $accounts->followLecturer($lecturer);
+        });
+
+        return response()->json(['message' => 'Lecturer saved.']);
+    }
+
+    /** The signed-in lecturer's own details. */
+    public function mine(Request $request): JsonResponse
+    {
+        return response()->json(['data' => $this->own($request)->only(['code', 'name_en', 'name_kh', 'phone'])]);
+    }
+
+    /** Lecturers change their own name and phone only; anything else sent along is ignored. Kept in the Change log. */
+    public function updateMine(Request $request, LecturerAccounts $accounts): JsonResponse
+    {
+        $lecturer = $this->own($request);
+        $data = $request->validate($this->personalRules());
+        DB::transaction(function () use ($lecturer, $data, $accounts) {
+            $lecturer->update($data);
+            $accounts->followLecturer($lecturer);
+        });
+
+        return $this->mine($request);
+    }
+
+    private function own(Request $request): Lecturer
+    {
+        abort_unless(LecturerAccounts::isLecturerAccount($request->user()), 403);
+
+        return Lecturer::query()->where('user_id', $request->user()->id)->firstOrFail();
+    }
+
+    private function personalRules(): array
+    {
+        return [
+            'name_en' => ['required', 'string', 'max:255'],
+            'name_kh' => ['nullable', 'string', 'max:255'],
+            'phone' => ['nullable', 'string', 'max:30'],
+        ];
+    }
+
+    private function validated(Request $request, ?Lecturer $lecturer = null): array
+    {
+        return $request->validate([
+            // The ID is the user name, so here it is required (Exam Setup allows a lecturer without one).
+            'code' => ['required', 'string', 'max:30', Rule::unique('lecturers', 'code')->ignore($lecturer?->id)],
+            ...$this->personalRules(),
+        ], ['code.unique' => 'Another lecturer already has this ID.']);
     }
 
     /** A new password (or the first-time password when left empty). Also makes the account when there is none. */

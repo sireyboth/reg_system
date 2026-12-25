@@ -2,13 +2,13 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Building, CalendarDays, Clock, QrCode, User, Users } from "@/components/icons";
+import { Building, CalendarDays, Clock, GraduationCap, QrCode, User, Users } from "@/components/icons";
 import { Badge, Button, ButtonLink, useToast } from "@/components/ui";
 import { subjectTone, toneStyle } from "@/features/exams/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { getErrorMessage } from "@/lib/api/errors";
 import { attendanceApi, type AttendanceClass } from "./api";
-import { ExportMenu } from "./export-menu";
+import { ExportButton } from "./export-button";
 import { classLine, timeRange, weekdayText } from "./ui";
 
 /**
@@ -57,25 +57,31 @@ export function ClassTile({ item: c, canOpen, showOpen }: { item: AttendanceClas
         </Fact>
       </dl>
 
-      <div className="mt-auto flex min-h-8 flex-wrap items-center gap-x-4 gap-y-2 border-t border-border pt-4 text-[13px] text-fg-muted">
+      <div className="mt-auto flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border pt-4 text-[13px] text-fg-muted">
         <Count icon={Users} value={c.students_count ?? 0} one="student" />
         <Count icon={CalendarDays} value={c.sessions_count ?? 0} one="meeting" />
-        {/* z-10: above the link that covers the whole card. */}
-        <span className="relative z-10 ml-auto flex items-center gap-2">
-          <ExportMenu classId={c.id} size="sm" />
-          {canOpen &&
-            (session?.is_open ? (
-              <ButtonLink size="sm" href={`/attendance/sessions/${session.id}`} leftIcon={QrCode}>
-                Show QR
-              </ButtonLink>
-            ) : (
-              showOpen && (
-                <Button size="sm" variant={session ? "outline" : "primary"} leftIcon={QrCode} loading={open.pending} onClick={() => void open.run()}>
-                  {session ? "Reopen" : "Open QR"}
-                </Button>
-              )
-            ))}
-        </span>
+      </div>
+
+      {/* z-10: above the link that covers the whole card. */}
+      <div className="relative z-10 mt-4 flex flex-wrap gap-2 [&>*]:flex-1">
+        <ExportButton classId={c.id} size="sm">
+          Excel
+        </ExportButton>
+        <ButtonLink size="sm" variant="outline" href={`/attendance/classes/${c.id}?tab=grades`} leftIcon={GraduationCap}>
+          E-Grade
+        </ButtonLink>
+        {canOpen &&
+          (session?.is_open ? (
+            <ButtonLink size="sm" href={`/attendance/sessions/${session.id}`} leftIcon={QrCode}>
+              Show QR
+            </ButtonLink>
+          ) : (
+            showOpen && (
+              <Button size="sm" variant={session ? "outline" : "primary"} leftIcon={QrCode} loading={open.pending} onClick={() => void open.run()}>
+                {session ? "Reopen" : "Open QR"}
+              </Button>
+            )
+          ))}
       </div>
     </article>
   );

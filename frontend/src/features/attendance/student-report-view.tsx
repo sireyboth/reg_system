@@ -1,18 +1,18 @@
 "use client";
 
-import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
-import { CircleX, Download, GraduationCap, LogOut, QrCode, TriangleExclamationPoint } from "@/components/icons";
-import { firstErrorMessage, PublicBottomBar, PublicCard, PublicPageHeader, PublicStatus, usePublicLang } from "@/components/public";
-import { Button, Skeleton, useToast } from "@/components/ui";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ChevronDown, CircleX, Download, QrCode, Send, TriangleExclamationPoint } from "@/components/icons";
+import { firstErrorMessage, GLASS_BUTTON, OfficeContact, PublicStatus, usePublicLang } from "@/components/public";
+import { Button, Skeleton } from "@/components/ui";
 import { ApiError } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
-import { phoneToken, publicAttendanceApi, statusInfo, STATUSES, type ReportCardData } from "./api";
+import { phoneToken, publicAttendanceApi, type ReportCardData } from "./api";
 import { PhoneSignIn } from "./phone-sign-in";
-import { preparePdf, saveReportCards } from "./report-card-pdf";
+import { preparePdf, reportCardFile } from "./report-card-pdf";
+import { SaveReportSheet } from "./save-report-sheet";
+import { MarkCounts, StudentApp, type Phone } from "./student-app";
 import { ALERT_COLOURS, scoreText } from "./ui";
 
-type Phone = NonNullable<ReturnType<typeof phoneToken.load>>;
 type State = { kind: "loading" } | { kind: "sign-in" } | { kind: "ready"; card: ReportCardData; left: number } | { kind: "problem"; reason: string; message: string };
 
 const reasonOf = (err: unknown) => (err instanceof ApiError && err.data && typeof err.data === "object" && "reason" in err.data ? String((err.data as { reason: unknown }).reason) : "error");
@@ -23,10 +23,12 @@ const reasonOf = (err: unknown) => (err instanceof ApiError && err.data && typeo
  */
 export function StudentReportView() {
   const { t } = usePublicLang();
-  const toast = useToast();
   const [phone, setPhone] = useState<Phone | null>(null);
   const [state, setState] = useState<State>({ kind: "loading" });
-  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [file, setFile] = useState<File | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const preparing = useRef(false);
 
   const load = useCallback(async (p: Phone) => {
     setState({ kind: "loading" });
@@ -51,57 +53,61 @@ export function StudentReportView() {
     else setState({ kind: "sign-in" });
   }, [load]);
 
-  async function download() {
-    if (busy || !phone || state.kind !== "ready") return;
-    setBusy(true);
+  /** Makes the PDF (one of the student's downloads). The file is kept, so sharing it again costs nothing. */
+  async function prepare() {
+    if (preparing.current || !phone) return;
+    preparing.current = true;
+    setFileError(null);
     try {
       await preparePdf();
       const { data, downloads_left } = await publicAttendanceApi.downloadReport(phone.token);
       setState({ kind: "ready", card: data, left: downloads_left });
-      await saveReportCards([data], `report-card-${data.student.student_code}-Y${data.year_level}S${data.semester}.pdf`);
+      setFile(await reportCardFile([data], `report-card-${data.student.student_code}-Y${data.year_level}S${data.semester}.pdf`));
     } catch (err) {
-      toast.error(firstErrorMessage(err));
+      setFileError(firstErrorMessage(err));
     } finally {
-      setBusy(false);
+      preparing.current = false;
     }
+  }
+
+  function openSheet() {
+    setSaving(true);
+    if (!file) void prepare();
   }
 
   function signOut() {
     phoneToken.clear();
     setPhone(null);
+    setFile(null);
     setState({ kind: "sign-in" });
   }
 
-  return (
-    <div className="public-no-footer">
-      <PublicPageHeader
-        icon={GraduationCap}
+  if (state.kind === "sign-in") {
+    return (
+      <PhoneSignIn
         title={t("My report card", "របាយការណ៍សិក្សារបស់ខ្ញុំ")}
-        description={
-          state.kind === "ready"
-            ? `${t(state.card.student.name_en || "", state.card.student.name_kh || state.card.student.name_en || "")} · ${state.card.student.student_code}`
-            : t("Scores and attendance this semester", "ពិន្ទុ និងវត្តមានក្នុងឆមាសនេះ")
-        }
+        submitLabel={t("Sign in", "ចូល")}
+        onSignedIn={(p) => {
+          phoneToken.save(p);
+          setPhone(p);
+          void load(p);
+        }}
       />
+    );
+  }
 
-      {state.kind === "loading" && (
-        <div className="flex flex-col gap-4" role="status" aria-label={t("Loading", "កំពុងផ្ទុក")}>
-          <Skeleton className="h-24 rounded-3xl" />
-          <Skeleton className="h-56 rounded-3xl" />
-          <Skeleton className="h-56 rounded-3xl" />
-        </div>
-      )}
+  const loading = (
+    <div className="public-no-footer flex flex-col gap-4" role="status" aria-label={t("Loading", "កំពុងផ្ទុក")}>
+      <Skeleton className="h-48 rounded-[28px]" />
+      <Skeleton className="h-24 rounded-3xl" />
+      <Skeleton className="h-24 rounded-3xl" />
+    </div>
+  );
+  if (!phone) return loading;
 
-      {state.kind === "sign-in" && (
-        <PhoneSignIn
-          submitLabel={t("Sign in", "ចូល")}
-          onSignedIn={(p) => {
-            phoneToken.save(p);
-            setPhone(p);
-            void load(p);
-          }}
-        />
-      )}
+  return (
+    <StudentApp phone={phone} onSignOut={signOut}>
+      {state.kind === "loading" && loading}
 
       {state.kind === "problem" && (
         <PublicStatus
@@ -110,7 +116,7 @@ export function StudentReportView() {
           title={state.reason === "scan_first" ? t("Check in to a class first", "សូមស្រង់វត្តមានក្នុងថ្នាក់ជាមុនសិន") : t("No report yet", "មិនទាន់មានរបាយការណ៍")}
           description={state.message}
           action={
-            state.reason === "error" && phone ? (
+            state.reason === "error" ? (
               <Button variant="outline" onClick={() => void load(phone)}>
                 {t("Try again", "ព្យាយាមម្តងទៀត")}
               </Button>
@@ -120,92 +126,90 @@ export function StudentReportView() {
       )}
 
       {state.kind === "ready" && (
-        <div className="flex flex-col gap-4">
-          <PublicCard className="flex items-center justify-between gap-4">
-            <div>
-              <p className="text-sm text-fg-muted">{t("Semester", "ឆមាស")}</p>
-              <p className="text-lg font-bold">{t(`Year ${state.card.year_level}, Semester ${state.card.semester}`, `ឆ្នាំទី${state.card.year_level} ឆមាសទី${state.card.semester}`)}</p>
-            </div>
-            <div className="text-right">
-              <p className="text-sm text-fg-muted">{t("Subjects", "មុខវិជ្ជា")}</p>
-              <p className="text-lg font-bold tabular-nums">{state.card.subjects.length}</p>
-            </div>
-          </PublicCard>
+        <>
+          <section className="exam-rise rounded-[28px] bg-(image:--exam-grad) p-6 text-white shadow-lg">
+            <p className="public-gold text-sm font-semibold">{t("My report card", "របាយការណ៍សិក្សារបស់ខ្ញុំ")}</p>
+            <h1 className="mt-1 text-2xl font-bold leading-snug text-white">{t(`Year ${state.card.year_level}, Semester ${state.card.semester}`, `ឆ្នាំទី${state.card.year_level} ឆមាសទី${state.card.semester}`)}</h1>
+            <p className="mt-1 text-sm text-white/75">
+              {[state.card.student.major, t(`${state.card.subjects.length} subject${state.card.subjects.length === 1 ? "" : "s"}`, `${state.card.subjects.length} មុខវិជ្ជា`)].filter(Boolean).join(" · ")}
+            </p>
+            <Button type="button" size="lg" fullWidth leftIcon={file ? Send : Download} disabled={!file && state.left === 0} className={cn(GLASS_BUTTON, "mt-5 rounded-2xl")} onClick={openSheet}>
+              {file ? t("Share my report", "ចែករំលែករបាយការណ៍") : t("Save my report", "រក្សាទុករបាយការណ៍")}
+            </Button>
+            <p className="mt-3 text-center text-xs text-white/75">
+              {state.left > 0
+                ? t(`${state.left} download${state.left === 1 ? "" : "s"} left this semester`, `នៅសល់ ${state.left} ដងទៀតក្នុងឆមាសនេះ`)
+                : t("No downloads left this semester. Ask the Registrar's Office for another copy.", "អ្នកបានទាញយកអស់ហើយក្នុងឆមាសនេះ។ សូមទាក់ទងការិយាល័យសិក្សា ប្រសិនបើត្រូវការបន្ថែម។")}
+            </p>
+          </section>
           {state.card.subjects.map((s) => (
-            <SubjectCard key={s.class_id} subject={s} />
+            <SubjectCard key={s.class_id} subject={s} startOpen={state.card.subjects.length === 1} />
           ))}
-          <p className="px-2 text-center text-sm text-fg-muted">
-            {state.left > 0
-              ? t(`You can download this report ${state.left} more time${state.left === 1 ? "" : "s"} this semester.`, `អ្នកអាចទាញយករបាយការណ៍នេះបាន ${state.left} ដងទៀតក្នុងឆមាសនេះ។`)
-              : t("You have used your 3 downloads this semester. Ask the Registrar's Office for another copy.", "អ្នកបានទាញយកអស់ 3 ដងហើយក្នុងឆមាសនេះ។ សូមទាក់ទងការិយាល័យសិក្សា ប្រសិនបើត្រូវការបន្ថែម។")}
-          </p>
-        </div>
+        </>
       )}
 
-      {phone && state.kind !== "sign-in" && (
-        <PublicBottomBar>
-          {state.kind === "ready" && (
-            <Button type="button" size="lg" leftIcon={Download} loading={busy} loadingText={t("Preparing…", "កំពុងរៀបចំ…")} disabled={state.left === 0} className="h-12 min-w-0 flex-1 rounded-2xl text-base font-semibold" onClick={() => void download()}>
-              {t("Download PDF", "ទាញយក PDF")}
-            </Button>
-          )}
-          <Button type="button" size="lg" variant="outline" leftIcon={LogOut} className={cn("h-12 rounded-2xl", state.kind !== "ready" && "w-full")} onClick={signOut}>
-            {t("Sign out", "ចាកចេញ")}
-          </Button>
-        </PublicBottomBar>
-      )}
-    </div>
+      {state.kind !== "loading" && <OfficeContact className="mt-2" />}
+
+      {saving && <SaveReportSheet file={file} error={fileError} onRetry={() => void prepare()} onClose={() => setSaving(false)} />}
+    </StudentApp>
   );
 }
 
-function SubjectCard({ subject: s }: { subject: ReportCardData["subjects"][number] }) {
+/** One subject: the total at a glance, tap for the details. */
+function SubjectCard({ subject: s, startOpen }: { subject: ReportCardData["subjects"][number]; startOpen: boolean }) {
+  const [open, setOpen] = useState(startOpen);
   const { t } = usePublicLang();
   const parts: [string, number | null, number][] = [
-    [t("Attendance", "វត្តមាន"), s.attendance, 10],
-    [t("Homework, tests", "កិច្ចការ និងតេស្ត"), s.homework, 10],
-    [t("Assignment", "កិច្ចការស្រាវជ្រាវ"), s.assignment, 15],
-    [t("Mid-term", "ពាក់កណ្តាលឆមាស"), s.midterm, 15],
-    [t("Semester exam", "ប្រឡងឆមាស"), s.final, 50],
+    [t("Attendance", "វត្តមាន"), s.attendance, s.max.attendance],
+    [t("Homework, tests", "កិច្ចការ និងតេស្ត"), s.homework, s.max.homework],
+    [t("Assignment", "កិច្ចការស្រាវជ្រាវ"), s.assignment, s.max.assignment],
+    [t("Mid-term", "ពាក់កណ្តាលឆមាស"), s.midterm, s.max.midterm],
+    [t("Semester exam", "ប្រឡងឆមាស"), s.final, s.max.final],
   ];
   // Before the semester exam is entered, a low total does not mean the student failed.
   const finished = s.final !== null;
   return (
-    <PublicCard>
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="text-lg font-bold leading-snug">{s.subject}</h2>
-          {s.lecturer && <p className="text-sm text-fg-muted">{s.lecturer}</p>}
-        </div>
-        <div className="shrink-0 text-right">
-          <p className="text-2xl font-bold leading-none tabular-nums">{scoreText(s.total)}</p>
-          <p className={cn("mt-1 text-sm font-semibold", finished && (s.passed ? "text-success" : "text-danger"))}>
+    <div className="public-card overflow-hidden">
+      <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="flex w-full items-center gap-3 p-5 text-left">
+        <span className="min-w-0 flex-1">
+          <span className="block text-base font-bold leading-snug">{s.subject}</span>
+          {s.lecturer && <span className="block truncate text-sm text-fg-muted">{s.lecturer}</span>}
+        </span>
+        <span className="shrink-0 text-right">
+          <span className="block text-2xl font-bold leading-none tabular-nums">{scoreText(s.total)}</span>
+          <span className={cn("mt-1 block text-xs font-semibold", finished ? (s.passed ? "text-success" : "text-danger") : "text-fg-muted")}>
             {finished ? `${s.letter} · ${s.passed ? t("Pass", "ជាប់") : t("Fail", "ធ្លាក់")}` : t("so far", "មកទល់ពេលនេះ")}
-          </p>
+          </span>
+        </span>
+        <ChevronDown size={20} className={cn("shrink-0 text-fg-muted transition-transform", open && "rotate-180")} />
+      </button>
+
+      <AlertNotice alert={s.alert} className="mx-5 mb-5" />
+
+      {open && (
+        <div className="border-t border-border p-5">
+          <MarkCounts totals={s.totals} />
+          <dl className="mt-5 flex flex-col gap-4 text-sm">
+            {/* A part the lecturer does not use gives 0 marks. */}
+            {parts
+              .filter(([, , max]) => max > 0)
+              .map(([label, value, max]) => (
+                <div key={label}>
+                  <div className="flex items-baseline justify-between gap-3">
+                    <dt className="text-fg-muted">{label}</dt>
+                    <dd className="font-semibold tabular-nums">
+                      {scoreText(value)} <span className="font-normal text-fg-muted">/ {max}</span>
+                    </dd>
+                  </div>
+                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-active" aria-hidden="true">
+                    <div className="h-full rounded-full bg-(--wu-gold)" style={{ width: `${Math.min(100, ((value ?? 0) / max) * 100)}%` }} />
+                  </div>
+                </div>
+              ))}
+          </dl>
         </div>
-      </div>
-
-      <AlertNotice alert={s.alert} className="mt-4" />
-
-      <ul className="mt-4 grid grid-cols-4 gap-2 text-center">
-        {STATUSES.map((st) => (
-          <li key={st.id} className={cn("rounded-xl px-1 py-2", st.className)}>
-            <p className="text-lg font-bold leading-tight tabular-nums">{s.totals[st.id]}</p>
-            <p className="text-xs leading-snug">{t(statusInfo(st.id)!.en, { present: "វត្តមាន", late: "យឺត", excused: "មានច្បាប់", unexcused: "ឥតច្បាប់" }[st.id])}</p>
-          </li>
-        ))}
-      </ul>
-
-      <dl className="mt-4 divide-y divide-border text-sm">
-        {parts.map(([label, value, max]) => (
-          <div key={label} className="flex items-baseline justify-between gap-3 py-2">
-            <dt className="text-fg-muted">{label}</dt>
-            <dd className="font-semibold tabular-nums">
-              {scoreText(value)} <span className="font-normal text-fg-muted">/ {max}</span>
-            </dd>
-          </div>
-        ))}
-      </dl>
-    </PublicCard>
+      )}
+    </div>
   );
 }
 
@@ -228,16 +232,5 @@ export function AlertNotice({ alert, absences, className }: { alert: ReportCardD
         {absences !== undefined && <span className="block font-normal">{t(`Absences so far: ${absences}`, `ចំនួនអវត្តមាន៖ ${absences}`)}</span>}
       </p>
     </div>
-  );
-}
-
-/** Link from the check-in page. */
-export function ReportLink() {
-  const { t } = usePublicLang();
-  return (
-    <Link href="/attendance-report" className="public-card flex min-h-14 items-center gap-3 px-5 text-base font-semibold">
-      <GraduationCap size={20} />
-      {t("My report card", "របាយការណ៍សិក្សារបស់ខ្ញុំ")}
-    </Link>
   );
 }

@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ClipboardList, GraduationCap, Icon, Lock, Settings, UserCheck, type IconComponent } from "@/components/icons";
+import { CalendarDays, ClipboardList, GraduationCap, Icon, Lock, Settings, UserCheck, type IconComponent } from "@/components/icons";
 import { ButtonLink, EmptyState, PageContainer, PageHeader } from "@/components/ui";
 import { useExamAccent } from "@/features/exams/ui";
 import { cn } from "@/lib/cn";
@@ -15,6 +15,7 @@ import { useAuth } from "@/providers/auth-provider";
  */
 const SECTIONS: { href: string; label: string; icon: IconComponent; permission: string }[] = [
   { href: "/attendance", label: "Classes", icon: ClipboardList, permission: "attendance.view" },
+  { href: "/attendance/schedule", label: "Schedule", icon: CalendarDays, permission: "attendance.create" },
   { href: "/attendance/lecturers", label: "Lecturers", icon: UserCheck, permission: "attendance.create" },
   { href: "/attendance/report-cards", label: "Report cards", icon: GraduationCap, permission: "attendance.create" },
   { href: "/attendance/settings", label: "Settings", icon: Settings, permission: "attendance.create" },

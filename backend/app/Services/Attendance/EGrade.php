@@ -11,7 +11,8 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * The E-Grade of a class: attendance (counted from the marks, unless the lecturer typed another number),
- * homework, assignment, mid-term and semester exam, up to 100. Letter, grade point and pass mark come from
+ * homework, assignment, mid-term and semester exam, up to 100. The lecturer may change how the 100 marks are
+ * split between them (AttendanceClass::gradeMax). Letter, grade point and pass mark come from
  * GradingService, the same as everywhere else in the system. Nothing here is saved to the transcript.
  */
 class EGrade
@@ -35,17 +36,20 @@ class EGrade
             'gender' => $s->gender,
             'major' => $s->major?->code ?: $s->major?->name_en,
             'degree' => $degrees[$s->id] ?? self::degree($s->degreeType?->code),
-            ...$this->result($counts["{$class->id}-{$s->id}"] ?? AbsenceRules::totals([]), $grades[$s->id] ?? null),
+            ...$this->result($counts["{$class->id}-{$s->id}"] ?? AbsenceRules::totals([]), $grades[$s->id] ?? null, $class->gradeMax()),
         ])->values()->all();
     }
 
     /**
      * @param  array<string, int>  $totals  the student's marks in the class
+     * @param  array<string, int>  $max  AttendanceClass::gradeMax
      * @return array<string, mixed>
      */
-    public function result(array $totals, ?AttendanceGrade $grade): array
+    public function result(array $totals, ?AttendanceGrade $grade, array $max): array
     {
-        $counted = AbsenceRules::score($totals);
+        // The attendance score is out of 10; here it counts for as many marks as attendance gives in this class.
+        $score = AbsenceRules::score($totals);
+        $counted = $score === null ? null : round($score / (float) config('attendance.score.max') * $max['attendance'], 2);
         $attendance = $grade?->attendance ?? $counted;
         $quizzes = array_filter([$grade?->homework_1, $grade?->homework_2, $grade?->homework_3], fn ($v) => $v !== null);
         $homework = $quizzes ? round(array_sum($quizzes) / count($quizzes), 2) : null;
@@ -54,6 +58,7 @@ class EGrade
         $alert = AbsenceRules::alert(AbsenceRules::absences($totals));
 
         return [
+            'attendance_score' => $score,
             'attendance_counted' => $counted,
             'attendance_typed' => $grade?->attendance,
             'attendance' => $attendance,

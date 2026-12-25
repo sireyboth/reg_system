@@ -1,6 +1,7 @@
 import type { jsPDF } from "jspdf";
 import type { AbsenceAlert, ReportCardData } from "./api";
 import { scoreText } from "./ui";
+import { downloadToDevice } from "@/lib/save-file";
 
 /** The "Academic Report Card" in the registrar's layout: A4 landscape, one student per page. Millimetres. */
 const PAGE = { width: 297, height: 210, margin: 10 };
@@ -195,7 +196,7 @@ function page(pdf: jsPDF, card: ReportCardData, logo: Awaited<ReturnType<typeof 
     at(String(s.totals.late), 4, 4);
     at(String(s.totals.excused), 5, 5);
     at(String(s.totals.unexcused), 6, 6);
-    at(fixed(s.attendance_counted), 7, 7, { fill: SOFT });
+    at(fixed(s.attendance_score), 7, 7, { fill: SOFT });
     at(s.today ?? "No class", 8, 8, s.today ? undefined : { bold: false, italic: true, size: 7.5, ink: [130, 130, 130] });
     const alert = s.alert && ALERTS[s.alert.key];
     const text = [s.alert && `${s.alert.key === "retake_course" ? "X  " : ""}${s.alert.en.toUpperCase()}`, s.attendance_remark].filter(Boolean).join("  -  ");
@@ -215,8 +216,8 @@ function page(pdf: jsPDF, card: ReportCardData, logo: Awaited<ReturnType<typeof 
 /** Load the PDF library before anything is counted, so a bad connection does not cost a student one download. */
 export const preparePdf = () => import("jspdf");
 
-/** Saves one PDF with a page per student. */
-export async function saveReportCards(cards: ReportCardData[], fileName: string) {
+/** One PDF with a page per student. */
+export async function reportCardFile(cards: ReportCardData[], fileName: string): Promise<File> {
   const { jsPDF } = await preparePdf();
   const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4", compress: true });
   const logo = await loadLogo();
@@ -224,5 +225,9 @@ export async function saveReportCards(cards: ReportCardData[], fileName: string)
     if (i) pdf.addPage();
     page(pdf, card, logo);
   });
-  pdf.save(fileName.replace(/[^\w.-]+/g, "-"));
+  return new File([pdf.output("blob")], fileName.replace(/[^\w.-]+/g, "-"), { type: "application/pdf" });
+}
+
+export async function saveReportCards(cards: ReportCardData[], fileName: string) {
+  downloadToDevice(await reportCardFile(cards, fileName));
 }

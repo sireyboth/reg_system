@@ -1,14 +1,15 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { X } from "@/components/icons";
+import { TriangleExclamationPoint, X } from "@/components/icons";
 import { Button, Combobox, Input, Modal, Select, useToast } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
+import { cn } from "@/lib/cn";
 import { Callout } from "@/features/exams/ui";
 import { ChoiceSelect, toOptions, useLookups } from "@/features/students/shared";
-import { attendanceApi, type AttendanceClass, type ClassDetail, type ClassInput } from "./api";
+import { attendanceApi, clashesOf, type AttendanceClass, type Clash, type ClassDetail, type ClassInput } from "./api";
 import { ScheduleFields } from "./schedule-fields";
 
 const n = (v: string) => (v === "" ? null : Number(v));
@@ -21,6 +22,7 @@ type Form = Record<"campus_id" | "academic_year_id" | "batch_id" | "shift_id" | 
   room: string;
   major_ids: string[];
   admin_note: string;
+  auto_fill: boolean;
   weekdays: number[];
   start_time: string;
   end_time: string;
@@ -40,6 +42,7 @@ function initial(c: AttendanceClass | null, currentYearId: number | undefined): 
     shift_id: s(c?.shift?.id),
     major_ids: (c?.major_ids ?? []).map(String),
     admin_note: c?.admin_note ?? "",
+    auto_fill: c?.auto_fill ?? true,
     class_group_id: s(c?.class_group?.id),
     lecturer_id: s(c?.lecturer?.id),
     year_level: String(c?.year_level ?? 1),
@@ -58,17 +61,27 @@ function initial(c: AttendanceClass | null, currentYearId: number | undefined): 
   };
 }
 
+/** What the Schedule page already knows of a new class: the lecturer and the day of the empty place. */
+export type ClassPreset = { lecturer_id?: number; weekday?: number };
+
 /**
- * Create or edit a class. On create the backend also fills the list with every Active student of
+ * Create or edit a class. With auto_fill the backend also fills the list with every Active student of
  * the same campus, batch, shift, year and semester (and major / group when set).
  */
-export function ClassFormModal({ value, onClose, onSaved }: { value: AttendanceClass | null; onClose: () => void; onSaved: (saved: ClassDetail) => void }) {
+export function ClassFormModal({ value, preset, onClose, onSaved }: { value: AttendanceClass | null; preset?: ClassPreset; onClose: () => void; onSaved: (saved: ClassDetail) => void }) {
   const toast = useToast();
   const lookups = useLookups();
   const settings = useRequest((signal) => attendanceApi.settings(signal), "attendance-settings");
   const currentYear = lookups.data?.academic_years.find((y) => y.is_current)?.id;
-  const [form, setForm] = useState<Form>(() => initial(value, currentYear));
+  const [form, setForm] = useState<Form>(() => ({
+    ...initial(value, currentYear),
+    ...(preset?.lecturer_id ? { lecturer_id: String(preset.lecturer_id) } : {}),
+    ...(preset?.weekday ? { weekdays: [preset.weekday] } : {}),
+  }));
   const [errors, setErrors] = useState<ApiError | null>(null);
+  // Belongs to the form as it was sent: any change to the form asks the server again.
+  const [clash, setClash] = useState<{ form: Form; list: Clash[] } | null>(null);
+  const clashes = clash?.form === form ? clash.list : [];
   const set = <K extends keyof Form>(key: K, v: Form[K]) => setForm((f) => ({ ...f, [key]: v }));
 
   // The current academic year arrives after the first render on a new class.
@@ -81,7 +94,11 @@ export function ClassFormModal({ value, onClose, onSaved }: { value: AttendanceC
         toast.success(value ? "Class saved" : `Class created with ${saved.students.length} students`, { description: saved.subject });
         onSaved(saved);
       },
-      onError: (e) => setErrors(e instanceof ApiError ? e : null),
+      onError: (e) => {
+        const list = clashesOf(e);
+        if (list.length) setClash({ form, list });
+        else setErrors(e instanceof ApiError ? e : null);
+      },
     },
   );
 
@@ -95,6 +112,8 @@ export function ClassFormModal({ value, onClose, onSaved }: { value: AttendanceC
       shift_id: n(form.shift_id),
       major_ids: form.major_ids.map(Number),
       admin_note: form.admin_note.trim() || null,
+      auto_fill: form.auto_fill,
+      allow_clash: clashes.length > 0,
       class_group_id: n(form.class_group_id),
       lecturer_id: n(form.lecturer_id),
       year_level: Number(form.year_level),
@@ -138,14 +157,14 @@ export function ClassFormModal({ value, onClose, onSaved }: { value: AttendanceC
       onClose={onClose}
       dismissible={!save.pending}
       title={value ? "Edit class" : "New class"}
-      description={value ? value.subject : "The class list is filled from the main student list: Active students of this campus, batch, shift, year and semester."}
+      description={value ? value.subject : "Choose the students, the lecturer, and the days and time."}
       footer={
         <>
           <Button variant="outline" onClick={onClose} disabled={save.pending}>
             Cancel
           </Button>
           <Button type="submit" form="attendance-class-form" loading={save.pending}>
-            {value ? "Save" : "Create class"}
+            {clashes.length ? (value ? "Save anyway" : "Create anyway") : value ? "Save" : "Create class"}
           </Button>
         </>
       }
@@ -156,6 +175,14 @@ export function ClassFormModal({ value, onClose, onSaved }: { value: AttendanceC
             {getErrorMessage(errors)}
           </Callout>
         )}
+
+        <fieldset>
+          <legend className="mb-3 text-xs font-semibold uppercase tracking-wide text-fg-muted">Student list</legend>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <ListChoice on={form.auto_fill} title="Fill automatically" text="Every Active student of the campus, batch, shift, year and semester below. You can still add others." onPick={() => set("auto_fill", true)} />
+            <ListChoice on={!form.auto_fill} title="I choose the students" text="Starts empty. Pick the students from the student list after saving." onPick={() => set("auto_fill", false)} />
+          </div>
+        </fieldset>
 
         <Section title="Who is in the class">
           <ChoiceSelect required label="Campus" value={form.campus_id} onChange={(v) => set("campus_id", v)} options={toOptions(L?.campuses)} error={err("campus_id")} />
@@ -253,8 +280,43 @@ export function ClassFormModal({ value, onClose, onSaved }: { value: AttendanceC
           <Input id="att-mu-start" type="date" label="Make-up class from" value={form.makeup_starts_on} onChange={(e) => set("makeup_starts_on", e.target.value)} error={err("makeup_starts_on")} />
           <Input id="att-mu-end" type="date" label="Make-up class to" value={form.makeup_ends_on} onChange={(e) => set("makeup_ends_on", e.target.value)} error={err("makeup_ends_on")} />
         </Section>
+        {/* Last, next to the button that saves anyway. */}
+        {clashes.length > 0 && <ClashCallout clashes={clashes} />}
       </form>
     </Modal>
+  );
+}
+
+/** Shown before saving anyway: who or what is busy at that time. */
+export function ClashCallout({ clashes }: { clashes: Clash[] }) {
+  return (
+    <div role="alert" ref={scrollHere}>
+      <Callout tone="warning" icon={TriangleExclamationPoint} title="Busy at this time">
+        <ul className="space-y-0.5">
+          {clashes.map((c) => (
+            <li key={`${c.type}-${c.class_id}`}>{c.message}</li>
+          ))}
+        </ul>
+        <p className="mt-1">Change the lecturer, room or time, or save anyway if the classes are taught together.</p>
+      </Callout>
+    </div>
+  );
+}
+
+/** On a phone the form is long: bring the warning into view when it appears. */
+const scrollHere = (el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest" });
+
+function ListChoice({ on, title, text, onPick }: { on: boolean; title: string; text: string; onPick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={onPick}
+      className={cn("rounded-xl border p-3 text-left transition-colors", on ? "border-primary bg-primary-soft ring-1 ring-primary" : "border-border hover:bg-surface-muted")}
+    >
+      <span className="block text-sm font-semibold">{title}</span>
+      <span className="mt-0.5 block text-xs text-fg-muted">{text}</span>
+    </button>
   );
 }
 

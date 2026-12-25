@@ -2,34 +2,47 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { Icon, Info, Lock, TriangleExclamationPoint, User } from "@/components/icons";
+import { GLASS_BUTTON, GLASS_INPUT } from "@/components/public";
 import { Button, Checkbox, Input, PasswordInput } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
-import { ApiError, getErrorMessage } from "@/lib/api/errors";
-import { safeRedirectPath } from "@/lib/auth/redirect";
 import { useIsClient } from "@/hooks/use-is-client";
-import { useAuth } from "@/providers/auth-provider";
+import { ApiError, getErrorMessage } from "@/lib/api/errors";
+import { landingPath } from "@/lib/auth/redirect";
 import { cn } from "@/lib/cn";
-import { portalSession, publicPhotoApi } from "@/features/id-cards/api";
-import { GLASS_BUTTON, GLASS_CARD, GLASS_INPUT } from "@/components/public";
+import { useAuth } from "@/providers/auth-provider";
+import { LecturerFrame } from "./lecturer-frame";
 
-type FieldErrors = { email?: string; password?: string };
+type FieldErrors = { email?: ReactNode; password?: string };
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-/** Staff sign in with an email address; anything without "@" is a student ID. */
-const isStudentId = (value: string) => value !== "" && !value.includes("@");
 
 /** Client checks are for fast feedback only; the backend validates the same rules authoritatively. */
 function validate(email: string, password: string): FieldErrors {
   const errors: FieldErrors = {};
-  if (!email) errors.email = "Enter your email or student ID.";
-  else if (!isStudentId(email) && !EMAIL_PATTERN.test(email)) errors.email = "Enter a valid email address.";
+  if (!email) errors.email = "Enter your work email.";
+  // An ID typed here is a student or lecturer on the wrong page: say where to go.
+  else if (!email.includes("@"))
+    errors.email = (
+      <>
+        This is the office sign-in and needs an email. With an ID, go to{" "}
+        <Link href="/student" className="font-semibold underline">
+          Student
+        </Link>{" "}
+        or{" "}
+        <Link href="/lecturer" className="font-semibold underline">
+          Lecturer
+        </Link>
+        .
+      </>
+    );
+  else if (!EMAIL_PATTERN.test(email)) errors.email = "Enter a valid email address.";
   if (!password) errors.password = "Enter your password.";
   return errors;
 }
 
+/** Office staff: work email. Students and lecturers have their own pages (RoleTabs). */
 export function LoginForm() {
   const { login, mode } = useAuth();
   const router = useRouter();
@@ -43,26 +56,13 @@ export function LoginForm() {
 
   const { run, pending, error } = useAsyncAction(
     async () => {
-      // Students: no account, just their ID and the portal password. They go to their ID card page.
-      if (isStudentId(email.trim())) {
-        const credentials = { student_code: email.trim(), password };
-        // Keep the session key, so /id-photo continues this sign-in instead of counting another.
-        const signedIn = await publicPhotoApi.login(credentials);
-        portalSession.save(signedIn.credentials);
-        router.push("/id-photo");
-        return;
-      }
-      await login({ email: email.trim(), password, remember });
-      const next = new URLSearchParams(window.location.search).get("next");
-      router.replace(safeRedirectPath(next));
+      const user = await login({ email: email.trim(), password, remember });
+      router.replace(landingPath(user, new URLSearchParams(window.location.search).get("next")));
     },
     {
       onError: (err) => {
         if (err instanceof ApiError && err.isValidation) {
-          setFieldErrors({
-            email: err.fieldError("email") ?? err.fieldError("student_code"),
-            password: err.fieldError("password"),
-          });
+          setFieldErrors({ email: err.fieldError("email"), password: err.fieldError("password") });
         }
         // Never keep a rejected password in memory longer than needed.
         setPassword("");
@@ -85,23 +85,8 @@ export function LoginForm() {
       : null;
 
   return (
-    // Frosted glass card over the kbach backdrop (app/(auth)/layout.tsx), in the university palette:
-    // white glass in light mode, smoky navy glass in dark mode.
-    <div
-      data-accent="wu"
-      className={cn(GLASS_CARD, "w-full max-w-[420px] sm:p-9")}
-    >
-      <div className="mb-7 text-center">
-        <span className="mx-auto mb-4 grid size-16 place-items-center rounded-2xl bg-white shadow-lg ring-1 ring-white/40">
-          {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
-          <img src="/logo_wu.webp" alt="Western University" className="h-11 w-auto" />
-        </span>
-        <h1 className="text-[1.75rem] leading-tight font-bold tracking-tight text-fg">Sign in</h1>
-        <p className="mt-1.5 text-sm text-fg-muted">Staff: use your work email. Students: use your student ID.</p>
-      </div>
-
-      {reason === "expired" && <Notice tone="warning">Your session expired. Please sign in again.</Notice>}
-      {reason === "logged-out" && <Notice tone="info">You have been signed out.</Notice>}
+    <LecturerFrame role="staff" title="Office sign in" description="For the Registrar's Office and staff. Use your work email.">
+      <SignOutReason reason={reason} />
       {mode === "mock" && (
         <Notice tone="warning">Development mock auth: any email and password are accepted. Nothing is sent to the backend.</Notice>
       )}
@@ -113,15 +98,14 @@ export function LoginForm() {
 
       <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
         <Input
-          label="Email or student ID"
-          placeholder="Email or student ID"
+          label="Work email"
           leftIcon={User}
           type="text"
+          inputMode="email"
           name="email"
           autoComplete="username"
           autoCapitalize="none"
           spellCheck={false}
-          autoFocus
           required
           value={email}
           onChange={(e) => setEmail(e.target.value)}
@@ -131,7 +115,6 @@ export function LoginForm() {
         />
         <PasswordInput
           label="Password"
-          placeholder="Password"
           leftIcon={Lock}
           name="password"
           required
@@ -142,24 +125,19 @@ export function LoginForm() {
           className={GLASS_INPUT}
         />
         <Checkbox label="Keep me signed in" checked={remember} onCheckedChange={setRemember} disabled={pending} />
-        <Button
-          type="submit"
-          size="lg"
-          fullWidth
-          loading={pending}
-          loadingText="Signing in…"
-          className={cn(GLASS_BUTTON, "mt-2")}
-        >
-          Sign in
+        <Button type="submit" size="lg" fullWidth loading={pending} loadingText="Signing in…" className={cn(GLASS_BUTTON, "mt-2")}>
+          Sign in to the office
         </Button>
       </form>
-
-      <Link href="/lecturer" className="mt-6 block rounded-md text-center text-sm font-medium text-fg underline-offset-4 hover:underline">
-        Lecturer? Sign in with your lecturer ID
-      </Link>
-      <p className="mt-5 text-center text-xs text-fg-muted">For staff and students of Western University.</p>
-    </div>
+    </LecturerFrame>
   );
+}
+
+/** Why the user is back on a sign-in page. */
+export function SignOutReason({ reason }: { reason: string | null }) {
+  if (reason === "expired") return <Notice tone="warning">Your session expired. Please sign in again.</Notice>;
+  if (reason === "logged-out") return <Notice tone="info">You have been signed out.</Notice>;
+  return null;
 }
 
 export function Notice({

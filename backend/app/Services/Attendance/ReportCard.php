@@ -93,7 +93,8 @@ class ReportCard
                         'today' => isset($todayMarks[$key])
                             ? $todayMarks[$key]->map(fn ($r) => $letters[$r->status]['letter'] ?? '')->implode(' ')
                             : (isset($meetsToday[$class->id]) ? '-' : null),
-                        ...$this->grades->result($totals, $grades[$key] ?? null),
+                        'max' => $class->gradeMax(),
+                        ...$this->grades->result($totals, $grades[$key] ?? null, $class->gradeMax()),
                     ];
                 })->values()->all(),
             ];

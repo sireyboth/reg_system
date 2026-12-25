@@ -16,6 +16,10 @@ use Illuminate\Support\Facades\DB;
  * Sign in = student ID + the ID card portal password (students.portal_password, shared). Because the
  * password is shared, the first phone that signs in with an ID is linked to it, and from then on only
  * that phone can scan for the ID; the registrar removes the link when the student changes phone.
+ * It also works the other way: a linked phone cannot sign in with a second ID, so a student cannot check
+ * in for a friend from their own phone. Signing out does not undo the link.
+ * Some phones open every scan in a new, empty browser (a private tab, the iPhone's Code Scanner), so the token
+ * is lost between session 1 and 2: see signInAgainToday.
  *
  * A scan is accepted only when, in this order: the session is open, the QR code is the current one
  * (AttendanceQr) and the student is on the class list. It marks the period that is running (SessionClock):
@@ -26,10 +30,11 @@ class AttendanceScanner
     public function __construct(private AttendanceQr $qr, private SessionClock $clock, private ClassRoster $roster) {}
 
     /**
-     * @param  string|null  $phoneToken  the token this phone already has, if any
+     * @param  list<string|null>  $phoneTokens  the tokens this phone already has (kept by the page, and in its cookie)
+     * @param  array{session?: ?string, qr?: ?string}  $scan  the QR code that opened the page, if any
      * @return array{token: string, student_code: string, name_en: ?string, name_kh: ?string}
      */
-    public function signIn(string $studentCode, string $password, ?string $phoneToken, ?string $deviceLabel): array
+    public function signIn(string $studentCode, string $password, array $phoneTokens, ?string $deviceLabel, ?string $phoneType = null, array $scan = []): array
     {
         $code = mb_strtolower(trim($studentCode));
         $student = Student::query()->whereRaw('lower(student_code) = ?', [$code])->orderByDesc('id')->first();
@@ -39,19 +44,23 @@ class AttendanceScanner
             throw new AttendanceRefused('credentials', 'Student ID or password is incorrect.', 'អត្តលេខនិស្សិត ឬពាក្យសម្ងាត់មិនត្រឹមត្រូវទេ។');
         }
 
-        $device = AttendanceDevice::query()->where('student_code', $code)->first();
-        if ($device) {
-            if ($phoneToken === null || ! hash_equals($device->token_hash, hash('sha256', $phoneToken))) {
-                throw $this->otherPhone();
-            }
-            $token = $phoneToken;
+        $deviceLabel = $deviceLabel ? mb_substr($deviceLabel, 0, 150) : null;
+        $tokens = collect($phoneTokens)->filter()->keyBy(fn (string $token) => hash('sha256', $token));
+        $linked = AttendanceDevice::query()->whereIn('token_hash', $tokens->keys())->get(); // the ID(s) of this phone
+        if ($own = $linked->firstWhere('student_code', $code)) {
+            $token = $tokens[$own->token_hash];
+        } elseif ($linked->isNotEmpty()) {
+            throw $this->otherId();
+        } elseif ($device = AttendanceDevice::query()->where('student_code', $code)->first()) {
+            $token = $this->signInAgainToday($device, $deviceLabel, $phoneType, $scan);
         } else {
             $token = bin2hex(random_bytes(32));
             try {
                 AttendanceDevice::create([
                     'student_code' => $code,
                     'token_hash' => hash('sha256', $token),
-                    'device_label' => $deviceLabel ? mb_substr($deviceLabel, 0, 150) : null,
+                    'device_label' => $deviceLabel,
+                    'phone_type' => $phoneType,
                     'linked_at' => now(),
                 ]);
             } catch (UniqueConstraintViolationException) {
@@ -61,6 +70,30 @@ class AttendanceScanner
         }
 
         return ['token' => $token, 'student_code' => $student->student_code, 'name_en' => $student->name_en, 'name_kh' => $student->name_kh];
+    }
+
+    /**
+     * A linked ID without its token. Accepted only when the student already scanned this class today, stands in
+     * front of the lecturer's current QR code and uses the same kind of phone; the link moves to the new token.
+     * Phones of one model look alike, so this is not proof of the same phone: that is why it is limited to a
+     * student who was already here today. Anyone else needs the registrar to remove the link.
+     */
+    private function signInAgainToday(AttendanceDevice $device, ?string $deviceLabel, ?string $phoneType, array $scan): string
+    {
+        $sameKind = $phoneType !== null && $device->phone_type === $phoneType && $device->device_label === $deviceLabel;
+        if (! $sameKind || empty($scan['session']) || empty($scan['qr'])) {
+            throw $this->otherPhone();
+        }
+        $session = $this->openSession($scan['session'], $scan['qr']);
+        $studentId = $this->listed($session, $device->student_code);
+        if ($studentId === null || ! $session->records()->where('student_id', $studentId)->whereNotNull('scanned_at')->exists()) {
+            throw $this->otherPhone();
+        }
+
+        $token = bin2hex(random_bytes(32));
+        $device->update(['token_hash' => hash('sha256', $token)]);
+
+        return $token;
     }
 
     /** The phone link of a token, or null when it is unknown (removed by the registrar). */
@@ -74,14 +107,7 @@ class AttendanceScanner
      */
     public function scan(AttendanceDevice $device, string $sessionCode, string $qrToken): array
     {
-        $session = AttendanceSession::query()->with('attendanceClass')->where('code', $sessionCode)->first();
-        if (! $session || ! $session->isOpen()) {
-            throw new AttendanceRefused('closed', 'This class is not taking attendance now.', 'ថ្នាក់នេះមិនកំពុងស្រង់វត្តមានទេឥឡូវនេះ។');
-        }
-        if (! $this->qr->isValid($session, $qrToken)) {
-            throw new AttendanceRefused('expired', 'This QR code has expired. Scan the code on the screen again.', 'កូដ QR នេះផុតកំណត់ហើយ។ សូមស្កេនកូដនៅលើអេក្រង់ម្តងទៀត។');
-        }
-
+        $session = $this->openSession($sessionCode, $qrToken);
         $studentId = $this->listed($session, $device->student_code);
         if ($studentId === null) {
             // Moved to this class a moment ago: bring the list up to date and look once more.
@@ -111,6 +137,20 @@ class AttendanceScanner
         return ['record' => $record, 'already' => ! $record->wasRecentlyCreated, 'session' => $session, 'period' => $period];
     }
 
+    /** The open session of a QR code that is still current. */
+    private function openSession(string $sessionCode, string $qrToken): AttendanceSession
+    {
+        $session = AttendanceSession::query()->with('attendanceClass')->where('code', $sessionCode)->first();
+        if (! $session || ! $session->isOpen()) {
+            throw new AttendanceRefused('closed', 'This class is not taking attendance now.', 'ថ្នាក់នេះមិនកំពុងស្រង់វត្តមានទេឥឡូវនេះ។');
+        }
+        if (! $this->qr->isValid($session, $qrToken)) {
+            throw new AttendanceRefused('expired', 'This QR code has expired. Scan the code on the screen again.', 'កូដ QR នេះផុតកំណត់ហើយ។ សូមស្កេនកូដនៅលើអេក្រង់ម្តងទៀត។');
+        }
+
+        return $session;
+    }
+
     /** Any registration of this student ID on the class list (an ID may have several registrations). */
     private function listed(AttendanceSession $session, string $studentCode): ?int
     {
@@ -123,12 +163,23 @@ class AttendanceScanner
             ->value('s.id');
     }
 
+    /** Does not say which ID the phone belongs to. */
+    private function otherId(): AttendanceRefused
+    {
+        return new AttendanceRefused(
+            'other_id',
+            'This phone is already linked to another student ID. One phone can be used for one student only. If this is a mistake, ask the Registrar\'s Office.',
+            'ទូរស័ព្ទនេះត្រូវបានភ្ជាប់ជាមួយអត្តលេខនិស្សិតផ្សេងរួចហើយ។ ទូរស័ព្ទមួយអាចប្រើបានសម្រាប់និស្សិតម្នាក់ប៉ុណ្ណោះ។ ប្រសិនបើមានការភាន់ច្រឡំ សូមទាក់ទងការិយាល័យសិក្សា។',
+            423,
+        );
+    }
+
     private function otherPhone(): AttendanceRefused
     {
         return new AttendanceRefused(
             'other_phone',
-            'Your student ID is linked to another phone. Scan with that phone, or ask the Registrar\'s Office to remove the link.',
-            'អត្តលេខរបស់អ្នកត្រូវបានភ្ជាប់ជាមួយទូរស័ព្ទផ្សេង។ សូមស្កេនដោយទូរស័ព្ទនោះ ឬសុំការិយាល័យសិក្សាដោះការភ្ជាប់។',
+            'Your student ID is linked to another phone or browser. On your own phone, scan with the Camera app, not in a private tab. If you changed your phone, ask the Registrar\'s Office to remove the link.',
+            'អត្តលេខរបស់អ្នកត្រូវបានភ្ជាប់ជាមួយទូរស័ព្ទ ឬកម្មវិធីរុករកផ្សេង។ បើជាទូរស័ព្ទរបស់អ្នក សូមស្កេនដោយកម្មវិធីកាមេរ៉ា មិនមែនក្នុងផ្ទាំងឯកជន (Private) ទេ។ បើអ្នកប្តូរទូរស័ព្ទ សូមសុំការិយាល័យសិក្សាដោះការភ្ជាប់។',
             423,
         );
     }

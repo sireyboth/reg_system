@@ -162,10 +162,13 @@ trait SheetParts
         }
     }
 
-    /** @param  list<float>  $widths  widths of the columns under the logo box, rows 1-4 */
-    private function withLogo(\ZipArchive $zip, string $xml, array $widths): string
+    /**
+     * @param  list<float>  $widths  widths of the columns under the logo box, rows 1-4
+     * @param  int  $number  the sheet's number in the workbook, from 1
+     */
+    private function withLogo(\ZipArchive $zip, string $xml, array $widths, int $number): string
     {
-        // Logo in the top-left box , centred. Column width in pixels ≈ characters × 7 + 5;
+        // Logo in the top-left box, centred. Column width in pixels ≈ characters × 7 + 5;
         // 1 px = 9525 EMU. The logo is 240 x 337 px, drawn 118 px tall.
         $logo = resource_path('exports/logo_wu.png');
         if (is_file($logo)) {
@@ -178,17 +181,17 @@ trait SheetParts
                 $left -= $colPx[$col++];
             }
             $zip->addFile($logo, 'xl/media/logo_wu.png');
-            $zip->addFromString('xl/drawings/drawing1.xml',
+            $zip->addFromString("xl/drawings/drawing{$number}.xml",
                 '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
                 .'<xdr:oneCellAnchor><xdr:from><xdr:col>'.$col.'</xdr:col><xdr:colOff>'.($left * 9525).'</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>95250</xdr:rowOff></xdr:from>'
                 .'<xdr:ext cx="'.($widthPx * 9525).'" cy="'.($heightPx * 9525).'"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="2" name="Logo"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>'
                 .'<xdr:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>'
                 .'<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'.($widthPx * 9525).'" cy="'.($heightPx * 9525).'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>');
-            $zip->addFromString('xl/drawings/_rels/drawing1.xml.rels',
+            $zip->addFromString("xl/drawings/_rels/drawing{$number}.xml.rels",
                 '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/logo_wu.png"/></Relationships>');
 
-            $relName = 'xl/worksheets/_rels/sheet1.xml.rels';
-            $drawingRel = '<Relationship Id="rIdLogo" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/>';
+            $relName = "xl/worksheets/_rels/sheet{$number}.xml.rels";
+            $drawingRel = '<Relationship Id="rIdLogo" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing'.$number.'.xml"/>';
             $rels = $zip->getFromName($relName);
             $zip->addFromString($relName, $rels
                 ? str_replace('</Relationships>', $drawingRel.'</Relationships>', $rels)
@@ -202,7 +205,7 @@ trait SheetParts
 
             $types = (string) $zip->getFromName('[Content_Types].xml');
             $png = str_contains($types, 'Extension="png"') ? '' : '<Default Extension="png" ContentType="image/png"/>';
-            $zip->addFromString('[Content_Types].xml', str_replace('</Types>', $png.'<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/></Types>', $types));
+            $zip->addFromString('[Content_Types].xml', str_replace('</Types>', $png.'<Override PartName="/xl/drawings/drawing'.$number.'.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/></Types>', $types));
         }
 
         return $xml;

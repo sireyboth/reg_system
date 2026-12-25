@@ -84,7 +84,7 @@ class AttendanceLecturerTest extends TestCase
         $id = $this->actingAs($this->admin)->postJson('/api/attendance/classes', [
             'campus_id' => $this->campus->id, 'batch_id' => $this->batch->id, 'shift_id' => $this->shift->id, 'lecturer_id' => $lecturer?->id,
             'year_level' => 1, 'semester' => 1, 'subject' => 'Reading Skill 1', 'room' => '203', 'weekdays' => [1],
-            'start_time' => '17:30', 'end_time' => '20:30', 'starts_on' => '2026-12-01', 'ends_on' => '2027-03-31', ...$overrides,
+            'start_time' => '17:30', 'end_time' => '20:30', 'starts_on' => '2026-12-01', 'ends_on' => '2027-03-31', 'allow_clash' => true, ...$overrides,
         ])->assertCreated()->json('data.id');
 
         return AttendanceClass::findOrFail($id);
@@ -175,11 +175,11 @@ class AttendanceLecturerTest extends TestCase
         $this->putJson("/api/attendance/classes/{$class->id}/schedule", ['weekdays' => [3, 2], 'start_time' => '18:00', 'end_time' => '21:00', 'room' => '204'])
             ->assertOk()->assertJsonPath('data.weekdays', [2, 3])->assertJsonPath('data.room', '204');
         $this->get("/api/attendance/classes/{$class->id}/export")->assertOk();
-        $this->get("/api/attendance/classes/{$class->id}/grades/export")->assertOk();
 
         $this->getJson("/api/attendance/classes/{$others->id}/grades")->assertNotFound();
-        $this->get("/api/attendance/classes/{$others->id}/grades/export")->assertNotFound();
+        $this->get("/api/attendance/classes/{$others->id}/export")->assertNotFound();
         $this->putJson("/api/attendance/classes/{$others->id}/grades/{$student->id}", ['midterm' => 12])->assertNotFound();
+        $this->putJson("/api/attendance/classes/{$others->id}/grade-max", config('attendance.grade_max'))->assertNotFound();
         $this->putJson("/api/attendance/classes/{$others->id}/schedule", ['weekdays' => [2], 'start_time' => '18:00', 'end_time' => '21:00'])->assertNotFound();
         $this->postJson("/api/attendance/classes/{$others->id}/sessions/by-hand", ['date' => '2026-12-14'])->assertNotFound();
         $this->postJson("/api/attendance/classes/{$class->id}/students", ['student_code' => $student->student_code])->assertForbidden();
@@ -213,14 +213,64 @@ class AttendanceLecturerTest extends TestCase
         $save(['final' => 51])->assertStatus(422);
         $save(['final' => 5])->assertJsonPath('data.passed', false)->assertJsonPath('data.letter', 'F');
 
-        $file = $this->actingAs($this->admin)->get("/api/attendance/classes/{$class->id}/grades/export")->assertOk()->assertDownload();
+        $file = $this->actingAs($this->admin)->get("/api/attendance/classes/{$class->id}/export")->assertOk()->assertDownload();
         $zip = new \ZipArchive;
         $this->assertTrue($zip->open($file->baseResponse->getFile()->getPathname()));
-        $sheet = html_entity_decode((string) $zip->getFromName('xl/worksheets/sheet1.xml'), ENT_QUOTES);
+        // One file: the attendance list, then the E-Grade with its own logo, merged cells and upright page.
+        $workbook = (string) $zip->getFromName('xl/workbook.xml');
+        $attendance = html_entity_decode((string) $zip->getFromName('xl/worksheets/sheet1.xml'), ENT_QUOTES);
+        $sheet = html_entity_decode((string) $zip->getFromName('xl/worksheets/sheet2.xml'), ENT_QUOTES);
+        $types = (string) $zip->getFromName('[Content_Types].xml');
         $zip->close();
+        $this->assertMatchesRegularExpression('/name="Attendance".*name="E-Grade"/s', $workbook);
+        $this->assertStringContainsString("Students' Attendance Sheet", $attendance);
+        $this->assertStringContainsString('orientation="landscape"', $attendance);
+        $this->assertStringContainsString('orientation="portrait"', $sheet);
+        $this->assertStringContainsString('<mergeCell ref="D3:N3"/>', $sheet);
+        foreach ([1, 2] as $n) {
+            $this->assertSame(1, substr_count($types, "/xl/drawings/drawing{$n}.xml"));
+        }
         foreach (['OFFICIAL E-GRADE', 'Subject: Reading Skill 1', 'Time: 5:30 - 8:30 PM', 'CHAN BOPHA', 'Dean / Associate Dean', '<v>47.25</v>', 't="str"><f>IF(O9>=50,"Pass","Fail")</f><v>Fail</v>'] as $text) {
             $this->assertStringContainsString($text, $sheet);
         }
+    }
+
+    public function test_a_lecturer_splits_the_100_marks_of_their_class(): void
+    {
+        $lecturer = $this->lecturer();
+        $student = $this->student();
+        $class = $this->createClass($lecturer);
+        $other = $this->createClass($lecturer, ['subject' => 'Another subject']);
+        $this->giveMarks($class, $student, ['present', 'present', 'present', 'excused']); // 8.75 out of 10
+        $this->actingAs($this->readyUser($lecturer));
+        $url = "/api/attendance/classes/{$class->id}";
+        $split = ['attendance' => 20, 'homework' => 20, 'assignment' => 0, 'midterm' => 20, 'final' => 40];
+
+        $this->putJson("{$url}/grades/{$student->id}", ['homework_1' => 8, 'midterm' => 15, 'final' => 40])->assertOk()->assertJsonPath('data.total', 71.75);
+        // Never under or over 100, and never less than a score already typed.
+        $this->putJson("{$url}/grade-max", ['final' => 39] + $split)->assertUnprocessable()->assertJsonValidationErrors('total');
+        $this->putJson("{$url}/grade-max", ['final' => 41] + $split)->assertUnprocessable()->assertJsonValidationErrors('total');
+        $this->putJson("{$url}/grade-max", ['final' => 39, 'midterm' => 21] + $split)->assertUnprocessable()->assertJsonValidationErrors('final');
+        $this->putJson("{$url}/grade-max", ['homework' => 7, 'midterm' => 33] + $split)->assertUnprocessable()->assertJsonValidationErrors('homework');
+        $this->putJson("{$url}/grade-max", ['attendance' => -5, 'midterm' => 45] + $split)->assertUnprocessable()->assertJsonValidationErrors('attendance');
+        $this->assertNull($class->refresh()->grade_max);
+
+        // Attendance now counts for 20: 17.5 + 8 + 15 + 40. The attendance score itself stays out of 10.
+        $this->putJson("{$url}/grade-max", $split)->assertOk()->assertJsonPath('data.max', $split)
+            ->assertJsonPath('data.students.0.attendance', 17.5)->assertJsonPath('data.students.0.attendance_score', 8.75)->assertJsonPath('data.students.0.total', 80.5);
+        $this->putJson("{$url}/grades/{$student->id}", ['midterm' => 21])->assertUnprocessable();
+        $this->putJson("{$url}/grades/{$student->id}", ['homework_1' => 20])->assertOk()->assertJsonPath('data.total', 92.5);
+        $this->getJson("/api/attendance/classes/{$other->id}/grades")->assertJsonPath('data.max', config('attendance.grade_max'));
+
+        $zip = new \ZipArchive;
+        $this->assertTrue($zip->open($this->get("{$url}/export")->assertOk()->baseResponse->getFile()->getPathname()));
+        $sheet = (string) $zip->getFromName('xl/worksheets/sheet2.xml');
+        $zip->close();
+        foreach (['G8' => 20, 'K8' => 20, 'L8' => 0, 'M8' => 20, 'N8' => 40, 'O8' => 100] as $cell => $max) {
+            $this->assertMatchesRegularExpression('/<c r="'.$cell.'"[^>]*><v>'.$max.'<\/v>/', $sheet);
+        }
+        $this->actingAs($this->admin)->getJson("/api/attendance/report-cards?class_id={$class->id}")->assertOk()
+            ->assertJsonPath('data.0.subjects.0.max', $split)->assertJsonPath('data.0.subjects.0.total', 92.5);
     }
 
     public function test_the_lecturer_list_import_makes_accounts_and_classes_once(): void
@@ -281,5 +331,44 @@ class AttendanceLecturerTest extends TestCase
         $this->actingAs($this->admin)->getJson("/api/attendance/report-cards?student_code={$student->student_code}")->assertOk()->assertJsonCount(1, 'data')
             ->assertJsonPath('terms', [['year_level' => 1, 'semester' => 1]]);
         $this->getJson("/api/attendance/report-cards?class_id={$class->id}")->assertOk()->assertJsonCount(1, 'data');
+    }
+
+    public function test_the_office_adds_edits_and_turns_off_a_lecturer(): void
+    {
+        $url = '/api/attendance/lecturers';
+        $data = ['code' => 'L050', 'name_en' => 'NEW LECTURER', 'phone' => '012345678'];
+        $this->actingAs($this->admin)->postJson($url, $data)->assertCreated();
+        $this->postJson($url, $data)->assertStatus(422)->assertJsonValidationErrors('code');
+        $lecturer = Lecturer::where('code', 'L050')->firstOrFail();
+        $user = $this->readyUser($lecturer);
+
+        $this->putJson("{$url}/{$lecturer->id}", [...$data, 'name_en' => 'BETTER NAME', 'is_active' => false])->assertOk();
+        $this->assertSame('BETTER NAME', $user->refresh()->name);
+        $this->assertFalse((bool) $user->is_active);
+        $this->putJson("{$url}/{$lecturer->id}", [...$data, 'is_active' => true])->assertOk();
+        $this->assertTrue((bool) $user->refresh()->is_active);
+
+        $this->actingAs($user)->postJson($url, [...$data, 'code' => 'L051'])->assertForbidden();
+        $this->putJson("{$url}/{$lecturer->id}", [...$data, 'is_active' => true])->assertForbidden();
+    }
+
+    public function test_a_lecturer_changes_their_own_name_and_phone_only(): void
+    {
+        $lecturer = $this->lecturer();
+        $other = $this->lecturer('L002', 'OTHER ONE');
+        $user = $this->readyUser($lecturer);
+        $url = '/api/attendance/my-info';
+
+        $this->actingAs($user)->getJson($url)->assertOk()->assertExactJson(['data' => ['code' => 'L001', 'name_en' => 'SOK DARA', 'name_kh' => null, 'phone' => null]]);
+        $this->putJson($url, ['name_en' => 'SOK DARA RITH', 'name_kh' => 'សុខ', 'phone' => '012345678', 'code' => 'L999', 'is_active' => false, 'user_id' => $other->user_id, 'id' => $other->id])->assertOk();
+        $lecturer->refresh();
+        $this->assertSame(['SOK DARA RITH', '012345678', 'L001', $user->id], [$lecturer->name_en, $lecturer->phone, $lecturer->code, $lecturer->user_id]);
+        $this->assertTrue($lecturer->is_active);
+        $this->assertSame('SOK DARA RITH', $user->refresh()->name);
+        $this->assertSame('OTHER ONE', $other->refresh()->name_en);
+        $this->putJson($url, ['name_en' => ''])->assertStatus(422);
+
+        $this->actingAs($this->admin)->getJson($url)->assertForbidden();
+        $this->putJson($url, ['name_en' => 'X'])->assertForbidden();
     }
 }

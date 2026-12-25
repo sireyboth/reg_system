@@ -12,8 +12,10 @@ use App\Models\Shift;
 use App\Models\Student;
 use App\Models\User;
 use App\Services\Attendance\AbsenceRules;
+use App\Services\Attendance\LecturerAccounts;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Tests\TestCase;
 
@@ -71,7 +73,7 @@ class AttendanceTest extends TestCase
 
     private function createClass(array $overrides = []): AttendanceClass
     {
-        $id = $this->actingAs($this->admin)->postJson('/api/attendance/classes', $this->classPayload($overrides))->assertCreated()->json('data.id');
+        $id = $this->actingAs($this->admin)->postJson('/api/attendance/classes', $this->classPayload(['allow_clash' => true, ...$overrides]))->assertCreated()->json('data.id');
 
         return AttendanceClass::findOrFail($id);
     }
@@ -88,7 +90,8 @@ class AttendanceTest extends TestCase
 
     private function signIn(Student $student, ?string $phone = null)
     {
-        return $this->withHeaders($phone ? ['Authorization' => "Bearer {$phone}"] : [])
+        // No token = another phone: the key of the last one must not be sent along.
+        return $this->flushHeaders()->withHeaders($phone ? ['Authorization' => "Bearer {$phone}"] : [])
             ->postJson('/api/public/attendance/sign-in', ['student_code' => $student->student_code, 'password' => '123']);
     }
 
@@ -203,6 +206,57 @@ class AttendanceTest extends TestCase
         $this->scan($newPhone, $session, $token)->assertOk();
     }
 
+    public function test_one_phone_cannot_sign_in_with_a_second_student_id(): void
+    {
+        $student = $this->student();
+        $friend = $this->student();
+        $first = $this->signIn($student)->assertOk();
+        $phone = $first->json('data.token');
+        $cookie = $first->getCookie('attendance_phone', false);
+        $this->assertSame($phone, $cookie->getValue());
+        $this->assertTrue($cookie->isHttpOnly());
+
+        // Signed out on the page: only the cookie is left. The friend's ID is refused, without saying whose phone it is.
+        $this->withCredentials()->withUnencryptedCookie('attendance_phone', $phone);
+        $refused = $this->signIn($friend)->assertStatus(423)->assertJsonPath('reason', 'other_id');
+        $this->assertStringNotContainsString($student->student_code, $refused->getContent());
+        $this->assertDatabaseMissing('attendance_devices', ['student_code' => $friend->student_code]);
+        // Also with the page's token, and the owner can always come back.
+        $this->signIn($friend, $phone)->assertStatus(423)->assertJsonPath('reason', 'other_id');
+        $this->signIn($student)->assertOk()->assertJsonPath('data.token', $phone);
+
+        // The registrar unlinks the first ID: the phone is free again.
+        $this->actingAs($this->admin)->deleteJson("/api/attendance/devices/{$student->student_code}")->assertNoContent();
+        $this->signIn($friend)->assertOk();
+    }
+
+    public function test_a_phone_that_lost_its_link_signs_in_again_for_session_2_only_after_session_1(): void
+    {
+        $student = $this->student();
+        $class = $this->createClass(['start_time' => '08:00', 'end_time' => '11:00', 'periods_per_meeting' => 2]);
+        [$session, $qr] = $this->openSession($class);
+        // Every request comes from a new, empty browser: no token and no cookie.
+        $signIn = fn (string $qr, ?string $type = '390@3', string $agent = 'iPhone') => $this->flushHeaders()->withHeaders(['User-Agent' => $agent])
+            ->postJson('/api/public/attendance/sign-in', ['student_code' => $student->student_code, 'password' => '123', 'phone_type' => $type, 'session' => $session->code, 'token' => $qr]);
+
+        $first = $signIn($qr)->assertOk()->json('data.token');
+        $signIn($qr)->assertStatus(423)->assertJsonPath('reason', 'other_phone'); // not checked in today yet
+        $this->scan($first, $session, $qr)->assertOk()->assertJsonPath('data.period', 1);
+
+        $this->actingAs($this->admin)->putJson("/api/attendance/sessions/{$session->id}/period", ['period' => 2])->assertOk();
+        $signIn($qr)->assertStatus(422)->assertJsonPath('reason', 'expired'); // the code of session 1
+        $qr = $this->openSession($class)[1];
+        // Another kind of phone, or one that does not say what it is.
+        $signIn($qr, '412@2.6')->assertStatus(423);
+        $signIn($qr, '390@3', 'Android')->assertStatus(423);
+        $signIn($qr, null)->assertStatus(423);
+
+        $second = $signIn($qr)->assertOk()->json('data.token');
+        $this->scan($second, $session, $qr)->assertOk()->assertJsonPath('data.period', 2)->assertJsonPath('data.already', false);
+        $this->scan($first, $session, $qr)->assertStatus(401); // one link at a time
+        $this->assertDatabaseCount('attendance_devices', 1);
+    }
+
     public function test_a_student_not_on_the_class_list_cannot_scan(): void
     {
         $outsider = $this->student('active', ['batch_id' => Batch::create(['code' => 'B26', 'name_en' => 'Batch 26'])->id]);
@@ -229,6 +283,8 @@ class AttendanceTest extends TestCase
         $this->actingAs($user)->getJson("/api/attendance/classes/{$otherClass->id}")->assertNotFound();
         $this->actingAs($user)->postJson("/api/attendance/classes/{$otherClass->id}/sessions")->assertNotFound();
         $this->actingAs($user)->postJson("/api/attendance/classes/{$myClass->id}/sessions")->assertOk();
+        $otherSession = $this->actingAs($this->admin)->postJson("/api/attendance/classes/{$otherClass->id}/sessions")->assertOk()->json('data.id');
+        $this->actingAs($user)->putJson("/api/attendance/sessions/{$otherSession}/period", ['period' => 1])->assertNotFound();
         $this->actingAs($user)->postJson('/api/attendance/classes', $this->classPayload())->assertForbidden();
         $this->actingAs($user)->getJson('/api/attendance/settings')->assertForbidden();
 
@@ -304,6 +360,41 @@ class AttendanceTest extends TestCase
         $this->actingAs($this->admin)->putJson("/api/attendance/sessions/{$session->id}/students/{$late->id}", ['status' => 'excused', 'period' => 1])->assertOk();
         $this->assertDatabaseHas('attendance_records', ['student_id' => $late->id, 'period' => 1, 'status' => 'excused']);
         $this->assertDatabaseHas('attendance_records', ['student_id' => $late->id, 'period' => 2, 'status' => 'late']);
+    }
+
+    public function test_the_lecturer_picks_the_session_without_waiting(): void
+    {
+        $student = $this->student();
+        $away = $this->student();
+        $class = $this->createClass(['start_time' => '08:00', 'end_time' => '11:00', 'periods_per_meeting' => 2]);
+        [$session, $token] = $this->openSession($class); // 07:55
+        $phone = $this->signIn($student)->json('data.token');
+        $pick = fn (int $period) => $this->actingAs($this->admin)->putJson("/api/attendance/sessions/{$session->id}/period", ['period' => $period]);
+
+        // A wrong tap on Session 2 and back: nobody scanned there, so it does not count as held.
+        $pick(2)->assertOk()->assertJsonPath('data.period', 2)->assertJsonPath('data.started', [2]);
+        $pick(1)->assertOk()->assertJsonPath('data.started', [1]);
+        $this->scan($phone, $session, $token)->assertOk()->assertJsonPath('data.period', 1);
+
+        // 20 minutes later, long before the 90 are over: session 2, with its own 15 minutes before Late.
+        $this->at('2026-12-21 01:15:00');
+        $sessionOneCode = $this->openSession($class)[1];
+        $pick(2)->assertOk()->assertJsonPath('data.started', [1, 2]);
+        // The code of session 1 does not count for session 2: the student must scan the new one.
+        $this->scan($phone, $session, $sessionOneCode)->assertStatus(422)->assertJsonPath('reason', 'expired');
+        $token = $this->openSession($class)[1];
+        $this->scan($phone, $session, $token)->assertOk()->assertJsonPath('data.period', 2)->assertJsonPath('data.status', 'present')->assertJsonPath('data.already', false);
+
+        // The choice stays, also when the clock would have moved on.
+        $pick(1)->assertOk();
+        $this->at('2026-12-21 03:30:00');
+        $this->actingAs($this->admin)->getJson("/api/attendance/sessions/{$session->id}/qr")->assertOk()->assertJsonPath('data.period', 1)->assertJsonPath('data.next_at', null);
+
+        $pick(3)->assertStatus(422);
+        $marks = collect($this->actingAs($this->admin)->postJson("/api/attendance/sessions/{$session->id}/close")->assertOk()->json('data.students'))->pluck('marks', 'student_id');
+        $this->assertSame(['present', 'present'], $marks[$student->id]);
+        $this->assertSame(['unexcused', 'unexcused'], $marks[$away->id]);
+        $pick(2)->assertStatus(422); // closed
     }
 
     public function test_closing_before_the_second_session_does_not_mark_it_absent(): void
@@ -465,5 +556,134 @@ class AttendanceTest extends TestCase
 
         $json = $this->actingAs($this->admin)->getJson("/api/attendance/sessions/{$session->id}")->assertOk()->getContent();
         $this->assertStringNotContainsString($session->secret, $json);
+    }
+
+    public function test_the_office_picks_students_from_the_student_list(): void
+    {
+        $listed = $this->student();
+        $other = Batch::create(['code' => 'B25', 'name_en' => 'Batch 25'])->id;
+        $a = $this->student('active', ['batch_id' => $other, 'name_en' => 'AAA PICK']);
+        $b = $this->student('active', ['batch_id' => $other, 'name_en' => 'BBB PICK']);
+        $dropped = $this->student('dropout', ['batch_id' => $other, 'name_en' => 'CCC PICK']);
+        $twin = $this->student('active', ['batch_id' => $other, 'student_code' => $listed->student_code]); // same person, second registration
+        $class = $this->createClass();
+
+        $list = "/api/attendance/classes/{$class->id}/candidates";
+        $this->getJson("{$list}?search=PICK&active=1")->assertOk()->assertJsonPath('meta.total', 2)->assertJsonPath('data.0.id', $a->id)->assertJsonPath('data.0.listed', false);
+        $this->getJson("{$list}?batch_id={$other}")->assertOk()->assertJsonPath('meta.total', 4);
+        $this->assertTrue(collect($this->getJson($list)->json('data'))->keyBy('id')[$twin->id]['listed']);
+
+        $add = "/api/attendance/classes/{$class->id}/students";
+        $this->postJson($add, ['student_ids' => [$a->id, $b->id, $twin->id]])->assertOk()->assertJsonPath('added', 2)->assertJsonCount(3, 'data.students');
+        $this->postJson($add, ['student_ids' => [$twin->id]])->assertStatus(422);
+        $this->postJson($add, ['student_ids' => [$dropped->id, 999999]])->assertStatus(422);
+        $this->postJson($add, [])->assertStatus(422);
+
+        // They stay when the list is updated, and a removed one can be picked again without a second line.
+        $this->assertCount(3, $this->getJson("/api/attendance/classes/{$class->id}")->json('data.students'));
+        $this->deleteJson("{$add}/{$a->id}")->assertOk()->assertJsonCount(2, 'data.students');
+        $this->postJson($add, ['student_ids' => [$a->id]])->assertOk()->assertJsonCount(3, 'data.students');
+        $this->assertSame(3, $class->everyStudent()->count());
+    }
+
+    public function test_a_class_with_picked_students_is_not_filled_from_the_main_list(): void
+    {
+        $picked = $this->student();
+        $this->student(); // same batch and shift, not picked
+        $class = $this->createClass(['auto_fill' => false]);
+        $this->assertSame(0, $class->students()->count());
+
+        $this->postJson("/api/attendance/classes/{$class->id}/students", ['student_ids' => [$picked->id]])->assertOk();
+        $this->postJson("/api/attendance/classes/{$class->id}/fill")->assertOk()->assertJsonPath('data.auto_fill', false)->assertJsonCount(1, 'data.students');
+        $this->getJson("/api/attendance/classes/{$class->id}")->assertJsonCount(1, 'data.students');
+
+        // Switched back to automatic: the other student comes too.
+        $this->putJson("/api/attendance/classes/{$class->id}", $this->classPayload(['auto_fill' => true]))->assertOk()->assertJsonCount(2, 'data.students');
+    }
+
+    public function test_the_office_is_warned_about_a_busy_lecturer_or_room_and_may_save_anyway(): void
+    {
+        $dara = Lecturer::create(['code' => 'L001', 'name_en' => 'SOK DARA', 'is_active' => true]);
+        $first = $this->createClass(['lecturer_id' => $dara->id]);
+        $url = '/api/attendance/classes';
+
+        // Same lecturer, one common day, overlapping hours.
+        $this->postJson($url, $this->classPayload(['lecturer_id' => $dara->id, 'room' => 'B1', 'weekdays' => [3, 5], 'start_time' => '09:00', 'end_time' => '11:00']))
+            ->assertStatus(409)->assertJsonPath('clashes.0.type', 'lecturer')->assertJsonCount(1, 'clashes');
+        // Same room, written another way.
+        $this->postJson($url, $this->classPayload(['room' => ' a201 ']))->assertStatus(409)->assertJsonPath('clashes.0.type', 'room');
+        $this->assertSame(1, AttendanceClass::count());
+
+        // Straight after, another day or another term is fine.
+        $this->createClass(['allow_clash' => false, 'lecturer_id' => $dara->id, 'start_time' => '10:00', 'end_time' => '12:00']);
+        $this->createClass(['allow_clash' => false, 'lecturer_id' => $dara->id, 'weekdays' => [2]]);
+        $this->createClass(['allow_clash' => false, 'lecturer_id' => $dara->id, 'starts_on' => '2027-04-01', 'ends_on' => '2027-07-31']);
+
+        $free = $this->createClass(['allow_clash' => false, 'room' => 'C1']);
+        $this->putJson("{$url}/{$free->id}/lecturer", ['lecturer_id' => $dara->id])->assertStatus(409);
+        $this->assertNull($free->refresh()->lecturer_id);
+        $this->putJson("{$url}/{$free->id}/lecturer", ['lecturer_id' => $dara->id, 'allow_clash' => true])->assertOk()->assertJsonPath('data.lecturer.id', $dara->id);
+
+        $rows = collect($this->getJson('/api/attendance/timetable')->assertOk()->assertJsonCount(5, 'data')->json('data'))->keyBy('id');
+        $this->assertSame([$free->id], array_column($rows[$first->id]['clashes'], 'class_id'));
+        $this->putJson("{$url}/{$free->id}/lecturer", ['lecturer_id' => null])->assertOk()->assertJsonPath('data.lecturer', null);
+        // Saving a class again is not a clash with itself.
+        $this->putJson("{$url}/{$first->id}", $this->classPayload(['lecturer_id' => $dara->id]))->assertOk();
+    }
+
+    public function test_class_set_up_is_for_the_office_and_its_campuses_only(): void
+    {
+        $student = $this->student();
+        $class = $this->createClass();
+        $away = Campus::create(['code' => 'TWO', 'name_en' => 'Two']);
+        $far = $this->student('active', ['campus_id' => $away->id]);
+
+        // A lecturer of the class can open it, but not pick students or teachers.
+        $lecturer = User::factory()->create(['is_active' => true]);
+        $lecturer->roles()->sync([LecturerAccounts::role()->id]);
+        $class->update(['lecturer_id' => Lecturer::create(['code' => 'L9', 'name_en' => 'NINE', 'is_active' => true, 'user_id' => $lecturer->id])->id]);
+        $this->actingAs($lecturer)->getJson("/api/attendance/classes/{$class->id}")->assertOk();
+        $this->getJson('/api/attendance/timetable')->assertForbidden();
+        $this->getJson("/api/attendance/classes/{$class->id}/candidates")->assertForbidden();
+        $this->putJson("/api/attendance/classes/{$class->id}/lecturer", ['lecturer_id' => null])->assertForbidden();
+        $this->postJson("/api/attendance/classes/{$class->id}/students", ['student_ids' => [$student->id]])->assertForbidden();
+
+        // Office staff of the other campus: neither this class nor students outside their campus.
+        $office = User::factory()->create(['is_active' => true]);
+        $office->roles()->sync($this->admin->roles->pluck('id'));
+        $office->campuses()->sync([$away->id]);
+        $this->actingAs($office)->getJson('/api/attendance/timetable')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson("/api/attendance/classes/{$class->id}/candidates")->assertNotFound();
+        $this->putJson("/api/attendance/classes/{$class->id}/lecturer", ['lecturer_id' => null])->assertNotFound();
+        $office->campuses()->sync([$this->campus->id]);
+        $this->actingAs(User::findOrFail($office->id))->postJson("/api/attendance/classes/{$class->id}/students", ['student_ids' => [$far->id]])->assertStatus(422);
+    }
+
+    public function test_students_are_imported_into_a_class_from_a_file(): void
+    {
+        $class = $this->createClass(['auto_fill' => false]);
+        $a = $this->student('active', ['student_code' => '30001']);
+        $old = Batch::create(['code' => 'B20', 'name_en' => 'Batch 20'])->id;
+        $b = $this->student('active', ['student_code' => '30002']);
+        $this->student('active', ['student_code' => '30002', 'batch_id' => $old]); // newer registration, another batch
+        $dropped = $this->student('dropout', ['student_code' => '30003']);
+        $this->student('active', ['student_code' => '0030004']);
+        $this->postJson("/api/attendance/classes/{$class->id}/students", ['student_ids' => [$a->id]])->assertOk();
+
+        $url = "/api/attendance/classes/{$class->id}/students/import";
+        $file = fn (string $text = "Class list,\nNo,Student ID\n1,30001\n2,30002\n3,30003\n4,30004\n5,30002\n6,99999\n") => UploadedFile::fake()->createWithContent('list.csv', $text);
+        $this->post($url, ['file' => $file(), 'dry_run' => 1], ['Accept' => 'application/json'])->assertOk()
+            ->assertJsonPath('added', 2)->assertJsonPath('already', 1)->assertJsonPath('total', 6)->assertJsonPath('students.0.id', $b->id);
+        $this->assertSame(1, $class->students()->count()); // the check saves nothing
+
+        $report = $this->post($url, ['file' => $file()], ['Accept' => 'application/json'])->assertOk()->json();
+        $this->assertEqualsCanonicalizing([$a->id, $b->id, $dropped->id], $class->students()->pluck('students.id')->all());
+        $messages = implode(' ', array_column($report['problems'], 'message'));
+        foreach (['Did you mean 0030004?', '30002 is already in row 4', '99999 was not found', 'not Active'] as $text) {
+            $this->assertStringContainsString($text, $messages);
+        }
+        $this->post($url, ['file' => $file("Name\nSOK\n")], ['Accept' => 'application/json'])->assertStatus(422)->assertJsonPath('added', 0);
+
+        $this->actingAs(User::factory()->create(['is_active' => true]))->post($url, ['file' => $file()], ['Accept' => 'application/json'])->assertForbidden();
     }
 }

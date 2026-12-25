@@ -1,14 +1,14 @@
 "use client";
 
 import { useRef, useState, type KeyboardEvent } from "react";
-import { FileSpreadsheet, GraduationCap } from "@/components/icons";
+import { GraduationCap, Pencil } from "@/components/icons";
 import { Button, Card, EmptyState, ErrorState, Skeleton, useToast } from "@/components/ui";
-import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
 import { attendanceApi, type GradeField, type GradeSheet, type GradeStudent } from "./api";
-import { AlertBadge, scoreText } from "./ui";
+import { GradeMaxModal } from "./grade-max-modal";
+import { AlertBadge, NoMatch, scoreText, type ListedStudent } from "./ui";
 
 type Column = { field: GradeField | "remark"; label: string; title: string; max?: keyof GradeSheet["max"] };
 
@@ -23,10 +23,9 @@ const COLUMNS: Column[] = [
   { field: "final", label: "Final", title: "Semester exam", max: "final" },
 ];
 
-export function EGradePanel({ classId, canUpdate, canExport }: { classId: number; canUpdate: boolean; canExport: boolean }) {
-  const toast = useToast();
+export function EGradePanel({ classId, canUpdate, shown }: { classId: number; canUpdate: boolean; shown: (s: ListedStudent) => boolean }) {
   const request = useRequest((signal) => attendanceApi.grades(classId, signal), ["attendance-grades", classId]);
-  const exporting = useAsyncAction(() => attendanceApi.exportGrades(classId), { onError: (e) => toast.error("Export failed", { description: getErrorMessage(e) }) });
+  const [adjusting, setAdjusting] = useState(false);
 
   if (request.error && !request.data) return <ErrorState title="Could not load the E-Grade" error={request.error} onRetry={request.refetch} />;
   if (!request.data) return <Skeleton className="h-80 rounded-2xl" />;
@@ -38,19 +37,30 @@ export function EGradePanel({ classId, canUpdate, canExport }: { classId: number
       title="Official E-Grade"
       description="Type a score and press Enter to go down: each score is saved by itself. Attendance is filled from the marks; type over it to change it, clear it to go back."
       actions={
-        canExport && (
-          <Button variant="outline" size="sm" leftIcon={FileSpreadsheet} loading={exporting.pending} onClick={() => exporting.run()}>
-            Export E-Grade (Excel)
+        canUpdate && (
+          <Button variant="outline" size="sm" leftIcon={Pencil} onClick={() => setAdjusting(true)}>
+            Adjust marks
           </Button>
         )
       }
     >
-      {students.length === 0 ? <EmptyState compact icon={GraduationCap} title="No students on the list" /> : <GradeTable classId={classId} max={max} students={students} canUpdate={canUpdate} />}
+      {students.length === 0 ? <EmptyState compact icon={GraduationCap} title="No students on the list" /> : <GradeTable key={JSON.stringify(max)} classId={classId} max={max} students={students} canUpdate={canUpdate} shown={shown} />}
+      {adjusting && (
+        <GradeMaxModal
+          classId={classId}
+          sheet={request.data}
+          onClose={() => setAdjusting(false)}
+          onSaved={() => {
+            setAdjusting(false);
+            request.refetch();
+          }}
+        />
+      )}
     </Card>
   );
 }
 
-function GradeTable({ classId, max, students, canUpdate }: { classId: number; max: GradeSheet["max"]; students: GradeStudent[]; canUpdate: boolean }) {
+function GradeTable({ classId, max, students, canUpdate, shown }: { classId: number; max: GradeSheet["max"]; students: GradeStudent[]; canUpdate: boolean; shown: (s: ListedStudent) => boolean }) {
   const table = useRef<HTMLTableElement>(null);
   const th = "border-b border-border px-1.5 py-2 text-center text-xs font-semibold text-fg-muted whitespace-nowrap";
   const cap = (n: number | undefined) => <span className="block text-[11px] font-normal text-info">/{n}</span>;
@@ -61,7 +71,9 @@ function GradeTable({ classId, max, students, canUpdate }: { classId: number; ma
     const step = e.key === "Enter" || e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
     if (!step || !input.dataset.col) return;
     e.preventDefault();
-    const next = table.current?.querySelector<HTMLInputElement>(`input[data-col="${input.dataset.col}"][data-row="${Number(input.dataset.row) + step}"]`);
+    // Rows hidden by the search are skipped.
+    const column = [...(table.current?.querySelectorAll<HTMLInputElement>(`tr:not([hidden]) input[data-col="${input.dataset.col}"]`) ?? [])];
+    const next = column[column.indexOf(input) + step];
     if (next) {
       next.focus();
       next.select();
@@ -102,15 +114,16 @@ function GradeTable({ classId, max, students, canUpdate }: { classId: number; ma
         </thead>
         <tbody>
           {students.map((s, i) => (
-            <GradeRow key={s.id} classId={classId} index={i} initial={s} max={max} canUpdate={canUpdate} />
+            <GradeRow key={s.id} hidden={!shown(s)} classId={classId} index={i} initial={s} max={max} canUpdate={canUpdate} />
           ))}
         </tbody>
       </table>
+      {!students.some(shown) && <NoMatch />}
     </div>
   );
 }
 
-function GradeRow({ classId, index, initial, max, canUpdate }: { classId: number; index: number; initial: GradeStudent; max: GradeSheet["max"]; canUpdate: boolean }) {
+function GradeRow({ classId, index, initial, max, canUpdate, hidden }: { classId: number; index: number; hidden: boolean; initial: GradeStudent; max: GradeSheet["max"]; canUpdate: boolean }) {
   const toast = useToast();
   const [row, setRow] = useState(initial);
   /** What is typed and not saved yet, per column. */
@@ -172,7 +185,6 @@ function GradeRow({ classId, index, initial, max, canUpdate }: { classId: number
         inputMode={wide ? undefined : "decimal"}
         maxLength={wide ? 255 : 6}
         data-col={field}
-        data-row={index}
         disabled={!canUpdate}
         placeholder={field === "attendance" && row.attendance_counted !== null ? scoreText(row.attendance_counted) : ""}
         value={draft[field] ?? saved(field)}
@@ -189,7 +201,8 @@ function GradeRow({ classId, index, initial, max, canUpdate }: { classId: number
   };
 
   return (
-    <tr>
+    // Hidden, not removed: the row holds the scores saved since the page was opened.
+    <tr hidden={hidden}>
       <td className={cn(cell, "text-xs text-fg-muted")}>{index + 1}</td>
       <td className="sticky left-0 z-10 border-b border-r border-border bg-surface px-2 py-1.5">
         <p className="font-medium leading-tight">{row.name_en || row.name_kh}</p>

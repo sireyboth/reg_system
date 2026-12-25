@@ -91,7 +91,7 @@ function PhoneLink() {
   const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : "never");
 
   return (
-    <Card title="Student phones" description="Each student ID can scan from one phone only. When a student changes or loses their phone, unlink it here; the next phone they sign in on is linked instead.">
+    <Card title="Student phones" description="One phone, one student ID: an ID can scan from one phone only, and a phone works for one ID only. Unlink here when a student changes or loses their phone; the next phone they sign in on is linked instead.">
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -133,7 +133,7 @@ function PhoneLink() {
         onClose={() => setUnlinking(false)}
         tone="danger"
         title="Unlink this phone?"
-        description="The old phone can no longer scan for this ID. The student signs in again on their new phone."
+        description="The old phone can no longer scan for this ID, and is free for another student ID. The student signs in again on their new phone."
         confirmLabel="Unlink"
         onConfirm={async () => {
           if (!result) return;

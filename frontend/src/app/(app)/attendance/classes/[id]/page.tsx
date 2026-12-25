@@ -8,8 +8,9 @@ export const instant = false;
 
 export const metadata: Metadata = { title: "Attendance Class" };
 
-export default async function AttendanceClassPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function AttendanceClassPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string; add?: string }> }) {
   const id = Number((await params).id);
   if (!Number.isInteger(id) || id < 1) notFound();
-  return <AttendanceClassView id={id} />;
+  const { tab, add } = await searchParams;
+  return <AttendanceClassView id={id} initialTab={tab === "grades" ? "grades" : "attendance"} initialPicking={add === "1"} />;
 }

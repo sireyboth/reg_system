@@ -80,6 +80,17 @@ class AttendanceSessionController extends Controller
         ]]);
     }
 
+    /** The lecturer picks session 1 or 2 of the day; scans count for it from now on. */
+    public function choosePeriod(Request $request, AttendanceSession $session): JsonResponse
+    {
+        $this->authorizeSession($request, $session);
+        abort_unless($session->isOpen(), 422, 'This session is closed. Open it again to show the QR code.');
+        $data = $request->validate(['period' => ['required', 'integer', 'between:1,'.$this->clock->periods($session)]]);
+        $this->clock->choose($session, (int) $data['period']);
+
+        return response()->json(['data' => $this->detail($session)]);
+    }
+
     public function close(Request $request, AttendanceSession $session, AttendanceSessions $sessions): JsonResponse
     {
         $this->authorizeSession($request, $session);
@@ -139,6 +150,7 @@ class AttendanceSessionController extends Controller
             'id' => $session->id,
             'periods' => count($periods),
             'period' => $current,
+            'started' => $this->clock->started($session),
             'date' => $session->date,
             'starts_at' => $session->starts_at->toIso8601String(),
             'ends_at' => $session->ends_at->toIso8601String(),

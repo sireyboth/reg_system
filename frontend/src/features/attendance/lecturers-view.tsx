@@ -1,15 +1,15 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { Download, KeyRound, Lock, TriangleExclamationPoint, Upload, UserCheck } from "@/components/icons";
-import { Badge, Button, Card, DataTable, EmptyState, Input, Modal, Pagination, SearchInput, useToast, type BadgeTone } from "@/components/ui";
+import { useState, type ChangeEvent, type FormEvent } from "react";
+import { Download, KeyRound, Pencil, Plus, Lock, TriangleExclamationPoint, Upload, UserCheck } from "@/components/icons";
+import { Badge, Button, Card, DataTable, EmptyState, Input, Modal, Pagination, SearchInput, Switch, useToast, type BadgeTone } from "@/components/ui";
 import { Callout, SegmentedTabs } from "@/features/exams/ui";
 import { ChoiceSelect, toOptions, useLookups } from "@/features/students/shared";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
-import { attendanceApi, type AccountStatus, type LecturerImportReport, type LecturerRow } from "./api";
+import { attendanceApi, type AccountStatus, type LecturerImportReport, type LecturerInput, type LecturerRow } from "./api";
 import { AttendanceShell } from "./shell";
 
 const PAGE_SIZE = 20;
@@ -32,6 +32,7 @@ export function LecturersView() {
   const [page, setPage] = useState(1);
   const [resetting, setResetting] = useState<LecturerRow | null>(null);
   const [importing, setImporting] = useState(false);
+  const [editing, setEditing] = useState<LecturerRow | "new" | null>(null);
   const query = { search, locked: tab === "locked" ? (1 as const) : undefined, page, per_page: PAGE_SIZE };
   const { data, loading, error, refetch } = useRequest((signal) => attendanceApi.lecturers(query, signal), ["attendance-lecturers", query]);
   const template = useAsyncAction(() => attendanceApi.lecturerTemplate(), { onError: (e) => toast.error("Download failed", { description: getErrorMessage(e) }) });
@@ -44,8 +45,11 @@ export function LecturersView() {
           <Button variant="outline" leftIcon={Download} loading={template.pending} onClick={() => void template.run()}>
             Template
           </Button>
-          <Button leftIcon={Upload} onClick={() => setImporting(true)}>
+          <Button variant="outline" leftIcon={Upload} onClick={() => setImporting(true)}>
             Import list
+          </Button>
+          <Button leftIcon={Plus} onClick={() => setEditing("new")}>
+            New lecturer
           </Button>
         </>
       }
@@ -117,12 +121,18 @@ export function LecturersView() {
               key: "actions",
               header: <span className="sr-only">Actions</span>,
               align: "right",
-              cell: (l) =>
-                l.account !== "staff" && (
-                  <Button size="sm" variant={l.account === "locked" ? "primary" : "outline"} leftIcon={KeyRound} disabled={!l.code} title={l.code ? undefined : "Give this lecturer an ID in Exam Setup first"} onClick={() => setResetting(l)}>
+              cell: (l) => (
+                <div className="flex justify-end gap-2">
+                  <Button size="sm" variant="ghost" leftIcon={Pencil} aria-label={`Edit ${l.name}`} onClick={() => setEditing(l)}>
+                    Edit
+                  </Button>
+                  {l.account !== "staff" && (
+                  <Button size="sm" variant={l.account === "locked" ? "primary" : "outline"} leftIcon={KeyRound} disabled={!l.code} title={l.code ? undefined : "Give this lecturer an ID first (Edit)"} onClick={() => setResetting(l)}>
                     {l.account === "none" ? "Create sign-in" : "Reset password"}
                   </Button>
-                ),
+                  )}
+                </div>
+              ),
             },
           ]}
         />
@@ -143,8 +153,69 @@ export function LecturersView() {
           }}
         />
       )}
+      {editing && (
+        <LecturerModal
+          value={editing === "new" ? null : editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            refetch();
+          }}
+        />
+      )}
       {importing && <ImportModal onClose={() => setImporting(false)} onImported={refetch} />}
     </AttendanceShell>
+  );
+}
+
+/** One lecturer. A new one can sign in at once with their ID and the first-time password. */
+function LecturerModal({ value, onClose, onSaved }: { value: LecturerRow | null; onClose: () => void; onSaved: () => void }) {
+  const toast = useToast();
+  const [form, setForm] = useState({ code: value?.code ?? "", name_en: value?.name ?? "", name_kh: value?.name_kh ?? "", phone: value?.phone ?? "", is_active: value?.is_active ?? true });
+  const input: LecturerInput = { code: form.code.trim(), name_en: form.name_en.trim(), name_kh: form.name_kh.trim() || null, phone: form.phone.trim() || null, is_active: form.is_active };
+  const save = useAsyncAction(() => attendanceApi.saveLecturer(value?.id ?? null, input), {
+    onSuccess: () => {
+      toast.success(value ? "Lecturer saved" : "Lecturer added", { description: value ? input.name_en : `${input.name_en} signs in with ID ${input.code} and the first-time password (123)` });
+      onSaved();
+    },
+  });
+  const error = (field: string) => (save.error instanceof ApiError ? save.error.fieldError(field) : undefined);
+  const set = (key: "code" | "name_en" | "name_kh" | "phone") => ({ value: form[key], onChange: (e: ChangeEvent<HTMLInputElement>) => setForm((f) => ({ ...f, [key]: e.target.value })), error: error(key), disabled: save.pending });
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (input.code && input.name_en) void save.run();
+  };
+  return (
+    <Modal
+      open
+      title={value ? "Edit lecturer" : "New lecturer"}
+      description={value ? undefined : "The lecturer can sign in at once. Give them a class under Schedule."}
+      onClose={onClose}
+      dismissible={!save.pending}
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose} disabled={save.pending}>
+            Cancel
+          </Button>
+          <Button type="submit" form="lecturer-form" loading={save.pending} disabled={!input.code || !input.name_en}>
+            {value ? "Save" : "Add lecturer"}
+          </Button>
+        </>
+      }
+    >
+      <form id="lecturer-form" onSubmit={submit} noValidate className="grid gap-4 sm:grid-cols-2">
+        {!!save.error && !(save.error instanceof ApiError && save.error.isValidation) && <Callout tone="danger" className="sm:col-span-2">{getErrorMessage(save.error)}</Callout>}
+        <Input id="lec-code" label="Lecturer ID" hint="Used to sign in." maxLength={30} required {...set("code")} />
+        <Input id="lec-phone" label="Phone" maxLength={30} {...set("phone")} />
+        <Input id="lec-name" label="English name" required {...set("name_en")} />
+        <Input id="lec-name-kh" label="Khmer name" {...set("name_kh")} />
+        {value && (
+          <div className="sm:col-span-2">
+            <Switch checked={form.is_active} onChange={(on) => setForm((f) => ({ ...f, is_active: on }))} disabled={save.pending} label="Can sign in" description="Turn off when the lecturer has left. Classes and marks are kept." />
+          </div>
+        )}
+      </form>
+    </Modal>
   );
 }
 

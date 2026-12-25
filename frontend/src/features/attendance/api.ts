@@ -1,5 +1,6 @@
 import { publicLangHeaders } from "@/components/public/public-language";
 import { api } from "@/lib/api";
+import { ApiError } from "@/lib/api/errors";
 import { downloadFile, type Paginated } from "@/features/students/api";
 
 export type AttendanceStatus = "present" | "late" | "excused" | "unexcused";
@@ -44,6 +45,8 @@ export type AttendanceClass = {
   major_ids: number[];
   /** Note from the office, shown to the lecturer. */
   admin_note: string | null;
+  /** true: the list follows the main student list; false: the office picks every student. */
+  auto_fill: boolean;
   class_group: Named;
   lecturer: { id: number; code: string; name: string; name_kh: string | null } | null;
   academic_year_id: number | null;
@@ -131,6 +134,8 @@ export type SessionDetail = {
   periods: number;
   /** The session of the day running now (1, 2 …); 1 once the day is closed. */
   period: number;
+  /** Sessions whose QR code was shown: closing gives U to students without a mark in these only. */
+  started: number[];
   date: string;
   starts_at: string;
   ends_at: string;
@@ -144,6 +149,43 @@ export type SessionDetail = {
   students: SessionStudent[];
 };
 
+/** Another class at the same time with the same lecturer or in the same room. */
+export type Clash = { type: "lecturer" | "room"; class_id: number; message: string };
+export type TimetableClass = AttendanceClass & { clashes: Clash[] };
+
+/** The clashes of a refused save; the office may send it again with allow_clash. */
+export function clashesOf(error: unknown): Clash[] {
+  return error instanceof ApiError && error.status === 409 ? ((error.data as { clashes?: Clash[] } | null)?.clashes ?? []) : [];
+}
+
+/** A student of the main list, to pick for a class. */
+export type Candidate = {
+  id: number;
+  student_code: string;
+  name_en: string | null;
+  name_kh: string | null;
+  gender: string | null;
+  major: string | null;
+  batch: string | null;
+  shift: string | null;
+  campus: string | null;
+  year_level: number | null;
+  semester: number | null;
+  /** Already on the class list. */
+  listed: boolean;
+};
+/** What an Excel list of student IDs does (dry_run: would do) to a class list. */
+export type StudentImportReport = {
+  dry_run: boolean;
+  fatal: string | null;
+  total: number;
+  added: number;
+  already: number;
+  students: Pick<Candidate, "id" | "student_code" | "name_en" | "name_kh" | "major" | "batch">[];
+  problems: { row: number; message: string }[];
+};
+export type CandidateFilters = { search?: string; campus_id?: string; batch_id?: string; shift_id?: string; major_id?: string; year_level?: string; semester?: string; active?: 1; page?: number; per_page?: number };
+
 export type ClassInput = {
   campus_id: number | null;
   academic_year_id: number | null;
@@ -151,6 +193,9 @@ export type ClassInput = {
   shift_id: number | null;
   major_ids: number[];
   admin_note: string | null;
+  auto_fill: boolean;
+  /** Save although the lecturer or the room is busy at that time. */
+  allow_clash?: boolean;
   class_group_id: number | null;
   year_level: number;
   semester: number;
@@ -182,7 +227,9 @@ export type GradeField = "attendance" | "homework_1" | "homework_2" | "homework_
 
 /** Scores of one student in one class. Everything after the typed parts is worked out by the server. */
 export type GradeResult = {
-  /** From the marks; null before the first one. */
+  /** Out of 10, from the marks; null before the first one. */
+  attendance_score: number | null;
+  /** The same, as the marks attendance gives in this class. */
   attendance_counted: number | null;
   /** Typed by the lecturer instead of the counted one. */
   attendance_typed: number | null;
@@ -203,7 +250,9 @@ export type GradeResult = {
 };
 
 export type GradeStudent = GradeResult & { id: number; student_code: string; name_en: string | null; name_kh: string | null; gender: string | null; major: string | null; degree: string };
-export type GradeSheet = { max: Record<"attendance" | "homework" | "assignment" | "midterm" | "final", number>; students: GradeStudent[] };
+/** The most each part gives, 100 together. A lecturer may change it for their class. */
+export type GradeMax = Record<"attendance" | "homework" | "assignment" | "midterm" | "final", number>;
+export type GradeSheet = { max: GradeMax; standard_max: GradeMax; students: GradeStudent[] };
 
 export type Term = { year_level: number; semester: number };
 export type ReportCardData = Term & {
@@ -216,6 +265,7 @@ export type ReportCardData = Term & {
     class_id: number;
     subject: string;
     lecturer: string | null;
+    max: GradeMax;
     totals: Totals;
     attendance_remark: string | null;
     /** Today's letters ("P P"), "-" = no mark yet, null = no class today. */
@@ -230,10 +280,14 @@ export type LecturerRow = {
   name: string;
   name_kh: string | null;
   phone: string | null;
+  is_active: boolean;
   classes: number;
   account: AccountStatus;
   last_login_at: string | null;
 };
+/** What a lecturer sees and changes of themselves (not the ID). */
+export type MyInfo = { code: string | null; name_en: string; name_kh: string | null; phone: string | null };
+export type LecturerInput = { code: string; name_en: string; name_kh: string | null; phone: string | null; is_active: boolean };
 export type LecturerImportReport = {
   dry_run: boolean;
   fatal: string | null;
@@ -256,7 +310,18 @@ export const attendanceApi = {
   updateClass: (id: number, input: ClassInput) => api.put<{ data: ClassDetail }>(`/attendance/classes/${id}`, input).then((r) => r.data),
   deleteClass: (id: number) => api.delete<null>(`/attendance/classes/${id}`),
   fill: (id: number) => api.post<{ added: number; removed: number; data: ClassDetail }>(`/attendance/classes/${id}/fill`),
-  addStudent: (id: number, student_code: string) => api.post<{ data: ClassDetail }>(`/attendance/classes/${id}/students`, { student_code }).then((r) => r.data),
+  /** The office's timetable: every class whose term is not over. */
+  timetable: (signal?: AbortSignal) => api.get<{ data: TimetableClass[] }>("/attendance/timetable", { signal }).then((r) => r.data),
+  assignLecturer: (id: number, lecturer_id: number | null, allow_clash: boolean) =>
+    api.put<{ data: ClassDetail }>(`/attendance/classes/${id}/lecturer`, { lecturer_id, allow_clash }).then((r) => r.data),
+  candidates: (id: number, query: CandidateFilters, signal?: AbortSignal) => api.get<Paginated<Candidate>>(`/attendance/classes/${id}/candidates`, { query, signal }),
+  addStudents: (id: number, student_ids: number[]) => api.post<{ added: number; data: ClassDetail }>(`/attendance/classes/${id}/students`, { student_ids }),
+  importStudents: (id: number, file: File, dryRun: boolean) => {
+    const body = new FormData();
+    body.append("file", file);
+    body.append("dry_run", dryRun ? "1" : "0");
+    return api.post<StudentImportReport>(`/attendance/classes/${id}/students/import`, body, { timeoutMs: 60_000 });
+  },
   removeStudent: (id: number, studentId: number) => api.delete<{ data: ClassDetail }>(`/attendance/classes/${id}/students/${studentId}`).then((r) => r.data),
   remark: (id: number, studentId: number, remark: string | null) =>
     api.put<{ data: ClassDetail }>(`/attendance/classes/${id}/students/${studentId}/remark`, { remark: remark || null }).then((r) => r.data),
@@ -265,14 +330,19 @@ export const attendanceApi = {
   schedule: (id: number, input: ScheduleInput) => api.put<{ data: ClassDetail }>(`/attendance/classes/${id}/schedule`, input).then((r) => r.data),
 
   grades: (id: number, signal?: AbortSignal) => api.get<{ data: GradeSheet }>(`/attendance/classes/${id}/grades`, { signal }).then((r) => r.data),
+  saveGradeMax: (id: number, max: GradeMax) => api.put<{ data: GradeSheet }>(`/attendance/classes/${id}/grade-max`, max).then((r) => r.data),
   saveGrade: (id: number, studentId: number, scores: Partial<Record<GradeField, number | null>> & { remark?: string | null }) =>
     api.put<{ data: GradeResult & { id: number } }>(`/attendance/classes/${id}/grades/${studentId}`, scores).then((r) => r.data),
-  exportGrades: (id: number) => downloadFile(`/attendance/classes/${id}/grades/export`, {}, `e-grade-${id}.xlsx`),
   reportCards: (query: { student_code?: string; class_id?: number; year_level?: number; semester?: number }) =>
     api.get<{ data: ReportCardData[]; terms: Term[] }>("/attendance/report-cards", { query }),
 
   lecturers: (query: { search?: string; locked?: 1; page?: number; per_page?: number }, signal?: AbortSignal) =>
     api.get<Paginated<LecturerRow> & { locked: number }>("/attendance/lecturers", { query, signal }),
+  myInfo: (signal?: AbortSignal) => api.get<{ data: MyInfo }>("/attendance/my-info", { signal }).then((r) => r.data),
+  saveMyInfo: (input: Omit<MyInfo, "code">) => api.put<{ data: MyInfo }>("/attendance/my-info", input).then((r) => r.data),
+  /** A new lecturer also gets a sign-in with the first-time password. */
+  saveLecturer: (id: number | null, input: LecturerInput) =>
+    id ? api.put<{ message: string }>(`/attendance/lecturers/${id}`, input) : api.post<{ message: string }>("/attendance/lecturers", input),
   resetPassword: (id: number, password: string | null) => api.post<{ message: string }>(`/attendance/lecturers/${id}/reset-password`, { password }),
   lecturerTemplate: () => downloadFile("/attendance/lecturers/template", {}, "lecturer-list-template.xlsx"),
   importLecturers: (input: { file: File; starts_on: string; ends_on: string; academic_year_id: number | null }, dryRun: boolean) => {
@@ -286,7 +356,8 @@ export const attendanceApi = {
   },
 
   /** The class sheet in the registrar's layout (.xlsx). Google Sheets opens it via File → Import. */
-  export: (id: number) => downloadFile(`/attendance/classes/${id}/export`, {}, `attendance-${id}.xlsx`),
+  /** One Excel file: the attendance list and the E-Grade, a sheet each. */
+  export: (id: number) => downloadFile(`/attendance/classes/${id}/export`, {}, `attendance-e-grade-${id}.xlsx`),
 
   openToday: (classId: number) => api.post<{ data: SessionDetail }>(`/attendance/classes/${classId}/sessions`).then((r) => r.data),
   session: (id: number, signal?: AbortSignal) => api.get<{ data: SessionDetail }>(`/attendance/sessions/${id}`, { signal }).then((r) => r.data),
@@ -296,6 +367,8 @@ export const attendanceApi = {
   /** The same mark for every student who has none yet (no period = every session of the day). */
   markRest: (id: number, status: AttendanceStatus, period?: number | null) =>
     api.put<{ data: SessionDetail }>(`/attendance/sessions/${id}/rest`, { status, period: period ?? null }).then((r) => r.data),
+  /** Take attendance for session 1 or 2 from now on. */
+  choosePeriod: (id: number, period: number) => api.put<{ data: SessionDetail }>(`/attendance/sessions/${id}/period`, { period }).then((r) => r.data),
   close: (id: number) => api.post<{ data: SessionDetail }>(`/attendance/sessions/${id}/close`).then((r) => r.data),
   /** No period = every period of the meeting. */
   mark: (id: number, studentId: number, status: AttendanceStatus, period?: number | null, note?: string | null) =>
@@ -340,16 +413,21 @@ export type ScanResult = {
   alert: AbsenceAlert;
   scanned_at: string | null;
   student: { student_code: string; name_en: string | null; name_kh: string | null };
-  class: { subject: string; room: string | null; lecturer: string | null; lecturer_kh: string | null; late_at: string | null; next_at: string | null };
+  class: { subject: string; room: string | null; lecturer: string | null; lecturer_kh: string | null; late_at: string | null };
 };
+
+/** What kind of phone this is (screen, time zone, language); the same after a private tab forgets everything. */
+const phoneType = () =>
+  [`${Math.min(screen.width, screen.height)}@${window.devicePixelRatio}`, Intl.DateTimeFormat().resolvedOptions().timeZone, navigator.language].join("|").slice(0, 100);
 
 const publicOptions = (token?: string) =>
   ({ skipAuthRedirect: true, headers: { ...publicLangHeaders(), ...(token ? { Authorization: `Bearer ${token}` } : {}) } }) as const;
 
 export const publicAttendanceApi = {
-  signIn: (student_code: string, password: string, token?: string) =>
+  /** `scan`: the QR code that opened the page, so a phone whose browser forgot its link can check in again. */
+  signIn: (student_code: string, password: string, scan?: { session: string; token: string }) =>
     api
-      .post<{ data: { token: string; student_code: string; name_en: string | null; name_kh: string | null } }>("/public/attendance/sign-in", { student_code, password }, publicOptions(token))
+      .post<{ data: { token: string; student_code: string; name_en: string | null; name_kh: string | null } }>("/public/attendance/sign-in", { student_code, password, phone_type: phoneType(), ...scan }, publicOptions())
       .then((r) => r.data),
   scan: (token: string, body: { session: string; token: string }) =>
     api.post<{ data: ScanResult }>("/public/attendance/scan", body, publicOptions(token)).then((r) => r.data),

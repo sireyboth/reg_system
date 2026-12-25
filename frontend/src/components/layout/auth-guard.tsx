@@ -1,13 +1,17 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { Activity, useEffect, type ReactNode } from "react";
+import { Activity, useEffect, useState, type ReactNode } from "react";
+import { UserCheck } from "@/components/icons";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
 import { PageLoader } from "@/components/ui/loading-spinner";
 import { useToast } from "@/components/ui/toast";
 import { authConfig } from "@/config/app";
 import { FirstPasswordScreen } from "@/features/auth/change-password";
-import { buildLoginUrl, safeRedirectPath } from "@/lib/auth/redirect";
+import { getErrorMessage } from "@/lib/api/errors";
+import { buildLoginUrl, landingPath } from "@/lib/auth/redirect";
 import { useAuth } from "@/providers/auth-provider";
 
 /**
@@ -54,23 +58,59 @@ export function AuthGuard({ children }: { children: ReactNode }) {
   );
 }
 
-/** Wraps public auth pages (login). Sends already-signed-in users to their destination. */
+/**
+ * Wraps the sign-in pages. A signed-in user goes on to their own first page. One exception: signed in as
+ * office staff but on the lecturer page (or the other way round) asks first, because they may want to
+ * change account. The student page needs no account, so it always opens.
+ */
 export function GuestGuard({ children }: { children: ReactNode }) {
-  const { status, user } = useAuth();
-  // Lecturers go straight to their classes.
-  const home = user?.is_lecturer ? "/attendance" : authConfig.routes.home;
+  const { status, user, logout } = useAuth();
   const router = useRouter();
+  const pathname = usePathname();
+  const toast = useToast();
+  const [leaving, setLeaving] = useState(false);
+
+  const isStudentPage = pathname === authConfig.routes.studentLogin;
+  const otherAccount = status === "authenticated" && !!user && !isStudentPage && (pathname === authConfig.routes.lecturerLogin) !== !!user.is_lecturer;
+  const goOn = status === "authenticated" && !!user && !isStudentPage && !otherAccount;
 
   useEffect(() => {
-    if (status !== "authenticated") return;
-    const next = new URLSearchParams(window.location.search).get("next");
-    router.replace(safeRedirectPath(next ?? home));
-  }, [status, home, router]);
+    if (goOn) router.replace(landingPath(user, new URLSearchParams(window.location.search).get("next")));
+  }, [goOn, user, router]);
 
-  const showForm = status === "unauthenticated" || status === "error";
+  const switchAccount = async () => {
+    setLeaving(true);
+    try {
+      await logout(pathname);
+    } catch (error) {
+      setLeaving(false);
+      toast.error("Could not sign out", { description: getErrorMessage(error) });
+    }
+  };
+
+  const showForm = isStudentPage || status === "unauthenticated" || status === "error";
   return (
     <>
-      {!showForm && <PageLoader fullScreen label={status === "loading" ? "Loading…" : "Redirecting…"} />}
+      {otherAccount && (
+        <div className="flex min-h-dvh items-center justify-center p-6">
+          <EmptyState
+            icon={UserCheck}
+            title={`You are signed in as ${user.name}`}
+            description={user.is_lecturer ? "This is a lecturer account. Sign out to use an office account." : "This is an office account. Sign out to use a lecturer account."}
+            action={
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button onClick={() => router.replace(landingPath(user, null))} disabled={leaving}>
+                  Continue as {user.name}
+                </Button>
+                <Button variant="outline" loading={leaving} onClick={() => void switchAccount()}>
+                  Sign out
+                </Button>
+              </div>
+            }
+          />
+        </div>
+      )}
+      {!showForm && !otherAccount && <PageLoader fullScreen label={status === "loading" ? "Loading…" : "Redirecting…"} />}
       <Activity mode={showForm ? "visible" : "hidden"}>{children}</Activity>
     </>
   );

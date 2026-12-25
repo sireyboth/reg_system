@@ -3,6 +3,8 @@
 namespace App\Services\Attendance;
 
 use App\Models\Attendance\AttendanceClass;
+use App\Models\Student;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -15,12 +17,17 @@ use Illuminate\Support\Facades\DB;
  * A student who leaves keeps their marks (left_on is set). Moving a batch to the next semester does not empty
  * the class: the student's status in the class's own semester is what counts. Students added by hand stay,
  * students removed by hand stay out, and a class whose term is over is left as it was.
+ *
+ * A class with auto_fill off is never touched here: the office picks its students (addByHand).
  */
 class ClassRoster
 {
     /** @return array{added: int, removed: int} */
     public function sync(AttendanceClass $class): array
     {
+        if ($class->auto_fill === false) {
+            return ['added' => 0, 'removed' => 0];
+        }
         $today = AttendanceClass::localToday()->format('Y-m-d');
         $lastDay = ($class->makeup_ends_on ?? $class->ends_on)->format('Y-m-d');
         if ($today > $lastDay) {
@@ -57,6 +64,34 @@ class ClassRoster
             }
 
             return ['added' => count($new) + $returning->count(), 'removed' => $leaving->count()];
+        });
+    }
+
+    /**
+     * Put chosen students on the list; the automatic update never takes them off again. An ID that is already
+     * on the list through another registration is left out: one person, one line.
+     *
+     * @param  Collection<int, Student>  $students
+     * @return int students put on the list
+     */
+    public function addByHand(AttendanceClass $class, Collection $students): int
+    {
+        return DB::transaction(function () use ($class, $students) {
+            AttendanceClass::query()->whereKey($class->id)->lockForUpdate()->first(); // two people adding at once
+            $listed = $class->students()->withTrashed()->get(['students.id', 'student_code'])
+                ->mapWithKeys(fn ($s) => [mb_strtolower($s->student_code) => $s->id]);
+            $add = $students->sortByDesc('id')->unique(fn ($s) => mb_strtolower($s->student_code))
+                ->filter(fn ($s) => ($listed[mb_strtolower($s->student_code)] ?? $s->id) === $s->id);
+            $now = now();
+            foreach ($add->chunk(500) as $chunk) {
+                // Attendance counts from the day the student is on the list; a student who comes back keeps the first day.
+                DB::table('attendance_class_students')->upsert($chunk->map(fn ($s) => [
+                    'attendance_class_id' => $class->id, 'student_id' => $s->id, 'added_by_hand' => true, 'removed_by_hand' => false,
+                    'left_on' => null, 'joined_on' => AttendanceClass::localToday()->format('Y-m-d'), 'created_at' => $now, 'updated_at' => $now,
+                ])->values()->all(), ['attendance_class_id', 'student_id'], ['added_by_hand', 'removed_by_hand', 'left_on', 'updated_at']);
+            }
+
+            return $add->count();
         });
     }
 

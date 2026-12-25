@@ -111,6 +111,24 @@ class LecturerAccounts
             'locked_at' => null,
             'remember_token' => Str::random(60),
         ])->save();
+        $this->endSessions($user);
+    }
+
+    /** After the lecturer was edited: the account shows the new name, and a lecturer turned off is signed out. */
+    public function followLecturer(Lecturer $lecturer): void
+    {
+        $user = $lecturer->user_id ? User::query()->find($lecturer->user_id) : null;
+        if (! self::isLecturerAccount($user)) {
+            return; // a staff account is managed in Users
+        }
+        $user->forceFill(['name' => $lecturer->name_en, 'is_active' => (bool) $lecturer->is_active, ...($lecturer->is_active ? [] : ['remember_token' => Str::random(60)])])->save();
+        if (! $lecturer->is_active) {
+            $this->endSessions($user);
+        }
+    }
+
+    private function endSessions(User $user): void
+    {
         if (config('session.driver') === 'database') {
             DB::table(config('session.table', 'sessions'))->where('user_id', $user->id)->delete();
         }

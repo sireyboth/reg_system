@@ -6,7 +6,7 @@ import { setForbiddenHandler, setUnauthorizedHandler } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/errors";
 import { authService } from "@/lib/auth/auth-service";
 import { hasPermission } from "@/lib/auth/permissions";
-import { buildLoginUrl } from "@/lib/auth/redirect";
+import { buildLoginUrl, rememberSignIn } from "@/lib/auth/redirect";
 import type { AuthStatus, LoginCredentials, SignedOutReason, User } from "@/lib/auth/types";
 
 type AuthState = {
@@ -20,7 +20,8 @@ type AuthState = {
 type AuthContextValue = AuthState & {
   mode: typeof authConfig.mode;
   login: (credentials: LoginCredentials) => Promise<User>;
-  logout: () => Promise<void>;
+  /** Ends the session and opens the sign-in page: `to`, or the one this user signed in on. */
+  logout: (to?: string) => Promise<void>;
   /** Re-check the session (used by the "Try again" action when the backend was unreachable). */
   refresh: () => void;
   /** UI check for a permission key such as "users.create". The backend enforces the same key. */
@@ -106,11 +107,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!user) {
       throw new Error("Signed in, but the session could not be established. Check the backend session/cookie configuration.");
     }
+    rememberSignIn(user);
     setState({ status: "authenticated", user, error: null, signedOutReason: null });
     return user;
   }, []);
 
-  const logout = useCallback(async () => {
+  const logout = useCallback(async (to?: string) => {
     try {
       await authService.logout();
     } catch (error) {
@@ -121,7 +123,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     // A full page load clears every piece of client state, including pages preserved by
     // Next.js' <Activity> route cache, so the next user cannot see the previous user's data.
-    window.location.assign(buildLoginUrl(undefined, "logged-out"));
+    window.location.assign(to ?? buildLoginUrl(undefined, "logged-out"));
   }, []);
 
   const refresh = useCallback(() => {

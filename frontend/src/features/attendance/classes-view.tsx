@@ -13,6 +13,7 @@ import { attendanceApi, type AttendanceSummary } from "./api";
 import { ClassFormModal } from "./class-form";
 import { ClassTile } from "./class-tile";
 import { AttendanceShell } from "./shell";
+import { classPath } from "./ui";
 
 const PAGE_SIZE = 12;
 const ALL = "all";
@@ -89,17 +90,20 @@ export function AttendanceClassesView() {
             setPage(1);
           }}
         />
-        <div className="grid grid-cols-3 gap-2 xl:flex">
-          <Select aria-label="Campus" className="xl:w-40" value={campus || ALL} onValueChange={filter(setCampus)} options={[{ value: ALL, label: "Any campus" }, ...toOptions(lookups.data?.campuses)]} />
-          <Select
-            aria-label="Batch"
-            className="xl:w-36"
-            value={batch || ALL}
-            onValueChange={filter(setBatch)}
-            options={[{ value: ALL, label: "Any batch" }, ...(lookups.data?.batches ?? []).map((b) => ({ value: String(b.id), label: b.code || b.name_en }))]}
-          />
-          <Select aria-label="Shift" className="xl:w-36" value={shift || ALL} onValueChange={filter(setShift)} options={[{ value: ALL, label: "Any shift" }, ...toOptions(lookups.data?.shifts)]} />
-        </div>
+        {/* A lecturer has a few classes of their own: the search is enough. */}
+        {can("attendance.create") && (
+          <div className="grid grid-cols-3 gap-2 xl:flex">
+            <Select aria-label="Campus" className="xl:w-40" value={campus || ALL} onValueChange={filter(setCampus)} options={[{ value: ALL, label: "Any campus" }, ...toOptions(lookups.data?.campuses)]} />
+            <Select
+              aria-label="Batch"
+              className="xl:w-36"
+              value={batch || ALL}
+              onValueChange={filter(setBatch)}
+              options={[{ value: ALL, label: "Any batch" }, ...(lookups.data?.batches ?? []).map((b) => ({ value: String(b.id), label: b.code || b.name_en }))]}
+            />
+            <Select aria-label="Shift" className="xl:w-36" value={shift || ALL} onValueChange={filter(setShift)} options={[{ value: ALL, label: "Any shift" }, ...toOptions(lookups.data?.shifts)]} />
+          </div>
+        )}
       </div>
 
       {error ? (
@@ -154,7 +158,7 @@ export function AttendanceClassesView() {
           onClose={() => setCreating(false)}
           onSaved={(saved) => {
             setCreating(false);
-            router.push(`/attendance/classes/${saved.id}`);
+            router.push(classPath(saved));
           }}
         />
       )}
@@ -167,7 +171,7 @@ function Totals({ data }: { data: AttendanceSummary | undefined }) {
     return (
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {Array.from({ length: 4 }, (_, i) => (
-          <Skeleton key={i} className="h-[104px] rounded-[18px]" />
+          <Skeleton key={i} className={cn("h-[104px] rounded-[18px]", i > 1 && "max-sm:hidden")} />
         ))}
       </div>
     );
@@ -184,15 +188,15 @@ function Totals({ data }: { data: AttendanceSummary | undefined }) {
         value={open}
         hint={data.open_earlier ? `${data.open_earlier} not closed from earlier days` : open ? "Students can scan now" : "None open right now"}
       />
-      <Total icon={ClipboardList} tone="blue" label="All classes" value={data.classes} hint="Set up in the system" />
-      <Total icon={Users} tone="purple" label="Students" value={data.students} hint="On at least one class list" />
+      <Total icon={ClipboardList} tone="blue" label="All classes" value={data.classes} hint="Set up in the system" className="max-sm:hidden" />
+      <Total icon={Users} tone="purple" label="Students" value={data.students} hint="On at least one class list" className="max-sm:hidden" />
     </section>
   );
 }
 
-function Total({ icon, tone, label, value, hint }: { icon: IconComponent; tone: Tone; label: string; value: number; hint: string }) {
+function Total({ icon, tone, label, value, hint, className }: { icon: IconComponent; tone: Tone; label: string; value: number; hint: string; className?: string }) {
   return (
-    <div className="idc-glass flex items-start justify-between gap-2 p-4">
+    <div className={cn("idc-glass flex items-start justify-between gap-2 p-4", className)}>
       <div className="min-w-0">
         <p className="text-[13px] text-fg-muted">{label}</p>
         <p className="mt-1.5 text-2xl font-bold leading-none tabular-nums">{value.toLocaleString()}</p>

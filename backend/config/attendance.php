@@ -7,7 +7,7 @@
 |
 | The lecturer shows a QR code that changes every `qr_seconds`; the student scans it with the phone's
 | camera, signed in with their student ID and the ID card portal password (students.portal_password)
-| on the one phone their ID is linked to. No location is asked: the short life of the code and the one
+| on the one phone their ID is linked to (and that phone works for no other ID). No location is asked: the short life of the code and the one
 | phone per student are what stop a student from checking in for a friend.
 |
 */
@@ -72,8 +72,9 @@ return [
         ['from' => 16, 'key' => 'retake_course', 'en' => 'Retake the course', 'kh' => 'រៀនសងមុខវិជ្ជាឡើងវិញ'],
     ],
 
-    // E-Grade: the most each part can give (100 together). Homework / test / quiz = the average of the
-    // scores typed so far (up to 3), each out of 10.
+    // E-Grade: the most each part can give (100 together). This is the standard; a lecturer may set another split
+    // for their class (attendance_classes.grade_max), always 100 in total. Homework / test / quiz = the average of the
+    // scores typed so far (up to 3).
     'grade_max' => ['attendance' => 10, 'homework' => 10, 'assignment' => 15, 'midterm' => 15, 'final' => 50],
 
     // A student may download their own report card this many times in one semester. Staff have no limit.

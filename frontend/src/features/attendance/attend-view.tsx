@@ -1,16 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { CircleCheck, CircleX, Clock, LogOut, QrCode, RefreshCw, Smartphone, type IconComponent } from "@/components/icons";
-import { firstErrorMessage, PublicBottomBar, PublicCard, PublicPageHeader, PublicStatus, usePublicLang } from "@/components/public";
-import { Button, Skeleton } from "@/components/ui";
+import { CircleCheck, CircleX, Clock, QrCode, RefreshCw, Smartphone, type IconComponent } from "@/components/icons";
+import { firstErrorMessage, PublicCard, PublicStatus, usePublicLang } from "@/components/public";
+import { Button } from "@/components/ui";
 import { ApiError } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
-import { phoneToken, publicAttendanceApi, STATUSES, type ScanResult } from "./api";
+import { phoneToken, publicAttendanceApi, type ScanResult } from "./api";
 import { PhoneSignIn } from "./phone-sign-in";
-import { AlertNotice, ReportLink } from "./student-report-view";
-
-type Phone = NonNullable<ReturnType<typeof phoneToken.load>>;
+import { MarkCounts, StudentApp, type Phone } from "./student-app";
+import { AlertNotice } from "./student-report-view";
 
 /** Why a scan was refused (backend AttendanceRefused::reason). */
 type Problem = { reason: string; message: string };
@@ -75,7 +74,7 @@ export function AttendView({ session, token }: { session: string; token: string 
     setPhone(saved);
     if (saved) void scanRef.current(saved);
     else setState({ kind: "sign-in" });
-  }, []);
+  }, [session, token]);
 
   function signOut() {
     phoneToken.clear();
@@ -83,54 +82,46 @@ export function AttendView({ session, token }: { session: string; token: string 
     setState({ kind: "sign-in" });
   }
 
-  if (!session || !token) {
-    return <PublicStatus icon={QrCode} tone="warning" title={t("Scan the QR code in class", "សូមស្កេនកូដ QR នៅក្នុងថ្នាក់")} description={t("Open this page by scanning the code your lecturer shows, with your phone's camera.", "សូមបើកទំព័រនេះដោយស្កេនកូដដែលសាស្ត្រាចារ្យបង្ហាញ ដោយប្រើកាមេរ៉ាទូរស័ព្ទរបស់អ្នក។")} />;
+  if (state.kind === "sign-in") {
+    return (
+      <PhoneSignIn
+        title={t("Class attendance", "ស្រង់វត្តមានថ្នាក់")}
+        scan={{ session, token }}
+        submitLabel={t("Sign in and check in", "ចូល និងស្រង់វត្តមាន")}
+        onSignedIn={(p) => {
+          phoneToken.save(p);
+          setPhone(p);
+          void scan(p);
+        }}
+      />
+    );
   }
+  if (!phone) return <Checking />;
 
   return (
-    <div className="public-no-footer">
-      <PublicPageHeader icon={QrCode} title={t("Class attendance", "ស្រង់វត្តមានថ្នាក់")} description={phone ? `${phone.name_kh || phone.name_en || ""} · ${phone.student_code}` : t("Sign in once on your own phone", "ចូលប្រើម្តងលើទូរស័ព្ទផ្ទាល់ខ្លួនរបស់អ្នក")} />
-
-      {state.kind === "sign-in" && (
-        <PhoneSignIn
-          submitLabel={t("Sign in and check in", "ចូល និងស្រង់វត្តមាន")}
-          onSignedIn={(p) => {
-            phoneToken.save(p);
-            setPhone(p);
-            void scan(p);
-          }}
+    <StudentApp phone={phone} reportLink onSignOut={signOut}>
+      {(state.kind === "starting" || state.kind === "sending") && <Checking />}
+      {state.kind === "done" && <Result result={state.result} />}
+      {state.kind === "problem" && (
+        <ProblemCard
+          problem={state.problem}
+          // An old code stays old: only a new scan helps.
+          onRetry={["other_phone", "expired"].includes(state.problem.reason) ? undefined : () => void scan(phone)}
         />
       )}
+    </StudentApp>
+  );
+}
 
-      {(state.kind === "starting" || state.kind === "sending") && (
-        <PublicCard className="flex flex-col items-center gap-4 py-10 text-center" aria-busy="true">
-          <span className="public-icon size-14 animate-pulse rounded-2xl">
-            <QrCode size={24} />
-          </span>
-          <p className="text-base font-semibold">
-            {t("Recording your attendance…", "កំពុងកត់ត្រាវត្តមានរបស់អ្នក…")}
-          </p>
-          <Skeleton className="h-3 w-40" />
-        </PublicCard>
-      )}
-
-      {state.kind === "done" && <Result result={state.result} />}
-
-      {state.kind === "problem" && <ProblemCard problem={state.problem} />}
-
-      {phone && state.kind !== "sign-in" && (
-        <PublicBottomBar>
-          {state.kind === "problem" && state.problem.reason !== "other_phone" && (
-            <Button type="button" size="lg" leftIcon={RefreshCw} className="h-12 min-w-0 flex-1 rounded-2xl text-base font-semibold" onClick={() => void scan(phone)}>
-              {t("Try again", "ព្យាយាមម្តងទៀត")}
-            </Button>
-          )}
-          <Button type="button" size="lg" variant="outline" leftIcon={LogOut} className={cn("h-12 rounded-2xl", state.kind !== "problem" && "w-full")} onClick={signOut}>
-            {t("Sign out", "ចាកចេញ")}
-          </Button>
-        </PublicBottomBar>
-      )}
-    </div>
+function Checking() {
+  const { t } = usePublicLang();
+  return (
+    <PublicCard className="public-no-footer flex flex-col items-center gap-4 py-14 text-center" aria-busy="true">
+      <span className="public-icon size-16 animate-pulse rounded-3xl">
+        <QrCode size={28} />
+      </span>
+      <p className="text-base font-semibold">{t("One moment…", "សូមរង់ចាំបន្តិច…")}</p>
+    </PublicCard>
   );
 }
 
@@ -149,53 +140,45 @@ function Result({ result }: { result: ScanResult }) {
         ? { icon: Clock, title: t("Late", "យឺត"), tone: "bg-warning text-white" }
         : { icon: CircleX, title: result.status === "excused" ? t("Excused", "អវត្តមានមានច្បាប់") : t("Unexcused", "អវត្តមានឥតច្បាប់"), tone: "bg-danger text-white" };
 
+  const lecturer = result.class.lecturer && t(result.class.lecturer, result.class.lecturer_kh || result.class.lecturer);
+  const room = result.class.room && t(`Room ${result.class.room}`, `បន្ទប់ ${result.class.room}`);
+  const said = result.already ? t("Already checked in", "បានស្រង់វត្តមានរួចហើយ") : t("Attendance recorded", "បានកត់ត្រាវត្តមាន");
+
+  // One card that fills the phone's screen (StudentApp): the status takes whatever height the class details
+  // leave. On the smallest phones (tiny) the status is one row, so nothing needs scrolling there either.
   return (
-    <div className="flex flex-col gap-4">
-      <div className={cn("exam-rise flex flex-col items-center rounded-3xl px-6 py-8 text-center shadow-lg", look.tone)}>
-        <look.icon size={48} />
-        <p className="mt-3 text-3xl font-bold">{look.title}</p>
-        <p className="mt-1 text-sm opacity-90">
-          {result.already ? t("You had already checked in", "អ្នកបានស្រង់វត្តមានរួចហើយ") : t("Your attendance is recorded", "វត្តមានរបស់អ្នកត្រូវបានកត់ត្រា")}
-          {result.scanned_at && ` · ${time(result.scanned_at)}`}
-        </p>
-        {result.periods > 1 && <p className="mt-3 rounded-full bg-black/15 px-3 py-1 text-sm font-semibold">{t(`Session ${result.period} of ${result.periods}`, `វគ្គទី${result.period} ក្នុងចំណោម ${result.periods}`)}</p>}
-      </div>
-
+    <>
+      <section className="public-card exam-rise flex flex-col overflow-hidden">
+        <div className={cn("flex flex-1 flex-col items-center justify-center gap-4 px-5 py-4 text-center short:gap-2 short:py-2.5 tiny:flex-row tiny:gap-4 tiny:text-left", look.tone)}>
+          <span className="grid size-28 shrink-0 place-items-center rounded-full bg-white/20 short:size-16 tiny:size-14">
+            <look.icon className="size-16 short:size-10 tiny:size-8" />
+          </span>
+          <div className="min-w-0 tiny:flex-1">
+            <p className="text-5xl font-bold leading-snug short:text-3xl tiny:text-2xl">{look.title}</p>
+            <p className="text-base short:text-sm">{[said, time(result.scanned_at)].filter(Boolean).join(" · ")}</p>
+          </div>
+          {result.periods > 1 && (
+            <p className="shrink-0 rounded-full bg-black/15 px-4 py-1 text-sm font-semibold tiny:px-3 tiny:text-xs">{t(`Session ${result.period}`, `វគ្គទី${result.period}`)}</p>
+          )}
+        </div>
+        <div className="p-4">
+          <h2 className="text-base font-bold leading-snug">{result.class.subject}</h2>
+          <p className="mb-3 text-sm text-fg-muted">{[lecturer, room].filter(Boolean).join(" · ")}</p>
+          <MarkCounts totals={result.totals} />
+          {result.period < result.periods && (
+            <p className="mt-3 flex items-center gap-2 text-sm font-medium text-info">
+              <Clock size={18} className="shrink-0" />
+              {t(`Scan the new QR code when your lecturer shows session ${result.period + 1}.`, `សូមស្កេនកូដ QR ថ្មី នៅពេលសាស្ត្រាចារ្យបង្ហាញវគ្គទី${result.period + 1}។`)}
+            </p>
+          )}
+        </div>
+      </section>
       <AlertNotice alert={result.alert} absences={result.absences} />
-
-      {result.class.next_at && (
-        <PublicCard className="flex items-start gap-3">
-          <Clock size={20} className="mt-0.5 shrink-0" />
-          <p className="text-sm">{t(`Scan again for session ${result.period + 1}, from ${time(result.class.next_at)}.`, `សូមស្កេនម្តងទៀតសម្រាប់វគ្គទី${result.period + 1} ចាប់ពីម៉ោង ${time(result.class.next_at)}។`)}</p>
-        </PublicCard>
-      )}
-
-      <PublicCard>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2.5 text-sm">
-          <dt className="text-fg-muted">{t("Subject", "មុខវិជ្ជា")}</dt>
-          <dd className="font-semibold">{result.class.subject}</dd>
-          {result.class.lecturer && (
-            <>
-              <dt className="text-fg-muted">{t("Lecturer", "សាស្ត្រាចារ្យ")}</dt>
-              <dd>{t(result.class.lecturer, result.class.lecturer_kh || result.class.lecturer)}</dd>
-            </>
-          )}
-          {result.class.room && (
-            <>
-              <dt className="text-fg-muted">{t("Room", "បន្ទប់")}</dt>
-              <dd>{result.class.room}</dd>
-            </>
-          )}
-          <dt className="text-fg-muted">{t("My attendance", "វត្តមានរបស់ខ្ញុំ")}</dt>
-          <dd className="font-semibold tabular-nums">{STATUSES.map((x) => `${x.letter} ${result.totals[x.id]}`).join(" · ")}</dd>
-        </dl>
-      </PublicCard>
-      <ReportLink />
-    </div>
+    </>
   );
 }
 
-function ProblemCard({ problem }: { problem: Problem }) {
+function ProblemCard({ problem, onRetry }: { problem: Problem; onRetry?: () => void }) {
   const { t } = usePublicLang();
   const titles: Record<string, [string, string, IconComponent]> = {
     expired: ["Code expired", "កូដផុតកំណត់", QrCode],
@@ -204,5 +187,15 @@ function ProblemCard({ problem }: { problem: Problem }) {
     closed: ["Attendance closed", "បិទការស្រង់វត្តមាន", Clock],
   };
   const [en, km, icon] = titles[problem.reason] ?? ["Could not check in", "មិនអាចស្រង់វត្តមានបានទេ", CircleX];
-  return <PublicStatus icon={icon} tone={problem.reason === "expired" ? "warning" : "danger"} title={t(en, km)} description={problem.message} />;
+  return (
+    <PublicStatus icon={icon} tone={problem.reason === "expired" ? "warning" : "danger"} title={t(en, km)} description={problem.message}
+      action={
+        onRetry && (
+          <Button type="button" size="lg" leftIcon={RefreshCw} className="h-12 rounded-2xl px-6 text-base font-semibold" onClick={onRetry}>
+            {t("Try again", "ព្យាយាមម្តងទៀត")}
+          </Button>
+        )
+      }
+    />
+  );
 }

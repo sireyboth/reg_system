@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { IdCardData } from "./api";
 import { IdCard } from "./id-card";
+import { shareOrDownload } from "@/lib/save-file";
 
 /** Pixels per CSS pixel: about 1600 x 1000 px for the card, sharp on a phone screen. */
 const PIXEL_RATIO = 5;
@@ -62,34 +63,9 @@ export function CardImageRenderer({
   );
 }
 
-/**
- * Saves the image on the device. On phones, the share sheet offers "Save Image" (Photos / Gallery);
- * elsewhere, or if sharing is refused, the file is downloaded. Call it straight from a click.
- */
 /** Saves or shares the image. False when the student closed the share sheet without saving. */
 export async function saveImage(png: Blob, fileName: string): Promise<boolean> {
-  const file = new File([png], fileName, { type: "image/png" });
-  const touch = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
-
-  if (touch && navigator.canShare?.({ files: [file] })) {
-    try {
-      await navigator.share({ files: [file], title: fileName });
-      return true;
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") return false; // the student closed the sheet
-      // Otherwise fall back to a download.
-    }
-  }
-
-  const url = URL.createObjectURL(file);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = fileName;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
-  return true;
+  return shareOrDownload(new File([png], fileName, { type: "image/png" }));
 }
 
 /** Waits until `expected` images exist and have loaded (or 15 s). */

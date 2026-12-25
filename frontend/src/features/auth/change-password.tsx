@@ -2,13 +2,14 @@
 
 import { useState, type FormEvent } from "react";
 import { KeyRound, Lock, LogOut } from "@/components/icons";
-import { GLASS_BUTTON, GLASS_CARD, GLASS_INPUT, KbachBackdrop } from "@/components/public";
+import { GLASS_BUTTON, GLASS_INPUT, KbachBackdrop } from "@/components/public";
 import { Button, Modal, PasswordInput, useToast } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
 import { authService } from "@/lib/auth/auth-service";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
+import { LecturerFrame } from "./lecturer-frame";
 
 /** Same as the backend rule (LecturerSessionController::changePassword). */
 const MIN_LENGTH = 8;
@@ -77,14 +78,7 @@ export function FirstPasswordScreen() {
     <div className="relative isolate">
       <KbachBackdrop />
       <main className="flex min-h-dvh items-center justify-center px-4 py-10">
-        <div data-accent="wu" className={cn(GLASS_CARD, "w-full max-w-[420px] sm:p-9")}>
-          <div className="mb-6 text-center">
-            <span className="mx-auto mb-4 grid size-14 place-items-center rounded-2xl bg-primary-soft text-primary">
-              <KeyRound className="size-6" />
-            </span>
-            <h1 className="text-2xl font-bold tracking-tight">Choose your own password</h1>
-            <p className="mt-1.5 text-sm text-fg-muted">Welcome, {user?.name}. The password you signed in with is only for the first time.</p>
-          </div>
+        <LecturerFrame title="Choose your own password" description={`Welcome, ${user?.name}. The password you signed in with is only for the first time.`}>
           <form onSubmit={form.submit} noValidate className="flex flex-col gap-4">
             {form.fields(GLASS_INPUT)}
             <Button type="submit" size="lg" fullWidth loading={form.pending} loadingText="Saving…" disabled={!form.ready} className={cn(GLASS_BUTTON, "mt-2")}>
@@ -94,7 +88,7 @@ export function FirstPasswordScreen() {
               Sign out
             </Button>
           </form>
-        </div>
+        </LecturerFrame>
       </main>
     </div>
   );

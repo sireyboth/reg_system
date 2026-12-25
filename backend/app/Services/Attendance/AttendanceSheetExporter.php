@@ -18,7 +18,7 @@ use OpenSpout\Writer\XLSX\Options\PaperSize;
 use OpenSpout\Writer\XLSX\Writer;
 
 /**
- * One class's "Students' Attendance Sheet" as .xlsx, in the registrar's own layout (Excel and Google Sheets):
+ * One class's "Students' Attendance Sheet" (a sheet of ClassWorkbook), in the registrar's own layout (Excel and Google Sheets):
  *
  *   rows 1-4   logo, title, academic year; KINGDOM OF CAMBODIA / Nation Religion King and the sheet version
  *   rows 5-6   faculty and major; boxes for lecturer, room, batch, year, semester, subject, shift, time
@@ -49,7 +49,12 @@ class AttendanceSheetExporter
 
     private const FIRST_STUDENT_ROW = 12;
 
-    public function write(AttendanceClass $class, string $path): void
+    /**
+     * Writes the class on the writer's current sheet.
+     *
+     * @return \Closure(\ZipArchive): void what to add to the finished file (ClassWorkbook runs it)
+     */
+    public function addSheet(Writer $writer, Options $options, AttendanceClass $class): \Closure
     {
         $class->load('campus', 'batch', 'shift', 'major.faculty', 'classGroup', 'lecturer');
         $statuses = (array) config('attendance.statuses');
@@ -98,20 +103,18 @@ class AttendanceSheetExporter
         $vLeft = fn (int $c) => $c === 0 || in_array($c - 1, $thickAfter, true) ? 'thick' : 'grey';
         $vRight = fn (int $c) => in_array($c, $thickAfter, true) ? 'thick' : 'grey';
 
-        $options = new Options;
+        $sheet = $writer->getCurrentSheet();
+        $index = $sheet->getIndex();
         foreach (self::LEAD_WIDTHS as $i => $w) {
-            $options->setColumnWidth($w, $i + 1);
+            $sheet->setColumnWidth($w, $i + 1);
         }
-        $options->setColumnWidthForRange(self::MARK_WIDTH, $firstMark + 1, $lastMark + 1);
-        $options->setColumnWidthForRange(6.3, $totalsFrom + 1, $scoreCol);
-        $options->setColumnWidth(9, $scoreCol + 1);
-        $options->setColumnWidth(30, $remarkCol + 1);
+        $sheet->setColumnWidthForRange(self::MARK_WIDTH, $firstMark + 1, $lastMark + 1);
+        $sheet->setColumnWidthForRange(6.3, $totalsFrom + 1, $scoreCol);
+        $sheet->setColumnWidth(9, $scoreCol + 1);
+        $sheet->setColumnWidth(30, $remarkCol + 1);
         $options->setPageSetup(new PageSetup(PageOrientation::LANDSCAPE, PaperSize::A4, 0, 1));
         $options->setPageMargin(new PageMargin(0.4, 0.3, 0.4, 0.3, 0.2, 0.2));
 
-        $writer = new Writer($options);
-        $writer->openToFile($path);
-        $sheet = $writer->getCurrentSheet();
         $sheet->setName('Attendance');
         $sheet->setSheetView((new SheetView)->setFreezeRow(self::FIRST_STUDENT_ROW)->setFreezeColumn($this->letter($firstMark))->setZoomScale(90));
         $sheet->setPrintTitleRows('$'.self::HEADER_ROW.':$'.self::HEADER_ROW);
@@ -122,7 +125,7 @@ class AttendanceSheetExporter
             $writer->addRow((new Row($cells))->setHeight($height));
             $row++;
         };
-        $merge = fn (int $c1, int $c2, int $r1, ?int $r2 = null) => $c2 > $c1 || ($r2 ?? $r1) > $r1 ? $options->mergeCells($c1, $r1, $c2, $r2 ?? $r1) : null;
+        $merge = fn (int $c1, int $c2, int $r1, ?int $r2 = null) => $c2 > $c1 || ($r2 ?? $r1) > $r1 ? $options->mergeCells($c1, $r1, $c2, $r2 ?? $r1, $index) : null;
         // A full row: $texts[col] => [value, style options]; every other column gets $fill (for borders).
         $line = function (array $texts, callable $fill) use ($lastCol) {
             $cells = [];
@@ -344,9 +347,7 @@ class AttendanceSheetExporter
         }
         $merge($firstMark, $lastCol, $row - 1, $row);
 
-        $writer->close();
-
-        $this->patch($path, "{$first}".self::FIRST_STUDENT_ROW.":{$last}{$lastRow}", $cached, $firstMark);
+        return fn (\ZipArchive $zip) => $this->patch($zip, $index + 1, "{$first}".self::FIRST_STUDENT_ROW.":{$last}{$lastRow}", $cached);
     }
 
     /** The upright headings of the totals columns, worded as on the sheet. */
@@ -379,13 +380,9 @@ class AttendanceSheetExporter
      *
      * @param  array<string, float|int>  $cached  cell reference => value of its formula
      */
-    private function patch(string $path, string $marks, array $cached, int $firstMark): void
+    private function patch(\ZipArchive $zip, int $number, string $marks, array $cached): void
     {
-        $zip = new \ZipArchive;
-        if ($zip->open($path) !== true) {
-            throw new \RuntimeException('Could not finish the attendance sheet.');
-        }
-        $sheetPath = 'xl/worksheets/sheet1.xml';
+        $sheetPath = "xl/worksheets/sheet{$number}.xml";
         $xml = (string) $zip->getFromName($sheetPath);
 
         $xml = $this->withFormulaValues($xml, $cached);
@@ -397,7 +394,7 @@ class AttendanceSheetExporter
             .'<dataValidations count="1"><dataValidation type="list" allowBlank="1" showErrorMessage="1" errorTitle="Attendance" error="Type P, L, E or U." sqref="'.$marks.'"><formula1>"P,L,E,U"</formula1></dataValidation></dataValidations>';
         $xml = preg_replace('/<pageMargins\b/', $extra.'<pageMargins', $xml, 1);
 
-        $xml = $this->withLogo($zip, $xml, array_slice(self::LEAD_WIDTHS, 0, 4));
+        $xml = $this->withLogo($zip, $xml, array_slice(self::LEAD_WIDTHS, 0, 4), $number);
         $zip->addFromString($sheetPath, $xml);
 
         // The colour rules' formats: P green text, L blue text, E yellow fill, U red fill with red text.
@@ -409,6 +406,5 @@ class AttendanceSheetExporter
         $zip->addFromString('xl/styles.xml', str_replace('</cellStyles>', '</cellStyles>'.$dxfs, $styles));
 
         $this->recalculateOnOpen($zip);
-        $zip->close();
     }
 }

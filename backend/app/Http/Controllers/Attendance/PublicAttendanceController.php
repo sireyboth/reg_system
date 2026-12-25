@@ -24,20 +24,33 @@ class PublicAttendanceController extends Controller
 {
     use SpeaksStudentLanguage;
 
+    /**
+     * Keeps the phone's token where the page cannot remove it (httpOnly), so signing out does not free the phone
+     * for another student ID. 400 days is the longest a browser keeps a cookie; every scan renews it.
+     */
+    private const PHONE_COOKIE = 'attendance_phone';
+
+    private const PHONE_COOKIE_MINUTES = 400 * 24 * 60;
+
     public function signIn(Request $request, AttendanceScanner $scanner): JsonResponse
     {
         $data = $request->validate([
             'student_code' => ['required', 'string', 'max:30'],
             'password' => ['required', 'string', 'max:100'],
+            'phone_type' => ['nullable', 'string', 'max:100'],
+            // The QR code that opened the page, when signing in to check in.
+            'session' => ['nullable', 'string', 'size:12'],
+            'token' => ['nullable', 'string', 'max:32'],
         ]);
 
         try {
-            $result = $scanner->signIn($data['student_code'], $data['password'], $request->bearerToken(), $request->userAgent());
+            $result = $scanner->signIn($data['student_code'], $data['password'], [$request->bearerToken(), $request->cookie(self::PHONE_COOKIE)],
+                $request->userAgent(), $data['phone_type'] ?? null, ['session' => $data['session'] ?? null, 'qr' => $data['token'] ?? null]);
         } catch (AttendanceRefused $e) {
             return $this->refused($request, $e);
         }
 
-        return response()->json(['data' => $result]);
+        return $this->rememberPhone(response()->json(['data' => $result]), $result['token']);
     }
 
     public function scan(Request $request, AttendanceScanner $scanner, SessionClock $clock): JsonResponse
@@ -66,7 +79,7 @@ class PublicAttendanceController extends Controller
         $totals = EGrade::markCounts([$class->id], [$record->student_id])["{$class->id}-{$record->student_id}"];
         $absences = AbsenceRules::absences($totals);
 
-        return response()->json(['data' => [
+        return $this->rememberPhone(response()->json(['data' => [
             'period' => $period,
             'periods' => $clock->periods($session),
             'totals' => $totals,
@@ -82,9 +95,8 @@ class PublicAttendanceController extends Controller
                 'lecturer' => $class->lecturer?->name_en,
                 'lecturer_kh' => $class->lecturer?->name_kh,
                 'late_at' => $clock->lateAt($session, $period)?->toIso8601String(),
-                'next_at' => $clock->nextAt($session)?->toIso8601String(),
             ],
-        ]]);
+        ]]), $request->bearerToken());
     }
 
     /** The student's own report card, on screen as often as they like. */
@@ -149,6 +161,11 @@ class PublicAttendanceController extends Controller
         $card = $cards->cards([$studentId], $term['year_level'], $term['semester'])[0] ?? null;
 
         return $card ? response()->json(['data' => $card, 'downloads_left' => $limit - $used]) : $none();
+    }
+
+    private function rememberPhone(JsonResponse $response, string $token): JsonResponse
+    {
+        return $response->withCookie(cookie(self::PHONE_COOKIE, $token, self::PHONE_COOKIE_MINUTES, httpOnly: true));
     }
 
     private function refused(Request $request, AttendanceRefused $e): JsonResponse

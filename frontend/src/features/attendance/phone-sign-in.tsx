@@ -1,15 +1,15 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Lock, Smartphone } from "@/components/icons";
-import { firstErrorMessage, PublicCard, usePublicLang } from "@/components/public";
+import { Lock, Smartphone, User } from "@/components/icons";
+import { firstErrorMessage, GLASS_BUTTON, GLASS_CARD, GLASS_INPUT, KbachBackdrop, OfficeContact, usePublicLang } from "@/components/public";
 import { Button, Input, PasswordInput } from "@/components/ui";
-import { publicAttendanceApi, type phoneToken } from "./api";
+import { cn } from "@/lib/cn";
+import { publicAttendanceApi } from "./api";
+import type { Phone } from "./student-app";
 
-type Phone = NonNullable<ReturnType<typeof phoneToken.load>>;
-
-/** First time on this phone: student ID + portal password. Also used by the report card page. */
-export function PhoneSignIn({ submitLabel, onSignedIn }: { submitLabel: string; onSignedIn: (phone: Phone) => void }) {
+/** First time on this phone: student ID + portal password. Used by the check-in and the report card page. */
+export function PhoneSignIn({ title, submitLabel, scan, onSignedIn }: { title: string; submitLabel: string; scan?: { session: string; token: string }; onSignedIn: (phone: Phone) => void }) {
   const { t } = usePublicLang();
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
@@ -22,7 +22,7 @@ export function PhoneSignIn({ submitLabel, onSignedIn }: { submitLabel: string; 
     setBusy(true);
     setError(null);
     try {
-      onSignedIn(await publicAttendanceApi.signIn(code.trim(), password));
+      onSignedIn(await publicAttendanceApi.signIn(code.trim(), password, scan));
     } catch (err) {
       setError(firstErrorMessage(err));
       setBusy(false);
@@ -30,26 +30,38 @@ export function PhoneSignIn({ submitLabel, onSignedIn }: { submitLabel: string; 
   }
 
   return (
-    <PublicCard>
-      <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
-        <Input id="att-code" label={t("Student ID", "អត្តលេខនិស្សិត")} value={code} onChange={(e) => setCode(e.target.value)} autoComplete="username" inputMode="text" required className="text-base" />
-        <PasswordInput id="att-password" label={t("Password", "ពាក្យសម្ងាត់")} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required className="text-base" />
-        {error && (
-          <p role="alert" className="rounded-xl bg-danger-soft px-3 py-2 text-sm text-danger-soft-fg">
-            {error}
-          </p>
-        )}
-        <Button type="submit" size="lg" fullWidth leftIcon={Lock} loading={busy} loadingText={t("Signing in…", "កំពុងចូល…")} className="h-12 rounded-2xl text-base font-semibold" disabled={!code.trim() || !password}>
-          {submitLabel}
-        </Button>
-        <p className="flex items-start gap-2 text-xs text-fg-muted">
+    <div className="public-no-footer flex min-h-[calc(100dvh-9rem)] flex-col justify-center">
+      <KbachBackdrop />
+      <div className={cn(GLASS_CARD, "exam-rise sm:p-8")}>
+        <div className="mb-6 text-center">
+          <span className="mx-auto mb-4 grid size-20 place-items-center rounded-full bg-white shadow-lg ring-1 ring-black/5">
+            {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
+            <img src="/logo_wu.webp" alt="Western University" className="h-14 w-auto" />
+          </span>
+          <h1 className="text-2xl font-bold leading-snug tracking-tight">{title}</h1>
+          <p className="mt-1 text-sm text-fg-muted">{t("Sign in once on your own phone", "ចូលប្រើម្តងលើទូរស័ព្ទផ្ទាល់ខ្លួនរបស់អ្នក")}</p>
+        </div>
+        <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
+          <Input id="att-code" label={t("Student ID", "អត្តលេខនិស្សិត")} leftIcon={User} value={code} onChange={(e) => setCode(e.target.value)} autoComplete="username" inputMode="text" required className={GLASS_INPUT} />
+          <PasswordInput id="att-password" label={t("Password", "ពាក្យសម្ងាត់")} leftIcon={Lock} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required className={GLASS_INPUT} />
+          {error && (
+            <p role="alert" className="rounded-xl bg-danger-soft px-3 py-2 text-sm text-danger-soft-fg">
+              {error}
+            </p>
+          )}
+          <Button type="submit" size="lg" fullWidth loading={busy} loadingText={t("Signing in…", "កំពុងចូល…")} className={cn(GLASS_BUTTON, "mt-1")} disabled={!code.trim() || !password}>
+            {submitLabel}
+          </Button>
+        </form>
+        <p className="mt-5 flex items-start gap-2 text-xs leading-relaxed text-fg-muted">
           <Smartphone size={16} className="mt-0.5 shrink-0" />
           {t(
-            "Use your own phone: your student ID will be linked to this phone, and only this phone can check in for you. Scan with the camera app, not Telegram.",
-            "សូមប្រើទូរស័ព្ទផ្ទាល់ខ្លួន៖ អត្តលេខរបស់អ្នកនឹងត្រូវភ្ជាប់ជាមួយទូរស័ព្ទនេះ ហើយមានតែទូរស័ព្ទនេះទេដែលអាចស្រង់វត្តមានឲ្យអ្នកបាន។ សូមស្កេនដោយកម្មវិធីកាមេរ៉ា មិនមែន Telegram ទេ។",
+            "One phone, one student ID: this phone will work only for your ID, and your ID only on this phone. Scan with the camera app, not Telegram.",
+            "ទូរស័ព្ទមួយ សម្រាប់អត្តលេខមួយ៖ ទូរស័ព្ទនេះប្រើបានតែសម្រាប់អត្តលេខរបស់អ្នក ហើយអត្តលេខរបស់អ្នកប្រើបានតែលើទូរស័ព្ទនេះ។ សូមស្កេនដោយកម្មវិធីកាមេរ៉ា មិនមែន Telegram ទេ។",
           )}
         </p>
-      </form>
-    </PublicCard>
+      </div>
+      <OfficeContact className="mt-6" />
+    </div>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
-import { CircleX } from "@/components/icons";
+import { CircleX, Search } from "@/components/icons";
+import { EmptyState } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { STATUSES, WEEKDAYS, statusInfo, type AbsenceAlert, type AttendanceClass, type AttendanceStatus } from "./api";
 
@@ -126,4 +127,19 @@ export function classLine(c: AttendanceClass) {
     .join(" · ");
 }
 
+/** Where to go after a class was made: with hand-picked students, straight to picking them. */
+export const classPath = (c: AttendanceClass) => `/attendance/classes/${c.id}${c.auto_fill ? "" : "?add=1"}`;
+
 export const scoreText = (score: number | null) => (score === null ? "—" : score.toFixed(2).replace(/\.?0+$/, ""));
+
+/** What the student search needs, the same on every attendance list. */
+export type ListedStudent = { name_en: string | null; name_kh: string | null; student_code: string; alert?: AbsenceAlert };
+
+export function matches(s: ListedStudent, search: string) {
+  const q = search.trim().toLowerCase();
+  return !q || [s.name_en, s.name_kh, s.student_code].some((v) => v?.toLowerCase().includes(q));
+}
+
+export function NoMatch() {
+  return <EmptyState compact icon={Search} title="No matching students" description="Try another name or ID." />;
+}
