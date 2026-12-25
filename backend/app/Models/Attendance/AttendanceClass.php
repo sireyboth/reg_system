@@ -10,11 +10,14 @@ use App\Models\Major;
 use App\Models\Shift;
 use App\Models\Student;
 use App\Models\User;
+use App\Services\Attendance\LecturerAccounts;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /** One subject taught to one class for a term: who, where, which days and when it starts. */
 class AttendanceClass extends Model
@@ -25,6 +28,9 @@ class AttendanceClass extends Model
     {
         return [
             'weekdays' => 'array',
+            'major_ids' => 'array',
+            'grade_max' => 'array',
+            'auto_fill' => 'boolean',
             'starts_on' => 'date:Y-m-d',
             'ends_on' => 'date:Y-m-d',
             'year_level' => 'integer',
@@ -46,8 +52,36 @@ class AttendanceClass extends Model
         if ($lecturerId !== null) {
             return $query->where('lecturer_id', $lecturerId);
         }
+        // A lecturer's own account whose lecturer was deleted: nothing, never the whole office list.
+        if (LecturerAccounts::isLecturerAccount($user)) {
+            return $query->whereRaw('1 = 0');
+        }
 
         return $query->when($user->campusIds() !== null, fn ($q) => $q->whereIn('campus_id', $user->campusIds()));
+    }
+
+    /** Today on campus (Phnom Penh), not the server's UTC date. */
+    public static function localToday(): CarbonImmutable
+    {
+        return CarbonImmutable::now((string) config('attendance.timezone'))->startOfDay();
+    }
+
+    /**
+     * Classes that meet today: today is one of their weekdays, inside the term or the make-up weeks.
+     * A class whose session was opened today on another weekday (a moved lesson) counts too.
+     */
+    public function scopeMeetingToday(Builder $query): Builder
+    {
+        $today = self::localToday();
+        $date = $today->format('Y-m-d');
+
+        return $query->where(fn ($q) => $q
+            ->where(fn ($w) => $w
+                ->whereJsonContains('weekdays', $today->dayOfWeekIso)
+                ->where(fn ($d) => $d
+                    ->where(fn ($t) => $t->whereDate('starts_on', '<=', $date)->whereDate('ends_on', '>=', $date))
+                    ->orWhere(fn ($m) => $m->whereDate('makeup_starts_on', '<=', $date)->whereDate('makeup_ends_on', '>=', $date))))
+            ->orWhereHas('todaySession'));
     }
 
     public function campus(): BelongsTo
@@ -80,13 +114,71 @@ class AttendanceClass extends Model
         return $this->belongsTo(Lecturer::class);
     }
 
+    /** The majors in the class; empty = every major. @return list<int> */
+    public function majorIds(): array
+    {
+        return array_map('intval', $this->major_ids ?: array_filter([$this->major_id]));
+    }
+
+    /**
+     * The most each part of the E-Grade gives in this class (100 together): the lecturer's own, or the standard.
+     *
+     * @return array<string, int>
+     */
+    public function gradeMax(): array
+    {
+        $standard = (array) config('attendance.grade_max');
+
+        // The standard's order, whatever order the database returns the JSON in.
+        return $this->grade_max ? array_map('intval', [...$standard, ...array_intersect_key($this->grade_max, $standard)]) : $standard;
+    }
+
+    /** One major goes in major_id, several in major_ids. @param  list<int>  $ids */
+    public static function majorColumns(array $ids): array
+    {
+        $ids = self::sortedIds($ids);
+
+        return ['major_id' => count($ids) === 1 ? $ids[0] : null, 'major_ids' => count($ids) > 1 ? $ids : null];
+    }
+
+    /** @return list<int> */
+    public static function sortedIds(array $ids): array
+    {
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+        sort($ids);
+
+        return $ids;
+    }
+
+    /** "5:30 - 8:30 PM" as on the sheets. */
+    public function timeText(): string
+    {
+        $start = CarbonImmutable::parse($this->start_time);
+        $end = CarbonImmutable::parse($this->end_time);
+
+        return $start->format($start->format('A') === $end->format('A') ? 'g:i' : 'g:i A').' - '.$end->format('g:i A');
+    }
+
+    /** Students in the class now. */
     public function students(): BelongsToMany
     {
-        return $this->belongsToMany(Student::class, 'attendance_class_students')->withPivot('added_by_hand', 'remark')->withTimestamps();
+        return $this->everyStudent()->wherePivotNull('left_on');
+    }
+
+    /** Students in the class now or before (see ClassRoster). */
+    public function everyStudent(): BelongsToMany
+    {
+        return $this->belongsToMany(Student::class, 'attendance_class_students')
+            ->withPivot('added_by_hand', 'remark', 'admin_note', 'joined_on', 'left_on')->withTimestamps();
     }
 
     public function sessions(): HasMany
     {
         return $this->hasMany(AttendanceSession::class);
+    }
+
+    public function todaySession(): HasOne
+    {
+        return $this->hasOne(AttendanceSession::class)->where('date', self::localToday()->format('Y-m-d'));
     }
 }

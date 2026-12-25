@@ -5,7 +5,7 @@ import { PublicLanguageToggle } from "./public-language";
 
 /**
  * Frame of every public (no-login) student page: backdrop, app bar (logo, language, theme), centered
- * column and PublicFooter (office help line + the ROUMDOUL credit). Used once, by
+ * column and PublicFooter (the Registrar's Office and its Telegram). Used once, by
  * src/app/(public)/layout.tsx. Sets data-accent="wu" (the "midnight & champagne" palette, see
  * globals.css 5c) so all public pages share one look.
  */

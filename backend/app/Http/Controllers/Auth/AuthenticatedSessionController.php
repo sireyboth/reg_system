@@ -45,7 +45,9 @@ class AuthenticatedSessionController extends Controller
 
         $attempt = ['email' => $credentials['email'], 'password' => $credentials['password']];
 
-        if (! Auth::guard('web')->attempt($attempt, $request->boolean('remember'))) {
+        // Lecturer accounts only sign in with their lecturer ID, where wrong passwords lock the account.
+        $isLecturer = str_ends_with(Str::lower($credentials['email']), '@lecturer.invalid');
+        if ($isLecturer || ! Auth::guard('web')->attempt($attempt, $request->boolean('remember'))) {
             RateLimiter::hit($throttleKey, self::DECAY_SECONDS);
             // Logged only for a real account: that is what shows someone guessing a staff password.
             // Unknown emails are not logged (anyone can type anything; the rate limit handles them).

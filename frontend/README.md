@@ -76,7 +76,7 @@ src/
 │  ├─ layout.tsx               Root: font, theme boot script, global providers
 │  ├─ globals.css              Design tokens, both themes, motion, shell/sidebar CSS
 │  ├─ not-found.tsx
-│  ├─ (auth)/                  Public routes (GuestGuard): /login
+│  ├─ (auth)/                  Sign-in pages (GuestGuard): /login (office), /lecturer, /student
 │  ├─ (public)/                Student pages, no login: /id-photo, /exam-schedule (see below)
 │  └─ (app)/                   Authenticated routes (AuthGuard + AppShell)
 │     ├─ layout.tsx  loading.tsx  error.tsx
@@ -122,7 +122,8 @@ group in `backend/routes/api.php`, under `/api/public/...`, and **always rate li
 | `/exam-schedule`  | Fallback: every recent published period for their ID       | same                                       | (none, share only if needed) |
 | `/docs`           | Digital Docs: signs in (student ID + the shared password `STUDENT_DOCS_PASSWORD`, `WU@123456` by default), sends a Drop Out / Long Leave request (phone, date, Long Leave also a return date at least 2 days later, reason, attachment, tick box), gets a receipt with QR, sees their request history | `StudentPortalController` (token sign-in, `student.portal` middleware) | Digital Docs screens (Drop Out / Long Leave) |
 | `/docs/check/{token}` | Opened by a request's QR code: reference, student, status and who approved. No reason, phone or attachment | `PublicRequestCheckController` | Shown on every request receipt |
-| `/attend/{code}?t=…` | Opened by scanning the lecturer's rotating QR (changes every 30 s): signs in once with student ID + portal password (that phone is then the only one for the ID), allows location, gets P or L. Refused off campus, with an old QR, or from another phone | `PublicAttendanceController` → `AttendanceScanner` service, `throttle:attendance` | Session screen in Class Attendance (QR on screen, never printed) |
+| `/attend/{code}?t=…` | Opened by scanning the lecturer's rotating QR (changes every 30 s): signs in once with student ID + portal password (that phone is then the only one for the ID, and works for no other ID), gets P or L for the session running now (2 sessions per class day; the lecturer picks Session 1 or 2, or the second starts by itself halfway), and sees a coloured warning at 6 / 10 / 13 / 16 absences. No location is asked. Each session needs its own scan: the code of session 1 does not count for session 2. Refused with an old QR or from another phone | `PublicAttendanceController` → `AttendanceScanner` service, `throttle:attendance` | Session screen in Attendance (QR on screen, never printed) |
+| `/attendance-report` | The student's own report card: scores and attendance of every subject this semester, on screen any time, as PDF 3 times a semester (phone share sheet). Opens only on a phone that has checked in to a class, because the portal password is shared | `PublicAttendanceController` (`report`, `report/download`) → `ReportCard` service | Button at the bottom of the scan result |
 
 Each exam period has a random `public_code` (made automatically), so its link is
 `/exam-schedule/{public_code}` and cannot be guessed by counting ids. Students only see a period once
@@ -145,7 +146,7 @@ rate limited on its own (`throttle:exam-name-search`: 15 a minute, 120 an hour p
 
 Reuse the pieces in `@/components/public`; a new page is only composition. The `(public)` layout
 already wraps every page in `PublicShell` (app bar, "midnight & champagne" palette: midnight navy, champagne gold accent, ivory / ink-navy canvas,
-footer with the office help line and the ROUMDOUL credit, see `src/config/roumdoul.ts`), so a page
+footer with the Registrar's Office and its Telegram, `OfficeContact`), so a page
 only renders its content:
 
 ```tsx
@@ -420,7 +421,10 @@ const save = useAsyncAction((input: StudentInput) =>
   unreachable, or redirects to `/login?next=<path>`. Protected pages are kept inside a hidden
   `<Activity>` until the session is confirmed, so **no page code runs and no API calls fire before
   auth is known.**
-- **`GuestGuard`** (on `(auth)`) sends signed-in users away from `/login`.
+- **`GuestGuard`** (on `(auth)`) sends signed-in users on to their own first page; on the other role's
+  sign-in page it asks first (continue or sign out). `/student` always opens (students have no account).
+- **Three sign-in pages**, joined by `RoleTabs`: `/student` (student ID → `/id-photo`), `/lecturer`
+  (lecturer ID → `/attendance`), `/login` (work email → dashboard). `landingPath()` decides the first page.
 - **Logout** asks for confirmation, calls the backend, then does a **full page load** to `/login`.
   This clears all client state, including pages Next.js keeps alive in memory.
 - The session lives in Laravel's HttpOnly cookie. The frontend never sees or stores a token or

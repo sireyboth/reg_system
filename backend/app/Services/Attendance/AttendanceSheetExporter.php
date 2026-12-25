@@ -8,11 +8,6 @@ use App\Models\Attendance\AttendanceRecord;
 use Carbon\Carbon;
 use OpenSpout\Common\Entity\Cell;
 use OpenSpout\Common\Entity\Row;
-use OpenSpout\Common\Entity\Style\Border;
-use OpenSpout\Common\Entity\Style\BorderPart;
-use OpenSpout\Common\Entity\Style\CellAlignment;
-use OpenSpout\Common\Entity\Style\CellVerticalAlignment;
-use OpenSpout\Common\Entity\Style\Style;
 use OpenSpout\Writer\AutoFilter;
 use OpenSpout\Writer\XLSX\Entity\SheetView;
 use OpenSpout\Writer\XLSX\Options;
@@ -23,7 +18,7 @@ use OpenSpout\Writer\XLSX\Options\PaperSize;
 use OpenSpout\Writer\XLSX\Writer;
 
 /**
- * One class's "Students' Attendance Sheet" as .xlsx, in the registrar's own layout (Excel and Google Sheets):
+ * One class's "Students' Attendance Sheet" (a sheet of ClassWorkbook), in the registrar's own layout (Excel and Google Sheets):
  *
  *   rows 1-4   logo, title, academic year; KINGDOM OF CAMBODIA / Nation Religion King and the sheet version
  *   rows 5-6   faculty and major; boxes for lecturer, room, batch, year, semester, subject, shift, time
@@ -41,6 +36,8 @@ use OpenSpout\Writer\XLSX\Writer;
  */
 class AttendanceSheetExporter
 {
+    use SheetParts;
+
     private const LEAD = ['Nº', 'Name', 'SEX', 'ID', 'Major', 'Degree'];
 
     /** Character widths of the lead columns (A-F), then of one mark column, the totals, score and remark. */
@@ -48,33 +45,16 @@ class AttendanceSheetExporter
 
     private const MARK_WIDTH = 5.3;
 
-    private const DAY_NAMES = [1 => 'Monday', 2 => 'Tuesday', 3 => 'Wednesday', 4 => 'Thursday', 5 => 'Friday', 6 => 'Saturday', 7 => 'Sunday'];
-
     private const HEADER_ROW = 10;
 
     private const FIRST_STUDENT_ROW = 12;
 
-    // Colours of the registrar's sheet.
-    private const NAVY = '1F3864';
-
-    private const GREEN = '38A845';
-
-    private const BLUE = '2F5597';
-
-    private const RED = 'C00000';
-
-    private const YELLOW_FILL = 'FFF2CC';
-
-    private const RED_FILL = 'F4CCCC';
-
-    private const GREY_FILL = 'EDEDED';
-
-    private const LINE = 'BFBFBF';
-
-    /** @var array<string, Style> */
-    private array $styles = [];
-
-    public function write(AttendanceClass $class, string $path): void
+    /**
+     * Writes the class on the writer's current sheet.
+     *
+     * @return \Closure(\ZipArchive): void what to add to the finished file (ClassWorkbook runs it)
+     */
+    public function addSheet(Writer $writer, Options $options, AttendanceClass $class): \Closure
     {
         $class->load('campus', 'batch', 'shift', 'major.faculty', 'classGroup', 'lecturer');
         $statuses = (array) config('attendance.statuses');
@@ -93,7 +73,6 @@ class AttendanceSheetExporter
             'period' => $i % $periods + 1,
             'week' => intdiv($i, $perWeek) + 1,
         ], range(0, $markCount - 1));
-        $periodsHeld = $sessions->count() * $periods;
 
         $records = AttendanceRecord::query()->whereIn('attendance_session_id', $sessions->pluck('id')->all() ?: [0])
             ->get(['attendance_session_id', 'student_id', 'period', 'status'])
@@ -101,6 +80,7 @@ class AttendanceSheetExporter
             ->map(fn ($r) => $r->mapWithKeys(fn ($x) => ["{$x->attendance_session_id}-{$x->period}" => $x->status]));
         $students = $class->students()->withTrashed()->with(['major.faculty', 'degreeType'])->orderBy('name_en')
             ->get(['students.id', 'student_code', 'name_en', 'name_kh', 'gender', 'major_id', 'degree_type_id'])->values();
+        $retakes = EGrade::retakeLabels($class, $students);
 
         // ---- Columns (0-based) ----
         $firstMark = count(self::LEAD);              // G
@@ -123,20 +103,18 @@ class AttendanceSheetExporter
         $vLeft = fn (int $c) => $c === 0 || in_array($c - 1, $thickAfter, true) ? 'thick' : 'grey';
         $vRight = fn (int $c) => in_array($c, $thickAfter, true) ? 'thick' : 'grey';
 
-        $options = new Options;
+        $sheet = $writer->getCurrentSheet();
+        $index = $sheet->getIndex();
         foreach (self::LEAD_WIDTHS as $i => $w) {
-            $options->setColumnWidth($w, $i + 1);
+            $sheet->setColumnWidth($w, $i + 1);
         }
-        $options->setColumnWidthForRange(self::MARK_WIDTH, $firstMark + 1, $lastMark + 1);
-        $options->setColumnWidthForRange(6.3, $totalsFrom + 1, $scoreCol);
-        $options->setColumnWidth(9, $scoreCol + 1);
-        $options->setColumnWidth(30, $remarkCol + 1);
+        $sheet->setColumnWidthForRange(self::MARK_WIDTH, $firstMark + 1, $lastMark + 1);
+        $sheet->setColumnWidthForRange(6.3, $totalsFrom + 1, $scoreCol);
+        $sheet->setColumnWidth(9, $scoreCol + 1);
+        $sheet->setColumnWidth(30, $remarkCol + 1);
         $options->setPageSetup(new PageSetup(PageOrientation::LANDSCAPE, PaperSize::A4, 0, 1));
         $options->setPageMargin(new PageMargin(0.4, 0.3, 0.4, 0.3, 0.2, 0.2));
 
-        $writer = new Writer($options);
-        $writer->openToFile($path);
-        $sheet = $writer->getCurrentSheet();
         $sheet->setName('Attendance');
         $sheet->setSheetView((new SheetView)->setFreezeRow(self::FIRST_STUDENT_ROW)->setFreezeColumn($this->letter($firstMark))->setZoomScale(90));
         $sheet->setPrintTitleRows('$'.self::HEADER_ROW.':$'.self::HEADER_ROW);
@@ -147,7 +125,7 @@ class AttendanceSheetExporter
             $writer->addRow((new Row($cells))->setHeight($height));
             $row++;
         };
-        $merge = fn (int $c1, int $c2, int $r1, ?int $r2 = null) => $c2 > $c1 || ($r2 ?? $r1) > $r1 ? $options->mergeCells($c1, $r1, $c2, $r2 ?? $r1) : null;
+        $merge = fn (int $c1, int $c2, int $r1, ?int $r2 = null) => $c2 > $c1 || ($r2 ?? $r1) > $r1 ? $options->mergeCells($c1, $r1, $c2, $r2 ?? $r1, $index) : null;
         // A full row: $texts[col] => [value, style options]; every other column gets $fill (for borders).
         $line = function (array $texts, callable $fill) use ($lastCol) {
             $cells = [];
@@ -215,7 +193,7 @@ class AttendanceSheetExporter
             0 => ['Major: '.$this->majorText($class, $students), $info('left', 15) + $leftBlock(0, true)],
             $firstMark => ['Subject: '.$class->subject, $info() + $box($firstMark, true)],
             $lecturerEnd + 1 => ['Shift: '.($class->shift?->name_en ?? ''), $info('center') + $box($lecturerEnd + 1, true)],
-            $roomEnd + 1 => ['Time: '.implode(', ', array_map(fn ($d) => self::DAY_NAMES[$d] ?? $d, (array) $class->weekdays)), $info('center') + $box($roomEnd + 1, true)],
+            $roomEnd + 1 => ['Time: '.$class->timeText(), $info('center') + $box($roomEnd + 1, true)],
         ], $fill6), 30);
         $merge(0, 3, $row);
         $merge($firstMark, $lecturerEnd, $row);
@@ -269,7 +247,6 @@ class AttendanceSheetExporter
         // ---- Students ----
         $first = $this->letter($firstMark);
         $last = $this->letter($lastMark);
-        $heldRef = "COUNT(\${$first}\$7:\${$last}\$7)";
         $cached = [];
         $markStyle = fn (int $c, ?string $status) => ['size' => 12, 'b' => ['grey', $vRight($c), 'grey', $vLeft($c)]] + match ($status) {
             'present' => ['color' => self::GREEN],
@@ -291,14 +268,15 @@ class AttendanceSheetExporter
                 2 => [mb_strtoupper(mb_substr((string) $s->gender, 0, 1)), $plain(2)],
                 3 => [(string) $s->student_code, $plain(3)],
                 4 => [$s->major?->code ?: (string) $s->major?->name_en, $plain(4)],
-                5 => [$this->degreeText($s->degreeType?->code), $plain(5)],
+                5 => [$retakes[$s->id] ?? EGrade::degree($s->degreeType?->code), $plain(5)],
             ];
             foreach ($slots as $k => $slot) {
                 $status = $slot['session'] ? ($marks["{$slot['session']->id}-{$slot['period']}"] ?? null) : null;
                 $texts[$firstMark + $k] = [$status ? ($statuses[$status]['letter'] ?? '') : '', $markStyle($firstMark + $k, $status)];
             }
             // Totals as formulas, so marks changed in Excel recount. Each column carries its weight in the
-            // score (the sheet's E column counts half: two E periods show 1); the score is out of every period held.
+            // score (the sheet's E column counts half: two E periods show 1). The score is out of the student's own
+            // marks, so it starts on the day they joined the class: the same rule as AbsenceRules::score.
             $range = "{$first}{$r}:{$last}{$r}";
             $points = [];
             foreach ($statusKeys as $k => $key) {
@@ -310,59 +288,66 @@ class AttendanceSheetExporter
                 $isWeighted = $key === 'excused';
                 $texts[$c] = ['=COUNTIF('.$range.',"'.$letter.'")'.($isWeighted ? '*'.$weight : ''), $plain($c, ['color' => $this->statusColor($letter)])];
                 $cached[$ref] = ($counts[$key] ?? 0) * ($isWeighted ? $weight : 1);
-                if ($weight > 0) {
-                    $points[] = $isWeighted ? $ref : ($weight == 1 ? $ref : "{$ref}*{$weight}");
+                if ($weight != 0) {
+                    $points[] = $isWeighted ? $ref : "{$ref}*{$weight}";
                 }
             }
             $scoreRef = $this->letter($scoreCol).$r;
-            $texts[$scoreCol] = ['=IF('.$heldRef.'=0,0,('.(implode('+', $points) ?: '0').')/'.$heldRef.'*'.$maxScore.')', $plain($scoreCol, ['format' => '0.00'])];
-            $cached[$scoreRef] = AbsenceRules::score($counts, $periodsHeld);
+            $held = '('.implode('+', array_map(fn ($x) => "COUNTIF({$range},\"{$x['letter']}\")", $statuses)).')';
+            $lateRef = $this->letter($totalsFrom + (int) array_search('late', $statusKeys, true)).$r;
+            $sum = implode('+', $points).'-INT('.$lateRef.'/'.config('attendance.score.late_group').')*'.config('attendance.score.late_group_penalty');
+            $texts[$scoreCol] = ["=IF({$held}=0,0,MAX(0,MIN(1,({$sum})/{$held}))*{$maxScore})", $plain($scoreCol, ['format' => '0.00'])];
+            $cached[$scoreRef] = AbsenceRules::score($counts) ?? 0;
             $alert = AbsenceRules::alert(AbsenceRules::absences($counts));
-            $remark = trim(implode(' · ', array_filter([$s->pivot->remark, $alert['en'] ?? null])));
+            $remark = trim(implode(' · ', array_filter([$s->pivot->remark, $s->pivot->admin_note, $alert['en'] ?? null])));
             $texts[$remarkCol] = [$remark, $plain($remarkCol, ['color' => self::RED, 'fill' => self::YELLOW_FILL])];
             $add($line($texts, fn ($c) => $plain($c)), 27);
         }
 
-        $writer->close();
-
+        // ---- Totals of each day, the key, the signature box, and the banner ----
         $lastRow = max(self::FIRST_STUDENT_ROW, self::FIRST_STUDENT_ROW + $students->count() - 1);
-        $this->patch($path, "{$first}".self::FIRST_STUDENT_ROW.":{$last}{$lastRow}", $cached, $firstMark);
-    }
-
-    /**
-     * "Faculty of Social Science", whether or not the stored name already starts with "Faculty of". A shared
-     * subject (no class major) takes the faculty of the students' majors.
-     */
-    private function facultyText(AttendanceClass $class, $students): string
-    {
-        $name = $class->major?->faculty?->name_en
-            ?? $students->map(fn ($s) => $s->major?->faculty?->name_en)->filter()->countBy()->sortDesc()->keys()->first();
-
-        return $name ? 'Faculty of '.preg_replace('/^Faculty of\s+/i', '', $name) : 'Faculty of';
-    }
-
-    /** "TESOL+COMM": the class major, or every major on the list for a shared subject. */
-    private function majorText(AttendanceClass $class, $students): string
-    {
-        if ($class->major) {
-            return ($class->major->code ?: $class->major->name_en).($class->classGroup ? ' ('.($class->classGroup->code ?: $class->classGroup->name_en).')' : '');
+        $foot = [
+            ['P : Present', 'Total Present', 'P'],
+            ['L : Late', 'Total Late', 'L'],
+            ['U : Unexcuse Absent', 'Total Unexcuse Absent', 'U'],
+            ['E : Excuse Absent', 'Total Excuse Absent', 'E'],
+        ];
+        foreach ($foot as $i => [$key, $label, $letter]) {
+            $r = $row + 1;
+            $color = $this->statusColor($letter);
+            $bold = fn (string $align) => ['bold' => true, 'size' => 12, 'color' => $color, 'align' => $align];
+            $texts = [
+                0 => [$i === 0 ? 'Note:' : '', ['bold' => true, 'size' => 12]],
+                1 => [$key, $bold('left')],
+                4 => [$label, $bold('right') + ['b' => [null, 'thick', null, null]]],
+            ];
+            foreach ($slots as $k => $slot) {
+                $c = $firstMark + $k;
+                $col = $this->letter($c);
+                $texts[$c] = ["=COUNTIF({$col}".self::FIRST_STUDENT_ROW.":{$col}{$lastRow},\"{$letter}\")", $bold('center') + ['b' => ['grey', $vRight($c), 'grey', $vLeft($c)]]];
+                $status = array_search($letter, array_column($statuses, 'letter'), true);
+                $cached[$col.$r] = $slot['session'] ? $students->filter(fn ($s) => ($records[$s->id]["{$slot['session']->id}-{$slot['period']}"] ?? null) === $statusKeys[$status])->count() : 0;
+            }
+            $texts[$totalsFrom] = [match ($i) {
+                0 => "Lecturer's Signature", 3 => 'Name: ______________________________', default => ''
+            }, ['bold' => true, 'size' => 12, 'align' => 'center']];
+            $add($line($texts, fn ($c) => ['b' => [null, $c === $lastCol || $c === $firstMark - 1 ? 'thick' : null, null, null]]), 24);
+            $merge(1, 3, $row);
+            $merge(4, $firstMark - 1, $row);
+            $merge($totalsFrom, $lastCol, $row);
         }
+        $banner = ['fill' => 'FFE699', 'bold' => true, 'size' => 12];
+        foreach (['-  Adding names is not allowed.', '-  Students not listed, please contact Enrollment Office 0968000113'] as $i => $text) {
+            $edge = ['b' => [$i === 0 ? 'thick' : null, null, $i === 1 ? 'thick' : null, null]];
+            $add($line([
+                0 => [$text, $banner + $edge],
+                $firstMark => [$i === 0 ? 'WHERE QUALITY COMES FIRST!' : '', ['size' => 20, 'align' => 'center'] + $banner + $edge],
+            ], fn ($c) => $banner + $edge), 24);
+            $merge(0, $firstMark - 1, $row);
+        }
+        $merge($firstMark, $lastCol, $row - 1, $row);
 
-        return $students->map(fn ($s) => $s->major?->code ?: $s->major?->name_en)->filter()->unique()->sort()->implode('+');
-    }
-
-    /** "Batch 24" from a batch coded "B24" (or named "Batch 24"). */
-    private function batchText(AttendanceClass $class): string
-    {
-        $value = (string) ($class->batch?->code ?: $class->batch?->name_en);
-
-        return preg_match('/(\d+)/', $value, $m) ? 'Batch '.$m[1] : $value;
-    }
-
-    /** BA / AA like the sheet, from the degree type code (config attendance.degree_short). */
-    private function degreeText(?string $code): string
-    {
-        return $code ? (string) (config('attendance.degree_short')[strtoupper($code)] ?? $code) : '';
+        return fn (\ZipArchive $zip) => $this->patch($zip, $index + 1, "{$first}".self::FIRST_STUDENT_ROW.":{$last}{$lastRow}", $cached);
     }
 
     /** The upright headings of the totals columns, worded as on the sheet. */
@@ -389,94 +374,18 @@ class AttendanceSheetExporter
     }
 
     /**
-     * Style from options: size, bold, italic, color, fill, align, valign, rotate, wrap, format and
-     * b = [top, right, bottom, left] borders ('thin' / 'medium' / 'thick' black, 'grey' thin grey).
-     */
-    private function style(array $o): Style
-    {
-        $key = json_encode($o);
-        if (isset($this->styles[$key])) {
-            return $this->styles[$key];
-        }
-        $style = (new Style)->setFontName('Cambria')->setFontSize($o['size'] ?? 11)->setFontColor($o['color'] ?? '000000')
-            ->setCellVerticalAlignment(match ($o['valign'] ?? 'center') {
-                'top' => CellVerticalAlignment::TOP,
-                'bottom' => CellVerticalAlignment::BOTTOM,
-                default => CellVerticalAlignment::CENTER,
-            });
-        if (! empty($o['bold'])) {
-            $style->setFontBold();
-        }
-        if (! empty($o['italic'])) {
-            $style->setFontItalic();
-        }
-        if (isset($o['fill'])) {
-            $style->setBackgroundColor($o['fill']);
-        }
-        if (isset($o['align'])) {
-            $style->setCellAlignment(match ($o['align']) {
-                'center' => CellAlignment::CENTER,
-                'right' => CellAlignment::RIGHT,
-                default => CellAlignment::LEFT,
-            });
-        }
-        if (isset($o['rotate'])) {
-            $style->setTextRotation($o['rotate']);
-        }
-        if (! empty($o['wrap'])) {
-            $style->setShouldWrapText();
-        }
-        if (isset($o['format'])) {
-            $style->setFormat($o['format']);
-        }
-        $parts = [];
-        foreach (array_combine([Border::TOP, Border::RIGHT, Border::BOTTOM, Border::LEFT], $o['b'] ?? [null, null, null, null]) as $side => $kind) {
-            if ($kind) {
-                $parts[] = new BorderPart($side, $kind === 'grey' ? self::LINE : '000000', match ($kind) {
-                    'thick' => Border::WIDTH_THICK,
-                    'medium' => Border::WIDTH_MEDIUM,
-                    default => Border::WIDTH_THIN,
-                }, Border::STYLE_SOLID);
-            }
-        }
-        if ($parts) {
-            $style->setBorder(new Border(...$parts));
-        }
-
-        return $this->styles[$key] = $style;
-    }
-
-    /** 0-based column index to letters: 0 = A, 26 = AA. */
-    private function letter(int $index): string
-    {
-        $letters = '';
-        for ($n = $index + 1; $n > 0; $n = intdiv($n - 1, 26)) {
-            $letters = chr(65 + ($n - 1) % 26).$letters;
-        }
-
-        return $letters;
-    }
-
-    /**
      * Adds what the writer library cannot: the logo, the P / L / E / U drop-down and colour rules on the
      * mark cells, and the computed values of the formulas (so previews that do not calculate still show the
      * totals; Excel and Google Sheets recalculate on open anyway).
      *
      * @param  array<string, float|int>  $cached  cell reference => value of its formula
      */
-    private function patch(string $path, string $marks, array $cached, int $firstMark): void
+    private function patch(\ZipArchive $zip, int $number, string $marks, array $cached): void
     {
-        $zip = new \ZipArchive;
-        if ($zip->open($path) !== true) {
-            throw new \RuntimeException('Could not finish the attendance sheet.');
-        }
-        $sheetPath = 'xl/worksheets/sheet1.xml';
+        $sheetPath = "xl/worksheets/sheet{$number}.xml";
         $xml = (string) $zip->getFromName($sheetPath);
 
-        // Formula values.
-        $xml = preg_replace_callback('/<c r="([A-Z]+\d+)"([^>]*)><f>(.*?)<\/f><\/c>/', function ($m) use ($cached) {
-            return isset($cached[$m[1]]) ? '<c r="'.$m[1].'"'.$m[2].'><f>'.$m[3].'</f><v>'.$cached[$m[1]].'</v></c>' : $m[0];
-        }, $xml);
+        $xml = $this->withFormulaValues($xml, $cached);
 
         // Colour rules (dxf 0-3 added to styles.xml below) and the drop-down, placed before <pageMargins> as
         // the file format orders them.
@@ -485,45 +394,7 @@ class AttendanceSheetExporter
             .'<dataValidations count="1"><dataValidation type="list" allowBlank="1" showErrorMessage="1" errorTitle="Attendance" error="Type P, L, E or U." sqref="'.$marks.'"><formula1>"P,L,E,U"</formula1></dataValidation></dataValidations>';
         $xml = preg_replace('/<pageMargins\b/', $extra.'<pageMargins', $xml, 1);
 
-        // Logo in the top-left box (columns A-D, rows 1-4), centred. Column width in pixels ≈ characters × 7 + 5;
-        // 1 px = 9525 EMU. The logo is 240 x 337 px, drawn 118 px tall.
-        $logo = resource_path('exports/logo_wu.png');
-        if (is_file($logo)) {
-            $heightPx = 118;
-            $widthPx = (int) round($heightPx * 240 / 337);
-            $colPx = array_map(fn ($w) => (int) ($w * 7 + 5), array_slice(self::LEAD_WIDTHS, 0, 4));
-            $left = max(0, intdiv(array_sum($colPx) - $widthPx, 2));
-            $col = 0;
-            while ($col < 3 && $left >= $colPx[$col]) {
-                $left -= $colPx[$col++];
-            }
-            $zip->addFile($logo, 'xl/media/logo_wu.png');
-            $zip->addFromString('xl/drawings/drawing1.xml',
-                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
-                .'<xdr:oneCellAnchor><xdr:from><xdr:col>'.$col.'</xdr:col><xdr:colOff>'.($left * 9525).'</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>95250</xdr:rowOff></xdr:from>'
-                .'<xdr:ext cx="'.($widthPx * 9525).'" cy="'.($heightPx * 9525).'"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="2" name="Logo"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>'
-                .'<xdr:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>'
-                .'<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'.($widthPx * 9525).'" cy="'.($heightPx * 9525).'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>');
-            $zip->addFromString('xl/drawings/_rels/drawing1.xml.rels',
-                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/logo_wu.png"/></Relationships>');
-
-            $relName = 'xl/worksheets/_rels/sheet1.xml.rels';
-            $drawingRel = '<Relationship Id="rIdLogo" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/>';
-            $rels = $zip->getFromName($relName);
-            $zip->addFromString($relName, $rels
-                ? str_replace('</Relationships>', $drawingRel.'</Relationships>', $rels)
-                : '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'.$drawingRel.'</Relationships>');
-            if (! str_contains($xml, 'xmlns:r=')) {
-                $xml = preg_replace('/<worksheet\b/', '<worksheet xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"', $xml, 1);
-            }
-            $xml = preg_match('/<legacyDrawing\b/', $xml)
-                ? preg_replace('/<legacyDrawing\b/', '<drawing r:id="rIdLogo"/><legacyDrawing', $xml, 1)
-                : str_replace('</worksheet>', '<drawing r:id="rIdLogo"/></worksheet>', $xml);
-
-            $types = (string) $zip->getFromName('[Content_Types].xml');
-            $png = str_contains($types, 'Extension="png"') ? '' : '<Default Extension="png" ContentType="image/png"/>';
-            $zip->addFromString('[Content_Types].xml', str_replace('</Types>', $png.'<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/></Types>', $types));
-        }
+        $xml = $this->withLogo($zip, $xml, array_slice(self::LEAD_WIDTHS, 0, 4), $number);
         $zip->addFromString($sheetPath, $xml);
 
         // The colour rules' formats: P green text, L blue text, E yellow fill, U red fill with red text.
@@ -534,11 +405,6 @@ class AttendanceSheetExporter
         $styles = preg_replace('/<dxfs[^>]*\/>|<dxfs\b.*?<\/dxfs>/s', '', $styles);
         $zip->addFromString('xl/styles.xml', str_replace('</cellStyles>', '</cellStyles>'.$dxfs, $styles));
 
-        // Recalculate on open, so the totals follow any mark typed in.
-        $workbook = (string) $zip->getFromName('xl/workbook.xml');
-        if (! str_contains($workbook, '<calcPr')) {
-            $zip->addFromString('xl/workbook.xml', str_replace('</workbook>', '<calcPr fullCalcOnLoad="1"/></workbook>', $workbook));
-        }
-        $zip->close();
+        $this->recalculateOnOpen($zip);
     }
 }

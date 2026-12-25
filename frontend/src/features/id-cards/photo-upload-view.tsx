@@ -11,13 +11,12 @@ import {
   ListChecks,
   Lock,
   LogOut,
-  Send,
   TriangleExclamationPoint,
   User,
   X,
   type IconComponent,
 } from "@/components/icons";
-import { firstErrorMessage, GLASS_BUTTON, GLASS_CARD, GLASS_INPUT, KbachBackdrop, PublicBottomBar, usePublicLang } from "@/components/public";
+import { firstErrorMessage, GLASS_BUTTON, GLASS_CARD, GLASS_INPUT, KbachBackdrop, OfficeTelegramLink, PublicBottomBar, usePublicLang } from "@/components/public";
 import { Button, Input, LoadingSpinner, PasswordInput, Skeleton } from "@/components/ui";
 import { ApiError } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
@@ -29,12 +28,6 @@ import { PhotoError, shrinkPhoto } from "./shrink-photo";
 
 
 type Session = { student: PublicStudent; credentials: PortalCredentials };
-
-/** The Registrar's Office's Telegram (by phone number), shown at the bottom of the portal. */
-const OFFICE_TELEGRAM = {
-  display: "096 8000 113",
-  url: "https://t.me/+855968000113",
-};
 
 /** Name of the student portal, in both languages. */
 const SYSTEM_NAME = { km: "ប្រព័ន្ធគ្រប់គ្រងកាតនិស្សិត", en: "Student ID Card System" };
@@ -726,8 +719,7 @@ function SystemLogo({ className }: { className?: string }) {
 }
 
 /**
- * Footer of the portal: who to contact for help. The number opens a Telegram chat with the Academic
- * Office (t.me/+<phone> opens the chat in the Telegram app, or Telegram Web without the app).
+ * Footer of the portal: who to contact for help.
  * `compact`: one line, for the one-screen signed-in view; `cardInvalid` turns its text into the
  * "card not valid, contact the office" message (a dropped-out, deferred... student, decided by the server).
  */
@@ -742,26 +734,7 @@ function OfficeContact({ compact = false, cardInvalid = false, className }: { co
             ? t("Contact the Registrar's Office", "ទំនាក់ទំនងការិយាល័យសិក្សា")
             : t("For more information, contact the Registrar's Office", "សម្រាប់ព័ត៌មានបន្ថែម សូមទំនាក់ទំនងការិយាល័យសិក្សា")}
       </p>
-      <a
-        href={OFFICE_TELEGRAM.url}
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label={t(`Message the Registrar's Office on Telegram, ${OFFICE_TELEGRAM.display}`, `ផ្ញើសារទៅការិយាល័យសិក្សាតាម Telegram ${OFFICE_TELEGRAM.display}`)}
-        className={cn(
-          "inline-flex items-center gap-2 rounded-full border border-border bg-surface font-semibold text-fg tabular-nums shadow-xs",
-          "transition-[transform,box-shadow,background-color] duration-200 ease-out hover:-translate-y-px hover:bg-surface-hover hover:shadow-md active:translate-y-0",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-bg",
-          compact ? "py-1 pr-3 pl-1 text-xs" : "py-1.5 pr-4 pl-1.5",
-        )}
-      >
-        {/* Telegram's blue, so students recognise where the button takes them. */}
-        <span className={cn("grid place-items-center rounded-full bg-[#229ED9] text-white", compact ? "size-6" : "size-7")}>
-          <Send size={compact ? 12 : 14} aria-hidden="true" className="-translate-x-px" />
-        </span>
-        <span>
-          Telegram <span className="text-fg-subtle">·</span> {OFFICE_TELEGRAM.display}
-        </span>
-      </a>
+      <OfficeTelegramLink compact={compact} />
     </footer>
   );
 }

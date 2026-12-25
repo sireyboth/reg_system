@@ -25,6 +25,7 @@ class User extends Authenticatable
         'email',
         'password',
         'is_active',
+        'must_change_password',
     ];
 
     /**
@@ -49,7 +50,7 @@ class User extends Authenticatable
     /** Signing in and the remember-me token change on their own; sign-ins are logged separately. */
     protected function activityIgnoredColumns(): array
     {
-        return ['last_login_at', 'remember_token', 'email_verified_at'];
+        return ['last_login_at', 'remember_token', 'email_verified_at', 'failed_sign_ins'];
     }
 
     /** Per-request cache of the user's permission keys. */
@@ -70,6 +71,9 @@ class User extends Authenticatable
             'last_login_at' => 'datetime',
             'password' => 'hashed',
             'is_active' => 'boolean',
+            'must_change_password' => 'boolean',
+            'failed_sign_ins' => 'integer',
+            'locked_at' => 'datetime',
         ];
     }
 
