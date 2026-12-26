@@ -9,14 +9,14 @@ export function safeRedirectPath(value: string | null | undefined): string {
   if (!value || !value.startsWith("/") || value.startsWith("//") || value.startsWith("/\\")) {
     return authConfig.routes.home;
   }
-  if ([authConfig.routes.login, authConfig.routes.lecturerLogin, authConfig.routes.studentLogin].includes(value.split("?")[0] as "/login")) {
+  if ([authConfig.routes.login, authConfig.routes.lecturerLogin].includes(value.split("?")[0] as "/login")) {
     return authConfig.routes.home;
   }
   return value;
 }
 
-/** The three sign-in pages: /student, /lecturer and /login (office staff). */
-export type SignInRole = "student" | "lecturer" | "staff";
+/** The two sign-in pages: /lecturer and /login (office staff). Students only scan the QR code. */
+export type SignInRole = "lecturer" | "staff";
 
 /** What a lecturer account can open; everything else in the app is for the office. */
 const LECTURER_PAGES = /^\/attendance(\/(classes|sessions)\/[^/]+)?\/?(\?.*)?$/;

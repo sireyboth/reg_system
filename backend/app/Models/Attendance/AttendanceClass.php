@@ -84,6 +84,26 @@ class AttendanceClass extends Model
             ->orWhereHas('todaySession'));
     }
 
+    /** Is this date (Y-m-d) one of the class days of the term? Any other date is a make-up or substitute day. */
+    public function meetsOn(string $date): bool
+    {
+        return in_array(CarbonImmutable::parse($date)->dayOfWeekIso, array_map('intval', (array) $this->weekdays), true)
+            && $date >= $this->starts_on->format('Y-m-d') && $date <= $this->ends_on->format('Y-m-d');
+    }
+
+    /** Inside the make-up weeks the office set after the term. */
+    public function inMakeupWeeks(string $date): bool
+    {
+        return $this->makeup_starts_on && $this->makeup_ends_on
+            && $date >= $this->makeup_starts_on->format('Y-m-d') && $date <= $this->makeup_ends_on->format('Y-m-d');
+    }
+
+    /** Set up by its own lecturer, not by the office. */
+    public function addedByLecturer(): bool
+    {
+        return $this->created_by !== null && (int) $this->created_by === (int) $this->lecturer?->user_id;
+    }
+
     public function campus(): BelongsTo
     {
         return $this->belongsTo(Campus::class);

@@ -1,18 +1,19 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
-import { ChevronLeft, Clock, Lock, Maximize2, QrCode, Users } from "@/components/icons";
-import { Badge, Button, Card, ConfirmationDialog, ErrorState, Modal, PageContainer, PageSkeleton, SearchInput, useToast } from "@/components/ui";
+import { ChevronLeft, Clock, Lock, Maximize2, Pencil, QrCode, Smartphone, Users } from "@/components/icons";
+import { Badge, Button, ButtonLink, Card, ConfirmationDialog, ErrorState, Modal, PageSkeleton, SearchInput, useToast } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
-import { Callout, StatCard, useExamAccent } from "@/features/exams/ui";
+import { Callout, StatCard } from "@/features/exams/ui";
 import { attendanceApi, type AttendanceStatus, type SessionDetail, type SessionStudent } from "./api";
+import { ClassDayModal } from "./class-day-modal";
+import { AttendancePage } from "./shell";
 import { StyledQr } from "./styled-qr";
-import { MarkKey, NoMatch, StatusPicker, classLine, dayText, localTime, localToday, matches } from "./ui";
+import { DayKindBadge, MarkKey, NoMatch, StatusPicker, classLine, dayText, localTime, localToday, matches } from "./ui";
 
 /** How often the open session's list is refreshed, so scans appear while the QR is on screen. */
 const LIVE_EVERY_MS = 4000;
@@ -20,7 +21,6 @@ const LIVE_EVERY_MS = 4000;
 const QR_EVERY_MS = 5000;
 
 export function AttendanceSessionView({ id }: { id: number }) {
-  useExamAccent();
   const toast = useToast();
   const { can } = useAuth();
   const canUpdate = can("attendance.update");
@@ -41,6 +41,7 @@ export function AttendanceSessionView({ id }: { id: number }) {
     refetch();
   };
   const [closing, setClosing] = useState(false);
+  const [changingDay, setChangingDay] = useState(false);
   // On a phone the list opens as a sheet over the QR code, from a button that is always in reach.
   const [listOpen, setListOpen] = useState(false);
 
@@ -57,7 +58,7 @@ export function AttendanceSessionView({ id }: { id: number }) {
     onError: (e) => toast.error("Could not reopen", { description: getErrorMessage(e) }),
   });
 
-  if (request.error && !data) return <PageContainer><ErrorState error={request.error} onRetry={request.refetch} /></PageContainer>;
+  if (request.error && !data) return <AttendancePage><ErrorState error={request.error} onRetry={request.refetch} /></AttendancePage>;
   if (!data) return <PageSkeleton />;
 
   const t = data.totals;
@@ -69,11 +70,10 @@ export function AttendanceSessionView({ id }: { id: number }) {
   const canHideList = data.is_open && canUpdate;
 
   return (
-    <PageContainer>
-      <Link href={`/attendance/classes/${data.class.id}`} className="mb-3 inline-flex items-center gap-1 text-sm text-fg-muted hover:text-fg">
-        <ChevronLeft className="size-4" />
-        {data.class.subject}
-      </Link>
+    <AttendancePage>
+      <ButtonLink href={`/attendance/classes/${data.class.id}`} variant="outline" size="sm" leftIcon={ChevronLeft} className="mb-3">
+        Back to class
+      </ButtonLink>
 
       {/* On a phone with the QR code showing, only the essentials: the whole code must fit above the list button. */}
       <div className={cn("flex gap-3 sm:mb-5 sm:flex-row sm:items-end sm:justify-between", canHideList ? "mb-3 items-center justify-between" : "mb-5 flex-col")}>
@@ -82,6 +82,8 @@ export function AttendanceSessionView({ id }: { id: number }) {
             {data.is_open ? <Badge tone="success" dot>Open</Badge> : <Badge tone="neutral">Closed</Badge>}
             {split && data.is_open && <Badge tone="info">Session {data.period} of {data.periods}</Badge>}
             <Badge tone="primary">{classLine(data.class)}</Badge>
+            <DayKindBadge kind={data.kind} />
+            {data.kind_note && <span className="text-xs text-fg-muted">{data.kind_note}</span>}
           </div>
           <h1 className={cn("font-semibold leading-tight tracking-tight sm:text-[26px]", canHideList ? "text-xl" : "text-[26px]")}>{data.class.subject}</h1>
           {canHideList && <p className="text-xs text-fg-muted sm:hidden">{classLine(data.class)}</p>}
@@ -92,6 +94,11 @@ export function AttendanceSessionView({ id }: { id: number }) {
               {localTime(data.starts_at)} – {localTime(data.ends_at)}
             </span>
             {data.class.room && <span>Room {data.class.room}</span>}
+            {canUpdate && !data.is_open && (
+              <Button size="sm" variant="ghost" leftIcon={Pencil} onClick={() => setChangingDay(true)}>
+                Change date
+              </Button>
+            )}
           </p>
         </div>
         {canUpdate &&
@@ -154,6 +161,19 @@ export function AttendanceSessionView({ id }: { id: number }) {
         </>
       )}
 
+      {changingDay && (
+        <ClassDayModal
+          item={data.class}
+          editing={data}
+          onClose={() => setChangingDay(false)}
+          onDone={(next) => {
+            setChangingDay(false);
+            changed(next);
+            toast.success("Class date saved");
+          }}
+        />
+      )}
+
       <ConfirmationDialog
         open={closing}
         onClose={() => setClosing(false)}
@@ -170,7 +190,7 @@ export function AttendanceSessionView({ id }: { id: number }) {
           toast.success("Session closed");
         }}
       />
-    </PageContainer>
+    </AttendancePage>
   );
 }
 
@@ -268,9 +288,9 @@ function QrPanel({ data, onChanged }: { data: SessionDetail; onChanged: (d: Sess
           <span className="w-16 text-right text-xs tabular-nums text-[#737373]">new in {left}s</span>
         </div>
       )}
-      {qr?.next_at && qr.period === period && (
+      {period < periods && (
         <p className="mt-3 text-xs text-[#525252]">
-          Tap Session {period + 1} when you are ready. If you don&apos;t, it starts by itself at {localTime(qr.next_at)}. Students scan again for it.
+          Each student scans once. They can scan again only after you tap Session {period + 1}.
         </p>
       )}
       <Button
@@ -295,19 +315,33 @@ function StudentList({ data, canUpdate, onChanged }: { data: SessionDetail; canU
   // Not scanned first while the session is open, so the lecturer sees who is missing.
   const sorted = data.is_open ? [...data.students].sort((a, b) => Number(a.status !== null) - Number(b.status !== null)) : data.students;
   const [search, setSearch] = useState("");
-  const rows = sorted.filter((s) => matches(s, search));
+  const [newOnly, setNewOnly] = useState(false);
+  const newCount = data.students.filter((s) => s.new_browser.length).length;
+  const onlyNew = newOnly && newCount > 0;
+  const rows = sorted.filter((s) => matches(s, search) && (!onlyNew || s.new_browser.length > 0));
 
   return (
     <>
       <div className="border-b border-border px-4 py-3">
         <SearchInput label="Find a student" placeholder="Find a name or ID…" debounceMs={120} onSearch={setSearch} />
+        {newCount > 0 && (
+          <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <Button size="sm" variant={onlyNew ? "primary" : "outline"} leftIcon={Smartphone} aria-pressed={onlyNew} onClick={() => setNewOnly((v) => !v)}>
+              New browser ({newCount})
+            </Button>
+            <p className="min-w-48 flex-1 text-xs text-fg-muted">First scan of this ID from this browser. Normal the first time; later, check that the student is in the room.</p>
+          </div>
+        )}
       </div>
       {!rows.length && <NoMatch />}
       <ul className="divide-y divide-border">
         {rows.map((s) => (
           <li key={s.student_id} className="flex flex-col gap-2 px-4 py-2.5 sm:flex-row sm:items-center">
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium">{s.name_en || s.name_kh}</p>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <p className="min-w-0 truncate text-sm font-medium">{s.name_en || s.name_kh}</p>
+                {s.new_browser.length > 0 && <Badge tone="warning">New browser{data.periods > 1 ? ` · Session ${s.new_browser.join(", ")}` : ""}</Badge>}
+              </div>
               <p className="text-xs text-fg-muted">
                 {s.student_code}
                 {s.source === "scan" && s.scanned_at && ` · scanned ${localTime(s.scanned_at)}`}

@@ -1,7 +1,7 @@
 import { publicLangHeaders } from "@/components/public/public-language";
 import { api } from "@/lib/api";
 import { ApiError } from "@/lib/api/errors";
-import { downloadFile, type Paginated } from "@/features/students/api";
+import { downloadFile, type Lookups, type Paginated } from "@/features/students/api";
 
 export type AttendanceStatus = "present" | "late" | "excused" | "unexcused";
 
@@ -15,6 +15,14 @@ export const STATUSES: { id: AttendanceStatus; letter: string; en: string; kh: s
   { id: "excused", letter: "E", en: "Excused", kh: "អវត្តមានមានច្បាប់", className: "bg-warning-soft text-warning-soft-fg" },
   { id: "unexcused", letter: "U", en: "Unexcused", kh: "អវត្តមានឥតច្បាប់", className: "bg-danger-soft text-danger-soft-fg" },
 ];
+
+/** A class held on another date than its schedule (backend config/attendance.php `day_kinds`). */
+export type DayKind = "makeup" | "substitute";
+export const DAY_KINDS: Record<DayKind, { en: string; kh: string }> = {
+  makeup: { en: "Make-up", kh: "រៀនសង" },
+  substitute: { en: "Substitute", kh: "បង្រៀនជំនួស" },
+};
+export type DayInput = { kind: DayKind | null; kind_note: string | null };
 
 export const statusInfo = (id: AttendanceStatus | null | undefined) => STATUSES.find((s) => s.id === id);
 
@@ -43,6 +51,8 @@ export type AttendanceClass = {
   /** The one major of the class; null when it has several (see major_ids) or every major. */
   major: Named;
   major_ids: number[];
+  /** Set up by its own lecturer, who may then edit all of it. */
+  added_by_lecturer: boolean;
   /** Note from the office, shown to the lecturer. */
   admin_note: string | null;
   /** true: the list follows the main student list; false: the office picks every student. */
@@ -110,7 +120,7 @@ export type ClassDetail = AttendanceClass & {
   students: ClassStudent[];
   /** Students who moved shift, major… or stopped; their marks are kept. */
   left: { id: number; student_code: string; name_en: string | null; name_kh: string | null; left_on: string }[];
-  sessions: { id: number; date: string; week: number; starts_at: string; is_open: boolean; closed_at: string | null; totals: Totals }[];
+  sessions: { id: number; date: string; kind: DayKind | null; kind_note: string | null; week: number; starts_at: string; is_open: boolean; closed_at: string | null; totals: Totals }[];
 };
 
 export type SessionStudent = {
@@ -122,6 +132,8 @@ export type SessionStudent = {
   status: AttendanceStatus | null;
   /** One mark per period (null = none yet). */
   marks: (AttendanceStatus | null)[];
+  /** Sessions scanned from a browser this student ID never used before. */
+  new_browser: number[];
   source: "scan" | "manual" | "closed" | null;
   scanned_at: string | null;
   admin_note: string | null;
@@ -137,6 +149,8 @@ export type SessionDetail = {
   /** Sessions whose QR code was shown: closing gives U to students without a mark in these only. */
   started: number[];
   date: string;
+  kind: DayKind | null;
+  kind_note: string | null;
   starts_at: string;
   ends_at: string;
   /** Null until the QR code of this session was shown. */
@@ -149,8 +163,8 @@ export type SessionDetail = {
   students: SessionStudent[];
 };
 
-/** Another class at the same time with the same lecturer or in the same room. */
-export type Clash = { type: "lecturer" | "room"; class_id: number; message: string };
+/** Another class at the same time with the same lecturer or in the same room; "same": the office already set this class up. */
+export type Clash = { type: "lecturer" | "room" | "same"; class_id: number; message: string };
 export type TimetableClass = AttendanceClass & { clashes: Clash[] };
 
 /** The clashes of a refused save; the office may send it again with allow_clash. */
@@ -221,6 +235,18 @@ export type AttendanceSettings = {
   users: { id: number; label: string }[];
 };
 
+/** The dates of a semester. */
+export type TermDates = { starts_on: string; ends_on: string; makeup_starts_on: string | null; makeup_ends_on: string | null };
+/** One line of the office's academic calendar. year_level 0 = every year. classes_count: classes that use its dates. */
+export type CalendarTerm = TermDates & { id: number; academic_year_id: number; academic_year: string | null; semester: number; year_level: number; classes_count: number };
+
+/** What a lecturer's own "New class" form needs. */
+export type ClassFormLists = Pick<Lookups, "campuses" | "batches" | "shifts" | "majors" | "academic_years" | "class_groups" | "max_year_level" | "semesters_per_year"> &
+  Pick<AttendanceSettings, "shift_times"> & {
+    /** The dates a new class gets, only for the semesters the office has set. */
+    terms: (TermDates & { year_level: number; semester: number; academic_year: string | null })[];
+  };
+
 export type ScheduleInput = { weekdays: number[]; start_time: string; end_time: string; room: string };
 
 export type GradeField = "attendance" | "homework_1" | "homework_2" | "homework_3" | "assignment" | "midterm" | "final";
@@ -229,6 +255,9 @@ export type GradeField = "attendance" | "homework_1" | "homework_2" | "homework_
 export type GradeResult = {
   /** Out of 10, from the marks; null before the first one. */
   attendance_score: number | null;
+  /** P + L + 0.5 E - U - 1 for every 3 L, and the sessions it is out of (30 in a full semester). */
+  attendance_points: number;
+  attendance_sessions: number;
   /** The same, as the marks attendance gives in this class. */
   attendance_counted: number | null;
   /** Typed by the lecturer instead of the counted one. */
@@ -252,7 +281,8 @@ export type GradeResult = {
 export type GradeStudent = GradeResult & { id: number; student_code: string; name_en: string | null; name_kh: string | null; gender: string | null; major: string | null; degree: string };
 /** The most each part gives, 100 together. A lecturer may change it for their class. */
 export type GradeMax = Record<"attendance" | "homework" | "assignment" | "midterm" | "final", number>;
-export type GradeSheet = { max: GradeMax; standard_max: GradeMax; students: GradeStudent[] };
+/** sample: made-up students that show what a filled E-Grade looks like. */
+export type GradeSheet = { max: GradeMax; standard_max: GradeMax; students: GradeStudent[]; sample: GradeStudent[] };
 
 export type Term = { year_level: number; semester: number };
 export type ReportCardData = Term & {
@@ -268,6 +298,8 @@ export type ReportCardData = Term & {
     max: GradeMax;
     totals: Totals;
     attendance_remark: string | null;
+    /** Make-up and substitute days the student has a mark for. */
+    changed_days: { date: string; kind: DayKind }[];
     /** Today's letters ("P P"), "-" = no mark yet, null = no class today. */
     today: string | null;
   })[];
@@ -308,6 +340,10 @@ export const attendanceApi = {
   class: (id: number, signal?: AbortSignal) => api.get<{ data: ClassDetail }>(`/attendance/classes/${id}`, { signal }).then((r) => r.data),
   createClass: (input: ClassInput) => api.post<{ data: ClassDetail }>("/attendance/classes", input).then((r) => r.data),
   updateClass: (id: number, input: ClassInput) => api.put<{ data: ClassDetail }>(`/attendance/classes/${id}`, input).then((r) => r.data),
+  /** A lecturer's own class: the lecturer is always the signed-in one. */
+  myClassForm: (signal?: AbortSignal) => api.get<{ data: ClassFormLists }>("/attendance/my-classes/form", { signal }).then((r) => r.data),
+  createMyClass: (input: ClassInput) => api.post<{ data: ClassDetail }>("/attendance/my-classes", input).then((r) => r.data),
+  updateMyClass: (id: number, input: ClassInput) => api.put<{ data: ClassDetail }>(`/attendance/my-classes/${id}`, input).then((r) => r.data),
   deleteClass: (id: number) => api.delete<null>(`/attendance/classes/${id}`),
   fill: (id: number) => api.post<{ added: number; removed: number; data: ClassDetail }>(`/attendance/classes/${id}/fill`),
   /** The office's timetable: every class whose term is not over. */
@@ -340,7 +376,7 @@ export const attendanceApi = {
     api.get<Paginated<LecturerRow> & { locked: number }>("/attendance/lecturers", { query, signal }),
   myInfo: (signal?: AbortSignal) => api.get<{ data: MyInfo }>("/attendance/my-info", { signal }).then((r) => r.data),
   saveMyInfo: (input: Omit<MyInfo, "code">) => api.put<{ data: MyInfo }>("/attendance/my-info", input).then((r) => r.data),
-  /** A new lecturer also gets a sign-in with the first-time password. */
+  /** A new lecturer also gets a sign-in with the first password (123). */
   saveLecturer: (id: number | null, input: LecturerInput) =>
     id ? api.put<{ message: string }>(`/attendance/lecturers/${id}`, input) : api.post<{ message: string }>("/attendance/lecturers", input),
   resetPassword: (id: number, password: string | null) => api.post<{ message: string }>(`/attendance/lecturers/${id}/reset-password`, { password }),
@@ -348,8 +384,9 @@ export const attendanceApi = {
   importLecturers: (input: { file: File; starts_on: string; ends_on: string; academic_year_id: number | null }, dryRun: boolean) => {
     const body = new FormData();
     body.append("file", input.file);
-    body.append("starts_on", input.starts_on);
-    body.append("ends_on", input.ends_on);
+    // No dates: the server takes them from the academic calendar.
+    if (input.starts_on) body.append("starts_on", input.starts_on);
+    if (input.ends_on) body.append("ends_on", input.ends_on);
     if (input.academic_year_id) body.append("academic_year_id", String(input.academic_year_id));
     body.append("dry_run", dryRun ? "1" : "0");
     return api.post<LecturerImportReport>("/attendance/lecturers/import", body, { timeoutMs: 5 * 60_000 });
@@ -359,14 +396,17 @@ export const attendanceApi = {
   /** One Excel file: the attendance list and the E-Grade, a sheet each. */
   export: (id: number) => downloadFile(`/attendance/classes/${id}/export`, {}, `attendance-e-grade-${id}.xlsx`),
 
-  openToday: (classId: number) => api.post<{ data: SessionDetail }>(`/attendance/classes/${classId}/sessions`).then((r) => r.data),
+  /** On a day outside the schedule, `day` says whether it is a make-up or a substitute class. */
+  openToday: (classId: number, day?: DayInput) => api.post<{ data: SessionDetail }>(`/attendance/classes/${classId}/sessions`, day).then((r) => r.data),
   session: (id: number, signal?: AbortSignal) => api.get<{ data: SessionDetail }>(`/attendance/sessions/${id}`, { signal }).then((r) => r.data),
-  qr: (id: number, signal?: AbortSignal) => api.get<{ data: { url: string; expires_at: string; seconds: number; period: number; late_at: string | null; next_at: string | null } }>(`/attendance/sessions/${id}/qr`, { signal }).then((r) => r.data),
+  qr: (id: number, signal?: AbortSignal) => api.get<{ data: { url: string; expires_at: string; seconds: number; period: number; late_at: string | null } }>(`/attendance/sessions/${id}/qr`, { signal }).then((r) => r.data),
   /** A class day whose QR code was forgotten. */
-  addByHand: (classId: number, date: string) => api.post<{ data: SessionDetail }>(`/attendance/classes/${classId}/sessions/by-hand`, { date }).then((r) => r.data),
+  addByHand: (classId: number, day: DayInput & { date: string }) => api.post<{ data: SessionDetail }>(`/attendance/classes/${classId}/sessions/by-hand`, day).then((r) => r.data),
   /** The same mark for every student who has none yet (no period = every session of the day). */
   markRest: (id: number, status: AttendanceStatus, period?: number | null) =>
     api.put<{ data: SessionDetail }>(`/attendance/sessions/${id}/rest`, { status, period: period ?? null }).then((r) => r.data),
+  /** Correct the date of a class day, or what kind of day it was. Marks stay. */
+  changeDay: (id: number, day: DayInput & { date: string }) => api.put<{ data: SessionDetail }>(`/attendance/sessions/${id}/day`, day).then((r) => r.data),
   /** Take attendance for session 1 or 2 from now on. */
   choosePeriod: (id: number, period: number) => api.put<{ data: SessionDetail }>(`/attendance/sessions/${id}/period`, { period }).then((r) => r.data),
   close: (id: number) => api.post<{ data: SessionDetail }>(`/attendance/sessions/${id}/close`).then((r) => r.data),
@@ -374,6 +414,11 @@ export const attendanceApi = {
   mark: (id: number, studentId: number, status: AttendanceStatus, period?: number | null, note?: string | null) =>
     api.put<{ data: SessionDetail }>(`/attendance/sessions/${id}/students/${studentId}`, { status, period: period ?? null, note: note || null }).then((r) => r.data),
 
+  /** The academic calendar. Every change answers with the whole calendar. */
+  terms: (signal?: AbortSignal) => api.get<{ data: CalendarTerm[] }>("/attendance/terms", { signal }).then((r) => r.data),
+  addTerm: (input: TermDates & Pick<CalendarTerm, "academic_year_id" | "semester" | "year_level">) => api.post<{ data: CalendarTerm[] }>("/attendance/terms", input).then((r) => r.data),
+  updateTerm: (id: number, input: TermDates) => api.put<{ data: CalendarTerm[] }>(`/attendance/terms/${id}`, input).then((r) => r.data),
+  deleteTerm: (id: number) => api.delete<{ data: CalendarTerm[] }>(`/attendance/terms/${id}`).then((r) => r.data),
   settings: (signal?: AbortSignal) => api.get<{ data: AttendanceSettings }>("/attendance/settings", { signal }).then((r) => r.data),
   linkLecturer: (id: number, user_id: number | null) => api.put<{ data: AttendanceSettings }>(`/attendance/settings/lecturers/${id}`, { user_id }).then((r) => r.data),
   device: (code: string) =>
@@ -395,9 +440,18 @@ export const phoneToken = {
   },
   save(value: { token: string; student_code: string; name_en: string | null; name_kh: string | null }) {
     localStorage.setItem(this.key, JSON.stringify(value));
+    localStorage.setItem(`${this.key}-last`, value.token);
   },
   clear() {
     localStorage.removeItem(this.key);
+  },
+  /** The token of the last sign-in here, kept after clear(): with it the server refuses a second student ID on this phone. */
+  last(): string | undefined {
+    try {
+      return localStorage.getItem(`${this.key}-last`) ?? undefined;
+    } catch {
+      return undefined; // storage is blocked: the phone's cookie still does the same job
+    }
   },
 };
 
@@ -427,7 +481,7 @@ export const publicAttendanceApi = {
   /** `scan`: the QR code that opened the page, so a phone whose browser forgot its link can check in again. */
   signIn: (student_code: string, password: string, scan?: { session: string; token: string }) =>
     api
-      .post<{ data: { token: string; student_code: string; name_en: string | null; name_kh: string | null } }>("/public/attendance/sign-in", { student_code, password, phone_type: phoneType(), ...scan }, publicOptions())
+      .post<{ data: { token: string; student_code: string; name_en: string | null; name_kh: string | null } }>("/public/attendance/sign-in", { student_code, password, phone_type: phoneType(), ...scan }, publicOptions(phoneToken.last()))
       .then((r) => r.data),
   scan: (token: string, body: { session: string; token: string }) =>
     api.post<{ data: ScanResult }>("/public/attendance/scan", body, publicOptions(token)).then((r) => r.data),

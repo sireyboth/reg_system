@@ -174,10 +174,10 @@
 }
 
 @theme inline {
-  /* Kantumruy Pro is the only typeface. next/font exposes it as --font-kantumruy (app/layout.tsx). */
-  --font-sans: var(--font-kantumruy);
-  --font-serif: var(--font-kantumruy);
-  --font-mono: var(--font-kantumruy);
+  /* English in Poppins, Khmer in Google Sans (loaded in app/layout.tsx). */
+  --font-sans: var(--font-poppins), var(--font-google-sans);
+  --font-serif: var(--font-poppins), var(--font-google-sans);
+  --font-mono: var(--font-poppins), var(--font-google-sans);
 
   --color-white: #ffffff;
   --color-black: #000000;
@@ -288,7 +288,7 @@
 
 @layer base {
   html {
-    font-family: var(--font-kantumruy);
+    font-family: var(--font-poppins), var(--font-google-sans), sans-serif;
     -webkit-text-size-adjust: 100%;
     background: var(--bg);
   }
@@ -302,6 +302,13 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
+  }
+
+  /* Printed papers were fitted to one A4 page with this font; the wider Poppins would push text to a next page. */
+  .print-page,
+  .roster-sheet,
+  .statistics-sheet {
+    font-family: var(--font-kantumruy), sans-serif;
   }
 
   /* Form controls do not inherit fonts by default in every browser. */
@@ -1300,6 +1307,20 @@ html[data-theme-transition]::view-transition-new(root) {
     --glass-fill: 82%;
     border-color: var(--primary);
     box-shadow: 0 0 0 1px var(--primary);
+  }
+
+  /* The class and session pages: the same frosted look on their hero, totals and cards. */
+  .att-glass :is(.exam-hero, .exam-stat, [data-slot="card"]) {
+    border-color: rgb(255 255 255 / 0.85);
+    border-radius: 20px;
+    background-color: color-mix(in srgb, var(--surface) 68%, transparent) !important; /* over the bg-* class of Card */
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.35),
+      0 14px 32px -20px rgb(30 41 99 / 0.35);
+  }
+  [data-theme="dark"] .att-glass :is(.exam-hero, .exam-stat, [data-slot="card"]) {
+    border-color: rgb(255 255 255 / 0.12);
+    box-shadow: 0 14px 32px -18px rgb(0 0 0 / 0.8);
   }
 
   .idc-stat {

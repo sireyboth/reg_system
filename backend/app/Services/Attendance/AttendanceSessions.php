@@ -9,6 +9,7 @@ use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 /**
  * A class day: opening it to show the QR code, closing it, adding one by hand when the QR code was forgotten,
@@ -18,11 +19,15 @@ class AttendanceSessions
 {
     public function __construct(private SessionClock $clock) {}
 
-    /** Today's session of the class, opened (or opened again if it was closed). */
-    public function openToday(AttendanceClass $class, User $user): AttendanceSession
+    /**
+     * Today's session of the class, opened (or opened again if it was closed).
+     *
+     * @param  array{kind: ?string, kind_note: ?string}  $day  for a new day only
+     */
+    public function openToday(AttendanceClass $class, User $user, array $day): AttendanceSession
     {
-        $session = DB::transaction(function () use ($class, $user) {
-            $session = $this->find($class, AttendanceClass::localToday()->format('Y-m-d'));
+        $session = DB::transaction(function () use ($class, $user, $day) {
+            $session = $this->find($class, AttendanceClass::localToday()->format('Y-m-d'), $day);
             $session->opened_at ??= now();
             $session->opened_by ??= $user->id;
             $session->closed_at = null;
@@ -37,15 +42,34 @@ class AttendanceSessions
     }
 
     /** A past (or today's) class day without a QR code, to mark by hand. An existing day is returned as it is. */
-    public function addByHand(AttendanceClass $class, string $date, User $user): AttendanceSession
+    public function addByHand(AttendanceClass $class, string $date, User $user, array $day): AttendanceSession
     {
-        return DB::transaction(function () use ($class, $date, $user) {
-            $session = $this->find($class, $date);
+        return DB::transaction(function () use ($class, $date, $user, $day) {
+            $session = $this->find($class, $date, $day);
             if (! $session->exists) {
                 $session->fill(['opened_by' => $user->id, 'closed_at' => now()])->save();
             }
 
             return $session;
+        });
+    }
+
+    /**
+     * Correct the date of a class day, or what kind of day it was. The marks stay as they are.
+     *
+     * @param  array{kind: ?string, kind_note: ?string}  $day
+     */
+    public function changeDay(AttendanceSession $session, string $date, array $day): void
+    {
+        DB::transaction(function () use ($session, $date, $day) {
+            $class = AttendanceClass::query()->lockForUpdate()->findOrFail($session->attendance_class_id);
+            if ($date !== $session->date) {
+                if ($class->sessions()->where('date', $date)->exists()) {
+                    throw ValidationException::withMessages(['date' => ['This class already has attendance on that day.']]);
+                }
+                $session->fill(['date' => $date, ...$this->times($class, $date)]);
+            }
+            $session->fill($day)->save();
         });
     }
 
@@ -89,21 +113,27 @@ class AttendanceSessions
     }
 
     /** The session of a date, or a new unsaved one with the class's times on that local date. */
-    private function find(AttendanceClass $class, string $date): AttendanceSession
+    private function find(AttendanceClass $class, string $date, array $day): AttendanceSession
     {
-        $tz = (string) config('attendance.timezone');
-        $at = fn (string $time) => CarbonImmutable::parse($date.' '.$time, $tz)->utc();
         $session = AttendanceSession::query()->lockForUpdate()->firstOrNew(['attendance_class_id' => $class->id, 'date' => $date]);
         if (! $session->exists) {
             $session->fill([
-                'starts_at' => $at($class->start_time),
-                'ends_at' => $at($class->end_time),
+                ...$this->times($class, $date),
+                ...$day,
                 'code' => Str::lower(Str::random(12)),
                 'secret' => bin2hex(random_bytes(32)),
             ]);
         }
 
         return $session;
+    }
+
+    /** The class's times on that local date. @return array{starts_at: CarbonImmutable, ends_at: CarbonImmutable} */
+    private function times(AttendanceClass $class, string $date): array
+    {
+        $at = fn (string $time) => CarbonImmutable::parse($date.' '.$time, (string) config('attendance.timezone'))->utc();
+
+        return ['starts_at' => $at($class->start_time), 'ends_at' => $at($class->end_time)];
     }
 
     /** @param  list<int>  $periods */

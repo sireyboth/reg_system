@@ -1,9 +1,9 @@
 "use client";
 
-import type { ReactNode } from "react";
-import { GraduationCap, LogOut } from "@/components/icons";
-import { PublicBottomBar, usePublicLang } from "@/components/public";
-import { ButtonLink, IconButton } from "@/components/ui";
+import { useState, type ReactNode } from "react";
+import { CircleCheck, GraduationCap, X } from "@/components/icons";
+import { PublicBottomBar, PublicStatus, usePublicLang } from "@/components/public";
+import { Button, ButtonLink } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { STATUSES, type phoneToken, type Totals } from "./api";
 
@@ -11,11 +11,30 @@ export type Phone = NonNullable<ReturnType<typeof phoneToken.load>>;
 
 /**
  * Frame of the student's pages once signed in: who you are on top. There is no way back to checking in from
- * here on purpose: that always starts with a scan of the code on the lecturer's screen.
+ * here on purpose: that always starts with a scan of the code on the lecturer's screen. No sign-out either: the
+ * phone stays with its one student ID until the office removes the link.
  */
-export function StudentApp({ phone, reportLink = false, onSignOut, children }: { phone: Phone; reportLink?: boolean; onSignOut: () => void; children: ReactNode }) {
+export function StudentApp({ phone, reportLink = false, children }: { phone: Phone; reportLink?: boolean; children: ReactNode }) {
   const { t } = usePublicLang();
   const name = t(phone.name_en || phone.name_kh || "", phone.name_kh || phone.name_en || "") || phone.student_code;
+  const [left, setLeft] = useState(false);
+
+  // A browser lets a page close only a tab that a page opened, not one opened by the camera. When the tab stays,
+  // this takes the student's name and marks off the screen and says that they are done.
+  const leave = () => {
+    setLeft(true);
+    window.close();
+  };
+  if (left) {
+    return (
+      <PublicStatus
+        icon={CircleCheck}
+        title={t("You are done", "រួចរាល់ហើយ")}
+        description={t("You can close this page now. Next time, scan the QR code on your lecturer's screen.", "អ្នកអាចបិទទំព័រនេះបាន។ លើកក្រោយ សូមស្កេនកូដ QR នៅលើអេក្រង់របស់សាស្ត្រាចារ្យ។")}
+      />
+    );
+  }
+
   return (
     <div
       className={cn(
@@ -33,7 +52,9 @@ export function StudentApp({ phone, reportLink = false, onSignOut, children }: {
           <p className="truncate text-base font-bold leading-snug">{name}</p>
           <p className="text-sm tabular-nums text-fg-muted">{phone.student_code}</p>
         </div>
-        <IconButton icon={LogOut} label={t("Sign out", "ចាកចេញ")} onClick={onSignOut} className="size-11 rounded-full text-fg-muted" />
+        <Button type="button" variant="outline" leftIcon={X} className="h-11 shrink-0 rounded-full px-4" onClick={leave}>
+          {t("Close", "បិទ")}
+        </Button>
       </header>
 
       {children}

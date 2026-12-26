@@ -1,8 +1,6 @@
-import type { Metadata } from "next";
-import { StudentLoginForm } from "@/features/auth/student-login-form";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "Student sign in" };
-
-export default function StudentLoginPage() {
-  return <StudentLoginForm />;
+/** Students have no sign-in of their own: old links go to the ID card page. Attendance needs only the QR code. */
+export default function StudentPage() {
+  redirect("/id-photo");
 }

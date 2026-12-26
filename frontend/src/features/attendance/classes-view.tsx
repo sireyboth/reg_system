@@ -23,7 +23,8 @@ const longDate = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numer
 
 export function AttendanceClassesView() {
   const router = useRouter();
-  const { can } = useAuth();
+  const { can, user } = useAuth();
+  const canAdd = can("attendance.create") || !!user?.is_lecturer;
   const lookups = useLookups();
   const summary = useRequest((signal) => attendanceApi.summary(signal), "attendance-summary");
   const [picked, setPicked] = useState<Tab | null>(null);
@@ -55,9 +56,9 @@ export function AttendanceClassesView() {
 
   return (
     <AttendanceShell
-      description="Open a class session, show the QR code, and students scan it with their own phone."
+      description={user?.is_lecturer ? "Choose a class, then show the QR code or mark by hand." : "Open a class session, show the QR code, and students scan it with their own phone."}
       actions={
-        can("attendance.create") && (
+        canAdd && (
           <Button leftIcon={Plus} onClick={() => setCreating(true)}>
             New class
           </Button>
@@ -126,7 +127,7 @@ export function AttendanceClassesView() {
                   ? "No class has a lesson on this day of the week."
                   : can("attendance.create")
                     ? "Create a class: its list is filled from the main student list."
-                    : "Classes you teach appear here once the registrar sets them up."
+                    : "Press New class to add a class you teach. Its students come from the main student list."
             }
             action={
               tab === "today" ? (
@@ -155,6 +156,7 @@ export function AttendanceClassesView() {
       {creating && (
         <ClassFormModal
           value={null}
+          mine={!!user?.is_lecturer}
           onClose={() => setCreating(false)}
           onSaved={(saved) => {
             setCreating(false);

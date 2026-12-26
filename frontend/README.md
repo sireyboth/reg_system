@@ -76,7 +76,7 @@ src/
 │  ├─ layout.tsx               Root: font, theme boot script, global providers
 │  ├─ globals.css              Design tokens, both themes, motion, shell/sidebar CSS
 │  ├─ not-found.tsx
-│  ├─ (auth)/                  Sign-in pages (GuestGuard): /login (office), /lecturer, /student
+│  ├─ (auth)/                  Sign-in pages (GuestGuard): /login (office), /lecturer
 │  ├─ (public)/                Student pages, no login: /id-photo, /exam-schedule (see below)
 │  └─ (app)/                   Authenticated routes (AuthGuard + AppShell)
 │     ├─ layout.tsx  loading.tsx  error.tsx
@@ -122,7 +122,7 @@ group in `backend/routes/api.php`, under `/api/public/...`, and **always rate li
 | `/exam-schedule`  | Fallback: every recent published period for their ID       | same                                       | (none, share only if needed) |
 | `/docs`           | Digital Docs: signs in (student ID + the shared password `STUDENT_DOCS_PASSWORD`, `WU@123456` by default), sends a Drop Out / Long Leave request (phone, date, Long Leave also a return date at least 2 days later, reason, attachment, tick box), gets a receipt with QR, sees their request history | `StudentPortalController` (token sign-in, `student.portal` middleware) | Digital Docs screens (Drop Out / Long Leave) |
 | `/docs/check/{token}` | Opened by a request's QR code: reference, student, status and who approved. No reason, phone or attachment | `PublicRequestCheckController` | Shown on every request receipt |
-| `/attend/{code}?t=…` | Opened by scanning the lecturer's rotating QR (changes every 30 s): signs in once with student ID + portal password (that phone is then the only one for the ID, and works for no other ID), gets P or L for the session running now (2 sessions per class day; the lecturer picks Session 1 or 2, or the second starts by itself halfway), and sees a coloured warning at 6 / 10 / 13 / 16 absences. No location is asked. Each session needs its own scan: the code of session 1 does not count for session 2. Refused with an old QR or from another phone | `PublicAttendanceController` → `AttendanceScanner` service, `throttle:attendance` | Session screen in Attendance (QR on screen, never printed) |
+| `/attend/{code}?t=…` | Opened by scanning the lecturer's rotating QR (changes every 30 s): signs in once with student ID + portal password (that phone is then the only one for the ID, and works for no other ID), gets P or L for the session running now (2 sessions per class day; session 2 starts only when the lecturer taps it; until then a second scan only answers "Already checked in"), and sees a coloured warning at 6 / 10 / 13 / 16 absences. No location is asked. Each session needs its own scan: the code of session 1 does not count for session 2. Refused with an old QR or from another phone. The first scan from a browser an ID never used before is marked "New browser" on the session screen, for the lecturer and the office | `PublicAttendanceController` → `AttendanceScanner` service, `throttle:attendance` | Session screen in Attendance (QR on screen, never printed) |
 | `/attendance-report` | The student's own report card: scores and attendance of every subject this semester, on screen any time, as PDF 3 times a semester (phone share sheet). Opens only on a phone that has checked in to a class, because the portal password is shared | `PublicAttendanceController` (`report`, `report/download`) → `ReportCard` service | Button at the bottom of the scan result |
 
 Each exam period has a random `public_code` (made automatically), so its link is
@@ -217,12 +217,14 @@ when nothing is found; keep the result component display-only so staff screens c
 
 ### Typography
 
-**Kantumruy Pro** (Khmer + Latin, variable weight 100–700) is the only typeface. `next/font/google`
-downloads it at build time and serves it from this app, with no runtime request to Google. It is
-applied to `<html>`, mapped to Tailwind's `font-sans`, `font-serif` **and** `font-mono`, and form
-controls inherit it. Line heights are slightly taller than usual to fit Khmer's stacked glyphs.
-(The `Kantumruy Pro Fallback` face that next/font generates only holds space for the few
-milliseconds before the preloaded file is ready, to prevent layout shift.)
+**Poppins** for English and **Google Sans** for Khmer, on every screen. Poppins has no Khmer letters, so
+the browser takes those from the next font in the list; no class is needed. `next/font/google` downloads
+both at build time and serves them from this app, with no runtime request to Google. They are mapped to
+Tailwind's `font-sans`, `font-serif` **and** `font-mono`, and form controls inherit them.
+
+Printed papers keep the fonts their A4 layout was fitted to: **Kantumruy Pro** (`.print-page` in
+`globals.css`, and the Khmer lines of the ID card), **Moul** for formal Khmer titles, and the fonts of the
+official letters. Moul is also the face of the university's Khmer name beside the logo on screen.
 
 ### Icons
 
@@ -422,9 +424,10 @@ const save = useAsyncAction((input: StudentInput) =>
   `<Activity>` until the session is confirmed, so **no page code runs and no API calls fire before
   auth is known.**
 - **`GuestGuard`** (on `(auth)`) sends signed-in users on to their own first page; on the other role's
-  sign-in page it asks first (continue or sign out). `/student` always opens (students have no account).
-- **Three sign-in pages**, joined by `RoleTabs`: `/student` (student ID → `/id-photo`), `/lecturer`
-  (lecturer ID → `/attendance`), `/login` (work email → dashboard). `landingPath()` decides the first page.
+  sign-in page it asks first (continue or sign out).
+- **Two separate sign-in pages**: `/lecturer` (lecturer ID → `/attendance`), which shows nothing about the
+  office sign-in, and `/login` (work email → dashboard), with a small link to the lecturer page. Students have none: they scan the QR code (`/student` goes to `/id-photo`).
+  A lecturer account sees the Attendance menu only (`hasPermission`). `landingPath()` decides the first page.
 - **Logout** asks for confirmation, calls the backend, then does a **full page load** to `/login`.
   This clears all client state, including pages Next.js keeps alive in memory.
 - The session lives in Laravel's HttpOnly cookie. The frontend never sees or stores a token or

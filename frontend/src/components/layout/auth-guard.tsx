@@ -9,7 +9,6 @@ import { ErrorState } from "@/components/ui/error-state";
 import { PageLoader } from "@/components/ui/loading-spinner";
 import { useToast } from "@/components/ui/toast";
 import { authConfig } from "@/config/app";
-import { FirstPasswordScreen } from "@/features/auth/change-password";
 import { getErrorMessage } from "@/lib/api/errors";
 import { buildLoginUrl, landingPath } from "@/lib/auth/redirect";
 import { useAuth } from "@/providers/auth-provider";
@@ -24,7 +23,7 @@ import { useAuth } from "@/providers/auth-provider";
  * UI protection only — the backend must authorise every API request.
  */
 export function AuthGuard({ children }: { children: ReactNode }) {
-  const { status, user, error, refresh, signedOutReason } = useAuth();
+  const { status, error, refresh, signedOutReason } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const toast = useToast();
@@ -39,8 +38,6 @@ export function AuthGuard({ children }: { children: ReactNode }) {
   }, [status, signedOutReason, pathname, router, toast]);
 
   const authenticated = status === "authenticated";
-  // The backend refuses everything else until the password is changed, so no page may load yet.
-  const firstPassword = authenticated && !!user?.must_change_password;
   return (
     <>
       {status === "error" ? (
@@ -52,8 +49,7 @@ export function AuthGuard({ children }: { children: ReactNode }) {
           <PageLoader fullScreen label={status === "loading" ? "Checking your session…" : "Redirecting to sign in…"} />
         )
       )}
-      {firstPassword && <FirstPasswordScreen />}
-      <Activity mode={authenticated && !firstPassword ? "visible" : "hidden"}>{children}</Activity>
+      <Activity mode={authenticated ? "visible" : "hidden"}>{children}</Activity>
     </>
   );
 }
@@ -61,7 +57,7 @@ export function AuthGuard({ children }: { children: ReactNode }) {
 /**
  * Wraps the sign-in pages. A signed-in user goes on to their own first page. One exception: signed in as
  * office staff but on the lecturer page (or the other way round) asks first, because they may want to
- * change account. The student page needs no account, so it always opens.
+ * change account.
  */
 export function GuestGuard({ children }: { children: ReactNode }) {
   const { status, user, logout } = useAuth();
@@ -70,9 +66,8 @@ export function GuestGuard({ children }: { children: ReactNode }) {
   const toast = useToast();
   const [leaving, setLeaving] = useState(false);
 
-  const isStudentPage = pathname === authConfig.routes.studentLogin;
-  const otherAccount = status === "authenticated" && !!user && !isStudentPage && (pathname === authConfig.routes.lecturerLogin) !== !!user.is_lecturer;
-  const goOn = status === "authenticated" && !!user && !isStudentPage && !otherAccount;
+  const otherAccount = status === "authenticated" && !!user && (pathname === authConfig.routes.lecturerLogin) !== !!user.is_lecturer;
+  const goOn = status === "authenticated" && !!user && !otherAccount;
 
   useEffect(() => {
     if (goOn) router.replace(landingPath(user, new URLSearchParams(window.location.search).get("next")));
@@ -88,7 +83,7 @@ export function GuestGuard({ children }: { children: ReactNode }) {
     }
   };
 
-  const showForm = isStudentPage || status === "unauthenticated" || status === "error";
+  const showForm = status === "unauthenticated" || status === "error";
   return (
     <>
       {otherAccount && (

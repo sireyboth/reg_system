@@ -16,7 +16,7 @@ import {
   X,
   type IconComponent,
 } from "@/components/icons";
-import { firstErrorMessage, GLASS_BUTTON, GLASS_CARD, GLASS_INPUT, KbachBackdrop, OfficeTelegramLink, PublicBottomBar, usePublicLang } from "@/components/public";
+import { firstErrorMessage, GLASS_CARD, GLASS_INPUT, KbachBackdrop, OfficeTelegramLink, PublicBottomBar, usePublicLang, LOGIN_BUTTON } from "@/components/public";
 import { Button, Input, LoadingSpinner, PasswordInput, Skeleton } from "@/components/ui";
 import { ApiError } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
@@ -179,7 +179,7 @@ function SignIn({ notice, onSignedIn }: { notice: string | null; onSignedIn: (se
             type="submit"
             size="lg"
             fullWidth
-            className={cn(GLASS_BUTTON, "disabled:opacity-60")}
+            className={LOGIN_BUTTON}
             loading={busy}
             loadingText={t("Signing in…", "កំពុងចូល…")}
             disabled={!code.trim() || !password}

@@ -62,6 +62,7 @@ class AttendanceScanner
                     'device_label' => $deviceLabel,
                     'phone_type' => $phoneType,
                     'linked_at' => now(),
+                    'is_new' => true,
                 ]);
             } catch (UniqueConstraintViolationException) {
                 // Another phone linked this ID at the same moment.
@@ -76,7 +77,8 @@ class AttendanceScanner
      * A linked ID without its token. Accepted only when the student already scanned this class today, stands in
      * front of the lecturer's current QR code and uses the same kind of phone; the link moves to the new token.
      * Phones of one model look alike, so this is not proof of the same phone: that is why it is limited to a
-     * student who was already here today. Anyone else needs the registrar to remove the link.
+     * student who was already here today, and to a session they have not scanned yet: after session 1, not before
+     * the lecturer changes to session 2. Anyone else needs the registrar to remove the link.
      */
     private function signInAgainToday(AttendanceDevice $device, ?string $deviceLabel, ?string $phoneType, array $scan): string
     {
@@ -86,12 +88,17 @@ class AttendanceScanner
         }
         $session = $this->openSession($scan['session'], $scan['qr']);
         $studentId = $this->listed($session, $device->student_code);
-        if ($studentId === null || ! $session->records()->where('student_id', $studentId)->whereNotNull('scanned_at')->exists()) {
+        $scanned = $studentId === null ? collect() : $session->records()->where('student_id', $studentId)->whereNotNull('scanned_at')->pluck('period');
+        if ($scanned->isEmpty()) {
             throw $this->otherPhone();
+        }
+        $period = $this->clock->period($session);
+        if ($scanned->contains($period)) {
+            throw $this->already($period, $this->clock->periods($session));
         }
 
         $token = bin2hex(random_bytes(32));
-        $device->update(['token_hash' => hash('sha256', $token)]);
+        $device->update(['token_hash' => hash('sha256', $token), 'is_new' => true]);
 
         return $token;
     }
@@ -118,7 +125,10 @@ class AttendanceScanner
             throw new AttendanceRefused('not_in_class', 'You are not on the list of this class. Ask your lecturer or the Registrar\'s Office.', 'អ្នកមិនមានឈ្មោះក្នុងបញ្ជីថ្នាក់នេះទេ។ សូមសួរសាស្ត្រាចារ្យ ឬការិយាល័យសិក្សា។');
         }
 
-        $device->update(['last_used_at' => now()]);
+        // The first scan of a browser is marked: a website cannot tell a phone from another browser on it, so the
+        // lecturer and the office see where one phone may have been used for a friend. It never blocks the scan.
+        $newBrowser = $device->is_new;
+        $device->update(['last_used_at' => now(), 'is_new' => false]);
 
         $period = $this->clock->tick($session);
         $key = ['attendance_session_id' => $session->id, 'student_id' => $studentId, 'period' => $period];
@@ -129,9 +139,13 @@ class AttendanceScanner
                 'status' => $now->greaterThan($this->clock->lateAt($session, $period)) ? 'late' : 'present',
                 'source' => 'scan',
                 'scanned_at' => $now,
+                'new_browser' => $newBrowser,
             ]);
         } catch (UniqueConstraintViolationException) {
             $record = AttendanceRecord::query()->where($key)->firstOrFail();
+        }
+        if ($newBrowser && ! $record->new_browser) {
+            $record->update(['new_browser' => true]); // already marked before this browser scanned
         }
 
         return ['record' => $record, 'already' => ! $record->wasRecentlyCreated, 'session' => $session, 'period' => $period];
@@ -161,6 +175,15 @@ class AttendanceScanner
             ->whereRaw('lower(s.student_code) = ?', [$studentCode])
             ->whereNull('s.deleted_at')
             ->value('s.id');
+    }
+
+    private function already(int $period, int $periods): AttendanceRefused
+    {
+        $next = $period + 1;
+
+        return $period < $periods
+            ? new AttendanceRefused('already', "You already checked in for session {$period}. Scan again only when your lecturer shows session {$next}.", "អ្នកបានស្រង់វត្តមានវគ្គទី{$period}រួចហើយ។ សូមស្កេនម្តងទៀត តែនៅពេលសាស្ត្រាចារ្យបង្ហាញវគ្គទី{$next}ប៉ុណ្ណោះ។")
+            : new AttendanceRefused('already', 'You already checked in. You do not need to scan again today.', 'អ្នកបានស្រង់វត្តមានរួចហើយ។ មិនចាំបាច់ស្កេនម្តងទៀតទេថ្ងៃនេះ។');
     }
 
     /** Does not say which ID the phone belongs to. */

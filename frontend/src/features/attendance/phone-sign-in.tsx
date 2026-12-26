@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { Lock, Smartphone, User } from "@/components/icons";
-import { firstErrorMessage, GLASS_BUTTON, GLASS_CARD, GLASS_INPUT, KbachBackdrop, OfficeContact, usePublicLang } from "@/components/public";
+import { firstErrorMessage, GLASS_CARD, GLASS_INPUT, KbachBackdrop, OfficeContact, usePublicLang, LOGIN_BUTTON } from "@/components/public";
 import { Button, Input, PasswordInput } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { publicAttendanceApi } from "./api";
@@ -49,7 +49,7 @@ export function PhoneSignIn({ title, submitLabel, scan, onSignedIn }: { title: s
               {error}
             </p>
           )}
-          <Button type="submit" size="lg" fullWidth loading={busy} loadingText={t("Signing in…", "កំពុងចូល…")} className={cn(GLASS_BUTTON, "mt-1")} disabled={!code.trim() || !password}>
+          <Button type="submit" size="lg" fullWidth loading={busy} loadingText={t("Signing in…", "កំពុងចូល…")} className={cn(LOGIN_BUTTON, "mt-1")} disabled={!code.trim() || !password}>
             {submitLabel}
           </Button>
         </form>

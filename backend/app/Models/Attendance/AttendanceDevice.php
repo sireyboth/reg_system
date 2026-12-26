@@ -14,6 +14,6 @@ class AttendanceDevice extends Model
 
     protected function casts(): array
     {
-        return ['linked_at' => 'datetime', 'last_used_at' => 'datetime'];
+        return ['linked_at' => 'datetime', 'last_used_at' => 'datetime', 'is_new' => 'boolean'];
     }
 }

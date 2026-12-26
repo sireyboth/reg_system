@@ -24,6 +24,8 @@ type NavBase = {
 export type NavLinkItem = NavBase & {
   type: "link";
   href: string;
+  /** The name a lecturer sees instead of `label`. */
+  lecturerLabel?: string;
   icon?: IconComponent; // required at top level, optional for nested children
   /** `exact` for "/" so it is not active on every page. Default: prefix match. */
   match?: "exact" | "prefix";
@@ -46,6 +48,9 @@ export type NavSection = {
   icon?: IconComponent;
   items: NavItem[];
 };
+
+/** Name of the lecturers' own portal: on their sign-in page, menu and page title. The office sees "Student Attendance". */
+export const LECTURER_PORTAL = "STUDENT ROSTER";
 
 export const navigation: NavSection[] = [
   {
@@ -71,7 +76,7 @@ export const navigation: NavSection[] = [
       { type: "link", id: "student-moves", label: "Move Students", href: "/student-moves", icon: ChevronsRight, permission: "student-moves.view" },
       { type: "link", id: "academic-setup", label: "Academic Setup", href: "/academic-setup", icon: Building, permission: "academic-setup.view" },
       { type: "link", id: "id-cards", label: "ID Cards", href: "/id-cards", icon: IdCard, permission: "id-cards.view" },
-      { type: "link", id: "attendance", label: "Attendance", href: "/attendance", icon: ClipboardList, permission: "attendance.view" },
+      { type: "link", id: "attendance", label: "Student Attendance", lecturerLabel: LECTURER_PORTAL, href: "/attendance", icon: ClipboardList, permission: "attendance.view" },
       { type: "link", id: "retakes", label: "Retake & Add Subject", href: "/retakes", icon: RotateCcw, permission: "retakes.view" },
       { type: "link", id: "student-problems", label: "Student's Problem", href: "/student-problems", icon: MessageSquareWarning, permission: "student-problems.view" },
     ],
@@ -164,13 +169,17 @@ export function filterNavigation(sections: NavSection[], user: User | null): Nav
   return sections
     .map((section) => ({
       ...section,
+      // A lecturer has one menu, so it needs no heading above it.
+      label: user?.is_lecturer ? undefined : section.label,
       items: section.items
         .filter(allowed)
-        .map((item) => (item.type === "group" ? { ...item, children: item.children.filter(allowed) } : item))
+        .map((item) => (item.type === "group" ? { ...item, children: item.children.filter(allowed) } : { ...item, label: navLabel(item, user) }))
         .filter((item) => item.type === "link" || item.children.length > 0),
     }))
     .filter((section) => section.items.length > 0);
 }
+
+const navLabel = (item: NavLinkItem, user: User | null) => (user?.is_lecturer && item.lecturerLabel) || item.label;
 
 /**
  * Every permission required to open `pathname` (a group's and its child's), or null when the
@@ -203,11 +212,11 @@ export function getFirstAllowedHref(user: User | null): string | null {
 }
 
 /** Breadcrumb trail for a pathname, derived from the navigation tree. */
-export function getBreadcrumbs(pathname: string): { label: string; href?: string }[] {
+export function getBreadcrumbs(pathname: string, user: User | null = null): { label: string; href?: string }[] {
   for (const section of navigation) {
     for (const item of section.items) {
       if (item.type === "link" && isLinkActive(item, pathname)) {
-        return [{ label: item.label, href: item.href }];
+        return [{ label: navLabel(item, user), href: item.href }];
       }
       if (item.type === "group") {
         const child = item.children.find((c) => isLinkActive(c, pathname));

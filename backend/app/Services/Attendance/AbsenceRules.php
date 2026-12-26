@@ -26,14 +26,25 @@ class AbsenceRules
         if ($marks <= 0) {
             return null;
         }
+
+        return round(max(0, min(1, self::points($totals) / $marks)) * (float) config('attendance.score.max'), 2);
+    }
+
+    /**
+     * P + L + 0.5 E - U - 1 for every 3 L. A student present at all 30 sessions of a semester has 30 points, which
+     * is the full attendance score.
+     *
+     * @param  array<string, int>  $totals
+     */
+    public static function points(array $totals): float
+    {
         $rule = (array) config('attendance.score');
         $points = 0.0;
         foreach ($totals as $status => $n) {
             $points += (float) ($rule['weights'][$status] ?? 0) * $n;
         }
-        $points -= intdiv((int) ($totals['late'] ?? 0), max(1, (int) $rule['late_group'])) * (float) $rule['late_group_penalty'];
 
-        return round(max(0, min(1, $points / $marks)) * (float) $rule['max'], 2);
+        return $points - intdiv((int) ($totals['late'] ?? 0), max(1, (int) $rule['late_group'])) * (float) $rule['late_group_penalty'];
     }
 
     /** @return array{key: string, en: string, kh: string, from: int}|null */

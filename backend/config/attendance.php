@@ -42,6 +42,13 @@ return [
         'WKD' => ['08:00', '11:00'],
     ],
 
+    // A class held on another date than the schedule says. The lecturer must say which it was; it is printed next to
+    // the date on the attendance sheet, the E-Grade and the student's report. It never changes the score.
+    'day_kinds' => [
+        'makeup' => ['en' => 'Make-up', 'kh' => 'រៀនសង'],
+        'substitute' => ['en' => 'Substitute', 'kh' => 'បង្រៀនជំនួស'],
+    ],
+
     // Marks, with the letter the registrar's sheet uses. The scan gives P or L; closing the session gives U
     // to everyone who did not scan; the lecturer may change any mark (e.g. U to E for a sick letter).
     'statuses' => [
@@ -85,8 +92,8 @@ return [
     'sheet_version' => '4.1.5',
     'degree_short' => ['ASSOC' => 'AA', 'BACH' => 'BA', 'MAST' => 'MA', 'PHD' => 'PhD'],
 
-    // Lecturer accounts: sign in with the lecturer ID. The first password only opens the "choose your own
-    // password" screen. After this many wrong passwords the account is locked until the office resets it.
+    // Lecturer accounts: sign in with the lecturer ID. They may keep this first password (registrar, 2026-12-26) or
+    // choose their own. After this many wrong passwords the account is locked until the office resets it.
     'lecturer_default_password' => env('LECTURER_DEFAULT_PASSWORD', '123'),
     'lecturer_max_failed_sign_ins' => 5,
 

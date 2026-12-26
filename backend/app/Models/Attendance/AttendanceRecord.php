@@ -18,7 +18,7 @@ class AttendanceRecord extends Model
 
     protected function casts(): array
     {
-        return ['scanned_at' => 'datetime', 'distance_m' => 'integer'];
+        return ['scanned_at' => 'datetime', 'distance_m' => 'integer', 'new_browser' => 'boolean'];
     }
 
     protected function activitySubject(): Model

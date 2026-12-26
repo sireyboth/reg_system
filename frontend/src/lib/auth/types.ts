@@ -11,8 +11,6 @@ export type User = {
    * hide menus and block routes; the backend enforces the same keys on every API call.
    */
   permissions?: string[];
-  /** First sign-in or after a reset: the app shows only "choose your own password" until it is done. */
-  must_change_password?: boolean;
   /** Signs in with a lecturer ID (the email is a made-up one). */
   is_lecturer?: boolean;
 };

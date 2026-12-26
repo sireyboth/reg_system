@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ChevronLeft, ChevronRight, FileStack, FileText, History, Lock, LogOut, Paperclip, Phone, RefreshCw, Send, User, X } from "@/components/icons";
-import { firstErrorMessage, GLASS_BUTTON, GLASS_CARD, GLASS_INPUT, KbachBackdrop, PublicBottomBar, usePublicLang } from "@/components/public";
+import { firstErrorMessage, GLASS_CARD, GLASS_INPUT, KbachBackdrop, PublicBottomBar, usePublicLang, LOGIN_BUTTON } from "@/components/public";
 import { Button, Checkbox, Drawer, Input, PasswordInput, Select, Skeleton } from "@/components/ui";
 import { useExamDates } from "@/features/exams/student-exam-schedule";
 import { Textarea } from "@/features/students/shared";
@@ -129,7 +129,7 @@ function SignIn({ notice, onSignedIn }: { notice: string | null; onSignedIn: (se
             type="submit"
             size="lg"
             fullWidth
-            className={cn(GLASS_BUTTON, "disabled:opacity-60")}
+            className={LOGIN_BUTTON}
             loading={busy}
             loadingText={t("Signing in…", "កំពុងចូល…")}
             disabled={!code.trim() || !password}

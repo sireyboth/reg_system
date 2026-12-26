@@ -6,12 +6,12 @@ import { firstErrorMessage, GLASS_BUTTON, OfficeContact, PublicStatus, usePublic
 import { Button, Skeleton } from "@/components/ui";
 import { ApiError } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
-import { phoneToken, publicAttendanceApi, type ReportCardData } from "./api";
+import { DAY_KINDS, phoneToken, publicAttendanceApi, type ReportCardData } from "./api";
 import { PhoneSignIn } from "./phone-sign-in";
 import { preparePdf, reportCardFile } from "./report-card-pdf";
 import { SaveReportSheet } from "./save-report-sheet";
 import { MarkCounts, StudentApp, type Phone } from "./student-app";
-import { ALERT_COLOURS, scoreText } from "./ui";
+import { ALERT_COLOURS, changedDaysText, scoreText } from "./ui";
 
 type State = { kind: "loading" } | { kind: "sign-in" } | { kind: "ready"; card: ReportCardData; left: number } | { kind: "problem"; reason: string; message: string };
 
@@ -75,13 +75,6 @@ export function StudentReportView() {
     if (!file) void prepare();
   }
 
-  function signOut() {
-    phoneToken.clear();
-    setPhone(null);
-    setFile(null);
-    setState({ kind: "sign-in" });
-  }
-
   if (state.kind === "sign-in") {
     return (
       <PhoneSignIn
@@ -106,7 +99,7 @@ export function StudentReportView() {
   if (!phone) return loading;
 
   return (
-    <StudentApp phone={phone} onSignOut={signOut}>
+    <StudentApp phone={phone}>
       {state.kind === "loading" && loading}
 
       {state.kind === "problem" && (
@@ -189,6 +182,7 @@ function SubjectCard({ subject: s, startOpen }: { subject: ReportCardData["subje
       {open && (
         <div className="border-t border-border p-5">
           <MarkCounts totals={s.totals} />
+          {s.changed_days.length > 0 && <p className="mt-3 text-sm font-medium text-fg-muted">{changedDaysText(s.changed_days, (k) => t(DAY_KINDS[k].en, DAY_KINDS[k].kh))}</p>}
           <dl className="mt-5 flex flex-col gap-4 text-sm">
             {/* A part the lecturer does not use gives 0 marks. */}
             {parts

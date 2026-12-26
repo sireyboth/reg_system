@@ -1,6 +1,6 @@
 import type { jsPDF } from "jspdf";
 import type { AbsenceAlert, ReportCardData } from "./api";
-import { scoreText } from "./ui";
+import { changedDaysText, scoreText } from "./ui";
 import { downloadToDevice } from "@/lib/save-file";
 
 /** The "Academic Report Card" in the registrar's layout: A4 landscape, one student per page. Millimetres. */
@@ -199,8 +199,8 @@ function page(pdf: jsPDF, card: ReportCardData, logo: Awaited<ReturnType<typeof 
     at(fixed(s.attendance_score), 7, 7, { fill: SOFT });
     at(s.today ?? "No class", 8, 8, s.today ? undefined : { bold: false, italic: true, size: 7.5, ink: [130, 130, 130] });
     const alert = s.alert && ALERTS[s.alert.key];
-    const text = [s.alert && `${s.alert.key === "retake_course" ? "X  " : ""}${s.alert.en.toUpperCase()}`, s.attendance_remark].filter(Boolean).join("  -  ");
-    at(text, 9, 15, { align: "left", ...(alert ? { fill: alert.fill, ink: alert.ink } : { bold: false }) });
+    const text = [s.alert && `${s.alert.key === "retake_course" ? "X  " : ""}${s.alert.en.toUpperCase()}`, s.attendance_remark, changedDaysText(s.changed_days).replace(" · ", "; ")].filter(Boolean).join("  -  ");
+    at(text, 9, 15, { align: "left", lines: 2, ...(alert ? { fill: alert.fill, ink: alert.ink } : { bold: false }) });
     y += rowHeight;
   });
 

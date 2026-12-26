@@ -6,7 +6,7 @@
  * screen's main actions; SharePublicLink on the staff screen that hands the link out.
  * See README "Public student pages".
  */
-export { GLASS_BUTTON, GLASS_CARD, GLASS_INPUT, KbachBackdrop } from "./kbach-backdrop";
+export { GLASS_BUTTON, GLASS_CARD, GLASS_INPUT, KbachBackdrop, LOGIN_BUTTON } from "./kbach-backdrop";
 export { OfficeContact, OfficeTelegramLink } from "./office-contact";
 export { PublicBottomBar } from "./public-bottom-bar";
 export { PublicFooter } from "./public-footer";

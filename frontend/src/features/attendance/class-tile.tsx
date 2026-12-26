@@ -2,23 +2,26 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useState } from "react";
 import { Building, CalendarDays, Clock, GraduationCap, QrCode, User, Users } from "@/components/icons";
 import { Badge, Button, ButtonLink, useToast } from "@/components/ui";
 import { subjectTone, toneStyle } from "@/features/exams/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { getErrorMessage } from "@/lib/api/errors";
 import { attendanceApi, type AttendanceClass } from "./api";
+import { ClassDayModal } from "./class-day-modal";
 import { ExportButton } from "./export-button";
 import { classLine, timeRange, weekdayText } from "./ui";
 
 /**
  * One class as a card. The whole card opens the class; the button goes straight to the QR screen.
- * `showOpen`: offer "Open QR" (today's classes only, so a session is not opened on a wrong day by accident).
+ * `showOpen`: the class meets today, so one tap opens its QR code. Otherwise the lecturer chooses the date first.
  */
 export function ClassTile({ item: c, canOpen, showOpen }: { item: AttendanceClass; canOpen: boolean; showOpen: boolean }) {
   const router = useRouter();
   const toast = useToast();
   const session = c.today_session;
+  const [choosing, setChoosing] = useState(false);
   const open = useAsyncAction(() => attendanceApi.openToday(c.id), {
     onSuccess: (s) => router.push(`/attendance/sessions/${s.id}`),
     onError: (e) => toast.error("Could not open today's session", { description: getErrorMessage(e) }),
@@ -76,13 +79,15 @@ export function ClassTile({ item: c, canOpen, showOpen }: { item: AttendanceClas
               Show QR
             </ButtonLink>
           ) : (
-            showOpen && (
-              <Button size="sm" variant={session ? "outline" : "primary"} leftIcon={QrCode} loading={open.pending} onClick={() => void open.run()}>
-                {session ? "Reopen" : "Open QR"}
-              </Button>
-            )
+            <Button size="sm" variant={session ? "outline" : "primary"} leftIcon={QrCode} loading={open.pending} onClick={() => (showOpen ? void open.run() : setChoosing(true))}>
+              {!showOpen ? "Take attendance" : session ? "Reopen" : "Open QR"}
+            </Button>
           ))}
       </div>
+      {choosing && <ClassDayModal item={c} onClose={() => setChoosing(false)} onDone={(s) => {
+        setChoosing(false); // Next.js keeps this page alive: Back must not show the window again
+        router.push(`/attendance/sessions/${s.id}`);
+      }} />}
     </article>
   );
 }

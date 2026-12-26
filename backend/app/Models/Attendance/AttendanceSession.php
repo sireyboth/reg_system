@@ -31,6 +31,12 @@ class AttendanceSession extends Model
         return $this->opened_at !== null && $this->closed_at === null;
     }
 
+    /** "Make-up" / "Substitute"; null on a normal class day. */
+    public function kindText(): ?string
+    {
+        return config("attendance.day_kinds.{$this->kind}.en");
+    }
+
     public function attendanceClass(): BelongsTo
     {
         return $this->belongsTo(AttendanceClass::class);

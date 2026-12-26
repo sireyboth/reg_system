@@ -3,7 +3,7 @@
 import { CircleX, Search } from "@/components/icons";
 import { EmptyState } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import { STATUSES, WEEKDAYS, statusInfo, type AbsenceAlert, type AttendanceClass, type AttendanceStatus } from "./api";
+import { DAY_KINDS, STATUSES, WEEKDAYS, statusInfo, type AbsenceAlert, type AttendanceClass, type AttendanceStatus, type DayKind } from "./api";
 
 /** One P / L / E / U cell, coloured like the registrar's sheet. Empty = no mark yet. */
 export function MarkLetter({ status, className }: { status: AttendanceStatus | null | undefined; className?: string }) {
@@ -76,6 +76,16 @@ export function AlertBadge({ alert }: { alert: AbsenceAlert }) {
   );
 }
 
+/** Remark beside the date of a class held outside its schedule. */
+export function DayKindBadge({ kind, note, className }: { kind: DayKind | null; note?: string | null; className?: string }) {
+  if (!kind) return null;
+  return (
+    <span title={note ?? undefined} className={cn("inline-flex items-center whitespace-nowrap rounded-full bg-[#fce4d6] px-2 py-0.5 text-xs font-semibold text-[#9a3412]", className)}>
+      {DAY_KINDS[kind].en}
+    </span>
+  );
+}
+
 /** The key under the grid and on the session page. */
 export function MarkKey() {
   return (
@@ -112,6 +122,17 @@ export const localToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "As
 /** "2026-12-24" -> "Thu, 24 Dec 2026". */
 export const dayText = (date: string) =>
   new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
+
+/** "2026-12-24" -> "24 Dec". */
+export const shortDay = (date: string) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
+
+/** "Make-up: 17 Dec, 24 Dec · Substitute: 2 Jan"; "" when every class was on its normal day. */
+export const changedDaysText = (days: { date: string; kind: DayKind }[], label: (kind: DayKind) => string = (k) => DAY_KINDS[k].en) =>
+  (Object.keys(DAY_KINDS) as DayKind[])
+    .map((k) => ({ k, dates: days.filter((d) => d.kind === k).map((d) => shortDay(d.date)) }))
+    .filter(({ dates }) => dates.length)
+    .map(({ k, dates }) => `${label(k)}: ${dates.join(", ")}`)
+    .join(" · ");
 
 export const weekdayText = (days: number[]) =>
   days
