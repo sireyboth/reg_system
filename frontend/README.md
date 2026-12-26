@@ -428,7 +428,8 @@ const save = useAsyncAction((input: StudentInput) =>
 - **Two separate sign-in pages**: `/lecturer` (lecturer ID → `/attendance`), which shows nothing about the
   office sign-in, and `/login` (work email → dashboard), with a small link to the lecturer page. Students have none: they scan the QR code (`/student` goes to `/id-photo`).
   A lecturer account sees the Attendance menu only (`hasPermission`). `landingPath()` decides the first page.
-- **Logout** asks for confirmation, calls the backend, then does a **full page load** to `/login`.
+- **Logout** asks for confirmation, calls the backend, then does a **full page load** to `/signed-out`
+  ("you can close this page"), never back to a sign-in form. The student portals end the same way (`SignedOutCard`).
   This clears all client state, including pages Next.js keeps alive in memory.
 - The session lives in Laravel's HttpOnly cookie. The frontend never sees or stores a token or
   password.

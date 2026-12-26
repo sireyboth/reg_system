@@ -16,7 +16,7 @@ import {
   X,
   type IconComponent,
 } from "@/components/icons";
-import { firstErrorMessage, GLASS_CARD, GLASS_INPUT, KbachBackdrop, OfficeTelegramLink, PublicBottomBar, usePublicLang, LOGIN_BUTTON } from "@/components/public";
+import { firstErrorMessage, GLASS_CARD, GLASS_INPUT, KbachBackdrop, OfficeTelegramLink, PublicBottomBar, usePublicLang, LOGIN_BUTTON, SignedOutCard } from "@/components/public";
 import { Button, Input, LoadingSpinner, PasswordInput, Skeleton } from "@/components/ui";
 import { ApiError } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
@@ -46,6 +46,7 @@ export function PhotoUploadView() {
   const [resuming, setResuming] = useState(true);
   // Why the student is back on the sign-in screen (session ended, sign-in limit reached...).
   const [notice, setNotice] = useState<string | null>(null);
+  const [left, setLeft] = useState(false);
 
   // Signed in already (on /login, or before a refresh): open the card straight away. The saved session
   // key continues that sign-in, so this does not use up one of the student's sign-ins.
@@ -69,10 +70,12 @@ export function PhotoUploadView() {
     portalSession.clear();
     setSession(null);
     setNotice(reason ?? null);
+    setLeft(!reason); // no reason: the student chose to leave
     window.scrollTo({ top: 0 });
   }, []);
 
   if (resuming) return <PortalSkeleton />;
+  if (left) return <SignedOutCard onSignIn={() => setLeft(false)} />;
   if (!session) return <SignIn notice={notice} onSignedIn={setSession} />;
   return <CardPortal initial={session.student} credentials={session.credentials} onSignOut={signOut} />;
 }

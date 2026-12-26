@@ -42,6 +42,7 @@ export const authConfig = {
   routes: {
     login: "/login",
     lecturerLogin: "/lecturer",
+    signedOut: "/signed-out",
     home: "/",
   },
 } as const;

@@ -38,7 +38,8 @@ export function rememberSignIn(user: Pick<User, "is_lecturer">) {
   }
 }
 
-function signInPage(): string {
+/** The sign-in page of whoever used this device last. */
+export function signInPage(): string {
   try {
     return localStorage.getItem(ROLE_KEY) === "lecturer" ? authConfig.routes.lecturerLogin : authConfig.routes.login;
   } catch {

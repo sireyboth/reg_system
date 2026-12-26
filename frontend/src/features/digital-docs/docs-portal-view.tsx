@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ChevronLeft, ChevronRight, FileStack, FileText, History, Lock, LogOut, Paperclip, Phone, RefreshCw, Send, User, X } from "@/components/icons";
-import { firstErrorMessage, GLASS_CARD, GLASS_INPUT, KbachBackdrop, PublicBottomBar, usePublicLang, LOGIN_BUTTON } from "@/components/public";
+import { firstErrorMessage, GLASS_CARD, GLASS_INPUT, KbachBackdrop, PublicBottomBar, usePublicLang, LOGIN_BUTTON, SignedOutCard } from "@/components/public";
 import { Button, Checkbox, Drawer, Input, PasswordInput, Select, Skeleton } from "@/components/ui";
 import { useExamDates } from "@/features/exams/student-exam-schedule";
 import { Textarea } from "@/features/students/shared";
@@ -29,6 +29,7 @@ export function DocsPortalView() {
   const [session, setSession] = useState<Session | null>(null);
   const [resuming, setResuming] = useState(true);
   const [endedMessage, setEndedMessage] = useState<string | null>(null);
+  const [left, setLeft] = useState(false);
 
   // Signed in before a refresh: carry on with the same token.
   useEffect(() => {
@@ -43,10 +44,12 @@ export function DocsPortalView() {
     });
     docsSession.clear();
     setEndedMessage(message);
+    setLeft(!message); // no message: the student chose to leave
     window.scrollTo({ top: 0 });
   }, []);
 
   if (resuming) return <PortalSkeleton />;
+  if (left) return <SignedOutCard onSignIn={() => setLeft(false)} />;
   if (!session)
     return (
       <SignIn

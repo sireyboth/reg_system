@@ -25,4 +25,4 @@ export type PasswordChange = { current_password: string; password: string; passw
 export type AuthStatus = "loading" | "authenticated" | "unauthenticated" | "error";
 
 /** Why the user ended up signed out — shown as a notice on the login page. */
-export type SignedOutReason = "expired" | "logged-out";
+export type SignedOutReason = "expired";

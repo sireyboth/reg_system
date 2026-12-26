@@ -138,7 +138,6 @@ export function LoginForm() {
 /** Why the user is back on a sign-in page. */
 export function SignOutReason({ reason }: { reason: string | null }) {
   if (reason === "expired") return <Notice tone="warning">Your session expired. Please sign in again.</Notice>;
-  if (reason === "logged-out") return <Notice tone="info">You have been signed out.</Notice>;
   return null;
 }
 
