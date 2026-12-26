@@ -1,21 +1,22 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CalendarDays, ClipboardCheck, ClipboardList, Plus, QrCode, TriangleExclamationPoint, Users, type IconComponent } from "@/components/icons";
-import { Button, EmptyState, ErrorState, Pagination, SearchInput, Select, Skeleton } from "@/components/ui";
-import { SegmentedTabs, ToneIcon, type Tone } from "@/features/exams/ui";
+import { Badge, Button, Card, DataTable, EmptyState, ErrorState, Pagination, SearchInput, Select, Skeleton, type DataTableColumn } from "@/components/ui";
+import { SegmentedTabs, ToneIcon, subjectTone, toneStyle, type Tone } from "@/features/exams/ui";
 import { toOptions, useLookups } from "@/features/students/shared";
 import { useRequest } from "@/hooks/use-request";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
-import { attendanceApi, type AttendanceSummary } from "./api";
+import { attendanceApi, type AttendanceClass, type AttendanceSummary } from "./api";
+import { ClassActions } from "./class-actions";
 import { ClassFormModal } from "./class-form";
-import { ClassTile } from "./class-tile";
 import { AttendanceShell } from "./shell";
-import { classPath } from "./ui";
+import { classLine, classPath, timeRange, weekdayText } from "./ui";
 
-const PAGE_SIZE = 12;
+const PAGE_SIZE = 20;
 const ALL = "all";
 type Tab = "today" | "all";
 
@@ -51,6 +52,57 @@ export function AttendanceClassesView() {
     setPicked(next);
     setPage(1);
   };
+
+  const columns: DataTableColumn<AttendanceClass>[] = [
+    {
+      key: "subject",
+      header: "Class",
+      className: "min-w-44 whitespace-normal",
+      cell: (c) => (
+        <div style={toneStyle(subjectTone(c.subject))}>
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full bg-(--tone)" />
+            {/* The link keeps the row reachable by keyboard; stopPropagation avoids opening the class twice. */}
+            <Link href={`/attendance/classes/${c.id}`} onClick={(e) => e.stopPropagation()} className="font-semibold break-words hover:underline">
+              {c.subject}
+            </Link>
+            {c.today_session && (
+              <Badge tone={c.today_session.is_open ? "success" : "neutral"} dot>
+                {c.today_session.is_open ? "Open now" : "Closed"}
+              </Badge>
+            )}
+          </p>
+          <p className="text-xs text-fg-muted">{classLine(c)}</p>
+          {/* Phones hide the Time column, so the time moves under the name. */}
+          <p className="text-xs text-fg-muted md:hidden">
+            {timeRange(c.start_time, c.end_time)} · {weekdayText(c.weekdays)}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: "time",
+      header: "Time",
+      hideBelow: "md",
+      cell: (c) => (
+        <div>
+          <p className="font-medium">{timeRange(c.start_time, c.end_time)}</p>
+          <p className="text-xs text-fg-muted">{weekdayText(c.weekdays)}</p>
+        </div>
+      ),
+    },
+    { key: "place", header: "Place", hideBelow: "lg", cell: (c) => [c.campus?.label, c.room && `Room ${c.room}`].filter(Boolean).join(" · ") || "—" },
+    // A lecturer only sees their own classes, so their name on every row says nothing.
+    ...(user?.is_lecturer ? [] : [{ key: "lecturer", header: "Lecturer", hideBelow: "lg", cell: (c) => c.lecturer?.name ?? <span className="text-fg-muted">No lecturer</span> } satisfies DataTableColumn<AttendanceClass>]),
+    { key: "students_count", header: "Students", align: "center", hideBelow: "sm" },
+    { key: "sessions_count", header: "Meetings", align: "center", hideBelow: "sm" },
+    {
+      key: "actions",
+      header: <span className="sr-only">Actions</span>,
+      align: "right",
+      cell: (c) => <ClassActions item={c} canOpen={can("attendance.update")} showOpen={tab === "today"} />,
+    },
+  ];
 
   const count = (n: number | undefined) => n !== undefined && <span className="ml-1.5 text-xs font-normal tabular-nums text-fg-muted">{n}</span>;
 
@@ -107,17 +159,21 @@ export function AttendanceClassesView() {
         )}
       </div>
 
-      {error ? (
-        <ErrorState title="Could not load the classes" error={error} onRetry={refetch} />
-      ) : !data ? (
-        <div role="status" aria-label="Loading classes" className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {Array.from({ length: 6 }, (_, i) => (
-            <Skeleton key={i} className="h-56 rounded-[20px]" />
-          ))}
-        </div>
-      ) : data.data.length === 0 ? (
-        <div className="idc-glass">
+      <Card flush>
+        <DataTable
+          caption="Classes"
+          columns={columns}
+          rows={data?.data}
+          // Until the totals arrive the tab is unknown: show the skeleton, not "no classes".
+          loading={loading || !ready}
+          error={error}
+          onRetry={refetch}
+          getRowId={(c) => c.id}
+          rowNumberOffset={(page - 1) * PAGE_SIZE}
+          onRowClick={(c) => router.push(`/attendance/classes/${c.id}`)}
+          empty={
           <EmptyState
+            compact
             icon={ClipboardCheck}
             title={filtered ? "No matching classes" : tab === "today" ? "No classes today" : "No classes yet"}
             description={
@@ -137,20 +193,13 @@ export function AttendanceClassesView() {
               ) : undefined
             }
           />
+          }
+        />
+      </Card>
+      {data && data.meta.last_page > 1 && (
+        <div className="mt-4">
+          <Pagination page={page} pageCount={data.meta.last_page} total={data.meta.total} pageSize={PAGE_SIZE} onPageChange={setPage} disabled={loading} />
         </div>
-      ) : (
-        <>
-          <ul aria-busy={loading} className={cn("grid gap-4 transition-opacity md:grid-cols-2 xl:grid-cols-3", loading && "opacity-60")}>
-            {data.data.map((c) => (
-              <li key={c.id}>
-                <ClassTile item={c} canOpen={can("attendance.update")} showOpen={tab === "today"} />
-              </li>
-            ))}
-          </ul>
-          <div className="mt-5">
-            <Pagination page={page} pageCount={data.meta.last_page} total={data.meta.total} pageSize={PAGE_SIZE} onPageChange={setPage} disabled={loading} />
-          </div>
-        </>
       )}
 
       {creating && (
