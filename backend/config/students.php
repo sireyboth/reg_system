@@ -149,6 +149,10 @@ return [
         // Drop (accumulated): not studying any more this month.
         'drop' => ['campus_move_out', 'deferred', 'dropout'],
 
+        // Student Report (summary by campus and batch): the rows under "Drop-out total". Graduated is listed
+        // there on the registrar's sheet, but is not part of 'drop' above.
+        'left' => ['campus_move_out', 'deferred', 'dropout', 'graduated'],
+
         // Each part counted on its own.
         'term_statuses' => [
             're_enrolled' => ['re_enrolled'],
