@@ -49,7 +49,7 @@ export type NavSection = {
   items: NavItem[];
 };
 
-/** Name of the lecturers' own portal: on their sign-in page, menu and page title. The office sees "Student Attendance". */
+/** Name of the lecturers' own portal: on their sign-in page, menu and page title. The office sees "Lecturer Management". */
 export const LECTURER_PORTAL = "STUDENT ROSTER";
 
 export const navigation: NavSection[] = [
@@ -76,7 +76,7 @@ export const navigation: NavSection[] = [
       { type: "link", id: "student-moves", label: "Move Students", href: "/student-moves", icon: ChevronsRight, permission: "student-moves.view" },
       { type: "link", id: "academic-setup", label: "Academic Setup", href: "/academic-setup", icon: Building, permission: "academic-setup.view" },
       { type: "link", id: "id-cards", label: "ID Cards", href: "/id-cards", icon: IdCard, permission: "id-cards.view" },
-      { type: "link", id: "attendance", label: "Student Attendance", lecturerLabel: LECTURER_PORTAL, href: "/attendance", icon: ClipboardList, permission: "attendance.view" },
+      { type: "link", id: "attendance", label: "Lecturer Management", lecturerLabel: LECTURER_PORTAL, href: "/attendance", icon: ClipboardList, permission: "attendance.view" },
       { type: "link", id: "academic-calendar", label: "Academic Calendar", href: "/academic-calendar", icon: CalendarCheck, permission: "attendance.view" },
       { type: "link", id: "retakes", label: "Retake & Add Subject", href: "/retakes", icon: RotateCcw, permission: "retakes.view" },
       { type: "link", id: "student-problems", label: "Student's Problem", href: "/student-problems", icon: MessageSquareWarning, permission: "student-problems.view" },

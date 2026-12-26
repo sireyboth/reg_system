@@ -67,32 +67,6 @@ class LecturerAccountController extends Controller
         return response()->json(['message' => 'Lecturer saved.']);
     }
 
-    /** The signed-in lecturer's own details. */
-    public function mine(Request $request): JsonResponse
-    {
-        return response()->json(['data' => $this->own($request)->only(['code', 'name_en', 'name_kh', 'phone'])]);
-    }
-
-    /** Lecturers change their own name and phone only; anything else sent along is ignored. Kept in the Change log. */
-    public function updateMine(Request $request, LecturerAccounts $accounts): JsonResponse
-    {
-        $lecturer = $this->own($request);
-        $data = $request->validate($this->personalRules());
-        DB::transaction(function () use ($lecturer, $data, $accounts) {
-            $lecturer->update($data);
-            $accounts->followLecturer($lecturer);
-        });
-
-        return $this->mine($request);
-    }
-
-    private function own(Request $request): Lecturer
-    {
-        abort_unless(LecturerAccounts::isLecturerAccount($request->user()), 403);
-
-        return Lecturer::query()->where('user_id', $request->user()->id)->firstOrFail();
-    }
-
     private function personalRules(): array
     {
         return [

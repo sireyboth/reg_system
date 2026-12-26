@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { AttendanceClassesView } from "@/features/attendance/classes-view";
 
-export const metadata: Metadata = { title: "Student Attendance" };
+export const metadata: Metadata = { title: "Lecturer Management" };
 
 export default function AttendancePage() {
   return <AttendanceClassesView />;

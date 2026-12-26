@@ -31,13 +31,13 @@ class LecturerClassImporter
     private const HEADERS = [
         'id' => 'code', 'lecturer id' => 'code', 'code' => 'code', 'អត្តលេខ' => 'code',
         'name' => 'name_en', 'english name' => 'name_en', 'lecturer' => 'name_en', 'lecturer name' => 'name_en',
-        'khmer name' => 'name_kh', 'ឈ្មោះ' => 'name_kh', 'phone' => 'phone', 'phone number' => 'phone', 'លេខទូរស័ព្ទ' => 'phone',
+        'khmer name' => 'name_kh', 'ឈ្មោះ' => 'name_kh', 'phone' => 'phone', 'phone number' => 'phone', 'contact' => 'phone', 'contact #' => 'phone', 'contact#' => 'phone', 'contact number' => 'phone', 'លេខទូរស័ព្ទ' => 'phone',
         'faculty' => 'faculty', 'major' => 'major', 'majors' => 'major', 'subject' => 'subject', 'subjects' => 'subject',
-        'campus' => 'campus', 'batch' => 'batch', 'year' => 'year', 'semester' => 'semester', 'shift' => 'shift',
-        'day' => 'days', 'days' => 'days', 'date' => 'days', 'time' => 'time', 'start' => 'start', 'end' => 'end', 'room' => 'room',
+        'campus' => 'campus', 'batch' => 'batch', 'year' => 'year', 'semester' => 'semester', 'shift' => 'shift', 'teaching shift' => 'shift',
+        'day' => 'days', 'days' => 'days', 'date' => 'days', 'teaching date' => 'days', 'teaching day' => 'days', 'teaching days' => 'days', 'time' => 'time', 'teaching hours' => 'time', 'teaching time' => 'time', 'start' => 'start', 'end' => 'end', 'room' => 'room', 'room number' => 'room', 'room no' => 'room',
     ];
 
-    private const TEMPLATE = ['ID', 'Name', 'Khmer Name', 'Phone', 'Faculty', 'Major', 'Subject', 'Campus', 'Batch', 'Year', 'Semester', 'Shift', 'Day', 'Time', 'Room'];
+    private const TEMPLATE = ['ID', 'Lecturer Name', 'Khmer Name', 'Contact #', 'Teaching Date', 'Teaching Shift', 'Teaching Hours', 'Room Number', 'Batch', 'Year', 'Semester', 'Campus', 'Faculty', 'Major', 'Subject'];
 
     private const DAYS = ['mon' => 1, 'tue' => 2, 'wed' => 3, 'thu' => 4, 'fri' => 5, 'sat' => 6, 'sun' => 7];
 
@@ -144,7 +144,14 @@ class LecturerClassImporter
         $writer = new Writer;
         $writer->openToFile($path);
         $writer->addRow(Row::fromValues(self::TEMPLATE, (new Style)->setFontBold()->setBackgroundColor('EDEDED')));
-        $writer->addRow(Row::fromValues(['L001', 'SOK DARA', 'សុខ ដារ៉ា', '012345678', 'Faculty of Arts, Humanities and Languages', 'TESOL + COMM', 'Reading Skill 1', 'Toul Kork', 'B24', 1, 1, 'Evening', 'MON, WED', '5:30 - 8:30 PM', '203']));
+        $faculty = 'Faculty of Arts, Humanities and Languages';
+        foreach ([
+            ['L001', 'SOK DARA', 'សុខ ដារ៉ា', '012345678', 'MON, WED', 'Evening', '5:30 - 8:30 PM', '203', 'B24', 1, 1, 'Toul Kork', $faculty, 'TESOL + COMM', 'Reading Skill 1'],
+            ['L001', 'SOK DARA', 'សុខ ដារ៉ា', '012345678', 'TUE', 'Evening', '5:30 - 8:30 PM', '204', 'B24', 1, 1, 'Toul Kork', $faculty, 'TESOL', 'Writing Skill 1'],
+            ['L002', 'CHAN SREYNEANG', 'ចាន់ ស្រីនាង', '098765432', 'SAT, SUN', 'Weekend', '8:00 - 11:00 AM', '105', 'B23', 2, 1, 'Toul Kork', $faculty, 'COMM', 'Public Speaking'],
+        ] as $row) {
+            $writer->addRow(Row::fromValues($row));
+        }
         $writer->close();
     }
 

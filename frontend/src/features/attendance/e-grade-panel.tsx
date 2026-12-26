@@ -7,9 +7,10 @@ import { Callout } from "@/features/exams/ui";
 import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
+import { useAuth } from "@/providers/auth-provider";
 import { attendanceApi, type GradeField, type GradeSheet, type GradeStudent } from "./api";
 import { GradeMaxModal } from "./grade-max-modal";
-import { AlertBadge, NoMatch, scoreText, type ListedStudent } from "./ui";
+import { AlertBadge, NoMatch, UnpaidBadge, scoreText, type ListedStudent } from "./ui";
 
 type Column = { field: GradeField | "remark"; label: string; title: string; max?: keyof GradeSheet["max"] };
 
@@ -149,6 +150,7 @@ function GradeTable({ classId, max, students, canUpdate, shown }: { classId: num
 
 function GradeRow({ classId, index, initial, max, canUpdate, hidden }: { classId: number; index: number; hidden: boolean; initial: GradeStudent; max: GradeSheet["max"]; canUpdate: boolean }) {
   const toast = useToast();
+  const { can } = useAuth();
   const [row, setRow] = useState(initial);
   /** What is typed and not saved yet, per column. */
   const [draft, setDraft] = useState<Record<string, string>>({});
@@ -209,7 +211,7 @@ function GradeRow({ classId, index, initial, max, canUpdate, hidden }: { classId
         inputMode={wide ? undefined : "decimal"}
         maxLength={wide ? 255 : 6}
         data-col={field}
-        disabled={!canUpdate}
+        disabled={!canUpdate || (!!initial.unpaid && !can("attendance.create"))}
         placeholder={field === "attendance" && row.attendance_counted !== null ? scoreText(row.attendance_counted) : ""}
         value={draft[field] ?? saved(field)}
         onChange={(e) => setDraft((d) => ({ ...d, [field]: e.target.value }))}
@@ -231,6 +233,11 @@ function GradeRow({ classId, index, initial, max, canUpdate, hidden }: { classId
       <td className="sticky left-0 z-10 border-b border-r border-border bg-surface px-2 py-1.5">
         <p className="font-medium leading-tight">{row.name_en || row.name_kh}</p>
         <p className="text-xs text-fg-muted">{[row.major, row.degree].filter(Boolean).join(" · ")}</p>
+        {initial.unpaid && (
+          <div className="mt-1">
+            <UnpaidBadge />
+          </div>
+        )}
         {row.alert && (
           <div className="mt-1">
             <AlertBadge alert={row.alert} />

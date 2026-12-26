@@ -82,6 +82,12 @@ These rules represent actual registrar business logic. Never change them based o
   - `monthly_report.unpaid`
 - Never use `paid_option_id` to calculate Unpaid/Paid statistics.
 
+### Lecturer Management (class attendance), confirmed 2026-12-26
+- Only the office (`attendance.create`) sets up or changes classes and lecturer details. Lecturers take attendance and type marks and scores.
+- Added to a class list automatically: `attendance.auto_statuses` (active, re-enrolled, campus move-in, unpaid). Retake Subject, Add Subject and Transferred students are added by hand by the office.
+- Unpaid students stay on the list but cannot scan, and the lecturer cannot change anything for them. A refused scan is kept in `attendance_blocked_scans`, shown to the office only as a red P, and counts in no score.
+- A day whose QR code was never shown is locked for the lecturer until the office unlocks it with a reason (`attendance_manual_unlocks`).
+
 ### Student IDs
 - Newer Excel batches pad Student IDs to 7 digits (example: `0022909`).
 - Older records may be unpadded.

@@ -3,13 +3,10 @@
 namespace App\Http\Controllers\Attendance;
 
 use App\Http\Controllers\Controller;
-use App\Http\Controllers\Setup\LookupController;
 use App\Http\Resources\AttendanceClassResource;
 use App\Models\Attendance\AttendanceClass;
 use App\Models\Attendance\AttendanceRecord;
 use App\Models\Attendance\AttendanceSession;
-use App\Models\Attendance\AttendanceTerm;
-use App\Models\Exam\Lecturer;
 use App\Models\Student;
 use App\Services\Attendance\AbsenceRules;
 use App\Services\Attendance\AcademicCalendar;
@@ -17,18 +14,18 @@ use App\Services\Attendance\ClassRoster;
 use App\Services\Attendance\ClassStudentImporter;
 use App\Services\Attendance\ClassWorkbook;
 use App\Services\Attendance\EGrade;
+use App\Services\Attendance\ManualUnlocks;
 use App\Services\Attendance\ScheduleClashes;
+use App\Services\Attendance\UnpaidStudents;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
-use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 /**
- * Attendance classes: set up by the registrar (create) or by the lecturer who teaches them (storeMine), each with its class list filled from the main
+ * Attendance classes: set up by the registrar only, each with its class list filled from the main
  * list. Lecturers (users linked to a lecturer) see only their own classes (AttendanceClass::visibleTo).
  */
 class AttendanceClassController extends Controller
@@ -139,68 +136,6 @@ class AttendanceClassController extends Controller
         return response()->json(['data' => $this->detail($class)], 201);
     }
 
-    /** What the lecturer's own "New class" form needs: only the lists it shows, and the usual time of each shift. */
-    public function classForm(Request $request, LookupController $lookups): JsonResponse
-    {
-        $this->ownLecturer($request);
-        $lists = $lookups->index($request)->getData(true);
-
-        return response()->json(['data' => [
-            ...Arr::only($lists, ['campuses', 'batches', 'shifts', 'majors', 'academic_years', 'class_groups', 'max_year_level', 'semesters_per_year']),
-            'shift_times' => config('attendance.shift_times'),
-            'terms' => $this->calendar->upcoming(),
-        ]]);
-    }
-
-    /** A lecturer sets up a class they teach. The students come from the main list, as for a class of the office. */
-    public function storeMine(Request $request, ClassRoster $roster, ScheduleClashes $clashes): JsonResponse
-    {
-        $request->merge(['lecturer_id' => $this->ownLecturer($request)->id, 'auto_fill' => true, 'admin_note' => null, ...$this->calendarDates($request)]);
-
-        return $this->store($request, $roster, $clashes);
-    }
-
-    /** Lecturers edit the whole form only of a class they set up themselves; otherwise see schedule(). */
-    public function updateMine(Request $request, AttendanceClass $class, ClassRoster $roster, ScheduleClashes $clashes): JsonResponse
-    {
-        $lecturer = $this->ownLecturer($request);
-        $this->authorizeClass($request, $class);
-        abort_unless($class->addedByLecturer(), 403, "The Registrar's Office set up this class. You can change its days, time and room.");
-        // The office's note and its choice of students are not the lecturer's to change.
-        $request->merge(['lecturer_id' => $lecturer->id, 'auto_fill' => $class->auto_fill, 'admin_note' => $class->admin_note, ...$this->calendarDates($request, $class)]);
-
-        return $this->update($request, $class, $roster, $clashes);
-    }
-
-    /**
-     * The office sets the term dates, so whatever a lecturer sends is replaced: by the dates the class already has,
-     * or by the calendar for a new class or another year and semester.
-     */
-    private function calendarDates(Request $request, ?AttendanceClass $class = null): array
-    {
-        $wanted = $request->validate([
-            'year_level' => ['required', 'integer'], 'semester' => ['required', 'integer'], 'batch_id' => ['required', 'integer'],
-            'weekdays' => ['required', 'array'], 'calendar_intake' => ['nullable', 'integer'],
-        ]);
-        [$year, $semester, $batch] = [(int) $wanted['year_level'], (int) $wanted['semester'], (int) $wanted['batch_id']];
-        $intake = isset($wanted['calendar_intake']) ? (int) $wanted['calendar_intake'] : null;
-        if ($class && $intake === null && [$class->year_level, $class->semester, $class->batch_id] === [$year, $semester, $batch]) {
-            return ['academic_year_id' => $class->academic_year_id, ...array_map(fn ($d) => $class->{$d}?->format('Y-m-d'), array_combine(AttendanceTerm::DATES, AttendanceTerm::DATES))];
-        }
-        if ($intake === null && $this->calendar->batchTerms($batch, $year, $semester, $wanted['weekdays'])->count() > 1) {
-            throw ValidationException::withMessages(['calendar_intake' => ['This batch has two intakes. Choose which one the class belongs to.']]);
-        }
-        $term = $this->calendar->termFor($year, $semester, null, $batch, $wanted['weekdays'], $intake)
-            ?? throw ValidationException::withMessages(['semester' => ["The Registrar's Office has not set the dates of Year {$year}, Semester {$semester} yet. Please ask them."]]);
-
-        return ['academic_year_id' => $term->academic_year_id, ...$term->dates()];
-    }
-
-    private function ownLecturer(Request $request): Lecturer
-    {
-        return Lecturer::query()->where('user_id', $request->user()->id)->first() ?? abort(403, 'Only a lecturer can do this.');
-    }
-
     public function show(Request $request, AttendanceClass $class, ClassRoster $roster): JsonResponse
     {
         $this->authorizeClass($request, $class);
@@ -223,19 +158,23 @@ class AttendanceClassController extends Controller
         return response()->json(['data' => $this->detail($class)]);
     }
 
-    /** What a lecturer may change on their own class: the days, the time and the room. */
-    public function schedule(Request $request, AttendanceClass $class): JsonResponse
+    /** Lets the lecturer mark a day they did not open for scanning, with the reason they gave. */
+    public function unlock(Request $request, AttendanceClass $class): JsonResponse
     {
         $this->authorizeClass($request, $class);
         $data = $request->validate([
-            'weekdays' => ['required', 'array', 'min:1'],
-            'weekdays.*' => ['integer', 'between:1,7', 'distinct'],
-            'start_time' => ['required', 'date_format:H:i'],
-            'end_time' => ['required', 'date_format:H:i', 'after:start_time'],
-            'room' => ['nullable', 'string', 'max:50'],
+            'date' => ['required', 'date_format:Y-m-d', 'after_or_equal:'.$class->starts_on->format('Y-m-d'), 'before_or_equal:'.AttendanceClass::localToday()->format('Y-m-d')],
+            'reason' => ['required', 'string', 'max:255'],
         ]);
-        $data['weekdays'] = AttendanceClass::sortedIds($data['weekdays']);
-        $class->update($data);
+        ManualUnlocks::allow($class, $data['date'], $data['reason'], $request->user()->id);
+
+        return response()->json(['data' => $this->detail($class)]);
+    }
+
+    public function removeUnlock(Request $request, AttendanceClass $class): JsonResponse
+    {
+        $this->authorizeClass($request, $class);
+        ManualUnlocks::remove($class, $request->validate(['date' => ['required', 'date_format:Y-m-d']])['date']);
 
         return response()->json(['data' => $this->detail($class)]);
     }
@@ -353,6 +292,7 @@ class AttendanceClassController extends Controller
         $this->authorizeClass($request, $class);
         $data = $request->validate(['remark' => ['nullable', 'string', 'max:100']]);
         abort_unless($class->students()->whereKey($student)->exists(), 422, 'This student is not on the class list.');
+        abort_if(! $request->user()->hasPermission('attendance.create') && isset(UnpaidStudents::among([$student])[$student]), 403, "This student has to see the Registrar's Office first.");
         $class->students()->updateExistingPivot($student, ['remark' => $data['remark'] ?? null]);
 
         return response()->json(['data' => $this->detail($class)]);
@@ -383,6 +323,9 @@ class AttendanceClassController extends Controller
             ->partition(fn ($s) => $s->pivot->left_on !== null);
         $retakes = EGrade::retakeLabels($class, $students);
 
+        $unpaid = UnpaidStudents::among($students->pluck('id')->all());
+        $office = request()->user()->hasPermission('attendance.create');
+
         // Oldest first, like the columns of the registrar's sheet.
         $sessions = $class->sessions()->orderBy('date')->get();
         $periods = max(1, (int) $class->periods_per_meeting);
@@ -394,13 +337,18 @@ class AttendanceClassController extends Controller
             ->get(['attendance_session_id', 'student_id', 'period', 'status']);
         $bySession = $records->groupBy('attendance_session_id')->map(fn ($r) => $r->countBy('status'));
         $byStudent = $records->groupBy('student_id');
+        // Unpaid students who scanned: for the office only.
+        $blocked = $office
+            ? DB::table('attendance_blocked_scans')->whereIn('attendance_session_id', $sessions->pluck('id')->all() ?: [0])->get(['attendance_session_id', 'student_id', 'period'])->groupBy('student_id')
+            : collect();
         $counts = fn ($c) => collect(array_keys(config('attendance.statuses')))->mapWithKeys(fn ($s) => [$s => (int) ($c[$s] ?? 0)])->all();
 
         return [
             ...(new AttendanceClassResource($class))->resolve(),
             'periods_held' => $periodsHeld,
+            'unlocks' => ManualUnlocks::of($class),
             'left' => $left->map(fn ($s) => ['id' => $s->id, 'student_code' => $s->student_code, 'name_en' => $s->name_en, 'name_kh' => $s->name_kh, 'left_on' => $s->pivot->left_on])->values()->all(),
-            'students' => $students->map(function (Student $s) use ($byStudent, $counts, $sessions, $periods, $retakes) {
+            'students' => $students->map(function (Student $s) use ($byStudent, $counts, $sessions, $periods, $retakes, $unpaid, $office, $blocked) {
                 $mine = $byStudent[$s->id] ?? collect();
                 $totals = $counts($mine->countBy('status'));
                 $absences = AbsenceRules::absences($totals);
@@ -415,6 +363,9 @@ class AttendanceClassController extends Controller
                     'major' => $s->major?->code ?: $s->major?->name_en,
                     'degree' => $retakes[$s->id] ?? EGrade::degree($s->degreeType?->code),
                     'class_group' => $s->classGroup?->code ?: $s->classGroup?->name_en,
+                    'unpaid' => isset($unpaid[$s->id]),
+                    // "session id-period" of each blocked scan.
+                    ...($office ? ['blocked' => ($blocked[$s->id] ?? collect())->map(fn ($b) => "{$b->attendance_session_id}-{$b->period}")->values()->all()] : []),
                     'added_by_hand' => (bool) $s->pivot->added_by_hand,
                     'joined_on' => $s->pivot->joined_on,
                     'admin_note' => $s->pivot->admin_note,
@@ -459,10 +410,7 @@ class AttendanceClassController extends Controller
     /** 409 with the clashes, unless the office already saw them and saves anyway (allow_clash). */
     private function clash(Request $request, AttendanceClass $class, ScheduleClashes $clashes): ?JsonResponse
     {
-        $found = $request->boolean('allow_clash') ? [] : [
-            ...$clashes->of($class),
-            ...(! $class->exists && ! $request->user()->hasPermission('attendance.create') ? $clashes->unassignedTwin($class) : []),
-        ];
+        $found = $request->boolean('allow_clash') ? [] : $clashes->of($class);
 
         return $found ? response()->json(['message' => implode(' ', array_column($found, 'message')), 'clashes' => $found], 409) : null;
     }

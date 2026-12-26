@@ -145,6 +145,14 @@ class AttendanceScanner
             throw new AttendanceRefused('not_in_class', 'You are not on the list of this class. Ask your lecturer or the Registrar\'s Office.', 'អ្នកមិនមានឈ្មោះក្នុងបញ្ជីថ្នាក់នេះទេ។ សូមសួរសាស្ត្រាចារ្យ ឬការិយាល័យសិក្សា។');
         }
 
+        if (isset(UnpaidStudents::among([$studentId])[$studentId])) {
+            // Not a mark: kept apart for the office, which sees it as a red P.
+            DB::table('attendance_blocked_scans')->insertOrIgnore([
+                'attendance_session_id' => $session->id, 'student_id' => $studentId, 'period' => $this->clock->tick($session), 'created_at' => now(),
+            ]);
+            throw new AttendanceRefused('unpaid', "You cannot check in yet. Please see the Registrar's Office.", 'អ្នកមិនទាន់អាចស្រង់វត្តមានបានទេ។ សូមទាក់ទងការិយាល័យសិក្សា។');
+        }
+
         // The first scan of a browser is marked: a website cannot tell a phone from another browser on it, so the
         // lecturer and the office see where one phone may have been used for a friend. It never blocks the scan.
         $newBrowser = $device->is_new;
@@ -235,8 +243,8 @@ class AttendanceScanner
     {
         return new AttendanceRefused(
             'other_phone',
-            'Your student ID is linked to another phone or browser. Ask your lecturer to let you scan again.',
-            'អត្តលេខរបស់អ្នកត្រូវបានភ្ជាប់ជាមួយទូរស័ព្ទ ឬកម្មវិធីរុករកផ្សេង។ សូមសុំសាស្ត្រាចារ្យអនុញ្ញាតឱ្យស្កេនម្តងទៀត។',
+            'Your student ID is linked to another phone or browser. Ask your lecturer to mark you, or the Registrar\'s Office to unlink the old phone.',
+            'អត្តលេខរបស់អ្នកត្រូវបានភ្ជាប់ជាមួយទូរស័ព្ទ ឬកម្មវិធីរុករកផ្សេង។ សូមសុំសាស្ត្រាចារ្យកត់វត្តមានឱ្យ ឬសុំការិយាល័យសិក្សាផ្តាច់ទូរស័ព្ទចាស់។',
             423,
         );
     }

@@ -20,7 +20,7 @@ const seasonOf = (month: number) => {
   if (month === 4) return { id: "khmer", en: "Khmer New Year season", km: "រដូវចូលឆ្នាំខ្មែរ" };
   if (month === 3 || month === 5) return { id: "hot", en: "Hot season", km: "រដូវក្តៅ" };
   if (month >= 6 && month <= 10) return { id: "rain", en: "Rainy season", km: "រដូវវស្សា" };
-  return { id: "cool", en: "Cool season", km: "រដូវរងា" };
+  return { id: "cool", en: "Cool season", km: "រដូវរងារ" };
 };
 
 const seen = () => {
