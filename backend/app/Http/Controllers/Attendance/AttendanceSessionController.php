@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\AttendanceClassResource;
 use App\Models\Attendance\AttendanceClass;
 use App\Models\Attendance\AttendanceRecord;
+use App\Models\Attendance\AttendanceRescan;
 use App\Models\Attendance\AttendanceSession;
 use App\Services\Attendance\AttendanceQr;
 use App\Services\Attendance\AttendanceSessions;
@@ -14,6 +15,7 @@ use App\Services\Attendance\SessionClock;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /**
  * A class meeting: the lecturer opens today's session, shows its changing QR code, watches the scans
@@ -26,20 +28,59 @@ class AttendanceSessionController extends Controller
     public function open(Request $request, AttendanceClass $class, AttendanceSessions $sessions, ClassRoster $roster): JsonResponse
     {
         $this->authorizeClass($request, $class);
+        $day = $this->day($request, $class, AttendanceClass::localToday()->format('Y-m-d'));
         $roster->sync($class);
 
-        return response()->json(['data' => $this->detail($sessions->openToday($class, $request->user()))]);
+        return response()->json(['data' => $this->detail($sessions->openToday($class, $request->user(), $day))]);
     }
 
     /** A class day whose QR code was forgotten: marked by hand, from anywhere, later. */
     public function addByHand(Request $request, AttendanceClass $class, AttendanceSessions $sessions): JsonResponse
     {
         $this->authorizeClass($request, $class);
-        $data = $request->validate(['date' => ['required', 'date_format:Y-m-d',
-            'after_or_equal:'.$class->starts_on->format('Y-m-d'), 'before_or_equal:'.AttendanceClass::localToday()->format('Y-m-d')]],
-            ['date.after_or_equal' => 'This day is before the term starts.', 'date.before_or_equal' => 'This day has not come yet.']);
+        $date = $this->date($request, $class);
 
-        return response()->json(['data' => $this->detail($sessions->addByHand($class, $data['date'], $request->user()))]);
+        return response()->json(['data' => $this->detail($sessions->addByHand($class, $date, $request->user(), $this->day($request, $class, $date)))]);
+    }
+
+    /** The lecturer corrects the date of a class day, or marks it as make-up / substitute. */
+    public function changeDay(Request $request, AttendanceSession $session, AttendanceSessions $sessions): JsonResponse
+    {
+        $this->authorizeSession($request, $session);
+        $class = $session->attendanceClass;
+        $date = $this->date($request, $class);
+        abort_if($session->isOpen() && $date !== $session->date, 422, 'Close the session first: students can still scan.');
+        $sessions->changeDay($session, $date, $this->day($request, $class, $date, $session));
+
+        return response()->json(['data' => $this->detail($session->refresh())]);
+    }
+
+    private function date(Request $request, AttendanceClass $class): string
+    {
+        return $request->validate(['date' => ['required', 'date_format:Y-m-d',
+            'after_or_equal:'.$class->starts_on->format('Y-m-d'), 'before_or_equal:'.AttendanceClass::localToday()->format('Y-m-d')]],
+            ['date.after_or_equal' => 'This day is before the term starts.', 'date.before_or_equal' => 'This day has not come yet.'])['date'];
+    }
+
+    /**
+     * What kind of day it is. A date outside the schedule must be a make-up or a substitute class (inside the
+     * office's make-up weeks it is a make-up by itself). A day that already has attendance is not asked again,
+     * unless it is the one being changed.
+     *
+     * @return array{kind: ?string, kind_note: ?string}
+     */
+    private function day(Request $request, AttendanceClass $class, string $date, ?AttendanceSession $changing = null): array
+    {
+        $data = $request->validate([
+            'kind' => ['nullable', Rule::in(array_keys(config('attendance.day_kinds')))],
+            'kind_note' => ['nullable', 'string', 'max:150'],
+        ]);
+        $kind = $data['kind'] ?? ($class->inMakeupWeeks($date) ? 'makeup' : null);
+        if ($kind === null && ! $class->meetsOn($date) && ($changing || ! $class->sessions()->where('date', $date)->exists())) {
+            throw ValidationException::withMessages(['kind' => ['This date is not in the class schedule. Choose Make-up or Substitute.']]);
+        }
+
+        return ['kind' => $kind, 'kind_note' => $kind ? ($data['kind_note'] ?? null) : null];
     }
 
     /** One mark for every student who has none yet. */
@@ -76,7 +117,6 @@ class AttendanceSessionController extends Controller
             ...$qr->current($session),
             'period' => $period,
             'late_at' => $this->clock->lateAt($session, $period)?->toIso8601String(),
-            'next_at' => $this->clock->nextAt($session)?->toIso8601String(),
         ]]);
     }
 
@@ -114,6 +154,30 @@ class AttendanceSessionController extends Controller
         return response()->json(['data' => $this->detail($session)]);
     }
 
+    /**
+     * Lets one student scan once more in the running session (internet problem, lost browser, other phone), or
+     * takes that back. Their mark stays as it is until they scan.
+     */
+    public function rescan(Request $request, AttendanceSession $session, int $student): JsonResponse
+    {
+        $this->authorizeSession($request, $session);
+        $allow = $request->validate(['allow' => ['required', 'boolean']])['allow'];
+        abort_unless($session->isOpen(), 422, 'This session is closed. Open it again to let a student scan.');
+        abort_unless($session->attendanceClass->students()->whereKey($student)->exists(), 422, 'This student is not on the class list.');
+
+        $period = $this->clock->period($session);
+        if ($allow) {
+            AttendanceRescan::query()->updateOrCreate(
+                ['attendance_session_id' => $session->id, 'student_id' => $student, 'period' => $period],
+                ['allowed_by' => $request->user()->id, 'used_at' => null],
+            );
+        } else {
+            AttendanceRescan::query()->waiting($session->id, $period)->where('student_id', $student)->delete();
+        }
+
+        return response()->json(['data' => $this->detail($session)]);
+    }
+
     /** The session with every student on the class list and their mark (null = not scanned yet). */
     private function detail(AttendanceSession $session): array
     {
@@ -125,7 +189,9 @@ class AttendanceSessionController extends Controller
         $current = $session->isOpen() ? $this->clock->period($session) : 1;
         $students = $class->students()->withTrashed()->orderBy('name_en')->get(['students.id', 'student_code', 'name_en', 'name_kh', 'gender']);
 
-        $rows = $students->map(function ($s) use ($records, $periods, $current) {
+        $rescans = $session->isOpen() ? AttendanceRescan::query()->waiting($session->id, $current)->pluck('student_id')->flip() : collect();
+
+        $rows = $students->map(function ($s) use ($records, $periods, $current, $rescans) {
             $mine = ($records[$s->id] ?? collect())->keyBy('period');
             $r = $mine->get($current);
 
@@ -138,6 +204,10 @@ class AttendanceSessionController extends Controller
                 'status' => $r?->status,
                 // One mark per period (null = none yet).
                 'marks' => array_map(fn ($p) => $mine->get($p)?->status, $periods),
+                // Sessions scanned from a browser this student ID never used before.
+                'new_browser' => array_values(array_filter($periods, fn ($p) => (bool) $mine->get($p)?->new_browser)),
+                // Allowed to scan once more, and has not done it yet.
+                'can_rescan' => $rescans->has($s->id),
                 'source' => $r?->source,
                 'scanned_at' => $r?->scanned_at?->toIso8601String(),
                 'admin_note' => $s->pivot->admin_note,
@@ -152,6 +222,8 @@ class AttendanceSessionController extends Controller
             'period' => $current,
             'started' => $this->clock->started($session),
             'date' => $session->date,
+            'kind' => $session->kind,
+            'kind_note' => $session->kind_note,
             'starts_at' => $session->starts_at->toIso8601String(),
             'ends_at' => $session->ends_at->toIso8601String(),
             'late_at' => $this->clock->lateAt($session, $current)?->toIso8601String(),

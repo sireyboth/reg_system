@@ -26,7 +26,6 @@ export function MyInfoModal({ onClose, onSaved }: { onClose: () => void; onSaved
       open
       size="sm"
       title="My information"
-      description="You can change your name and phone number."
       onClose={onClose}
       dismissible={!save.pending}
       footer={

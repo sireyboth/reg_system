@@ -1,8 +1,9 @@
 "use client";
 
 import { useRef, useState, type KeyboardEvent } from "react";
-import { GraduationCap, Pencil } from "@/components/icons";
-import { Button, Card, EmptyState, ErrorState, Skeleton, useToast } from "@/components/ui";
+import { Eye, GraduationCap, Info, Pencil } from "@/components/icons";
+import { Button, Card, ErrorState, Skeleton, useToast } from "@/components/ui";
+import { Callout } from "@/features/exams/ui";
 import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
@@ -23,28 +24,51 @@ const COLUMNS: Column[] = [
   { field: "final", label: "Final", title: "Semester exam", max: "final" },
 ];
 
+const everyone = () => true;
+
+/** The scores of the class. With no students yet, or on request, a made-up sample shows what a filled list looks like. */
 export function EGradePanel({ classId, canUpdate, shown }: { classId: number; canUpdate: boolean; shown: (s: ListedStudent) => boolean }) {
   const request = useRequest((signal) => attendanceApi.grades(classId, signal), ["attendance-grades", classId]);
   const [adjusting, setAdjusting] = useState(false);
+  const [sampling, setSampling] = useState(false);
 
   if (request.error && !request.data) return <ErrorState title="Could not load the E-Grade" error={request.error} onRetry={request.refetch} />;
   if (!request.data) return <Skeleton className="h-80 rounded-2xl" />;
-  const { max, students } = request.data;
+  const { max, students, sample } = request.data;
+  const empty = students.length === 0;
+  const showSample = empty || sampling;
 
   return (
     <Card
       flush
-      title="Official E-Grade"
-      description="Type a score and press Enter to go down: each score is saved by itself. Attendance is filled from the marks; type over it to change it, clear it to go back."
+      title={<span className="whitespace-nowrap">Official E-Grade</span>}
       actions={
-        canUpdate && (
-          <Button variant="outline" size="sm" leftIcon={Pencil} onClick={() => setAdjusting(true)}>
-            Adjust marks
-          </Button>
-        )
+        <div className="flex flex-wrap justify-end gap-2">
+          {!empty && (
+            <Button variant="ghost" size="sm" leftIcon={sampling ? GraduationCap : Eye} onClick={() => setSampling((v) => !v)}>
+              {sampling ? "My students" : "See a sample"}
+            </Button>
+          )}
+          {canUpdate && (
+            <Button variant="outline" size="sm" leftIcon={Pencil} onClick={() => setAdjusting(true)}>
+              Adjust marks
+            </Button>
+          )}
+        </div>
       }
     >
-      {students.length === 0 ? <EmptyState compact icon={GraduationCap} title="No students on the list" /> : <GradeTable key={JSON.stringify(max)} classId={classId} max={max} students={students} canUpdate={canUpdate} shown={shown} />}
+      {showSample && (
+        <div className="p-3 sm:p-4">
+          <Callout tone="info" icon={Info} title={empty ? "Sample only: your class has no students yet" : "Sample only"} />
+        </div>
+      )}
+      {showSample && <GradeTable key={`sample-${JSON.stringify(max)}`} classId={classId} max={max} students={sample} canUpdate={false} shown={everyone} />}
+      {/* Kept while the sample is shown: its rows hold the scores typed since the page was opened. */}
+      {!empty && (
+        <div hidden={sampling}>
+          <GradeTable key={JSON.stringify(max)} classId={classId} max={max} students={students} canUpdate={canUpdate} shown={shown} />
+        </div>
+      )}
       {adjusting && (
         <GradeMaxModal
           classId={classId}
@@ -217,6 +241,11 @@ function GradeRow({ classId, index, initial, max, canUpdate, hidden }: { classId
       {COLUMNS.flatMap((c) => [
         <td key={c.field} className={cell}>
           {input(c)}
+          {c.field === "attendance" && row.attendance_sessions > 0 && (
+            <span className="block text-[11px] leading-tight text-fg-muted" title="Points from the attendance marks">
+              {scoreText(row.attendance_points)} of {row.attendance_sessions}
+            </span>
+          )}
         </td>,
         ...(c.field === "homework_3"
           ? [

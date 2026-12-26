@@ -157,9 +157,15 @@ class EGradeExporter
                 15 => ['='.$lookup("O{$r}", 'letter'), ['bold' => true, 'fill' => 'FFF2CC', 'color' => $good ? '000000' : self::RED] + $cell],
                 16 => ['='.$lookup("O{$r}", 'grade_point'), $score],
                 17 => ["=IF(O{$r}>={$pass},\"Pass\",\"Fail\")", ['italic' => true, 'color' => $good ? self::GREEN : self::RED, 'fill' => $good ? 'E2F0D9' : self::RED_FILL] + $cell],
-                18 => [implode(' · ', array_filter([$s['remark'], $s['alert']['en'] ?? null])), ['align' => 'left', 'wrap' => true] + $cell],
+                18 => [implode(' · ', array_filter([$s['remark'], $s['alert']['en'] ?? null])), $this->alertStyle($s['alert']) + ['align' => 'left', 'wrap' => true] + $cell],
             ], $cell, 25);
             $cached += ["K{$r}" => $s['homework'] ?? 0, "O{$r}" => $s['total'], "P{$r}" => $s['letter'], "Q{$r}" => $s['grade_point'], "R{$r}" => $good ? 'Pass' : 'Fail'];
+        }
+
+        if ($changedDays = $this->changedDaysText($class->sessions()->orderBy('date')->get(['id', 'date', 'kind', 'kind_note']))) {
+            $note = ['bold' => true, 'size' => 11, 'color' => self::RED, 'fill' => self::KIND_FILL, 'wrap' => true];
+            $add([0 => [$changedDays, $note]], $note, 32);
+            $merge(0, self::LAST, $row);
         }
 
         // ---- Signatures ----

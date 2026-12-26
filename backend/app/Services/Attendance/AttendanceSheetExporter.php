@@ -64,7 +64,7 @@ class AttendanceSheetExporter
         $perWeek = max(1, count((array) $class->weekdays)) * $periods;
 
         // ---- Data ----
-        $sessions = $class->sessions()->orderBy('date')->get(['id', 'date'])->values();
+        $sessions = $class->sessions()->orderBy('date')->get(['id', 'date', 'kind', 'kind_note'])->values();
         $weeks = max(15, (int) ceil($sessions->count() * $periods / $perWeek));
         $markCount = $weeks * $perWeek;
         // Column slots in order: meeting i takes `periods` columns.
@@ -215,7 +215,10 @@ class AttendanceSheetExporter
             }
             foreach ($slots as $k => $slot) {
                 $date = $i === 0 && $slot['session'] ? Carbon::parse($slot['session']->date)->toDateTimeImmutable() : '';
-                $texts[$firstMark + $k] = [$date, $dateStyle($firstMark + $k, $last)];
+                $kind = $slot['session']?->kindText();
+                // Still a real date; Excel writes the kind of day after it.
+                $changed = $kind ? ['color' => self::RED, 'fill' => self::KIND_FILL, 'bold' => true, 'size' => 10, 'format' => 'd-mmm-yy" '.$kind.'"'] : [];
+                $texts[$firstMark + $k] = [$date, $changed + $dateStyle($firstMark + $k, $last)];
             }
             $add($line($texts, $headingFill), 30);
             $merge(0, $firstMark - 1, $row);
@@ -300,7 +303,7 @@ class AttendanceSheetExporter
             $cached[$scoreRef] = AbsenceRules::score($counts) ?? 0;
             $alert = AbsenceRules::alert(AbsenceRules::absences($counts));
             $remark = trim(implode(' · ', array_filter([$s->pivot->remark, $s->pivot->admin_note, $alert['en'] ?? null])));
-            $texts[$remarkCol] = [$remark, $plain($remarkCol, ['color' => self::RED, 'fill' => self::YELLOW_FILL])];
+            $texts[$remarkCol] = [$remark, $plain($remarkCol, $this->alertStyle($alert, ['color' => self::RED, 'fill' => self::YELLOW_FILL]))];
             $add($line($texts, fn ($c) => $plain($c)), 27);
         }
 
@@ -335,6 +338,10 @@ class AttendanceSheetExporter
             $merge(1, 3, $row);
             $merge(4, $firstMark - 1, $row);
             $merge($totalsFrom, $lastCol, $row);
+        }
+        if ($changedDays = $this->changedDaysText($sessions)) {
+            $add($line([0 => [$changedDays, ['bold' => true, 'size' => 12, 'color' => self::RED, 'fill' => self::KIND_FILL, 'wrap' => true]]], fn () => ['fill' => self::KIND_FILL]), 28);
+            $merge(0, $lastCol, $row);
         }
         $banner = ['fill' => 'FFE699', 'bold' => true, 'size' => 12];
         foreach (['-  Adding names is not allowed.', '-  Students not listed, please contact Enrollment Office 0968000113'] as $i => $text) {

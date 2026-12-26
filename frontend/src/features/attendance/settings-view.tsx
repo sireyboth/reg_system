@@ -20,7 +20,7 @@ export function AttendanceSettingsView() {
   const linkable = data.lecturers.filter((l) => !l.own_account);
 
   return (
-    <AttendanceShell description="Staff who also teach, and which phone each student uses.">
+    <AttendanceShell description="Staff who also teach, and which phone each student uses. Semester dates are in the Academic Calendar.">
       <div className="space-y-5">
         <Card title="Staff who also teach" description="Only for a lecturer who already has a staff account: link it here and it shows only their own classes. Everyone else signs in with their lecturer ID (Lecturers tab).">
           {linkable.length === 0 ? (

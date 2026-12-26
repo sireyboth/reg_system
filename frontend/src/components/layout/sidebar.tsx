@@ -5,7 +5,7 @@ import { useMemo } from "react";
 import { GraduationCap, Icon, X } from "@/components/icons";
 import { IconButton } from "@/components/ui/icon-button";
 import { appConfig } from "@/config/app";
-import { filterNavigation, navigation } from "@/config/navigation";
+import { filterNavigation, LECTURER_PORTAL, navigation } from "@/config/navigation";
 import { MEDIA, useMediaQuery } from "@/hooks/use-media-query";
 import { useAuth } from "@/providers/auth-provider";
 import { useShell } from "./shell-context";
@@ -33,7 +33,7 @@ export function Sidebar() {
             </span>
             <span className="sidebar-fade min-w-0">
               <span className="block truncate text-[15px] font-bold leading-tight">{appConfig.name}</span>
-              <span className="block truncate text-xs leading-tight text-fg-muted">Registration Admin</span>
+              <span className="block truncate text-xs leading-tight text-fg-muted">{user?.is_lecturer ? `${LECTURER_PORTAL} portal` : "Registration Admin"}</span>
             </span>
           </Link>
           <IconButton

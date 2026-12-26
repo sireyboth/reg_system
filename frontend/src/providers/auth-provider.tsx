@@ -6,7 +6,7 @@ import { setForbiddenHandler, setUnauthorizedHandler } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/errors";
 import { authService } from "@/lib/auth/auth-service";
 import { hasPermission } from "@/lib/auth/permissions";
-import { buildLoginUrl, rememberSignIn } from "@/lib/auth/redirect";
+import { rememberSignIn } from "@/lib/auth/redirect";
 import type { AuthStatus, LoginCredentials, SignedOutReason, User } from "@/lib/auth/types";
 
 type AuthState = {
@@ -123,7 +123,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     // A full page load clears every piece of client state, including pages preserved by
     // Next.js' <Activity> route cache, so the next user cannot see the previous user's data.
-    window.location.assign(to ?? buildLoginUrl(undefined, "logged-out"));
+    window.location.assign(to ?? authConfig.routes.signedOut);
   }, []);
 
   const refresh = useCallback(() => {

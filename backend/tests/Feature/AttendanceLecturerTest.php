@@ -2,9 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Models\AcademicYear;
 use App\Models\Attendance\AttendanceClass;
 use App\Models\Attendance\AttendanceDevice;
 use App\Models\Attendance\AttendanceSession;
+use App\Models\Attendance\AttendanceTerm;
 use App\Models\Batch;
 use App\Models\Campus;
 use App\Models\Exam\Lecturer;
@@ -13,6 +15,7 @@ use App\Models\Major;
 use App\Models\Shift;
 use App\Models\Student;
 use App\Models\User;
+use App\Services\Attendance\EGrade;
 use App\Services\Attendance\LecturerAccounts;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -90,6 +93,15 @@ class AttendanceLecturerTest extends TestCase
         return AttendanceClass::findOrFail($id);
     }
 
+    /** Semester 1 of the academic calendar, for every year level. */
+    private function term(): AttendanceTerm
+    {
+        $year = AcademicYear::firstOrCreate(['code' => 'T2026'], ['name_en' => '2026-2027', 'start_year' => 2026, 'end_year' => 2027]);
+        $this->actingAs($this->admin)->postJson('/api/attendance/terms', ['academic_year_id' => $year->id, 'semester' => 1, 'year_level' => 0, 'starts_on' => '2026-12-01', 'ends_on' => '2027-03-31'])->assertCreated();
+
+        return AttendanceTerm::query()->latest('id')->firstOrFail();
+    }
+
     private function giveMarks(AttendanceClass $class, Student $student, array $marks): void
     {
         foreach (array_chunk($marks, 2) as $i => $day) {
@@ -108,20 +120,165 @@ class AttendanceLecturerTest extends TestCase
         return $this->postJson('/lecturer/login', ['code' => $code, 'password' => $password]);
     }
 
-    public function test_a_lecturer_signs_in_with_their_id_and_must_choose_a_password_first(): void
+    public function test_a_lecturer_may_keep_the_first_password_or_choose_another(): void
     {
         $this->lecturer();
         $this->signIn('l001', '123')->assertOk();
         $this->assertAuthenticated('web');
 
-        $this->getJson('/api/user')->assertOk()->assertJsonPath('must_change_password', true)->assertJsonPath('is_lecturer', true);
-        $this->getJson('/api/attendance/classes')->assertForbidden();
+        $this->getJson('/api/user')->assertOk()->assertJsonPath('is_lecturer', true);
+        $this->getJson('/api/attendance/classes')->assertOk(); // works on 123, nothing to change first
 
         $change = fn (string $current, string $new) => $this->putJson('/api/user/password', ['current_password' => $current, 'password' => $new, 'password_confirmation' => $new]);
         $change('wrong', 'my-own-pass')->assertStatus(422)->assertJsonValidationErrors('current_password');
         $change('123', 'short')->assertStatus(422)->assertJsonValidationErrors('password');
-        $change('123', 'my-own-pass')->assertOk();
+        $change('123', '123456')->assertOk();
         $this->getJson('/api/attendance/classes')->assertOk();
+        $this->assertFalse(User::findOrFail(Lecturer::where('code', 'L001')->value('user_id'))->must_change_password);
+        // Office accounts keep the longer rule.
+        $this->actingAs($this->admin)->putJson('/api/user/password', ['current_password' => 'password', 'password' => '123456', 'password_confirmation' => '123456'])->assertJsonValidationErrors('password');
+    }
+
+    public function test_a_lecturer_sets_up_their_own_class_with_the_students_of_the_main_list(): void
+    {
+        $lecturer = $this->lecturer();
+        $other = $this->lecturer('L002', 'OTHER');
+        $student = $this->student();
+        $input = [
+            'campus_id' => $this->campus->id, 'batch_id' => $this->batch->id, 'shift_id' => $this->shift->id, 'year_level' => 1, 'semester' => 1,
+            'subject' => 'Writing Skill', 'room' => '101', 'weekdays' => [2], 'start_time' => '17:30', 'end_time' => '20:30',
+            'periods_per_meeting' => 2,
+        ];
+        $url = '/api/attendance/my-classes';
+        // The office sets the term dates first; a lecturer cannot type their own.
+        $this->actingAs($this->readyUser($lecturer))->postJson($url, [...$input, 'starts_on' => '2026-12-01', 'ends_on' => '2027-03-31'])->assertJsonValidationErrors('semester');
+        $this->term();
+        $this->actingAs($this->readyUser($lecturer));
+        $form = $this->getJson("{$url}/form")->assertOk()->json('data');
+        $this->assertArrayHasKey('shift_times', $form);
+        $this->assertSame('2026-12-01', collect($form['terms'])->firstWhere('semester', 1)['starts_on']);
+        $this->assertArrayNotHasKey('provinces', $form);
+
+        // Whatever is sent, the class is theirs and follows the main list.
+        $id = $this->postJson($url, [...$input, 'lecturer_id' => $other->id, 'auto_fill' => false, 'admin_note' => 'x', 'starts_on' => '2020-01-01', 'ends_on' => '2030-01-01'])->assertCreated()
+            ->assertJsonPath('data.starts_on', '2026-12-01')->assertJsonPath('data.ends_on', '2027-03-31')
+            ->assertJsonPath('data.lecturer.id', $lecturer->id)->assertJsonPath('data.added_by_lecturer', true)->assertJsonPath('data.admin_note', null)
+            ->assertJsonPath('data.students.0.id', $student->id)->json('data.id');
+        $this->putJson("{$url}/{$id}", [...$input, 'subject' => 'Writing Skill 2'])->assertOk()->assertJsonPath('data.subject', 'Writing Skill 2');
+        $this->postJson($url, $input)->assertStatus(409); // already teaches at this time
+        $this->postJson($url, ['subject' => ''] + $input)->assertJsonValidationErrors('subject');
+
+        $office = $this->createClass($lecturer, ['subject' => 'Office class']);
+        $this->actingAs($this->readyUser($lecturer))->putJson("{$url}/{$office->id}", $input)->assertForbidden();
+        $this->actingAs($this->readyUser($other))->putJson("{$url}/{$id}", $input)->assertNotFound();
+        // The office prepared this class and gave it to nobody yet: ask for it instead of making a second one.
+        $this->createClass(null, ['subject' => 'Grammar', 'room' => null]);
+        $this->actingAs($this->readyUser($other))->postJson($url, [...$input, 'subject' => 'grammar ', 'room' => null])->assertStatus(409)->assertJsonPath('clashes.0.type', 'same');
+        $this->actingAs($this->admin)->postJson($url, $input)->assertForbidden();
+    }
+
+    public function test_classes_follow_the_academic_calendar_of_the_office(): void
+    {
+        $lecturer = $this->lecturer();
+        $student = $this->student();
+        $input = [
+            'campus_id' => $this->campus->id, 'batch_id' => $this->batch->id, 'shift_id' => $this->shift->id, 'year_level' => 1, 'semester' => 1,
+            'subject' => 'Writing Skill', 'weekdays' => [2], 'start_time' => '17:30', 'end_time' => '20:30',
+        ];
+        $url = '/api/attendance/terms';
+        $this->actingAs($this->readyUser($lecturer))->getJson($url)->assertForbidden();
+        $this->postJson($url, [])->assertForbidden();
+
+        $term = $this->term();
+        $this->actingAs($this->admin)->postJson($url, $term->only(['academic_year_id', 'semester', 'year_level']) + ['starts_on' => '2026-12-01', 'ends_on' => '2027-03-31'])->assertJsonValidationErrors('semester');
+        $this->putJson("{$url}/{$term->id}", ['starts_on' => '2026-12-01', 'ends_on' => '2026-11-01'])->assertJsonValidationErrors('ends_on');
+
+        $mine = $this->actingAs($this->readyUser($lecturer))->postJson('/api/attendance/my-classes', $input)->assertCreated()->json('data.id');
+        $typed = $this->createClass(null, ['subject' => 'Own dates', 'ends_on' => '2027-02-15']);
+
+        // A correction reaches the class that uses the calendar, and its students still count from the first day.
+        $this->actingAs($this->admin)->putJson("{$url}/{$term->id}", ['starts_on' => '2026-12-07', 'ends_on' => '2027-04-05', 'makeup_starts_on' => '2027-04-06', 'makeup_ends_on' => '2027-04-12'])
+            ->assertOk()->assertJsonPath('data.0.classes_count', 1);
+        $class = AttendanceClass::findOrFail($mine);
+        $this->assertSame(['2026-12-07', '2027-04-05', '2027-04-12'], [$class->starts_on->format('Y-m-d'), $class->ends_on->format('Y-m-d'), $class->makeup_ends_on->format('Y-m-d')]);
+        $this->assertSame('2026-12-07', substr((string) $class->students()->findOrFail($student->id)->pivot->joined_on, 0, 10));
+        $this->assertSame('2027-02-15', $typed->refresh()->ends_on->format('Y-m-d'));
+
+        // Year 1 gets dates of its own; another year still has the dates of every year.
+        $this->postJson($url, ['academic_year_id' => $term->academic_year_id, 'semester' => 1, 'year_level' => 1, 'starts_on' => '2026-12-14', 'ends_on' => '2027-04-20'])->assertCreated();
+        $this->assertSame('2026-12-14', $class->refresh()->starts_on->format('Y-m-d'));
+        $this->assertNull($class->makeup_ends_on);
+        $this->actingAs($this->readyUser($lecturer))->postJson('/api/attendance/my-classes', [...$input, 'year_level' => 2, 'subject' => 'Year 2', 'weekdays' => [4]])
+            ->assertCreated()->assertJsonPath('data.starts_on', '2026-12-07');
+
+        // Without its term the class keeps its dates, and its lecturer can still edit the rest.
+        $this->actingAs($this->admin)->deleteJson("{$url}/{$class->attendance_term_id}")->assertOk()->assertJsonCount(1, 'data');
+        $this->actingAs($this->readyUser($lecturer))->putJson("/api/attendance/my-classes/{$mine}", [...$input, 'subject' => 'Renamed'])->assertOk()->assertJsonPath('data.ends_on', '2027-04-20');
+
+        // A term that is over is not given to a new class.
+        AttendanceTerm::query()->update(['starts_on' => '2026-01-01', 'ends_on' => '2026-06-01', 'makeup_starts_on' => null, 'makeup_ends_on' => null]);
+        $this->postJson('/api/attendance/my-classes', [...$input, 'subject' => 'Late', 'weekdays' => [5]])->assertJsonValidationErrors('semester');
+    }
+
+    public function test_a_class_without_scores_comes_with_a_sample_e_grade(): void
+    {
+        $lecturer = $this->lecturer();
+        $class = $this->createClass($lecturer);
+        $sheet = $this->actingAs($this->readyUser($lecturer))->getJson("/api/attendance/classes/{$class->id}/grades")->assertOk()
+            ->assertJsonCount(0, 'data.students')->assertJsonCount(5, 'data.sample')->json('data');
+        $this->assertEquals($sheet['max']['attendance'], $sheet['sample'][0]['attendance']); // 30 P = full marks
+        $this->assertTrue($sheet['sample'][0]['passed']);
+        $this->assertFalse($sheet['sample'][4]['passed']);
+        $this->assertDatabaseCount('attendance_grades', 0);
+    }
+
+    public function test_a_class_on_another_date_is_a_make_up_or_substitute_everywhere(): void
+    {
+        $lecturer = $this->lecturer();
+        $student = $this->student();
+        $class = $this->createClass($lecturer); // Mondays
+        $this->actingAs($this->readyUser($lecturer));
+        $add = fn (array $day) => $this->postJson("/api/attendance/classes/{$class->id}/sessions/by-hand", $day);
+
+        $normal = $add(['date' => '2026-12-14'])->assertOk()->assertJsonPath('data.kind', null)->json('data.id');
+        $add(['date' => '2026-12-17'])->assertJsonValidationErrors('kind'); // a Thursday
+        $add(['date' => '2026-12-17', 'kind' => 'party'])->assertJsonValidationErrors('kind');
+        $id = $add(['date' => '2026-12-17', 'kind' => 'makeup', 'kind_note' => 'Public holiday'])->assertOk()->assertJsonPath('data.kind', 'makeup')->json('data.id');
+        $this->putJson("/api/attendance/sessions/{$id}/rest", ['status' => 'present'])->assertOk();
+
+        // Fixing the date keeps the marks.
+        $move = fn (array $day) => $this->putJson("/api/attendance/sessions/{$id}/day", $day);
+        $move(['date' => '2026-12-14'])->assertJsonValidationErrors('date');
+        $move(['date' => '2026-12-18'])->assertJsonValidationErrors('kind');
+        $move(['date' => '2026-12-30', 'kind' => 'makeup'])->assertJsonValidationErrors('date');
+        $move(['date' => '2026-12-18', 'kind' => 'substitute', 'kind_note' => 'Taught by Mr. Lim'])->assertOk()
+            ->assertJsonPath('data.date', '2026-12-18')->assertJsonPath('data.students.0.marks', ['present', 'present']);
+        $this->assertSame('2026-12-18 10:30:00', AttendanceSession::findOrFail($id)->starts_at->format('Y-m-d H:i:s')); // 17:30 local
+        $this->getJson("/api/attendance/classes/{$class->id}")->assertJsonPath('data.sessions.0.kind', null)->assertJsonPath('data.sessions.1.kind', 'substitute')
+            ->assertJsonPath('data.students.0.score', 10);
+
+        $zip = new \ZipArchive;
+        $this->assertTrue($zip->open($this->get("/api/attendance/classes/{$class->id}/export")->assertOk()->baseResponse->getFile()->getPathname()));
+        foreach ([1, 2] as $n) {
+            $this->assertStringContainsString('Substitute: 18-Dec-26 (Taught by Mr. Lim)', (string) $zip->getFromName("xl/worksheets/sheet{$n}.xml"));
+        }
+        $this->assertStringContainsString('d-mmm-yy" Substitute"', html_entity_decode((string) $zip->getFromName('xl/styles.xml'), ENT_QUOTES));
+        $zip->close();
+
+        $this->actingAs($this->readyUser($this->lecturer('L002', 'OTHER')))->putJson("/api/attendance/sessions/{$normal}/day", ['date' => '2026-12-14'])->assertNotFound();
+        $this->actingAs($this->admin)->getJson("/api/attendance/report-cards?student_code={$student->student_code}")->assertOk()
+            ->assertJsonPath('data.0.subjects.0.changed_days', [['date' => '2026-12-18', 'kind' => 'substitute']]);
+    }
+
+    /** The registrar's rule: P = 1, U = -1, E = 0.5, every 3 L = -1; 30 P of a semester = the full attendance marks. */
+    public function test_thirty_points_become_the_marks_attendance_gives(): void
+    {
+        $grades = app(EGrade::class);
+        $marks = fn (int $p, int $l, int $e, int $u, int $max) => $grades->result(['present' => $p, 'late' => $l, 'excused' => $e, 'unexcused' => $u], null, ['attendance' => $max])['attendance'];
+        $this->assertSame([10.0, 15.0], [$marks(30, 0, 0, 0, 10), $marks(30, 0, 0, 0, 15)]);
+        $this->assertSame(9.33, $marks(29, 0, 0, 1, 10));  // 28 of 30
+        $this->assertSame(9.83, $marks(29, 0, 1, 0, 10));  // 29.5 of 30
+        $this->assertSame(9.67, $marks(27, 3, 0, 0, 10));  // 29 of 30
     }
 
     public function test_five_wrong_passwords_lock_the_account_until_the_office_resets_it(): void
@@ -175,6 +332,12 @@ class AttendanceLecturerTest extends TestCase
         $this->putJson("/api/attendance/classes/{$class->id}/schedule", ['weekdays' => [3, 2], 'start_time' => '18:00', 'end_time' => '21:00', 'room' => '204'])
             ->assertOk()->assertJsonPath('data.weekdays', [2, 3])->assertJsonPath('data.room', '204');
         $this->get("/api/attendance/classes/{$class->id}/export")->assertOk();
+
+        // Lets a student scan again in their own class, not in another lecturer's.
+        $own = $this->postJson("/api/attendance/classes/{$class->id}/sessions", ['kind' => 'makeup'])->assertOk()->json('data.id');
+        $this->putJson("/api/attendance/sessions/{$own}/students/{$student->id}/rescan", ['allow' => true])->assertOk()->assertJsonPath('data.students.0.can_rescan', true);
+        $theirs = $others->sessions()->create(['date' => '2026-12-14', 'starts_at' => now(), 'ends_at' => now()->addHour(), 'opened_at' => now(), 'code' => 'other-code', 'secret' => 'x']);
+        $this->putJson("/api/attendance/sessions/{$theirs->id}/students/{$student->id}/rescan", ['allow' => true])->assertNotFound();
 
         $this->getJson("/api/attendance/classes/{$others->id}/grades")->assertNotFound();
         $this->get("/api/attendance/classes/{$others->id}/export")->assertNotFound();
@@ -292,6 +455,11 @@ class AttendanceLecturerTest extends TestCase
         $import(true)->assertJsonPath('lecturers_created', 2)->assertJsonPath('classes_created', 2)->assertJsonCount(1, 'problems');
         $this->assertSame(0, AttendanceClass::count());
         $this->assertSame(0, Lecturer::where('code', 'L010')->count());
+        // Without dates the academic calendar decides; here it is still empty.
+        $noDates = fn () => $this->post('/api/attendance/lecturers/import', ['file' => UploadedFile::fake()->createWithContent('list.csv', $csv), 'dry_run' => 1], ['Accept' => 'application/json'])->assertOk();
+        $noDates()->assertJsonPath('classes_created', 0)->assertJsonCount(3, 'problems');
+        $this->term();
+        $noDates()->assertJsonPath('classes_created', 2)->assertJsonCount(1, 'problems');
 
         $import(false)->assertJsonPath('accounts_created', 2)->assertJsonPath('classes_created', 2);
         $import(false)->assertJsonPath('lecturers_created', 0)->assertJsonPath('classes_created', 0)->assertJsonPath('classes_updated', 2);

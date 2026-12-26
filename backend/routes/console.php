@@ -5,6 +5,7 @@ use App\Models\Permission;
 use App\Models\Role;
 use App\Models\Student;
 use App\Models\User;
+use App\Services\Attendance\CalendarReminder;
 use App\Services\Courses\CourseBackfill;
 use App\Services\Letters\LetterRecordLinker;
 use App\Services\Reports\MonthlySnapshotTaker;
@@ -14,8 +15,11 @@ use App\Services\Students\StudentImporter;
 use App\Services\Students\StudentPhotos;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Inspiring;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schedule;
 use Illuminate\Support\Str;
 
 Artisan::command('inspire', function () {
@@ -619,3 +623,55 @@ Artisan::command('letters:backfill-transcripts {--dry-run : Only count what woul
     });
     $this->info(($this->option('dry-run') ? 'Would update ' : 'Updated ')."{$total} rows.");
 });
+
+Artisan::command('calendar:remind {--dry-run : Print the message and send nothing} {--date= : Pretend today is this day (Y-m-d)}', function (CalendarReminder $reminder) {
+    $today = $this->option('date') ? Carbon::parse($this->option('date')) : Carbon::now('Asia/Phnom_Penh');
+    if ($this->option('dry-run')) {
+        $this->line($reminder->message($today) ?? 'No calendar date 3 days ahead.');
+
+        return 0;
+    }
+    $this->info(match ($reminder->send($today)) {
+        'sent' => 'Reminder sent.',
+        'off' => 'Not sent: set TELEGRAM_BOT_TOKEN and TELEGRAM_CALENDAR_CHAT_ID.',
+        'already' => 'Already sent today.',
+        default => 'No calendar date 3 days ahead.',
+    });
+
+    return 0;
+})->purpose('Send the Telegram reminder for the academic calendar dates 3 days ahead');
+
+// A private group has no @name, only a number. Add the bot to the group, write any message there, then run this.
+Artisan::command('telegram:chats', function () {
+    $token = config('services.telegram.bot_token');
+    if (! $token) {
+        $this->error('Set TELEGRAM_BOT_TOKEN first.');
+
+        return 1;
+    }
+    try {
+        $response = Http::timeout(10)->get("https://api.telegram.org/bot{$token}/getUpdates");
+    } catch (Throwable $e) {
+        $this->error(str_replace($token, '***', $e->getMessage()));
+
+        return 1;
+    }
+    if (! $response->successful()) {
+        $this->error($response->status().' '.$response->json('description'));
+
+        return 1;
+    }
+    $chats = collect($response->json('result'))
+        ->map(fn (array $update) => data_get($update, 'message.chat') ?? data_get($update, 'my_chat_member.chat'))
+        ->filter()->unique('id');
+    if ($chats->isEmpty()) {
+        $this->warn('No chat yet. Write a message in the group (for example /start@your_bot), then run this again.');
+
+        return 0;
+    }
+    $this->table(['Chat ID', 'Name'], $chats->map(fn (array $chat) => [$chat['id'], $chat['title'] ?? $chat['username'] ?? $chat['type']])->values()->all());
+
+    return 0;
+})->purpose('List the Telegram groups the bot can see, with their chat IDs');
+
+Schedule::command('calendar:remind')->dailyAt('08:00')->timezone('Asia/Phnom_Penh');

@@ -34,6 +34,22 @@ class ScheduleClashes
     }
 
     /**
+     * The same subject for the same students, which the office already set up but gave to nobody: the lecturer
+     * should ask for that class instead of making a second one.
+     *
+     * @return list<array{type: 'same', class_id: int, message: string}>
+     */
+    public function unassignedTwin(AttendanceClass $class): array
+    {
+        $twin = AttendanceClass::query()->whereNull('lecturer_id')
+            ->where($class->only(['campus_id', 'batch_id', 'shift_id', 'year_level', 'semester']))
+            ->whereRaw('lower(trim(subject)) = ?', [mb_strtolower(trim((string) $class->subject))])
+            ->whereDate('starts_on', '<=', $class->ends_on)->whereDate('ends_on', '>=', $class->starts_on)->first();
+
+        return $twin ? [['type' => 'same', 'class_id' => $twin->id, 'message' => "The Registrar's Office already set up {$twin->subject} for this batch and shift, without a lecturer. Ask them to give it to you."]] : [];
+    }
+
+    /**
      * Every clash inside a list of classes.
      *
      * @param  Collection<int, AttendanceClass>  $classes  with their lecturer loaded

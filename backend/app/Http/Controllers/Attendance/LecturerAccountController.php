@@ -133,15 +133,16 @@ class LecturerAccountController extends Controller
     {
         $data = $request->validate([
             'file' => ['required', 'file', 'max:10240', 'mimes:xlsx,csv,txt'],
-            'starts_on' => ['required', 'date_format:Y-m-d'],
-            'ends_on' => ['required', 'date_format:Y-m-d', 'after:starts_on'],
+            // Both empty: the dates of the academic calendar.
+            'starts_on' => ['nullable', 'required_with:ends_on', 'date_format:Y-m-d'],
+            'ends_on' => ['nullable', 'required_with:starts_on', 'date_format:Y-m-d', 'after:starts_on'],
             'academic_year_id' => ['nullable', 'integer', Rule::exists('academic_years', 'id')],
             'dry_run' => ['sometimes', 'boolean'],
         ]);
         set_time_limit(280); // below the site's proxy timeout
         $file = $request->file('file');
         $report = $importer->import($file->getRealPath(), $file->getClientOriginalExtension(),
-            ['starts_on' => $data['starts_on'], 'ends_on' => $data['ends_on'], 'academic_year_id' => isset($data['academic_year_id']) ? (int) $data['academic_year_id'] : null],
+            ['starts_on' => $data['starts_on'] ?? null, 'ends_on' => $data['ends_on'] ?? null, 'academic_year_id' => isset($data['academic_year_id']) ? (int) $data['academic_year_id'] : null],
             $request->user()->id, $request->user()->campusIds(), $request->boolean('dry_run'));
 
         return response()->json($report, $report['fatal'] ? 422 : 200);

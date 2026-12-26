@@ -3,12 +3,16 @@
 namespace App\Http\Controllers\Attendance;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Setup\LookupController;
 use App\Http\Resources\AttendanceClassResource;
 use App\Models\Attendance\AttendanceClass;
 use App\Models\Attendance\AttendanceRecord;
 use App\Models\Attendance\AttendanceSession;
+use App\Models\Attendance\AttendanceTerm;
+use App\Models\Exam\Lecturer;
 use App\Models\Student;
 use App\Services\Attendance\AbsenceRules;
+use App\Services\Attendance\AcademicCalendar;
 use App\Services\Attendance\ClassRoster;
 use App\Services\Attendance\ClassStudentImporter;
 use App\Services\Attendance\ClassWorkbook;
@@ -17,17 +21,21 @@ use App\Services\Attendance\ScheduleClashes;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 /**
- * Attendance classes: set up by the registrar (create), each with its class list filled from the main
+ * Attendance classes: set up by the registrar (create) or by the lecturer who teaches them (storeMine), each with its class list filled from the main
  * list. Lecturers (users linked to a lecturer) see only their own classes (AttendanceClass::visibleTo).
  */
 class AttendanceClassController extends Controller
 {
     private const RELATIONS = ['campus', 'batch', 'shift', 'major.faculty', 'classGroup', 'lecturer'];
+
+    public function __construct(private AcademicCalendar $calendar) {}
 
     public function index(Request $request): AnonymousResourceCollection
     {
@@ -120,13 +128,77 @@ class AttendanceClassController extends Controller
             return $clash;
         }
         $class = DB::transaction(function () use ($data, $request, $roster) {
-            $class = AttendanceClass::create([...$data, 'created_by' => $request->user()->id]);
+            $class = new AttendanceClass([...$data, 'created_by' => $request->user()->id]);
+            $class->attendance_term_id = $this->calendar->termOf($class)?->id;
+            $class->save();
             $roster->sync($class);
 
             return $class;
         });
 
         return response()->json(['data' => $this->detail($class)], 201);
+    }
+
+    /** What the lecturer's own "New class" form needs: only the lists it shows, and the usual time of each shift. */
+    public function classForm(Request $request, LookupController $lookups): JsonResponse
+    {
+        $this->ownLecturer($request);
+        $lists = $lookups->index($request)->getData(true);
+
+        return response()->json(['data' => [
+            ...Arr::only($lists, ['campuses', 'batches', 'shifts', 'majors', 'academic_years', 'class_groups', 'max_year_level', 'semesters_per_year']),
+            'shift_times' => config('attendance.shift_times'),
+            'terms' => $this->calendar->upcoming(),
+        ]]);
+    }
+
+    /** A lecturer sets up a class they teach. The students come from the main list, as for a class of the office. */
+    public function storeMine(Request $request, ClassRoster $roster, ScheduleClashes $clashes): JsonResponse
+    {
+        $request->merge(['lecturer_id' => $this->ownLecturer($request)->id, 'auto_fill' => true, 'admin_note' => null, ...$this->calendarDates($request)]);
+
+        return $this->store($request, $roster, $clashes);
+    }
+
+    /** Lecturers edit the whole form only of a class they set up themselves; otherwise see schedule(). */
+    public function updateMine(Request $request, AttendanceClass $class, ClassRoster $roster, ScheduleClashes $clashes): JsonResponse
+    {
+        $lecturer = $this->ownLecturer($request);
+        $this->authorizeClass($request, $class);
+        abort_unless($class->addedByLecturer(), 403, "The Registrar's Office set up this class. You can change its days, time and room.");
+        // The office's note and its choice of students are not the lecturer's to change.
+        $request->merge(['lecturer_id' => $lecturer->id, 'auto_fill' => $class->auto_fill, 'admin_note' => $class->admin_note, ...$this->calendarDates($request, $class)]);
+
+        return $this->update($request, $class, $roster, $clashes);
+    }
+
+    /**
+     * The office sets the term dates, so whatever a lecturer sends is replaced: by the dates the class already has,
+     * or by the calendar for a new class or another year and semester.
+     */
+    private function calendarDates(Request $request, ?AttendanceClass $class = null): array
+    {
+        $wanted = $request->validate([
+            'year_level' => ['required', 'integer'], 'semester' => ['required', 'integer'], 'batch_id' => ['required', 'integer'],
+            'weekdays' => ['required', 'array'], 'calendar_intake' => ['nullable', 'integer'],
+        ]);
+        [$year, $semester, $batch] = [(int) $wanted['year_level'], (int) $wanted['semester'], (int) $wanted['batch_id']];
+        $intake = isset($wanted['calendar_intake']) ? (int) $wanted['calendar_intake'] : null;
+        if ($class && $intake === null && [$class->year_level, $class->semester, $class->batch_id] === [$year, $semester, $batch]) {
+            return ['academic_year_id' => $class->academic_year_id, ...array_map(fn ($d) => $class->{$d}?->format('Y-m-d'), array_combine(AttendanceTerm::DATES, AttendanceTerm::DATES))];
+        }
+        if ($intake === null && $this->calendar->batchTerms($batch, $year, $semester, $wanted['weekdays'])->count() > 1) {
+            throw ValidationException::withMessages(['calendar_intake' => ['This batch has two intakes. Choose which one the class belongs to.']]);
+        }
+        $term = $this->calendar->termFor($year, $semester, null, $batch, $wanted['weekdays'], $intake)
+            ?? throw ValidationException::withMessages(['semester' => ["The Registrar's Office has not set the dates of Year {$year}, Semester {$semester} yet. Please ask them."]]);
+
+        return ['academic_year_id' => $term->academic_year_id, ...$term->dates()];
+    }
+
+    private function ownLecturer(Request $request): Lecturer
+    {
+        return Lecturer::query()->where('user_id', $request->user()->id)->first() ?? abort(403, 'Only a lecturer can do this.');
     }
 
     public function show(Request $request, AttendanceClass $class, ClassRoster $roster): JsonResponse
@@ -144,6 +216,7 @@ class AttendanceClassController extends Controller
         if ($clash = $this->clash($request, $class, $clashes)) {
             return $clash;
         }
+        $class->attendance_term_id = $this->calendar->termOf($class)?->id;
         $class->save();
         $roster->sync($class);
 
@@ -358,6 +431,8 @@ class AttendanceClassController extends Controller
             'sessions' => $sessions->values()->map(fn ($s, $i) => [
                 'id' => $s->id,
                 'date' => $s->date,
+                'kind' => $s->kind,
+                'kind_note' => $s->kind_note,
                 'week' => $this->week($class, $i),
                 'starts_at' => $s->starts_at->toIso8601String(),
                 'is_open' => $s->isOpen(),
@@ -384,7 +459,10 @@ class AttendanceClassController extends Controller
     /** 409 with the clashes, unless the office already saw them and saves anyway (allow_clash). */
     private function clash(Request $request, AttendanceClass $class, ScheduleClashes $clashes): ?JsonResponse
     {
-        $found = $request->boolean('allow_clash') ? [] : $clashes->of($class);
+        $found = $request->boolean('allow_clash') ? [] : [
+            ...$clashes->of($class),
+            ...(! $class->exists && ! $request->user()->hasPermission('attendance.create') ? $clashes->unassignedTwin($class) : []),
+        ];
 
         return $found ? response()->json(['message' => implode(' ', array_column($found, 'message')), 'clashes' => $found], 409) : null;
     }

@@ -8,9 +8,8 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Which session (period) of the class day is running, and since when. The day starts when the lecturer first
- * shows the QR code. Session 2 can start one session length later (90 minutes of a 3-hour class) and starts at
- * the moment its QR code is really shown, so a long break does not make everyone late. The lecturer may also
- * pick the session at any time (choose); from then on the clock no longer changes it.
+ * shows the QR code, with session 1. Only the lecturer starts session 2 (choose): it never starts by itself, so a
+ * student cannot scan a second time before the lecturer wants it. Late counts from the moment its QR code is shown.
  */
 class SessionClock
 {
@@ -28,7 +27,7 @@ class SessionClock
     }
 
     /**
-     * The lecturer picks the session, without waiting for the clock. Another session in which nobody has a mark
+     * The lecturer picks the session. Another session in which nobody has a mark
      * counts as not held, so a wrong tap (or starting with session 2) does not make the whole class absent there.
      */
     public function choose(AttendanceSession $session, int $period): void
@@ -45,16 +44,7 @@ class SessionClock
 
     public function period(AttendanceSession $session): int
     {
-        if ($session->chosen_period) {
-            return min($this->periods($session), $session->chosen_period);
-        }
-        $first = $this->startOf($session, 1);
-        if (! $first) {
-            return 1;
-        }
-        $elapsed = max(0, $first->diffInSeconds(CarbonImmutable::now(), false));
-
-        return min($this->periods($session), intdiv((int) $elapsed, $this->minutes($session) * 60) + 1);
+        return min($this->periods($session), $session->chosen_period ?: 1);
     }
 
     public function startOf(AttendanceSession $session, int $period): ?CarbonImmutable
@@ -68,17 +58,6 @@ class SessionClock
     public function lateAt(AttendanceSession $session, int $period): ?CarbonImmutable
     {
         return $this->startOf($session, $period)?->addMinutes($session->attendanceClass->late_after_minutes);
-    }
-
-    /** When the clock starts the next period; null in the last one, or once the lecturer picks the session. */
-    public function nextAt(AttendanceSession $session): ?CarbonImmutable
-    {
-        if ($session->chosen_period) {
-            return null;
-        }
-        $period = $this->period($session);
-
-        return $period < $this->periods($session) ? $this->startOf($session, 1)?->addMinutes($period * $this->minutes($session)) : null;
     }
 
     /** Periods whose QR code was shown: only these get U for a student who did not scan. @return list<int> */
@@ -104,11 +83,5 @@ class SessionClock
     private function reloadLocked(AttendanceSession $session): void
     {
         $session->setRawAttributes(AttendanceSession::query()->lockForUpdate()->findOrFail($session->id)->getAttributes(), true);
-    }
-
-    /** Length of one period: the class time divided by its periods. */
-    private function minutes(AttendanceSession $session): int
-    {
-        return max(1, intdiv((int) abs($session->starts_at->diffInMinutes($session->ends_at)), $this->periods($session)));
     }
 }

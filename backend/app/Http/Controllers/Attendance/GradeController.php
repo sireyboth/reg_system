@@ -112,7 +112,9 @@ class GradeController extends Controller
 
     private function sheet(AttendanceClass $class, EGrade $grades): array
     {
-        return ['max' => $class->gradeMax(), 'standard_max' => config('attendance.grade_max'), 'students' => $grades->rows($class)];
+        $max = $class->gradeMax();
+
+        return ['max' => $max, 'standard_max' => config('attendance.grade_max'), 'students' => $grades->rows($class), 'sample' => $grades->sample($max)];
     }
 
     private function authorizeClass(Request $request, AttendanceClass $class): void

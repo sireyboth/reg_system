@@ -7,9 +7,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Laravel\Sanctum\HasApiTokens;
 
 /**
- * A student ID that has signed in to the Digital Docs portal. Every student signs in with their
- * student ID and the shared default password (config students.docs_default_password); this row only
- * holds their sign-in tokens.
+ * The sign-in of one student ID: its password (empty = still the default), lock and Digital Docs tokens.
+ * The rules are in App\Services\Students\StudentSignIn.
  *
  * Signed in = a Sanctum token sent as "Authorization: Bearer …" (EnsureStudentPortalToken). Kept apart
  * from staff sign-in on purpose: a student's token never opens a staff route, and the other way round.
@@ -20,9 +19,11 @@ class StudentPortalAccount extends Model
 
     protected $fillable = ['student_code', 'last_login_at'];
 
+    protected $hidden = ['password'];
+
     protected function casts(): array
     {
-        return ['last_login_at' => 'datetime'];
+        return ['last_login_at' => 'datetime', 'locked_at' => 'datetime', 'failed_sign_ins' => 'integer'];
     }
 
     /** IDs are matched without case or surrounding spaces, like the ID card portal. */

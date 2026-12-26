@@ -16,7 +16,7 @@ const PAGE_SIZE = 20;
 
 const STATUS: Record<AccountStatus, { label: string; tone: BadgeTone }> = {
   ready: { label: "Ready", tone: "success" },
-  first_password: { label: "First-time password", tone: "info" },
+  first_password: { label: "On first password", tone: "info" },
   locked: { label: "Locked", tone: "danger" },
   disabled: { label: "Turned off", tone: "neutral" },
   staff: { label: "Uses a staff account", tone: "neutral" },
@@ -168,14 +168,14 @@ export function LecturersView() {
   );
 }
 
-/** One lecturer. A new one can sign in at once with their ID and the first-time password. */
+/** One lecturer. A new one can sign in at once with their ID and the first password. */
 function LecturerModal({ value, onClose, onSaved }: { value: LecturerRow | null; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
   const [form, setForm] = useState({ code: value?.code ?? "", name_en: value?.name ?? "", name_kh: value?.name_kh ?? "", phone: value?.phone ?? "", is_active: value?.is_active ?? true });
   const input: LecturerInput = { code: form.code.trim(), name_en: form.name_en.trim(), name_kh: form.name_kh.trim() || null, phone: form.phone.trim() || null, is_active: form.is_active };
   const save = useAsyncAction(() => attendanceApi.saveLecturer(value?.id ?? null, input), {
     onSuccess: () => {
-      toast.success(value ? "Lecturer saved" : "Lecturer added", { description: value ? input.name_en : `${input.name_en} signs in with ID ${input.code} and the first-time password (123)` });
+      toast.success(value ? "Lecturer saved" : "Lecturer added", { description: value ? input.name_en : `${input.name_en} signs in with ID ${input.code} and the first password (123)` });
       onSaved();
     },
   });
@@ -257,7 +257,7 @@ function ResetModal({ lecturer, onClose, onDone }: { lecturer: LecturerRow; onCl
         <Input
           id="new-password"
           label="New password"
-          hint="At least 6 characters. Leave empty to use the first-time password (123)."
+          hint="At least 6 characters. Leave empty to use the first password (123)."
           autoComplete="off"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
@@ -302,7 +302,7 @@ function ImportModal({ onClose, onImported }: { onClose: () => void; onImported:
   );
   const done = report && !report.dry_run && !report.fatal;
   const checked = report?.dry_run && !report.fatal;
-  const ready = !!file && !!starts && !!ends;
+  const ready = !!file && !!starts === !!ends;
   const change = <T,>(setter: (v: T) => void) => (v: T) => {
     setter(v);
     setReport(null);
@@ -351,9 +351,10 @@ function ImportModal({ onClose, onImported }: { onClose: () => void; onImported:
               <p className="mt-2 text-xs text-fg-muted">Excel (.xlsx) or CSV with the columns of the template. Two majors in one class: TESOL + COMM. An empty time uses the usual time of the shift.</p>
             </div>
             <div className="grid gap-4 sm:grid-cols-3">
-              <Input id="term-start" type="date" required label="Term starts" value={starts} onChange={(e) => change(setStarts)(e.target.value)} error={field("starts_on")} />
-              <Input id="term-end" type="date" required label="Term ends" min={starts || undefined} value={ends} onChange={(e) => change(setEnds)(e.target.value)} error={field("ends_on")} />
+              <Input id="term-start" type="date" label="Term starts" value={starts} onChange={(e) => change(setStarts)(e.target.value)} error={field("starts_on")} />
+              <Input id="term-end" type="date" label="Term ends" min={starts || undefined} value={ends} onChange={(e) => change(setEnds)(e.target.value)} error={field("ends_on")} />
               <ChoiceSelect label="Academic year" value={yearId} onChange={change(setYear)} options={toOptions(lookups.data?.academic_years)} />
+              <p className="text-xs text-fg-muted sm:col-span-3">Leave the dates empty to use the academic calendar (Settings) for the year and semester of each row.</p>
             </div>
           </>
         )}

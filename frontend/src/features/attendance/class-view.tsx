@@ -11,6 +11,7 @@ import {
   ChevronLeft,
   Clock,
   Ellipsis,
+  Eye,
   FileText,
   MessageSquareWarning,
   Pencil,
@@ -22,21 +23,23 @@ import {
   UserPlus,
   Users,
 } from "@/components/icons";
-import { Badge, Button, ButtonLink, Card, ConfirmationDialog, Dropdown, EmptyState, ErrorState, Input, Modal, PageContainer, PageSkeleton, SearchInput, useToast, type DropdownItem } from "@/components/ui";
+import { Badge, Button, ButtonLink, Card, ConfirmationDialog, Dropdown, EmptyState, ErrorState, Input, Modal, PageSkeleton, SearchInput, useToast, type DropdownItem } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
-import { Callout, Chip, ExamHero, SegmentedTabs, StatCard, useExamAccent } from "@/features/exams/ui";
+import { Callout, Chip, ExamHero, SegmentedTabs, StatCard } from "@/features/exams/ui";
 import { attendanceApi, type ClassDetail, type ClassStudent } from "./api";
+import { ClassDayModal } from "./class-day-modal";
 import { ClassFormModal } from "./class-form";
 import { EGradePanel } from "./e-grade-panel";
 import { ExportButton } from "./export-button";
 import { saveReportCards } from "./report-card-pdf";
 import { ScheduleModal } from "./schedule-fields";
+import { AttendancePage } from "./shell";
 import { StudentPicker } from "./student-picker";
-import { AlertBadge, MarkKey, MarkLetter, NoMatch, classLine, dayText, localToday, matches, scoreText, timeRange, weekdayText, type ListedStudent } from "./ui";
+import { AlertBadge, DayKindBadge, MarkKey, MarkLetter, NoMatch, classLine, dayText, localToday, matches, scoreText, timeRange, weekdayText, type ListedStudent } from "./ui";
 
 const shortDate = (date: string) => {
   const [, m, d] = date.split("-");
@@ -46,7 +49,6 @@ const shortDate = (date: string) => {
 type ClassTab = "attendance" | "grades";
 
 export function AttendanceClassView({ id, initialTab, initialPicking = false }: { id: number; initialTab: ClassTab; /** Open the student picker at once (after a new class). */ initialPicking?: boolean }) {
-  useExamAccent();
   const router = useRouter();
   const toast = useToast();
   const { can } = useAuth();
@@ -60,14 +62,10 @@ export function AttendanceClassView({ id, initialTab, initialPicking = false }: 
   const [search, setSearch] = useState("");
   const [alertsOnly, setAlertsOnly] = useState(false);
   const [scheduling, setScheduling] = useState(false);
-  const [adding, setAdding] = useState(false);
+  const [taking, setTaking] = useState(false);
   const [picking, setPicking] = useState(initialPicking && can("attendance.create"));
   const [student, setStudent] = useState<ClassStudent | null>(null);
 
-  const open = useAsyncAction(() => attendanceApi.openToday(id), {
-    onSuccess: (session) => router.push(`/attendance/sessions/${session.id}`),
-    onError: (e) => toast.error("Could not open today's session", { description: getErrorMessage(e) }),
-  });
   const fill = useAsyncAction(() => attendanceApi.fill(id), {
     onSuccess: (r) => {
       setFresh(r.data);
@@ -84,7 +82,7 @@ export function AttendanceClassView({ id, initialTab, initialPicking = false }: 
     { onError: (e) => toast.error("Could not make the report cards", { description: getErrorMessage(e) }) },
   );
 
-  if (request.error && !data) return <PageContainer><ErrorState error={request.error} onRetry={request.refetch} /></PageContainer>;
+  if (request.error && !data) return <AttendancePage><ErrorState error={request.error} onRetry={request.refetch} /></AttendancePage>;
   if (!data) return <PageSkeleton />;
 
   const canUpdate = can("attendance.update");
@@ -108,7 +106,6 @@ export function AttendanceClassView({ id, initialTab, initialPicking = false }: 
 
   // The main actions are buttons; what is needed now and then is in "More".
   const more: DropdownItem[] = [];
-  if (canUpdate && data.starts_on <= today) more.push({ id: "past", label: "Add a past class day", icon: CalendarDays, onSelect: () => setAdding(true) });
   if (isOffice) {
     more.push(
       { id: "cards", label: "Report cards (PDF)", icon: FileText, disabled: cards.pending, onSelect: () => void cards.run() },
@@ -116,18 +113,18 @@ export function AttendanceClassView({ id, initialTab, initialPicking = false }: 
       { id: "edit", label: "Edit class", icon: Pencil, onSelect: () => setEditing(true) },
     );
   } else if (canUpdate) {
-    more.push({ id: "schedule", label: "Change days and time", icon: Pencil, onSelect: () => setScheduling(true) });
+    if (data.added_by_lecturer) more.push({ id: "edit", label: "Edit class", icon: Pencil, onSelect: () => setEditing(true) });
+    else more.push({ id: "schedule", label: "Change days and time", icon: Pencil, onSelect: () => setScheduling(true) });
   }
   if (can("attendance.delete") && data.sessions.length === 0) {
     more.push({ type: "separator", id: "line" }, { id: "delete", label: "Delete class", icon: Trash, danger: true, onSelect: () => setDeleting(true) });
   }
 
   return (
-    <PageContainer>
-      <Link href="/attendance" className="mb-3 inline-flex items-center gap-1 text-sm text-fg-muted hover:text-fg">
-        <ChevronLeft className="size-4" />
+    <AttendancePage>
+      <ButtonLink href="/attendance" variant="outline" size="sm" leftIcon={ChevronLeft} className="mb-3">
         All classes
-      </Link>
+      </ButtonLink>
 
       <ExamHero
         eyebrow={
@@ -161,8 +158,8 @@ export function AttendanceClassView({ id, initialTab, initialPicking = false }: 
                   Show today&apos;s QR
                 </ButtonLink>
               ) : (
-                <Button leftIcon={QrCode} loading={open.pending} onClick={() => open.run()}>
-                  {todaySession ? "Reopen today's session" : "Open today's session"}
+                <Button leftIcon={QrCode} onClick={() => setTaking(true)}>
+                  Take attendance
                 </Button>
               ))}
             <ExportButton classId={id} />
@@ -221,7 +218,7 @@ export function AttendanceClassView({ id, initialTab, initialPicking = false }: 
           <Card
             flush
             title="Attendance record"
-            description="Click a date to change marks for that day; click a student for the remark."
+            description="Click a date to change its marks or the date itself; click a student for the remark."
             actions={
               isOffice && (
                 <Button size="sm" leftIcon={UserPlus} onClick={() => setPicking(true)}>
@@ -233,17 +230,22 @@ export function AttendanceClassView({ id, initialTab, initialPicking = false }: 
             {data.students.length === 0 ? (
               <EmptyState compact icon={Users} title="No students on the list" description={
                   data.auto_fill
-                    ? "Active students of this class in the main student list appear here by themselves."
+                    ? `No Active student in the main list is in ${classLine(data)}. ${isOffice || data.added_by_lecturer ? "If this is not the right class, change it with Edit class." : "Contact the Registrar's Office if this is not right."}`
                     : isOffice
                       ? "Pick the students of this class from the student list."
                       : "The Registrar's Office adds the students of this class."
                 }
                 action={
-                  isOffice && (
-                    <Button variant="outline" leftIcon={UserPlus} onClick={() => setPicking(true)}>
-                      Add students
+                  <div className="flex flex-wrap justify-center gap-2">
+                    {isOffice && (
+                      <Button variant="outline" leftIcon={UserPlus} onClick={() => setPicking(true)}>
+                        Add students
+                      </Button>
+                    )}
+                    <Button variant="outline" leftIcon={Eye} onClick={() => showTab("grades")}>
+                      See a sample score list
                     </Button>
-                  )
+                  </div>
                 }
               />
             ) : (
@@ -251,7 +253,7 @@ export function AttendanceClassView({ id, initialTab, initialPicking = false }: 
             )}
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3">
               <MarkKey />
-              {!isOffice && <p className="text-xs text-fg-muted">A student is missing? Contact the Enrollment Office, 0968000113.</p>}
+              {!isOffice && <p className="text-xs text-fg-muted max-sm:hidden">A student is missing? Contact the Enrollment Office, 0968000113.</p>}
             </div>
           </Card>
 
@@ -273,7 +275,10 @@ export function AttendanceClassView({ id, initialTab, initialPicking = false }: 
         </>
       )}
 
-      {adding && <PastDayModal data={data} onClose={() => setAdding(false)} onAdded={(sessionId) => router.push(`/attendance/sessions/${sessionId}`)} />}
+      {taking && <ClassDayModal item={data} held={data.sessions.map((s) => s.date)} onClose={() => setTaking(false)} onDone={(s) => {
+        setTaking(false); // Next.js keeps this page alive: Back must not show the window again
+        router.push(`/attendance/sessions/${s.id}`);
+      }} />}
 
       {scheduling && (
         <ScheduleModal
@@ -289,6 +294,7 @@ export function AttendanceClassView({ id, initialTab, initialPicking = false }: 
       {editing && (
         <ClassFormModal
           value={data}
+          mine={!isOffice}
           onClose={() => setEditing(false)}
           onSaved={(saved) => {
             setEditing(false);
@@ -336,7 +342,7 @@ export function AttendanceClassView({ id, initialTab, initialPicking = false }: 
           router.push("/attendance");
         }}
       />
-    </PageContainer>
+    </AttendancePage>
   );
 }
 
@@ -363,6 +369,7 @@ function RecordGrid({ data, shown, onStudent }: { data: ClassDetail; shown: (s: 
                 <Link href={`/attendance/sessions/${s.id}`} className="inline-flex flex-col items-center rounded px-1 hover:bg-surface-muted hover:text-fg">
                   <span className="text-[10px] uppercase">W{s.week}</span>
                   <span className={cn(s.is_open && "text-primary")}>{shortDate(s.date)}</span>
+                  <DayKindBadge kind={s.kind} note={s.kind_note} className="mt-0.5 px-1.5 text-[10px]" />
                 </Link>
               </th>
             ))}
@@ -541,63 +548,6 @@ function StudentModal({
           onSaved(d);
         }}
       />
-    </Modal>
-  );
-}
-
-/** Class days of the last weeks that have no attendance yet are offered; any other day of the term can be picked too. */
-function PastDayModal({ data, onClose, onAdded }: { data: ClassDetail; onClose: () => void; onAdded: (sessionId: number) => void }) {
-  const today = localToday();
-  const held = new Set(data.sessions.map((s) => s.date));
-  const last = [today, data.makeup_ends_on ?? data.ends_on].sort()[0];
-  const missing: string[] = [];
-  for (const d = new Date(`${last}T00:00:00Z`); missing.length < 8 && d.toISOString().slice(0, 10) >= data.starts_on; d.setUTCDate(d.getUTCDate() - 1)) {
-    const date = d.toISOString().slice(0, 10);
-    if (data.weekdays.includes(d.getUTCDay() || 7) && !held.has(date)) missing.push(date);
-  }
-  const [date, setDate] = useState(missing[0] ?? "");
-  const add = useAsyncAction(() => attendanceApi.addByHand(data.id, date), { onSuccess: (s) => onAdded(s.id) });
-
-  return (
-    <Modal
-      open
-      title="Add a past class day"
-      description="For a day when the QR code was not shown. You mark the students on the next screen, from anywhere."
-      onClose={onClose}
-      dismissible={!add.pending}
-      footer={
-        <>
-          <Button variant="outline" onClick={onClose} disabled={add.pending}>
-            Cancel
-          </Button>
-          <Button loading={add.pending} disabled={!date} onClick={() => void add.run()}>
-            Mark this day
-          </Button>
-        </>
-      }
-    >
-      <div className="space-y-4">
-        {!!add.error && <Callout tone="danger">{getErrorMessage(add.error)}</Callout>}
-        {missing.length > 0 && (
-          <div>
-            <p className="mb-1.5 text-sm font-medium">Class days without attendance</p>
-            <div className="grid grid-cols-2 gap-2">
-              {missing.map((d) => (
-                <button
-                  key={d}
-                  type="button"
-                  aria-pressed={date === d}
-                  onClick={() => setDate(d)}
-                  className={cn("min-h-10 rounded-lg border px-3 text-sm transition-colors", date === d ? "border-primary bg-primary font-semibold text-primary-fg" : "border-border hover:bg-surface-muted")}
-                >
-                  {dayText(d)}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-        <Input id="past-day" type="date" label="Another day" hint="For example a make-up class." min={data.starts_on} max={today} value={date} onChange={(e) => setDate(e.target.value)} />
-      </div>
     </Modal>
   );
 }

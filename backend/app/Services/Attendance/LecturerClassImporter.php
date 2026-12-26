@@ -46,10 +46,10 @@ class LecturerClassImporter
     /** @var array<string, Collection<int, Model>> */
     private array $lists = [];
 
-    public function __construct(private LecturerImporter $files, private LecturerAccounts $accounts, private ClassRoster $roster) {}
+    public function __construct(private LecturerImporter $files, private LecturerAccounts $accounts, private ClassRoster $roster, private AcademicCalendar $calendar) {}
 
     /**
-     * @param  array{starts_on: string, ends_on: string, academic_year_id: ?int}  $term
+     * @param  array{starts_on: ?string, ends_on: ?string, academic_year_id: ?int}  $term  no dates: those of the academic calendar
      * @param  list<int>|null  $campusIds  campuses the signed-in user is limited to
      */
     public function import(string $path, string $extension, array $term, int $userId, ?array $campusIds, bool $dryRun): array
@@ -81,6 +81,8 @@ class LecturerClassImporter
             'faculty' => Faculty::query()->get(),
             'major' => Major::query()->active()->get(),
         ];
+
+        $this->calendar = $this->calendar->preloaded();
 
         DB::beginTransaction();
         try {
@@ -214,13 +216,21 @@ class LecturerClassImporter
             return 'Time is not valid. Use for example 5:30 - 8:30 PM.';
         }
 
+        if ($term['starts_on'] === null) {
+            $set = $this->calendar->termFor($year, $semester, $term['academic_year_id'], $batch->id, $days);
+            if (! $set) {
+                return "The academic calendar has no dates for {$batch->code} Year {$year}, Semester {$semester}, or it has two intakes (type Starts and Ends).";
+            }
+            $term = ['academic_year_id' => $set->academic_year_id, ...$set->dates()];
+        }
+
         return [
             'campus_id' => $campus->id, 'batch_id' => $batch->id, 'shift_id' => $shift->id,
             ...AttendanceClass::majorColumns($majors),
             'year_level' => $year, 'semester' => $semester,
             'subject' => mb_substr($v['subject'], 0, 200), 'room' => isset($v['room']) ? mb_substr($v['room'], 0, 50) : null,
             'weekdays' => $days, 'start_time' => $times[0], 'end_time' => $times[1],
-            'starts_on' => $term['starts_on'], 'ends_on' => $term['ends_on'], 'academic_year_id' => $term['academic_year_id'],
+            ...$term,
         ];
     }
 
@@ -232,11 +242,15 @@ class LecturerClassImporter
             ->whereDate('starts_on', $data['starts_on'])->get()
             ->first(fn ($c) => $c->majorIds() == AttendanceClass::sortedIds($data['major_ids'] ?: array_filter([$data['major_id']])));
         if ($class) {
-            $class->update(array_filter($data, fn ($v) => $v !== null));
+            $class->fill(array_filter($data, fn ($v) => $v !== null));
+            $class->attendance_term_id = $this->calendar->termOf($class)?->id;
+            $class->save();
             $report['classes_updated']++;
         } else {
-            $class = AttendanceClass::create([...$data, 'lecturer_id' => $lecturer->id, 'created_by' => $userId,
+            $class = new AttendanceClass([...$data, 'lecturer_id' => $lecturer->id, 'created_by' => $userId,
                 'late_after_minutes' => config('attendance.late_after_minutes'), 'periods_per_meeting' => config('attendance.periods_per_meeting')]);
+            $class->attendance_term_id = $this->calendar->termOf($class)?->id;
+            $class->save();
             $report['classes_created']++;
         }
         $this->roster->sync($class);

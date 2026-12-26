@@ -35,7 +35,7 @@ class StaffAlertTest extends TestCase
         parent::setUp();
         config([
             'students.docs_disk' => 'local',
-            'students.docs_default_password' => 'secret',
+            'students.student_default_password' => 'secret',
             'services.telegram' => ['bot_token' => self::TOKEN, 'staff_chat_id' => '-100555', 'staff_url' => 'http://localhost:3000'],
         ]);
         Storage::fake('local');

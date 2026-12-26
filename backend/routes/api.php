@@ -3,11 +3,15 @@
 use App\Http\Controllers\Admin\AuditLogController;
 use App\Http\Controllers\Admin\RoleController;
 use App\Http\Controllers\Admin\UserController;
+use App\Http\Controllers\Attendance\AcademicEventController;
 use App\Http\Controllers\Attendance\AttendanceClassController;
 use App\Http\Controllers\Attendance\AttendanceSessionController;
 use App\Http\Controllers\Attendance\AttendanceSettingsController;
+use App\Http\Controllers\Attendance\AttendanceTermController;
 use App\Http\Controllers\Attendance\GradeController;
+use App\Http\Controllers\Attendance\HolidayController;
 use App\Http\Controllers\Attendance\LecturerAccountController;
+use App\Http\Controllers\Attendance\PublicAcademicCalendarController;
 use App\Http\Controllers\Attendance\PublicAttendanceController;
 use App\Http\Controllers\Auth\LecturerSessionController;
 use App\Http\Controllers\Certificates\CertificateRecordController;
@@ -33,6 +37,7 @@ use App\Http\Controllers\Setup\CurriculumSubjectController;
 use App\Http\Controllers\Setup\LookupController;
 use App\Http\Controllers\Setup\SetupController;
 use App\Http\Controllers\Setup\SetupTransferController;
+use App\Http\Controllers\Students\StudentAccountController;
 use App\Http\Controllers\Students\StudentBulkController;
 use App\Http\Controllers\Students\StudentController;
 use App\Http\Controllers\Students\StudentImportExportController;
@@ -95,6 +100,12 @@ Route::prefix('public/docs')->middleware('throttle:docs-portal')->group(function
 // What a request's QR code opens: the request's status, by its secret token. No sign-in. Rate limited per IP.
 Route::get('/public/docs-check/{token}', [PublicRequestCheckController::class, 'show'])
     ->where('token', '[A-Za-z0-9]{40}')->middleware('throttle:60,1');
+
+// Students' academic calendar (/my-calendar): the dates of their own batch, with their ID and password.
+Route::middleware('throttle:id-portal')->prefix('public/academic-calendar')->group(function () {
+    Route::post('/lookup', [PublicAcademicCalendarController::class, 'lookup']);
+    Route::post('/password', [PublicAcademicCalendarController::class, 'changePassword']);
+});
 
 // Class attendance: the page the lecturer's QR code opens. The student signs in with their ID and the
 // portal password on their one linked phone, then scans. Rate limited per phone / ID and per IP.
@@ -216,15 +227,21 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::post('/attendance/classes/{class}/students/import', [AttendanceClassController::class, 'importStudents'])->middleware('permission:attendance.create');
     Route::get('/attendance/classes/{class}/candidates', [AttendanceClassController::class, 'candidates'])->middleware('permission:attendance.create');
     Route::put('/attendance/classes/{class}/lecturer', [AttendanceClassController::class, 'assignLecturer'])->middleware('permission:attendance.create');
+    // A lecturer sets up a class they teach themselves (the controller refuses everybody else).
+    Route::get('/attendance/my-classes/form', [AttendanceClassController::class, 'classForm'])->middleware('permission:attendance.update');
+    Route::post('/attendance/my-classes', [AttendanceClassController::class, 'storeMine'])->middleware('permission:attendance.update');
+    Route::put('/attendance/my-classes/{class}', [AttendanceClassController::class, 'updateMine'])->middleware('permission:attendance.update');
     Route::get('/attendance/timetable', [AttendanceClassController::class, 'timetable'])->middleware('permission:attendance.create');
     Route::put('/attendance/classes/{class}/students/{student}/remark', [AttendanceClassController::class, 'remark'])->whereNumber('student')->middleware('permission:attendance.update');
     Route::delete('/attendance/classes/{class}/students/{student}', [AttendanceClassController::class, 'removeStudent'])->whereNumber('student')->middleware('permission:attendance.create');
     Route::post('/attendance/classes/{class}/sessions', [AttendanceSessionController::class, 'open'])->middleware('permission:attendance.update');
     Route::get('/attendance/sessions/{session}', [AttendanceSessionController::class, 'show'])->middleware('permission:attendance.view');
     Route::get('/attendance/sessions/{session}/qr', [AttendanceSessionController::class, 'qr'])->middleware('permission:attendance.update');
+    Route::put('/attendance/sessions/{session}/day', [AttendanceSessionController::class, 'changeDay'])->middleware('permission:attendance.update');
     Route::put('/attendance/sessions/{session}/period', [AttendanceSessionController::class, 'choosePeriod'])->middleware('permission:attendance.update');
     Route::post('/attendance/sessions/{session}/close', [AttendanceSessionController::class, 'close'])->middleware('permission:attendance.update');
     Route::put('/attendance/sessions/{session}/students/{student}', [AttendanceSessionController::class, 'mark'])->whereNumber('student')->middleware('permission:attendance.update');
+    Route::put('/attendance/sessions/{session}/students/{student}/rescan', [AttendanceSessionController::class, 'rescan'])->whereNumber('student')->middleware('permission:attendance.update');
     Route::put('/attendance/classes/{class}/schedule', [AttendanceClassController::class, 'schedule'])->middleware('permission:attendance.update');
     Route::put('/attendance/classes/{class}/students/{student}/note', [AttendanceClassController::class, 'studentNote'])->whereNumber('student')->middleware('permission:attendance.create');
     Route::post('/attendance/classes/{class}/sessions/by-hand', [AttendanceSessionController::class, 'addByHand'])->middleware('permission:attendance.update');
@@ -243,6 +260,23 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/attendance/lecturers/template', [LecturerAccountController::class, 'template'])->middleware('permission:attendance.create');
     Route::post('/attendance/lecturers/import', [LecturerAccountController::class, 'import'])->middleware('permission:attendance.create');
     Route::post('/attendance/lecturers/{lecturer}/reset-password', [LecturerAccountController::class, 'resetPassword'])->middleware('permission:attendance.create');
+    // Academic Calendar: whoever sees attendance (lecturers too) reads it; the office changes it.
+    Route::get('/academic-calendar', [AcademicEventController::class, 'index'])->middleware('permission:attendance.view');
+    Route::get('/academic-calendar/export', [AcademicEventController::class, 'export'])->middleware('permission:attendance.view');
+    // Students' own sign-ins (calendar, check-in, Digital Docs): unlock or reset to the default password.
+    Route::get('/student-accounts', [StudentAccountController::class, 'index'])->middleware('permission:attendance.create');
+    Route::put('/student-accounts/{code}', [StudentAccountController::class, 'update'])->middleware('permission:attendance.create');
+    Route::post('/academic-calendar', [AcademicEventController::class, 'store'])->middleware('permission:attendance.create');
+    Route::post('/academic-calendar/import', [AcademicEventController::class, 'import'])->middleware('permission:attendance.create');
+    Route::put('/academic-calendar/{event}', [AcademicEventController::class, 'update'])->whereNumber('event')->middleware('permission:attendance.create');
+    Route::delete('/academic-calendar/{event}', [AcademicEventController::class, 'destroy'])->whereNumber('event')->middleware('permission:attendance.create');
+    Route::post('/holidays', [HolidayController::class, 'store'])->middleware('permission:attendance.create');
+    Route::put('/holidays/{holiday}', [HolidayController::class, 'update'])->whereNumber('holiday')->middleware('permission:attendance.create');
+    Route::delete('/holidays/{holiday}', [HolidayController::class, 'destroy'])->whereNumber('holiday')->middleware('permission:attendance.create');
+    Route::get('/attendance/terms', [AttendanceTermController::class, 'index'])->middleware('permission:attendance.create');
+    Route::post('/attendance/terms', [AttendanceTermController::class, 'store'])->middleware('permission:attendance.create');
+    Route::put('/attendance/terms/{term}', [AttendanceTermController::class, 'update'])->middleware('permission:attendance.create');
+    Route::delete('/attendance/terms/{term}', [AttendanceTermController::class, 'destroy'])->middleware('permission:attendance.create');
     Route::get('/attendance/settings', [AttendanceSettingsController::class, 'show'])->middleware('permission:attendance.create');
     Route::put('/attendance/settings/lecturers/{lecturer}', [AttendanceSettingsController::class, 'linkLecturer'])->middleware('permission:attendance.create');
     Route::get('/attendance/devices/{code}', [AttendanceSettingsController::class, 'device'])->middleware('permission:attendance.create');

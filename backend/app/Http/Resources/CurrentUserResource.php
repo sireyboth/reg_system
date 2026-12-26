@@ -19,7 +19,6 @@ class CurrentUserResource extends JsonResource
             'email' => $this->email,
             'is_super' => $this->isSuperAdmin(),
             'roles' => $this->roles->map(fn ($role) => ['id' => $role->id, 'name' => $role->name])->values(),
-            'must_change_password' => $this->must_change_password,
             'is_lecturer' => LecturerAccounts::isLecturerAccount($this->resource),
             'campus_ids' => $this->campusIds(),
             'permissions' => $this->permissionKeys(),

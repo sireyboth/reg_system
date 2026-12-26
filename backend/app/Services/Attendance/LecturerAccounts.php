@@ -13,7 +13,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Lecturers' own accounts: they sign in with their lecturer ID, choose their own password the first time, and
+ * Lecturers' own accounts: they sign in with their lecturer ID, may change the first password, and
  * are locked out after 5 wrong passwords until the office gives a new one. The account is a normal user with the
  * Lecturer role and a made-up email that can never receive mail or be used on the staff sign-in form.
  *
@@ -57,7 +57,7 @@ class LecturerAccounts
                 'email' => 'lecturer-'.$lecturer->id.'-'.Str::lower(Str::random(6)).self::EMAIL_DOMAIN,
                 'password' => self::defaultHash(),
                 'is_active' => true,
-                'must_change_password' => true,
+                'must_change_password' => true, // still on the password of the office; only shown in the lecturer list
             ]);
             $user->roles()->sync([self::role()->id]);
             $lecturer->update(['user_id' => $user->id]);
@@ -94,7 +94,7 @@ class LecturerAccounts
         return $user;
     }
 
-    /** A new password from the office: unlocks the account, ends its sessions, and must be changed at the next sign-in. */
+    /** A new password from the office: unlocks the account, and ends its sessions. */
     public function reset(Lecturer $lecturer, ?string $password): void
     {
         if ($lecturer->user_id === null) {

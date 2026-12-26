@@ -76,12 +76,6 @@ export function AttendView({ session, token }: { session: string; token: string 
     else setState({ kind: "sign-in" });
   }, [session, token]);
 
-  function signOut() {
-    phoneToken.clear();
-    setPhone(null);
-    setState({ kind: "sign-in" });
-  }
-
   if (state.kind === "sign-in") {
     return (
       <PhoneSignIn
@@ -99,7 +93,7 @@ export function AttendView({ session, token }: { session: string; token: string 
   if (!phone) return <Checking />;
 
   return (
-    <StudentApp phone={phone} reportLink onSignOut={signOut}>
+    <StudentApp phone={phone} reportLink>
       {(state.kind === "starting" || state.kind === "sending") && <Checking />}
       {state.kind === "done" && <Result result={state.result} />}
       {state.kind === "problem" && (
@@ -133,7 +127,7 @@ function toProblem(err: unknown): Problem {
 function Result({ result }: { result: ScanResult }) {
   const { t } = usePublicLang();
   const late = result.status === "late";
-  const look: { icon: IconComponent; title: string; tone: string } =
+  const mark: { icon: IconComponent; title: string; tone: string } =
     result.status === "present"
       ? { icon: CircleCheck, title: t("Present", "វត្តមាន"), tone: "bg-success text-white" }
       : late
@@ -142,7 +136,9 @@ function Result({ result }: { result: ScanResult }) {
 
   const lecturer = result.class.lecturer && t(result.class.lecturer, result.class.lecturer_kh || result.class.lecturer);
   const room = result.class.room && t(`Room ${result.class.room}`, `បន្ទប់ ${result.class.room}`);
-  const said = result.already ? t("Already checked in", "បានស្រង់វត្តមានរួចហើយ") : t("Attendance recorded", "បានកត់ត្រាវត្តមាន");
+  // A second scan in the same session counts for nothing, so it must not look like a new check-in.
+  const look = result.already ? { icon: mark.icon, title: t("Already checked in", "បានស្រង់វត្តមានរួចហើយ"), tone: "bg-[#14264f] text-white" } : mark;
+  const said = result.already ? mark.title : t("Attendance recorded", "បានកត់ត្រាវត្តមាន");
 
   // One card that fills the phone's screen (StudentApp): the status takes whatever height the class details
   // leave. On the smallest phones (tiny) the status is one row, so nothing needs scrolling there either.
@@ -154,7 +150,7 @@ function Result({ result }: { result: ScanResult }) {
             <look.icon className="size-16 short:size-10 tiny:size-8" />
           </span>
           <div className="min-w-0 tiny:flex-1">
-            <p className="text-5xl font-bold leading-snug short:text-3xl tiny:text-2xl">{look.title}</p>
+            <p className={cn("font-bold leading-snug tiny:text-2xl", result.already ? "text-3xl short:text-2xl" : "text-5xl short:text-3xl")}>{look.title}</p>
             <p className="text-base short:text-sm">{[said, time(result.scanned_at)].filter(Boolean).join(" · ")}</p>
           </div>
           {result.periods > 1 && (
@@ -168,7 +164,7 @@ function Result({ result }: { result: ScanResult }) {
           {result.period < result.periods && (
             <p className="mt-3 flex items-center gap-2 text-sm font-medium text-info">
               <Clock size={18} className="shrink-0" />
-              {t(`Scan the new QR code when your lecturer shows session ${result.period + 1}.`, `សូមស្កេនកូដ QR ថ្មី នៅពេលសាស្ត្រាចារ្យបង្ហាញវគ្គទី${result.period + 1}។`)}
+              {t(`Scan again only when your lecturer shows session ${result.period + 1}.`, `សូមស្កេនម្តងទៀត តែនៅពេលសាស្ត្រាចារ្យបង្ហាញវគ្គទី${result.period + 1}ប៉ុណ្ណោះ។`)}
             </p>
           )}
         </div>

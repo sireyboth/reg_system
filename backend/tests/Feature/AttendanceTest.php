@@ -242,6 +242,8 @@ class AttendanceTest extends TestCase
         $first = $signIn($qr)->assertOk()->json('data.token');
         $signIn($qr)->assertStatus(423)->assertJsonPath('reason', 'other_phone'); // not checked in today yet
         $this->scan($first, $session, $qr)->assertOk()->assertJsonPath('data.period', 1);
+        // Still session 1: a new browser does not get a second scan.
+        $signIn($qr)->assertStatus(422)->assertJsonPath('reason', 'already');
 
         $this->actingAs($this->admin)->putJson("/api/attendance/sessions/{$session->id}/period", ['period' => 2])->assertOk();
         $signIn($qr)->assertStatus(422)->assertJsonPath('reason', 'expired'); // the code of session 1
@@ -254,7 +256,77 @@ class AttendanceTest extends TestCase
         $second = $signIn($qr)->assertOk()->json('data.token');
         $this->scan($second, $session, $qr)->assertOk()->assertJsonPath('data.period', 2)->assertJsonPath('data.already', false);
         $this->scan($first, $session, $qr)->assertStatus(401); // one link at a time
+        $signIn($qr)->assertStatus(422)->assertJsonPath('reason', 'already');
         $this->assertDatabaseCount('attendance_devices', 1);
+    }
+
+    public function test_the_first_scan_of_a_browser_is_marked_for_the_lecturer(): void
+    {
+        $student = $this->student();
+        $class = $this->createClass(['periods_per_meeting' => 2]);
+        [$session, $qr] = $this->openSession($class);
+        $marked = fn () => $this->actingAs($this->admin)->getJson("/api/attendance/sessions/{$session->id}")->assertOk()->json('data.students.0.new_browser');
+
+        $phone = $this->signIn($student)->json('data.token');
+        $this->assertSame([], $marked()); // signed in is not a scan
+        $this->scan($phone, $session, $qr)->assertOk()->assertJsonMissing(['new_browser' => true]);
+        $this->assertSame([1], $marked());
+
+        // The same browser in session 2 is known.
+        $this->actingAs($this->admin)->putJson("/api/attendance/sessions/{$session->id}/period", ['period' => 2])->assertOk();
+        $qr = $this->openSession($class)[1];
+        $this->scan($phone, $session, $qr)->assertOk();
+        $this->assertSame([1], $marked());
+
+        // The office removes the link and another browser scans the same session.
+        $this->actingAs($this->admin)->deleteJson("/api/attendance/devices/{$student->student_code}")->assertNoContent();
+        $other = $this->signIn($student)->json('data.token');
+        $this->scan($other, $session, $qr)->assertOk()->assertJsonPath('data.already', true);
+        $this->assertSame([1, 2], $marked());
+    }
+
+    public function test_a_student_is_allowed_to_scan_one_more_time(): void
+    {
+        $student = $this->student();
+        $class = $this->createClass();
+        [$session, $qr] = $this->openSession($class);
+        $phone = $this->signIn($student)->json('data.token');
+        $this->scan($phone, $session, $qr)->assertOk();
+        $this->scan($phone, $session, $qr)->assertOk()->assertJsonPath('data.already', true);
+        $allow = fn (bool $allow = true) => $this->actingAs($this->admin)->putJson("/api/attendance/sessions/{$session->id}/students/{$student->id}/rescan", ['allow' => $allow]);
+        // Another kind of phone, with none of the tokens of the first.
+        $other = fn (string $qr) => $this->flushHeaders()->withHeaders(['User-Agent' => 'Android'])
+            ->postJson('/api/public/attendance/sign-in', ['student_code' => $student->student_code, 'password' => '123', 'phone_type' => '412@2.6', 'session' => $session->code, 'token' => $qr]);
+
+        // Allowed and taken back.
+        $allow()->assertOk()->assertJsonPath('data.students.0.can_rescan', true)->assertJsonPath('data.students.0.status', 'present');
+        $allow(false)->assertOk()->assertJsonPath('data.students.0.can_rescan', false);
+        $other($qr)->assertStatus(423)->assertJsonPath('reason', 'other_phone');
+
+        // Allowed: another phone signs in and scans once. It is late by now, but Present stays Present.
+        $allow()->assertOk();
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-21 01:11:00', 'UTC'));
+        Carbon::setTestNow(CarbonImmutable::getTestNow());
+        $qr = $this->openSession($class)[1];
+        $second = $other($qr)->assertOk()->json('data.token');
+        $this->scan($second, $session, $qr)->assertOk()->assertJsonPath('data.already', false)->assertJsonPath('data.status', 'present');
+        $this->scan($second, $session, $qr)->assertOk()->assertJsonPath('data.already', true);
+        $this->scan($phone, $session, $qr)->assertStatus(401);
+        $this->assertDatabaseCount('attendance_records', 1);
+        $this->actingAs($this->admin)->getJson("/api/attendance/sessions/{$session->id}")
+            ->assertJsonPath('data.students.0.can_rescan', false)->assertJsonPath('data.students.0.new_browser', [1]);
+
+        // A mark of U is replaced by the scan.
+        $this->actingAs($this->admin)->putJson("/api/attendance/sessions/{$session->id}/students/{$student->id}", ['status' => 'unexcused'])->assertOk();
+        $this->scan($second, $session, $qr)->assertOk()->assertJsonPath('data.status', 'unexcused');
+        $allow()->assertOk();
+        $this->scan($second, $session, $qr)->assertOk()->assertJsonPath('data.status', 'late');
+
+        // Not in a closed session, nor for a student of another class.
+        $stranger = $this->student('active', ['batch_id' => Batch::create(['code' => 'B25', 'name_en' => 'Batch 25'])->id]);
+        $this->actingAs($this->admin)->putJson("/api/attendance/sessions/{$session->id}/students/{$stranger->id}/rescan", ['allow' => true])->assertStatus(422);
+        $this->actingAs($this->admin)->postJson("/api/attendance/sessions/{$session->id}/close")->assertOk();
+        $allow()->assertStatus(422);
     }
 
     public function test_a_student_not_on_the_class_list_cannot_scan(): void
@@ -309,7 +381,7 @@ class AttendanceTest extends TestCase
         $this->createClass(['subject' => 'Term over', 'ends_on' => '2026-12-20']);
         $makeup = $this->createClass(['subject' => 'Make-up', 'ends_on' => '2026-12-18', 'makeup_starts_on' => '2026-12-19', 'makeup_ends_on' => '2026-12-31']);
         $moved = $this->createClass(['subject' => 'Moved lesson', 'weekdays' => [5]]);
-        $sessionId = $this->actingAs($this->admin)->postJson("/api/attendance/classes/{$moved->id}/sessions")->assertOk()->json('data.id');
+        $sessionId = $this->actingAs($this->admin)->postJson("/api/attendance/classes/{$moved->id}/sessions", ['kind' => 'makeup'])->assertOk()->json('data.id');
         $monday->sessions()->create(['date' => '2026-12-16', 'starts_at' => now()->subDays(5), 'ends_at' => now()->subDays(5), 'opened_at' => now()->subDays(5), 'code' => 'forgotten001', 'secret' => str_repeat('a', 64)]);
 
         $rows = collect($this->actingAs($this->admin)->getJson('/api/attendance/classes?today=1')->assertOk()->json('data'))->keyBy('id');
@@ -341,8 +413,12 @@ class AttendanceTest extends TestCase
         $this->scan($phone, $session, $token)->assertOk()->assertJsonPath('data.status', 'present')->assertJsonPath('data.period', 1);
         $this->assertSame(1, $session->records()->count()); // the second session is not given away
 
-        // The QR code comes back at 09:35, 10 minutes after the first 90 were over: Late counts from 09:35.
+        // 09:35, long after the first 90 minutes: still session 1, because the lecturer did not change it.
         $this->at('2026-12-21 02:35:00');
+        $token = $this->openSession($class)[1];
+        $this->scan($phone, $session, $token)->assertOk()->assertJsonPath('data.period', 1)->assertJsonPath('data.already', true);
+        // Now the lecturer does: Late counts from 09:35.
+        $this->actingAs($this->admin)->putJson("/api/attendance/sessions/{$session->id}/period", ['period' => 2])->assertOk();
         $token = $this->openSession($class)[1];
         $this->at('2026-12-21 02:50:00'); // exactly 15 minutes: still present
         $token = $this->openSession($class)[1];
@@ -385,10 +461,10 @@ class AttendanceTest extends TestCase
         $token = $this->openSession($class)[1];
         $this->scan($phone, $session, $token)->assertOk()->assertJsonPath('data.period', 2)->assertJsonPath('data.status', 'present')->assertJsonPath('data.already', false);
 
-        // The choice stays, also when the clock would have moved on.
+        // The choice stays, however late it gets.
         $pick(1)->assertOk();
         $this->at('2026-12-21 03:30:00');
-        $this->actingAs($this->admin)->getJson("/api/attendance/sessions/{$session->id}/qr")->assertOk()->assertJsonPath('data.period', 1)->assertJsonPath('data.next_at', null);
+        $this->actingAs($this->admin)->getJson("/api/attendance/sessions/{$session->id}/qr")->assertOk()->assertJsonPath('data.period', 1);
 
         $pick(3)->assertStatus(422);
         $marks = collect($this->actingAs($this->admin)->postJson("/api/attendance/sessions/{$session->id}/close")->assertOk()->json('data.students'))->pluck('marks', 'student_id');

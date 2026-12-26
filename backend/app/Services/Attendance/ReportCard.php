@@ -50,6 +50,11 @@ class ReportCard
             ->whereIn('s.attendance_class_id', $classIds)->where('s.date', $today)->whereIn('r.student_id', $links->keys())
             ->orderBy('r.period')->get(['s.attendance_class_id as class_id', 'r.student_id', 'r.status'])
             ->groupBy(fn ($r) => "{$r->class_id}-{$r->student_id}");
+        // Make-up and substitute days the student has a mark for.
+        $changedDays = DB::table('attendance_records as r')->join('attendance_sessions as s', 's.id', '=', 'r.attendance_session_id')
+            ->whereIn('s.attendance_class_id', $classIds)->whereNotNull('s.kind')->whereIn('r.student_id', $links->keys())
+            ->distinct()->orderBy('s.date')->get(['s.attendance_class_id as class_id', 'r.student_id', 's.date', 's.kind'])
+            ->groupBy(fn ($r) => "{$r->class_id}-{$r->student_id}");
         $meetsToday = AttendanceClass::query()->whereIn('id', $classIds)->meetingToday()->pluck('id')->flip();
         $years = AcademicYear::query()->whereIn('id', $classes->pluck('academic_year_id')->filter())->pluck('name_en', 'id');
 
@@ -57,7 +62,7 @@ class ReportCard
         $students = Student::query()->withoutGlobalScopes()->whereNull('deleted_at')->with(['major.faculty', 'batch'])
             ->whereIn('id', $links->keys())->orderBy('name_en')->get();
 
-        return $students->map(function (Student $s) use ($links, $classes, $counts, $grades, $todayMarks, $meetsToday, $years, $today, $yearLevel, $semester) {
+        return $students->map(function (Student $s) use ($links, $classes, $counts, $grades, $todayMarks, $changedDays, $meetsToday, $years, $today, $yearLevel, $semester) {
             $mine = $links[$s->id]->map(fn ($l) => [$classes[$l->attendance_class_id], $l->remark]);
             $first = $mine->first()[0];
 
@@ -77,7 +82,7 @@ class ReportCard
                 'room' => $mine->map(fn ($m) => $m[0]->room)->filter()->unique()->implode(', ') ?: null,
                 'time' => $mine->map(fn ($m) => $m[0]->timeText())->unique()->implode(', '),
                 'date' => $today,
-                'subjects' => $mine->map(function ($m) use ($s, $counts, $grades, $todayMarks, $meetsToday) {
+                'subjects' => $mine->map(function ($m) use ($s, $counts, $grades, $todayMarks, $changedDays, $meetsToday) {
                     [$class, $remark] = $m;
                     $key = "{$class->id}-{$s->id}";
                     $totals = $counts[$key] ?? AbsenceRules::totals([]);
@@ -89,6 +94,7 @@ class ReportCard
                         'lecturer' => $class->lecturer?->name_en,
                         'totals' => $totals,
                         'attendance_remark' => $remark,
+                        'changed_days' => ($changedDays[$key] ?? collect())->map(fn ($d) => ['date' => $d->date, 'kind' => $d->kind])->values()->all(),
                         // Today's letters ("P P"), "-" when the class meets today but has no mark yet, null = no class.
                         'today' => isset($todayMarks[$key])
                             ? $todayMarks[$key]->map(fn ($r) => $letters[$r->status]['letter'] ?? '')->implode(' ')

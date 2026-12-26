@@ -174,10 +174,10 @@
 }
 
 @theme inline {
-  /* Kantumruy Pro is the only typeface. next/font exposes it as --font-kantumruy (app/layout.tsx). */
-  --font-sans: var(--font-kantumruy);
-  --font-serif: var(--font-kantumruy);
-  --font-mono: var(--font-kantumruy);
+  /* English in Poppins, Khmer in Google Sans (loaded in app/layout.tsx). */
+  --font-sans: var(--font-poppins), var(--font-google-sans);
+  --font-serif: var(--font-poppins), var(--font-google-sans);
+  --font-mono: var(--font-poppins), var(--font-google-sans);
 
   --color-white: #ffffff;
   --color-black: #000000;
@@ -223,6 +223,18 @@
   --color-chart-purple: var(--chart-purple);
   --color-chart-rose: var(--chart-rose);
   --color-chart-grey: var(--chart-grey);
+  /* Academic calendar: one colour for each kind of date (features/calendar/events.ts). */
+  --color-cal-term: #5b93c7;
+  --color-cal-makeup: #c4925e;
+  --color-cal-notice: #5f9faf;
+  --color-cal-admission: #5e9787;
+  --color-cal-exam: #c76d7f;
+  --color-cal-result: #9179b8;
+  --color-cal-appeal: #b0759f;
+  --color-cal-scholarship: #7781b5;
+  --color-cal-staff: #8793a3;
+  --color-cal-other: #7f949b;
+  --color-cal-holiday: #8f9f62;
   --color-tile-blue: var(--tile-blue);
   --color-tile-green: var(--tile-green);
   --color-tile-orange: var(--tile-orange);
@@ -288,7 +300,7 @@
 
 @layer base {
   html {
-    font-family: var(--font-kantumruy);
+    font-family: var(--font-poppins), var(--font-google-sans), sans-serif;
     -webkit-text-size-adjust: 100%;
     background: var(--bg);
   }
@@ -302,6 +314,13 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
+  }
+
+  /* Printed papers were fitted to one A4 page with this font; the wider Poppins would push text to a next page. */
+  .print-page,
+  .roster-sheet,
+  .statistics-sheet {
+    font-family: var(--font-kantumruy), sans-serif;
   }
 
   /* Form controls do not inherit fonts by default in every browser. */
@@ -1302,6 +1321,26 @@ html[data-theme-transition]::view-transition-new(root) {
     box-shadow: 0 0 0 1px var(--primary);
   }
 
+  /* The class and session pages: the same frosted look on their hero, totals and cards. */
+  .att-glass :is(.exam-hero, .exam-stat, [data-slot="card"]) {
+    border-color: rgb(255 255 255 / 0.85);
+    border-radius: 20px;
+    background-color: color-mix(in srgb, var(--surface) 68%, transparent) !important; /* over the bg-* class of Card */
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.35),
+      0 14px 32px -20px rgb(30 41 99 / 0.35);
+  }
+  /* Phones show the work, not the explanations: help text under a card title is for larger screens. */
+  @media (width < 40rem) {
+    .att-glass [data-slot="card-description"] {
+      display: none;
+    }
+  }
+  [data-theme="dark"] .att-glass :is(.exam-hero, .exam-stat, [data-slot="card"]) {
+    border-color: rgb(255 255 255 / 0.12);
+    box-shadow: 0 14px 32px -18px rgb(0 0 0 / 0.8);
+  }
+
   .idc-stat {
     outline: none;
     transition: border-color var(--duration-base) var(--ease-out);
@@ -1722,5 +1761,12 @@ html[data-lang-transition]::view-transition-new(root) {
     box-shadow: none !important;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
+  }
+}
+
+/* Academic calendar hard copy: only the printed list, not the app around it. */
+@media print {
+  body:has(> .calendar-print-sheet) > *:not(.calendar-print-sheet) {
+    display: none !important;
   }
 }

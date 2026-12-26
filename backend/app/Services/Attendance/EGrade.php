@@ -41,6 +41,37 @@ class EGrade
     }
 
     /**
+     * A filled-in example for a lecturer whose class has no students or scores yet. The people are made up; the
+     * numbers go through the real rules, so the example always agrees with them. Never saved, never exported.
+     *
+     * @param  array<string, int>  $max  AttendanceClass::gradeMax
+     */
+    public function sample(array $max): array
+    {
+        return array_map(function (int $i, array $row) use ($max) {
+            [$marks, $parts, $remark] = $row;
+            // Each part is given as a share of its marks, rounded to half a mark.
+            $of = fn (float $share, string $part) => round($share * $max[$part] * 2) / 2;
+            $grade = new AttendanceGrade([
+                'homework_1' => $of($parts[0], 'homework'), 'homework_2' => $of($parts[1], 'homework'), 'homework_3' => $of($parts[2], 'homework'),
+                'assignment' => $of($parts[3], 'assignment'), 'midterm' => $of($parts[4], 'midterm'), 'final' => $of($parts[5], 'final'), 'remark' => $remark,
+            ]);
+
+            return [
+                'id' => -$i, 'student_code' => sprintf('SAMPLE%d', $i), 'name_en' => 'SAMPLE STUDENT '.$i, 'name_kh' => null,
+                'gender' => null, 'major' => null, 'degree' => '',
+                ...$this->result(array_combine(['present', 'late', 'excused', 'unexcused'], $marks), $grade, $max),
+            ];
+        }, range(1, 5), [
+            [[30, 0, 0, 0], [0.95, 0.9, 1, 0.95, 0.9, 0.92], 'Excellent'],
+            [[27, 3, 0, 0], [0.8, 0.85, 0.8, 0.85, 0.8, 0.8], null],
+            [[27, 0, 2, 1], [0.7, 0.75, 0.7, 0.7, 0.65, 0.7], null],
+            [[24, 0, 0, 6], [0.6, 0.6, 0.5, 0.6, 0.55, 0.55], 'Many absences'],
+            [[14, 0, 0, 16], [0.3, 0.2, 0, 0.3, 0.3, 0.25], 'Stopped coming'],
+        ]);
+    }
+
+    /**
      * @param  array<string, int>  $totals  the student's marks in the class
      * @param  array<string, int>  $max  AttendanceClass::gradeMax
      * @return array<string, mixed>
@@ -59,6 +90,9 @@ class EGrade
 
         return [
             'attendance_score' => $score,
+            // "28.5 of 30": the points and the sessions they come from.
+            'attendance_points' => AbsenceRules::points($totals),
+            'attendance_sessions' => array_sum($totals),
             'attendance_counted' => $counted,
             'attendance_typed' => $grade?->attendance,
             'attendance' => $attendance,

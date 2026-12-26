@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Icon, Info, Lock, TriangleExclamationPoint, User } from "@/components/icons";
-import { GLASS_BUTTON, GLASS_INPUT } from "@/components/public";
+import { GLASS_INPUT, LOGIN_BUTTON } from "@/components/public";
 import { Button, Checkbox, Input, PasswordInput } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useIsClient } from "@/hooks/use-is-client";
@@ -22,15 +22,11 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 function validate(email: string, password: string): FieldErrors {
   const errors: FieldErrors = {};
   if (!email) errors.email = "Enter your work email.";
-  // An ID typed here is a student or lecturer on the wrong page: say where to go.
+  // An ID typed here is a lecturer on the wrong page: say where to go.
   else if (!email.includes("@"))
     errors.email = (
       <>
-        This is the office sign-in and needs an email. With an ID, go to{" "}
-        <Link href="/student" className="font-semibold underline">
-          Student
-        </Link>{" "}
-        or{" "}
+        This is the office sign-in and needs an email. With a lecturer ID, go to{" "}
         <Link href="/lecturer" className="font-semibold underline">
           Lecturer
         </Link>
@@ -42,7 +38,7 @@ function validate(email: string, password: string): FieldErrors {
   return errors;
 }
 
-/** Office staff: work email. Students and lecturers have their own pages (RoleTabs). */
+/** Office staff: work email. Lecturers have their own page, which never links here. */
 export function LoginForm() {
   const { login, mode } = useAuth();
   const router = useRouter();
@@ -85,7 +81,7 @@ export function LoginForm() {
       : null;
 
   return (
-    <LecturerFrame role="staff" title="Office sign in" description="For the Registrar's Office and staff. Use your work email.">
+    <LecturerFrame title="Office sign in" description="For the Registrar's Office and staff. Use your work email.">
       <SignOutReason reason={reason} />
       {mode === "mock" && (
         <Notice tone="warning">Development mock auth: any email and password are accepted. Nothing is sent to the backend.</Notice>
@@ -125,10 +121,16 @@ export function LoginForm() {
           className={GLASS_INPUT}
         />
         <Checkbox label="Keep me signed in" checked={remember} onCheckedChange={setRemember} disabled={pending} />
-        <Button type="submit" size="lg" fullWidth loading={pending} loadingText="Signing in…" className={cn(GLASS_BUTTON, "mt-2")}>
+        <Button type="submit" size="lg" fullWidth loading={pending} loadingText="Signing in…" className={cn(LOGIN_BUTTON, "mt-2")}>
           Sign in to the office
         </Button>
       </form>
+      <p className="mt-6 text-center text-xs text-fg-muted">
+        Are you a lecturer?{" "}
+        <Link href="/lecturer" className="font-semibold text-fg underline underline-offset-2">
+          Lecturer sign in
+        </Link>
+      </p>
     </LecturerFrame>
   );
 }
@@ -136,7 +138,6 @@ export function LoginForm() {
 /** Why the user is back on a sign-in page. */
 export function SignOutReason({ reason }: { reason: string | null }) {
   if (reason === "expired") return <Notice tone="warning">Your session expired. Please sign in again.</Notice>;
-  if (reason === "logged-out") return <Notice tone="info">You have been signed out.</Notice>;
   return null;
 }
 

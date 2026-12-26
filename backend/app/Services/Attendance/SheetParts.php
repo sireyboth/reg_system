@@ -3,6 +3,7 @@
 namespace App\Services\Attendance;
 
 use App\Models\Attendance\AttendanceClass;
+use Carbon\Carbon;
 use OpenSpout\Common\Entity\Style\Border;
 use OpenSpout\Common\Entity\Style\BorderPart;
 use OpenSpout\Common\Entity\Style\CellAlignment;
@@ -33,6 +34,17 @@ trait SheetParts
 
     private const LINE = 'BFBFBF';
 
+    /** Dates of make-up and substitute days. */
+    private const KIND_FILL = 'FCE4D6';
+
+    /** The registrar's alert colours [fill, text], the same as on the screens and in the report card PDF. */
+    private const ALERT_COLOURS = [
+        'warning' => ['FDE047', '422006'],
+        'second_warning' => ['FB923C', '431407'],
+        'supplementary_exam' => ['DC2626', 'FFFFFF'],
+        'retake_course' => ['7F1D1D', 'FFFFFF'],
+    ];
+
     /** @var array<string, Style> */
     private array $styles = [];
 
@@ -56,6 +68,22 @@ trait SheetParts
         }
 
         return $students->map(fn ($s) => $s->major?->code ?: $s->major?->name_en)->filter()->unique()->sort()->implode('+');
+    }
+
+    /** Style of a remark cell: the colour of the student's absence alert, or the given one when there is none. */
+    private function alertStyle(?array $alert, array $otherwise = []): array
+    {
+        [$fill, $color] = self::ALERT_COLOURS[$alert['key'] ?? ''] ?? [null, null];
+
+        return $fill ? ['fill' => $fill, 'color' => $color, 'bold' => true] : $otherwise;
+    }
+
+    /** "Make-up: 24-Dec-26 (public holiday), 31-Dec-26 · Substitute: ..."; null when every class was on its normal day. */
+    private function changedDaysText(iterable $sessions): ?string
+    {
+        $days = collect($sessions)->filter(fn ($s) => $s->kindText())->groupBy(fn ($s) => $s->kindText());
+
+        return $days->isEmpty() ? null : $days->map(fn ($list, $kind) => $kind.': '.$list->map(fn ($s) => Carbon::parse($s->date)->format('j-M-y').($s->kind_note ? " ({$s->kind_note})" : ''))->implode(', '))->implode('  ·  ');
     }
 
     /** "Batch 24" from a batch coded "B24" (or named "Batch 24"). */

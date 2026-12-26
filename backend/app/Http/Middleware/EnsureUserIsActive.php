@@ -26,11 +26,6 @@ class EnsureUserIsActive
             abort(401, 'Your account has been disabled.');
         }
 
-        // A lecturer still on the first password can only choose their own (CurrentUserResource tells the page).
-        if ($user?->must_change_password && ! $request->is('api/user', 'api/user/password')) {
-            abort(403, 'Choose your own password first.');
-        }
-
         return $next($request);
     }
 }

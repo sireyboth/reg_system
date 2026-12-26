@@ -16,11 +16,13 @@
 
 return [
 
+    // A student's password for the academic calendar, attendance check-in and Digital Docs until they change it,
+    // and how many wrong tries lock it (App\Services\Students\StudentSignIn).
+    'student_default_password' => env('STUDENT_DEFAULT_PASSWORD', '123'),
+    'student_max_failed_sign_ins' => 3,
+
     // Password every student uses on the ID card portal (/id-photo), together with their student ID.
     'portal_password' => env('STUDENT_PORTAL_PASSWORD', '123'),
-
-    // Digital Docs portal (/docs): the password every student uses, together with their student ID.
-    'docs_default_password' => env('STUDENT_DOCS_PASSWORD', 'WU@123456'),
 
     // How long a Digital Docs sign-in lasts (hours) before the student has to sign in again.
     'docs_session_hours' => (int) env('STUDENT_DOCS_SESSION_HOURS', 8),

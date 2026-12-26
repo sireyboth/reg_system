@@ -1,8 +1,8 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Lock, Smartphone, User } from "@/components/icons";
-import { firstErrorMessage, GLASS_BUTTON, GLASS_CARD, GLASS_INPUT, KbachBackdrop, OfficeContact, usePublicLang } from "@/components/public";
+import { Lock, User } from "@/components/icons";
+import { firstErrorMessage, GLASS_CARD, GLASS_INPUT, KbachBackdrop, OfficeContact, usePublicLang, LOGIN_BUTTON } from "@/components/public";
 import { Button, Input, PasswordInput } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { publicAttendanceApi } from "./api";
@@ -39,7 +39,6 @@ export function PhoneSignIn({ title, submitLabel, scan, onSignedIn }: { title: s
             <img src="/logo_wu.webp" alt="Western University" className="h-14 w-auto" />
           </span>
           <h1 className="text-2xl font-bold leading-snug tracking-tight">{title}</h1>
-          <p className="mt-1 text-sm text-fg-muted">{t("Sign in once on your own phone", "ចូលប្រើម្តងលើទូរស័ព្ទផ្ទាល់ខ្លួនរបស់អ្នក")}</p>
         </div>
         <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
           <Input id="att-code" label={t("Student ID", "អត្តលេខនិស្សិត")} leftIcon={User} value={code} onChange={(e) => setCode(e.target.value)} autoComplete="username" inputMode="text" required className={GLASS_INPUT} />
@@ -49,16 +48,13 @@ export function PhoneSignIn({ title, submitLabel, scan, onSignedIn }: { title: s
               {error}
             </p>
           )}
-          <Button type="submit" size="lg" fullWidth loading={busy} loadingText={t("Signing in…", "កំពុងចូល…")} className={cn(GLASS_BUTTON, "mt-1")} disabled={!code.trim() || !password}>
+          <Button type="submit" size="lg" fullWidth loading={busy} loadingText={t("Signing in…", "កំពុងចូល…")} className={cn(LOGIN_BUTTON, "mt-1")} disabled={!code.trim() || !password}>
             {submitLabel}
           </Button>
         </form>
-        <p className="mt-5 flex items-start gap-2 text-xs leading-relaxed text-fg-muted">
-          <Smartphone size={16} className="mt-0.5 shrink-0" />
-          {t(
-            "One phone, one student ID: this phone will work only for your ID, and your ID only on this phone. Scan with the camera app, not Telegram.",
-            "ទូរស័ព្ទមួយ សម្រាប់អត្តលេខមួយ៖ ទូរស័ព្ទនេះប្រើបានតែសម្រាប់អត្តលេខរបស់អ្នក ហើយអត្តលេខរបស់អ្នកប្រើបានតែលើទូរស័ព្ទនេះ។ សូមស្កេនដោយកម្មវិធីកាមេរ៉ា មិនមែន Telegram ទេ។",
-          )}
+        <p className="mt-4 text-center text-xs text-fg-muted">
+          {t("Your first password is 123.", "ពាក្យសម្ងាត់ដំបូងគឺ 123។")}{" "}
+          <a href="/my-calendar" className="font-semibold underline underline-offset-2">{t("Change it", "ប្តូរពាក្យសម្ងាត់")}</a>
         </p>
       </div>
       <OfficeContact className="mt-6" />
