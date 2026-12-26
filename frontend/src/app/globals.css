@@ -223,6 +223,18 @@
   --color-chart-purple: var(--chart-purple);
   --color-chart-rose: var(--chart-rose);
   --color-chart-grey: var(--chart-grey);
+  /* Academic calendar: one colour for each kind of date (features/calendar/events.ts). */
+  --color-cal-term: #5b93c7;
+  --color-cal-makeup: #c4925e;
+  --color-cal-notice: #5f9faf;
+  --color-cal-admission: #5e9787;
+  --color-cal-exam: #c76d7f;
+  --color-cal-result: #9179b8;
+  --color-cal-appeal: #b0759f;
+  --color-cal-scholarship: #7781b5;
+  --color-cal-staff: #8793a3;
+  --color-cal-other: #7f949b;
+  --color-cal-holiday: #8f9f62;
   --color-tile-blue: var(--tile-blue);
   --color-tile-green: var(--tile-green);
   --color-tile-orange: var(--tile-orange);
@@ -1749,5 +1761,12 @@ html[data-lang-transition]::view-transition-new(root) {
     box-shadow: none !important;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
+  }
+}
+
+/* Academic calendar hard copy: only the printed list, not the app around it. */
+@media print {
+  body:has(> .calendar-print-sheet) > *:not(.calendar-print-sheet) {
+    display: none !important;
   }
 }

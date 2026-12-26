@@ -11,6 +11,7 @@ use App\Models\StudentPortalAccount;
 use App\Models\StudentRequest;
 use App\Services\DigitalDocs\StaffAlerts;
 use App\Services\DigitalDocs\StudentRequests;
+use App\Services\Students\StudentSignIn;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -21,12 +22,11 @@ use Laravel\Sanctum\PersonalAccessToken;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * Digital Docs portal (/docs): the student signs in with their student ID and the shared default
- * password (config students.docs_default_password), sends Drop Out / Long Leave requests and follows
+ * Digital Docs portal (/docs): the student signs in with their student ID and password (StudentSignIn), sends Drop Out / Long Leave requests and follows
  * them in their history.
  *
- * The password is the same for everyone, so anyone who knows a student ID can send a request in that
- * student's name. Staff review every request (and its signed attachment) before approving it.
+ * Until a student changes the default password, anyone who knows their ID can send a request in their
+ * name. Staff review every request (and its signed attachment) before approving it.
  *
  * Every route except login needs the student's token (EnsureStudentPortalToken). A student only ever
  * sees registrations and requests of their own student ID.
@@ -35,26 +35,22 @@ class StudentPortalController extends Controller
 {
     use SpeaksStudentLanguage;
 
-    public function login(Request $request): JsonResponse
+    public function login(Request $request, StudentSignIn $signIn): JsonResponse
     {
         $data = $request->validate([
             'student_code' => ['required', 'string', 'max:30'],
             'password' => ['required', 'string', 'max:100'],
         ]);
-        $code = StudentPortalAccount::normalizeCode($data['student_code']);
+        [$result, $account] = $signIn->attempt($data['student_code'], $data['password']);
 
-        // Every student uses the same default password; the ID must be in the student list.
-        $valid = hash_equals((string) config('students.docs_default_password'), $data['password'])
-            && Student::query()->whereRaw('lower(student_code) = ?', [$code])->exists();
-
-        // One message for every case, so the form does not tell which IDs exist.
-        if (! $valid) {
-            throw ValidationException::withMessages([
-                'student_code' => $this->say($request, 'Student ID or password is incorrect.', 'អត្តលេខនិស្សិត ឬពាក្យសម្ងាត់មិនត្រឹមត្រូវទេ។'),
+        if ($result !== StudentSignIn::OK) {
+            throw ValidationException::withMessages(['student_code' => $result === StudentSignIn::LOCKED
+                ? $this->say($request, "This ID is locked after too many wrong passwords. Please ask the Registrar's Office to open it.", 'គណនីនេះត្រូវបានចាក់សោ ដោយសារវាយពាក្យសម្ងាត់ខុសច្រើនដង។ សូមទាក់ទងការិយាល័យសិក្សាដើម្បីបើកវិញ។')
+                // One message for every case, so the form does not tell which IDs exist.
+                : $this->say($request, 'Student ID or password is incorrect.', 'អត្តលេខនិស្សិត ឬពាក្យសម្ងាត់មិនត្រឹមត្រូវទេ។'),
             ]);
         }
 
-        $account = StudentPortalAccount::firstOrCreate(['student_code' => $code]);
         $account->forceFill(['last_login_at' => now()])->save();
 
         $token = $account->createToken('digital-docs', ['*'], now()->addHours(config('students.docs_session_hours')));

@@ -178,12 +178,19 @@ class AttendanceClassController extends Controller
      */
     private function calendarDates(Request $request, ?AttendanceClass $class = null): array
     {
-        $wanted = $request->validate(['year_level' => ['required', 'integer'], 'semester' => ['required', 'integer']]);
-        [$year, $semester] = [(int) $wanted['year_level'], (int) $wanted['semester']];
-        if ($class && [$class->year_level, $class->semester] === [$year, $semester]) {
+        $wanted = $request->validate([
+            'year_level' => ['required', 'integer'], 'semester' => ['required', 'integer'], 'batch_id' => ['required', 'integer'],
+            'weekdays' => ['required', 'array'], 'calendar_intake' => ['nullable', 'integer'],
+        ]);
+        [$year, $semester, $batch] = [(int) $wanted['year_level'], (int) $wanted['semester'], (int) $wanted['batch_id']];
+        $intake = isset($wanted['calendar_intake']) ? (int) $wanted['calendar_intake'] : null;
+        if ($class && $intake === null && [$class->year_level, $class->semester, $class->batch_id] === [$year, $semester, $batch]) {
             return ['academic_year_id' => $class->academic_year_id, ...array_map(fn ($d) => $class->{$d}?->format('Y-m-d'), array_combine(AttendanceTerm::DATES, AttendanceTerm::DATES))];
         }
-        $term = $this->calendar->termFor($year, $semester)
+        if ($intake === null && $this->calendar->batchTerms($batch, $year, $semester, $wanted['weekdays'])->count() > 1) {
+            throw ValidationException::withMessages(['calendar_intake' => ['This batch has two intakes. Choose which one the class belongs to.']]);
+        }
+        $term = $this->calendar->termFor($year, $semester, null, $batch, $wanted['weekdays'], $intake)
             ?? throw ValidationException::withMessages(['semester' => ["The Registrar's Office has not set the dates of Year {$year}, Semester {$semester} yet. Please ask them."]]);
 
         return ['academic_year_id' => $term->academic_year_id, ...$term->dates()];

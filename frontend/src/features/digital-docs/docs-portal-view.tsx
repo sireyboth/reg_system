@@ -140,7 +140,7 @@ function SignIn({ notice, onSignedIn }: { notice: string | null; onSignedIn: (se
             {t("Sign in", "ចូល")}
           </Button>
         </form>
-        <p className="mt-5 text-center text-xs text-fg-muted">{t("Use the password the Registrar's Office gave you.", "សូមប្រើពាក្យសម្ងាត់ដែលការិយាល័យសិក្សាបានផ្តល់ឱ្យ។")}</p>
+        <p className="mt-5 text-center text-xs text-fg-muted">{t("Your first password is 123.", "ពាក្យសម្ងាត់ដំបូងគឺ 123។")}{" "}<a href="/my-calendar" className="font-semibold underline underline-offset-2">{t("Change it", "ប្តូរពាក្យសម្ងាត់")}</a></p>
       </div>
     </div>
   );

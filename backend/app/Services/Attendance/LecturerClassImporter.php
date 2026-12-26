@@ -217,9 +217,9 @@ class LecturerClassImporter
         }
 
         if ($term['starts_on'] === null) {
-            $set = $this->calendar->termFor($year, $semester, $term['academic_year_id']);
+            $set = $this->calendar->termFor($year, $semester, $term['academic_year_id'], $batch->id, $days);
             if (! $set) {
-                return "The academic calendar has no dates for Year {$year}, Semester {$semester}.";
+                return "The academic calendar has no dates for {$batch->code} Year {$year}, Semester {$semester}, or it has two intakes (type Starts and Ends).";
             }
             $term = ['academic_year_id' => $set->academic_year_id, ...$set->dates()];
         }

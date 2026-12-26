@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { CircleCheck, GraduationCap, X } from "@/components/icons";
+import { CalendarDays, CircleCheck, GraduationCap, X } from "@/components/icons";
 import { PublicBottomBar, PublicStatus, usePublicLang } from "@/components/public";
 import { Button, ButtonLink } from "@/components/ui";
 import { cn } from "@/lib/cn";
@@ -61,8 +61,11 @@ export function StudentApp({ phone, reportLink = false, children }: { phone: Pho
 
       {reportLink && (
         <PublicBottomBar>
-          <ButtonLink href="/attendance-report" variant="outline" size="lg" fullWidth leftIcon={GraduationCap} className="h-12 rounded-2xl text-base font-semibold">
-            {t("My report card", "របាយការណ៍សិក្សារបស់ខ្ញុំ")}
+          <ButtonLink href={`/my-calendar?id=${encodeURIComponent(phone.student_code)}`} variant="outline" size="lg" leftIcon={CalendarDays} className="h-12 flex-1 rounded-2xl text-base font-semibold">
+            {t("Calendar", "ប្រតិទិន")}
+          </ButtonLink>
+          <ButtonLink href="/attendance-report" variant="outline" size="lg" leftIcon={GraduationCap} className="h-12 flex-1 rounded-2xl text-base font-semibold">
+            {t("Report card", "របាយការណ៍")}
           </ButtonLink>
         </PublicBottomBar>
       )}

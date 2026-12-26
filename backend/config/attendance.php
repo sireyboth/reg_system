@@ -97,4 +97,6 @@ return [
     'lecturer_default_password' => env('LECTURER_DEFAULT_PASSWORD', '123'),
     'lecturer_max_failed_sign_ins' => 5,
 
+    // Students of this shift follow the weekend (WK) dates of the academic calendar; all others the weekday (WD) ones.
+    'weekend_shift_code' => 'WKD',
 ];

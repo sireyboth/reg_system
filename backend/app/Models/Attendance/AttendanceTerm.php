@@ -8,7 +8,11 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-/** One semester of the academic calendar, for every year level (year_level 0) or for one of them. */
+/**
+ * The dates of one semester that classes follow. With a batch_id they come from the academic calendar's
+ * events (AcademicTerms), for that batch's weekday or weekend students and intake. With batch_id 0 the
+ * office typed them for every batch: used for a batch the calendar does not have.
+ */
 class AttendanceTerm extends Model
 {
     use RecordsActivity;
@@ -24,6 +28,8 @@ class AttendanceTerm extends Model
             'academic_year_id' => 'integer',
             'semester' => 'integer',
             'year_level' => 'integer',
+            'batch_id' => 'integer',
+            'intake' => 'integer',
             ...array_fill_keys(self::DATES, 'date:Y-m-d'),
         ];
     }

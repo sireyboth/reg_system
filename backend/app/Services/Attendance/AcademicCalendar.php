@@ -17,12 +17,24 @@ class AcademicCalendar
     private ?Collection $terms = null;
 
     /**
-     * The term of a year level and semester: its own dates if the office set some, otherwise those of every year.
-     * Without an academic year, the first one whose term is not over yet.
+     * The semester dates a class gets: those of its batch (its weekday or weekend students), else the ones
+     * typed for every batch. Null when there are none, or when the batch has two intakes and none was chosen:
+     * never guess which.
+     *
+     * @param  list<int|string>  $weekdays  the class days (ISO, 6 and 7 = weekend)
      */
-    public function termFor(int $yearLevel, int $semester, ?int $academicYearId = null): ?AttendanceTerm
+    public function termFor(int $yearLevel, int $semester, ?int $academicYearId = null, ?int $batchId = null, array $weekdays = [], ?int $intake = null): ?AttendanceTerm
     {
-        $byYear = ($this->terms ?? AttendanceTerm::query()->with('academicYear')->get())->where('semester', $semester)->whereIn('year_level', [0, $yearLevel])
+        $own = $this->batchTerms($batchId, $yearLevel, $semester, $weekdays);
+        if ($own->isNotEmpty()) {
+            $own = $intake === null ? $own : $own->where('intake', $intake);
+
+            return $own->count() === 1 ? $own->first() : null;
+        }
+
+        // For every batch: this year level's dates before those of every year.
+        // Without an academic year, the first one whose term is not over yet.
+        $byYear = $this->all()->where('batch_id', 0)->where('semester', $semester)->whereIn('year_level', [0, $yearLevel])
             ->when($academicYearId, fn ($c) => $c->where('academic_year_id', $academicYearId))
             ->groupBy('academic_year_id')
             ->map(fn ($c) => $c->sortByDesc('year_level')->first())
@@ -34,6 +46,24 @@ class AcademicCalendar
             : $byYear->first(fn ($t) => ($t->makeup_ends_on ?? $t->ends_on)->format('Y-m-d') >= $today);
     }
 
+    /** The semester dates of one batch from the calendar, one for each intake. @return Collection<int, AttendanceTerm> */
+    public function batchTerms(?int $batchId, int $yearLevel, int $semester, array $weekdays): Collection
+    {
+        if (! $batchId) {
+            return collect();
+        }
+        $study = array_intersect(array_map('intval', $weekdays), [6, 7]) ? 'weekend' : 'weekday';
+
+        return $this->all()->where('batch_id', $batchId)->where('year_level', $yearLevel)->where('semester', $semester)
+            ->whereIn('study', ['', $study])->values();
+    }
+
+    /** @return Collection<int, AttendanceTerm> */
+    private function all(): Collection
+    {
+        return $this->terms ?? AttendanceTerm::query()->with('academicYear')->get();
+    }
+
     /** A copy that reads the calendar once, to look up many classes. */
     public function preloaded(): self
     {
@@ -43,28 +73,27 @@ class AcademicCalendar
         return $copy;
     }
 
-    /** The dates a lecturer's new class gets, for each year level and semester that has some. */
+    /** Every semester that is not over, for the lecturer's "New class" form. */
     public function upcoming(): array
     {
-        $calendar = $this->preloaded();
-        $out = [];
-        foreach (range(1, (int) config('students.max_year_level')) as $year) {
-            foreach (range(1, (int) config('students.semesters_per_year')) as $semester) {
-                if ($term = $calendar->termFor($year, $semester)) {
-                    $out[] = ['year_level' => $year, 'semester' => $semester, 'academic_year' => $term->academicYear?->name_en, ...$term->dates()];
-                }
-            }
-        }
+        $today = AttendanceClass::localToday()->format('Y-m-d');
 
-        return $out;
+        return $this->all()->filter(fn (AttendanceTerm $t) => ($t->makeup_ends_on ?? $t->ends_on)->format('Y-m-d') >= $today)
+            ->sortBy('starts_on')->values()
+            ->map(fn (AttendanceTerm $t) => [
+                ...$t->only(['id', 'batch_id', 'study', 'intake', 'year_level', 'semester', 'academic_year_id']),
+                'academic_year' => $t->academicYear?->name_en, ...$t->dates(),
+            ])->all();
     }
 
     /** The term whose dates this class has, or null when its dates were typed by hand. */
     public function termOf(AttendanceClass $class): ?AttendanceTerm
     {
-        $term = $this->termFor($class->year_level, $class->semester, $class->academic_year_id);
+        $candidates = $this->batchTerms($class->batch_id, $class->year_level, $class->semester, (array) $class->weekdays)
+            ->push($this->termFor($class->year_level, $class->semester, $class->academic_year_id))
+            ->filter();
 
-        return $term && $term->dates() === $this->datesOf($class) ? $term : null;
+        return $candidates->first(fn (AttendanceTerm $t) => $t->dates() === $this->datesOf($class));
     }
 
     /**
@@ -77,15 +106,21 @@ class AcademicCalendar
         DB::transaction(function () use ($term, $data) {
             $term->fill($data)->save();
 
-            // Also the classes on the "every year" dates, when their year level gets dates of its own.
+            // Also the classes on more general dates (every year, every batch), when theirs get their own.
             $classes = AttendanceClass::query()
-                ->whereIn('attendance_term_id', AttendanceTerm::query()->where($term->only(['academic_year_id', 'semester']))->select('id'))
-                ->get();
-            foreach ($classes->groupBy('year_level') as $year => $group) {
-                if ($this->termFor((int) $year, $term->semester, $term->academic_year_id)?->is($term)) {
-                    $this->follow($term, $group);
-                }
-            }
+                ->whereIn('attendance_term_id', AttendanceTerm::query()->where('semester', $term->semester)->select('id'))
+                ->get()
+                ->filter(function (AttendanceClass $class) use ($term) {
+                    if ($term->batch_id) { // its own followers, and this batch's classes still on dates for every batch
+                        return $class->attendance_term_id === $term->id || ($class->batch_id === $term->batch_id
+                            && $this->termFor($class->year_level, $class->semester, $class->academic_year_id, $class->batch_id, (array) $class->weekdays)?->is($term));
+                    }
+
+                    return $this->termFor($class->year_level, $class->semester, $term->academic_year_id)?->is($term)
+                        && (int) $class->academic_year_id === $term->academic_year_id
+                        && $this->batchTerms($class->batch_id, $class->year_level, $class->semester, (array) $class->weekdays)->isEmpty();
+                });
+            $this->follow($term, $classes);
         });
     }
 

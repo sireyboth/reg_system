@@ -52,6 +52,10 @@ export function PhoneSignIn({ title, submitLabel, scan, onSignedIn }: { title: s
             {submitLabel}
           </Button>
         </form>
+        <p className="mt-4 text-center text-xs text-fg-muted">
+          {t("Your first password is 123.", "ពាក្យសម្ងាត់ដំបូងគឺ 123។")}{" "}
+          <a href="/my-calendar" className="font-semibold underline underline-offset-2">{t("Change it", "ប្តូរពាក្យសម្ងាត់")}</a>
+        </p>
       </div>
       <OfficeContact className="mt-6" />
     </div>

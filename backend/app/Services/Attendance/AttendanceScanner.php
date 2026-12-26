@@ -7,6 +7,7 @@ use App\Models\Attendance\AttendanceRecord;
 use App\Models\Attendance\AttendanceRescan;
 use App\Models\Attendance\AttendanceSession;
 use App\Models\Student;
+use App\Services\Students\StudentSignIn;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -14,8 +15,7 @@ use Illuminate\Support\Facades\DB;
 /**
  * The student's side: signing in on their phone and scanning the lecturer's QR code.
  *
- * Sign in = student ID + the ID card portal password (students.portal_password, shared). Because the
- * password is shared, the first phone that signs in with an ID is linked to it, and from then on only
+ * Sign in = student ID + the student's password (StudentSignIn). Because many students keep the default, the first phone that signs in with an ID is linked to it, and from then on only
  * that phone can scan for the ID; the registrar removes the link when the student changes phone.
  * It also works the other way: a linked phone cannot sign in with a second ID, so a student cannot check
  * in for a friend from their own phone. Signing out does not undo the link.
@@ -29,7 +29,7 @@ use Illuminate\Support\Facades\DB;
  */
 class AttendanceScanner
 {
-    public function __construct(private AttendanceQr $qr, private SessionClock $clock, private ClassRoster $roster) {}
+    public function __construct(private AttendanceQr $qr, private SessionClock $clock, private ClassRoster $roster, private StudentSignIn $passwords) {}
 
     /**
      * @param  list<string|null>  $phoneTokens  the tokens this phone already has (kept by the page, and in its cookie)
@@ -41,8 +41,12 @@ class AttendanceScanner
         $code = mb_strtolower(trim($studentCode));
         $student = Student::query()->whereRaw('lower(student_code) = ?', [$code])->orderByDesc('id')->first();
 
-        // One message for both, so the form does not tell which IDs exist.
-        if (! $student || ! hash_equals((string) config('students.portal_password'), $password)) {
+        [$result] = $student ? $this->passwords->attempt($code, $password) : [StudentSignIn::WRONG];
+        if ($result === StudentSignIn::LOCKED) {
+            throw new AttendanceRefused('locked', "This ID is locked after too many wrong passwords. Please ask the Registrar's Office to open it.", 'គណនីនេះត្រូវបានចាក់សោ ដោយសារវាយពាក្យសម្ងាត់ខុសច្រើនដង។ សូមទាក់ទងការិយាល័យសិក្សាដើម្បីបើកវិញ។');
+        }
+        // One message for an unknown ID and a wrong password, so the form does not tell which IDs exist.
+        if ($result !== StudentSignIn::OK) {
             throw new AttendanceRefused('credentials', 'Student ID or password is incorrect.', 'អត្តលេខនិស្សិត ឬពាក្យសម្ងាត់មិនត្រឹមត្រូវទេ។');
         }
 

@@ -203,6 +203,8 @@ export type StudentImportReport = {
 export type CandidateFilters = { search?: string; campus_id?: string; batch_id?: string; shift_id?: string; major_id?: string; year_level?: string; semester?: string; active?: 1; page?: number; per_page?: number };
 
 export type ClassInput = {
+  /** A lecturer's choice when the batch has two intakes (the office's choice is in the dates it sends). */
+  calendar_intake?: number;
   campus_id: number | null;
   academic_year_id: number | null;
   batch_id: number | null;
@@ -240,13 +242,15 @@ export type AttendanceSettings = {
 /** The dates of a semester. */
 export type TermDates = { starts_on: string; ends_on: string; makeup_starts_on: string | null; makeup_ends_on: string | null };
 /** One line of the office's academic calendar. year_level 0 = every year. classes_count: classes that use its dates. */
-export type CalendarTerm = TermDates & { id: number; academic_year_id: number; academic_year: string | null; semester: number; year_level: number; classes_count: number };
+export type CalendarTerm = TermGroup & { classes_count: number };
+/** Whose dates these are. batch_id 0 = typed for every batch; otherwise from the calendar, for one batch. */
+export type TermGroup = TermDates & { id: number; academic_year_id: number; academic_year: string | null; batch_id: number; study: "" | "weekday" | "weekend"; intake: number; semester: number; year_level: number };
 
 /** What a lecturer's own "New class" form needs. */
 export type ClassFormLists = Pick<Lookups, "campuses" | "batches" | "shifts" | "majors" | "academic_years" | "class_groups" | "max_year_level" | "semesters_per_year"> &
   Pick<AttendanceSettings, "shift_times"> & {
     /** The dates a new class gets, only for the semesters the office has set. */
-    terms: (TermDates & { year_level: number; semester: number; academic_year: string | null })[];
+    terms: TermGroup[];
   };
 
 export type ScheduleInput = { weekdays: number[]; start_time: string; end_time: string; room: string };

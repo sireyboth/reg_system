@@ -98,15 +98,22 @@ export function ClassFormModal({ value, mine = false, preset, onClose, onSaved }
 
   // Term dates come from the academic calendar. The office may type others for one class; a lecturer never types them.
   const sameTerm = !!value && value.year_level === Number(form.year_level) && value.semester === Number(form.semester);
-  const calendarTerm: TermDates | undefined = mine
-    ? own.data?.terms.find((t) => t.year_level === Number(form.year_level) && t.semester === Number(form.semester))
-    : calendar.data
-        ?.filter((t) => String(t.academic_year_id) === form.academic_year_id && t.semester === Number(form.semester) && [0, Number(form.year_level)].includes(t.year_level))
-        .sort((a, b) => b.year_level - a.year_level)[0]; // the dates of this year level before those of every year
-  const term = mine && sameTerm ? value : calendarTerm;
+  const [intake, setIntake] = useState("");
+  // The same choice the server makes (AcademicCalendar::termFor): the batch's own dates, else those for every batch.
+  const terms = (mine ? own.data?.terms : calendar.data) ?? [];
+  const study = form.weekdays.some((d) => d >= 6) ? "weekend" : "weekday";
+  const batchTerms = terms.filter((t) => String(t.batch_id) === form.batch_id && t.year_level === Number(form.year_level) && t.semester === Number(form.semester) && (!t.study || t.study === study));
+  const everyBatch = terms
+    .filter((t) => !t.batch_id && t.semester === Number(form.semester) && [0, Number(form.year_level)].includes(t.year_level) && (mine || String(t.academic_year_id) === form.academic_year_id))
+    .sort((a, b) => b.year_level - a.year_level)[0]; // the dates of this year level before those of every year
+  // Two intakes: never guess. An existing class shows the one whose dates it has.
+  const chosen = batchTerms.length === 1 ? batchTerms[0] : (batchTerms.find((t) => String(t.intake) === intake) ?? batchTerms.find((t) => !!value && DATES.every((d) => value[d] === t[d])));
+  const calendarTerm: TermDates | undefined = batchTerms.length ? chosen : everyBatch;
+  const sameClass = sameTerm && String(value?.batch?.id) === form.batch_id && !intake;
+  const term = mine && sameClass ? value : calendarTerm;
   const [ownDates, setOwnDates] = useState<boolean | null>(null);
   // An existing class keeps the dates it has, unless they are those of the calendar.
-  const typedDates = !mine && (ownDates === true || !calendarTerm || (ownDates === null && !!value && !DATES.every((d) => value[d] === calendarTerm[d])));
+  const typedDates = !mine && (ownDates === true || (!calendarTerm && batchTerms.length < 2) || (ownDates === null && !!value && !!calendarTerm && !DATES.every((d) => value[d] === calendarTerm[d])));
 
   const save = useAsyncAction(
     (input: ClassInput) => {
@@ -148,6 +155,7 @@ export function ClassFormModal({ value, mine = false, preset, onClose, onSaved }
       start_time: form.start_time,
       end_time: form.end_time,
       late_after_minutes: Number(form.late_after_minutes || 0),
+      ...(mine && intake ? { calendar_intake: Number(intake) } : {}),
       periods_per_meeting: Number(form.periods_per_meeting || 2),
       ...(term && !typedDates
         ? { starts_on: term.starts_on, ends_on: term.ends_on, makeup_starts_on: term.makeup_starts_on, makeup_ends_on: term.makeup_ends_on }
@@ -254,7 +262,7 @@ export function ClassFormModal({ value, mine = false, preset, onClose, onSaved }
           <Button variant="outline" onClick={onClose} disabled={save.pending}>
             Cancel
           </Button>
-          <Button type="submit" form="attendance-class-form" loading={save.pending} disabled={mine && !term}>
+          <Button type="submit" form="attendance-class-form" loading={save.pending} disabled={(mine && !term) || (!mine && batchTerms.length > 1 && !chosen && !typedDates)}>
             {clashes.length ? (value ? "Save anyway" : "Create anyway") : value ? "Save" : "Create class"}
           </Button>
         </>
@@ -313,6 +321,16 @@ export function ClassFormModal({ value, mine = false, preset, onClose, onSaved }
             error={err("periods_per_meeting")}
           />
         </Section>
+
+        {batchTerms.length > 1 && (
+          <Select
+            label="Intake of this batch"
+            value={chosen ? String(chosen.intake) : ""}
+            onValueChange={setIntake}
+            options={batchTerms.map((t) => ({ value: String(t.intake), label: `Intake ${t.intake}: ${termText(t)}` }))}
+            error={err("calendar_intake")}
+          />
+        )}
 
         {mine || !typedDates ? (
           <section aria-label="Term dates">

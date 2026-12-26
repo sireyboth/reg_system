@@ -18,7 +18,7 @@ class AttendanceTermController extends Controller
             ->orderByDesc('starts_on')->orderBy('semester')->orderBy('year_level')->get();
 
         return response()->json(['data' => $terms->map(fn (AttendanceTerm $t) => [
-            ...$t->only(['id', 'academic_year_id', 'semester', 'year_level', 'classes_count']),
+            ...$t->only(['id', 'academic_year_id', 'batch_id', 'study', 'intake', 'semester', 'year_level', 'classes_count']),
             'academic_year' => $t->academicYear?->name_en,
             ...$t->dates(),
         ])->all()]);
@@ -30,7 +30,7 @@ class AttendanceTermController extends Controller
             'academic_year_id' => ['required', 'integer', Rule::exists('academic_years', 'id')],
             'year_level' => ['required', 'integer', 'between:0,'.config('students.max_year_level')],
             'semester' => ['required', 'integer', 'between:1,'.config('students.semesters_per_year'),
-                Rule::unique('attendance_terms')->where('academic_year_id', $request->input('academic_year_id'))->where('year_level', $request->input('year_level'))],
+                Rule::unique('attendance_terms')->where('academic_year_id', $request->input('academic_year_id'))->where('year_level', $request->input('year_level'))->where('batch_id', 0)],
         ], ['semester.unique' => 'The calendar already has this semester. Edit it instead.']);
         $calendar->save(new AttendanceTerm, [...$key, ...$this->dates($request)]);
 
@@ -40,6 +40,7 @@ class AttendanceTermController extends Controller
     /** Only the dates change: classes that follow the calendar get the new ones. */
     public function update(Request $request, AttendanceTerm $term, AcademicCalendar $calendar): JsonResponse
     {
+        $this->typedByHand($term);
         $calendar->save($term, $this->dates($request));
 
         return $this->index();
@@ -48,9 +49,16 @@ class AttendanceTermController extends Controller
     /** Classes keep the dates they have. */
     public function destroy(AttendanceTerm $term): JsonResponse
     {
+        $this->typedByHand($term);
         $term->delete();
 
         return $this->index();
+    }
+
+    /** A batch's dates come from the calendar's events; change them there. */
+    private function typedByHand(AttendanceTerm $term): void
+    {
+        abort_if($term->batch_id > 0, 422, 'These dates come from the Academic Calendar. Change them there.');
     }
 
     private function dates(Request $request): array
