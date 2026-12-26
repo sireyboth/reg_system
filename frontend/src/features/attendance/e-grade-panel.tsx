@@ -41,8 +41,7 @@ export function EGradePanel({ classId, canUpdate, shown }: { classId: number; ca
   return (
     <Card
       flush
-      title="Official E-Grade"
-      description="Type a score and press Enter to go down: each score is saved by itself. Attendance is counted from the marks (P 1, E 0.5, U -1, every 3 L -1) and turned into its share of the 100; type over it to change it, clear it to go back."
+      title={<span className="whitespace-nowrap">Official E-Grade</span>}
       actions={
         <div className="flex flex-wrap justify-end gap-2">
           {!empty && (
@@ -60,9 +59,7 @@ export function EGradePanel({ classId, canUpdate, shown }: { classId: number; ca
     >
       {showSample && (
         <div className="p-3 sm:p-4">
-          <Callout tone="info" icon={Info} title={empty ? "This is a sample: your class has no students yet" : "This is a sample"}>
-            These students and scores are made up, to show how a filled list looks. They are not saved or exported.{empty && " Your own students appear here when they are on the class list."}
-          </Callout>
+          <Callout tone="info" icon={Info} title={empty ? "Sample only: your class has no students yet" : "Sample only"} />
         </div>
       )}
       {showSample && <GradeTable key={`sample-${JSON.stringify(max)}`} classId={classId} max={max} students={sample} canUpdate={false} shown={everyone} />}

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\AttendanceClassResource;
 use App\Models\Attendance\AttendanceClass;
 use App\Models\Attendance\AttendanceRecord;
+use App\Models\Attendance\AttendanceRescan;
 use App\Models\Attendance\AttendanceSession;
 use App\Services\Attendance\AttendanceQr;
 use App\Services\Attendance\AttendanceSessions;
@@ -153,6 +154,30 @@ class AttendanceSessionController extends Controller
         return response()->json(['data' => $this->detail($session)]);
     }
 
+    /**
+     * Lets one student scan once more in the running session (internet problem, lost browser, other phone), or
+     * takes that back. Their mark stays as it is until they scan.
+     */
+    public function rescan(Request $request, AttendanceSession $session, int $student): JsonResponse
+    {
+        $this->authorizeSession($request, $session);
+        $allow = $request->validate(['allow' => ['required', 'boolean']])['allow'];
+        abort_unless($session->isOpen(), 422, 'This session is closed. Open it again to let a student scan.');
+        abort_unless($session->attendanceClass->students()->whereKey($student)->exists(), 422, 'This student is not on the class list.');
+
+        $period = $this->clock->period($session);
+        if ($allow) {
+            AttendanceRescan::query()->updateOrCreate(
+                ['attendance_session_id' => $session->id, 'student_id' => $student, 'period' => $period],
+                ['allowed_by' => $request->user()->id, 'used_at' => null],
+            );
+        } else {
+            AttendanceRescan::query()->waiting($session->id, $period)->where('student_id', $student)->delete();
+        }
+
+        return response()->json(['data' => $this->detail($session)]);
+    }
+
     /** The session with every student on the class list and their mark (null = not scanned yet). */
     private function detail(AttendanceSession $session): array
     {
@@ -164,7 +189,9 @@ class AttendanceSessionController extends Controller
         $current = $session->isOpen() ? $this->clock->period($session) : 1;
         $students = $class->students()->withTrashed()->orderBy('name_en')->get(['students.id', 'student_code', 'name_en', 'name_kh', 'gender']);
 
-        $rows = $students->map(function ($s) use ($records, $periods, $current) {
+        $rescans = $session->isOpen() ? AttendanceRescan::query()->waiting($session->id, $current)->pluck('student_id')->flip() : collect();
+
+        $rows = $students->map(function ($s) use ($records, $periods, $current, $rescans) {
             $mine = ($records[$s->id] ?? collect())->keyBy('period');
             $r = $mine->get($current);
 
@@ -179,6 +206,8 @@ class AttendanceSessionController extends Controller
                 'marks' => array_map(fn ($p) => $mine->get($p)?->status, $periods),
                 // Sessions scanned from a browser this student ID never used before.
                 'new_browser' => array_values(array_filter($periods, fn ($p) => (bool) $mine->get($p)?->new_browser)),
+                // Allowed to scan once more, and has not done it yet.
+                'can_rescan' => $rescans->has($s->id),
                 'source' => $r?->source,
                 'scanned_at' => $r?->scanned_at?->toIso8601String(),
                 'admin_note' => $s->pivot->admin_note,

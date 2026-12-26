@@ -253,7 +253,7 @@ export function AttendanceClassView({ id, initialTab, initialPicking = false }: 
             )}
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3">
               <MarkKey />
-              {!isOffice && <p className="text-xs text-fg-muted">A student is missing? Contact the Enrollment Office, 0968000113.</p>}
+              {!isOffice && <p className="text-xs text-fg-muted max-sm:hidden">A student is missing? Contact the Enrollment Office, 0968000113.</p>}
             </div>
           </Card>
 

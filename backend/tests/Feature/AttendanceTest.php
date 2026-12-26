@@ -285,6 +285,50 @@ class AttendanceTest extends TestCase
         $this->assertSame([1, 2], $marked());
     }
 
+    public function test_a_student_is_allowed_to_scan_one_more_time(): void
+    {
+        $student = $this->student();
+        $class = $this->createClass();
+        [$session, $qr] = $this->openSession($class);
+        $phone = $this->signIn($student)->json('data.token');
+        $this->scan($phone, $session, $qr)->assertOk();
+        $this->scan($phone, $session, $qr)->assertOk()->assertJsonPath('data.already', true);
+        $allow = fn (bool $allow = true) => $this->actingAs($this->admin)->putJson("/api/attendance/sessions/{$session->id}/students/{$student->id}/rescan", ['allow' => $allow]);
+        // Another kind of phone, with none of the tokens of the first.
+        $other = fn (string $qr) => $this->flushHeaders()->withHeaders(['User-Agent' => 'Android'])
+            ->postJson('/api/public/attendance/sign-in', ['student_code' => $student->student_code, 'password' => '123', 'phone_type' => '412@2.6', 'session' => $session->code, 'token' => $qr]);
+
+        // Allowed and taken back.
+        $allow()->assertOk()->assertJsonPath('data.students.0.can_rescan', true)->assertJsonPath('data.students.0.status', 'present');
+        $allow(false)->assertOk()->assertJsonPath('data.students.0.can_rescan', false);
+        $other($qr)->assertStatus(423)->assertJsonPath('reason', 'other_phone');
+
+        // Allowed: another phone signs in and scans once. It is late by now, but Present stays Present.
+        $allow()->assertOk();
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-21 01:11:00', 'UTC'));
+        Carbon::setTestNow(CarbonImmutable::getTestNow());
+        $qr = $this->openSession($class)[1];
+        $second = $other($qr)->assertOk()->json('data.token');
+        $this->scan($second, $session, $qr)->assertOk()->assertJsonPath('data.already', false)->assertJsonPath('data.status', 'present');
+        $this->scan($second, $session, $qr)->assertOk()->assertJsonPath('data.already', true);
+        $this->scan($phone, $session, $qr)->assertStatus(401);
+        $this->assertDatabaseCount('attendance_records', 1);
+        $this->actingAs($this->admin)->getJson("/api/attendance/sessions/{$session->id}")
+            ->assertJsonPath('data.students.0.can_rescan', false)->assertJsonPath('data.students.0.new_browser', [1]);
+
+        // A mark of U is replaced by the scan.
+        $this->actingAs($this->admin)->putJson("/api/attendance/sessions/{$session->id}/students/{$student->id}", ['status' => 'unexcused'])->assertOk();
+        $this->scan($second, $session, $qr)->assertOk()->assertJsonPath('data.status', 'unexcused');
+        $allow()->assertOk();
+        $this->scan($second, $session, $qr)->assertOk()->assertJsonPath('data.status', 'late');
+
+        // Not in a closed session, nor for a student of another class.
+        $stranger = $this->student('active', ['batch_id' => Batch::create(['code' => 'B25', 'name_en' => 'Batch 25'])->id]);
+        $this->actingAs($this->admin)->putJson("/api/attendance/sessions/{$session->id}/students/{$stranger->id}/rescan", ['allow' => true])->assertStatus(422);
+        $this->actingAs($this->admin)->postJson("/api/attendance/sessions/{$session->id}/close")->assertOk();
+        $allow()->assertStatus(422);
+    }
+
     public function test_a_student_not_on_the_class_list_cannot_scan(): void
     {
         $outsider = $this->student('active', ['batch_id' => Batch::create(['code' => 'B26', 'name_en' => 'Batch 26'])->id]);

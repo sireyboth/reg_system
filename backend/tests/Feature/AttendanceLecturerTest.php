@@ -333,6 +333,12 @@ class AttendanceLecturerTest extends TestCase
             ->assertOk()->assertJsonPath('data.weekdays', [2, 3])->assertJsonPath('data.room', '204');
         $this->get("/api/attendance/classes/{$class->id}/export")->assertOk();
 
+        // Lets a student scan again in their own class, not in another lecturer's.
+        $own = $this->postJson("/api/attendance/classes/{$class->id}/sessions", ['kind' => 'makeup'])->assertOk()->json('data.id');
+        $this->putJson("/api/attendance/sessions/{$own}/students/{$student->id}/rescan", ['allow' => true])->assertOk()->assertJsonPath('data.students.0.can_rescan', true);
+        $theirs = $others->sessions()->create(['date' => '2026-12-14', 'starts_at' => now(), 'ends_at' => now()->addHour(), 'opened_at' => now(), 'code' => 'other-code', 'secret' => 'x']);
+        $this->putJson("/api/attendance/sessions/{$theirs->id}/students/{$student->id}/rescan", ['allow' => true])->assertNotFound();
+
         $this->getJson("/api/attendance/classes/{$others->id}/grades")->assertNotFound();
         $this->get("/api/attendance/classes/{$others->id}/export")->assertNotFound();
         $this->putJson("/api/attendance/classes/{$others->id}/grades/{$student->id}", ['midterm' => 12])->assertNotFound();

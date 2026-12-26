@@ -39,7 +39,7 @@ export function GradeMaxModal({ classId, sheet, onClose, onSaved }: { classId: n
     <Modal
       open
       title="Adjust marks"
-      description="Choose how many marks each part gives in this class. Together they must make 100."
+      description="Together they must make 100."
       onClose={onClose}
       dismissible={!save.pending}
       footer={
@@ -83,7 +83,7 @@ export function GradeMaxModal({ classId, sheet, onClose, onSaved }: { classId: n
             {total === FULL ? "Ready to save." : total < FULL ? `Add ${FULL - total} more to reach ${FULL}.` : `Take away ${total - FULL} to come back to ${FULL}.`}
           </Callout>
         </div>
-        <p className="text-xs text-fg-muted">Put 0 for a part you do not use. Attendance counted from the marks changes by itself; scores already typed stay as they are.</p>
+        <p className="text-xs text-fg-muted max-sm:hidden">Put 0 for a part you do not use. Attendance counted from the marks changes by itself; scores already typed stay as they are.</p>
       </form>
     </Modal>
   );

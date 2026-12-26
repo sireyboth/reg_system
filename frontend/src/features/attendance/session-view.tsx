@@ -288,11 +288,6 @@ function QrPanel({ data, onChanged }: { data: SessionDetail; onChanged: (d: Sess
           <span className="w-16 text-right text-xs tabular-nums text-[#737373]">new in {left}s</span>
         </div>
       )}
-      {period < periods && (
-        <p className="mt-3 text-xs text-[#525252]">
-          Each student scans once. They can scan again only after you tap Session {period + 1}.
-        </p>
-      )}
       <Button
         variant="ghost"
         size="sm"
@@ -312,6 +307,10 @@ function StudentList({ data, canUpdate, onChanged }: { data: SessionDetail; canU
     onSuccess: onChanged,
     onError: (e) => toast.error("Could not change the mark", { description: getErrorMessage(e) }),
   });
+  const rescan = useAsyncAction((student: SessionStudent, allow: boolean) => attendanceApi.rescan(data.id, student.student_id, allow), {
+    onSuccess: onChanged,
+    onError: (e) => toast.error("Could not change the scan", { description: getErrorMessage(e) }),
+  });
   // Not scanned first while the session is open, so the lecturer sees who is missing.
   const sorted = data.is_open ? [...data.students].sort((a, b) => Number(a.status !== null) - Number(b.status !== null)) : data.students;
   const [search, setSearch] = useState("");
@@ -329,7 +328,7 @@ function StudentList({ data, canUpdate, onChanged }: { data: SessionDetail; canU
             <Button size="sm" variant={onlyNew ? "primary" : "outline"} leftIcon={Smartphone} aria-pressed={onlyNew} onClick={() => setNewOnly((v) => !v)}>
               New browser ({newCount})
             </Button>
-            <p className="min-w-48 flex-1 text-xs text-fg-muted">First scan of this ID from this browser. Normal the first time; later, check that the student is in the room.</p>
+            <p className="min-w-48 flex-1 text-xs text-fg-muted max-sm:hidden">First scan of this ID from this browser. Normal the first time; later, check that the student is in the room.</p>
           </div>
         )}
       </div>
@@ -341,12 +340,24 @@ function StudentList({ data, canUpdate, onChanged }: { data: SessionDetail; canU
               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                 <p className="min-w-0 truncate text-sm font-medium">{s.name_en || s.name_kh}</p>
                 {s.new_browser.length > 0 && <Badge tone="warning">New browser{data.periods > 1 ? ` · Session ${s.new_browser.join(", ")}` : ""}</Badge>}
+                {s.can_rescan && <Badge tone="info">Can scan again</Badge>}
               </div>
               <p className="text-xs text-fg-muted">
                 {s.student_code}
                 {s.source === "scan" && s.scanned_at && ` · scanned ${localTime(s.scanned_at)}`}
                 {s.source === "manual" && s.changed_by && ` · set by ${s.changed_by}`}
                 {s.source === "closed" && " · no scan"}
+                {canUpdate && data.is_open && (
+                  <button
+                    type="button"
+                    disabled={rescan.pending}
+                    onClick={() => void rescan.run(s, !s.can_rescan)}
+                    aria-label={`${s.can_rescan ? "Cancel scan again" : "Scan again"}: ${s.name_en || s.name_kh}`}
+                    className="-my-2 ml-1 px-1.5 py-2 font-semibold text-primary underline-offset-2 hover:underline disabled:opacity-60"
+                  >
+                    {s.can_rescan ? "Cancel" : "Scan again"}
+                  </button>
+                )}
               </p>
               {s.admin_note && <p className="text-xs text-info">Office: {s.admin_note}</p>}
             </div>

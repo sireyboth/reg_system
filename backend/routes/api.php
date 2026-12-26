@@ -231,6 +231,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::put('/attendance/sessions/{session}/period', [AttendanceSessionController::class, 'choosePeriod'])->middleware('permission:attendance.update');
     Route::post('/attendance/sessions/{session}/close', [AttendanceSessionController::class, 'close'])->middleware('permission:attendance.update');
     Route::put('/attendance/sessions/{session}/students/{student}', [AttendanceSessionController::class, 'mark'])->whereNumber('student')->middleware('permission:attendance.update');
+    Route::put('/attendance/sessions/{session}/students/{student}/rescan', [AttendanceSessionController::class, 'rescan'])->whereNumber('student')->middleware('permission:attendance.update');
     Route::put('/attendance/classes/{class}/schedule', [AttendanceClassController::class, 'schedule'])->middleware('permission:attendance.update');
     Route::put('/attendance/classes/{class}/students/{student}/note', [AttendanceClassController::class, 'studentNote'])->whereNumber('student')->middleware('permission:attendance.create');
     Route::post('/attendance/classes/{class}/sessions/by-hand', [AttendanceSessionController::class, 'addByHand'])->middleware('permission:attendance.update');

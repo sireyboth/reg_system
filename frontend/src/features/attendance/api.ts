@@ -134,6 +134,8 @@ export type SessionStudent = {
   marks: (AttendanceStatus | null)[];
   /** Sessions scanned from a browser this student ID never used before. */
   new_browser: number[];
+  /** Allowed to scan once more, and has not done it yet. */
+  can_rescan: boolean;
   source: "scan" | "manual" | "closed" | null;
   scanned_at: string | null;
   admin_note: string | null;
@@ -413,6 +415,9 @@ export const attendanceApi = {
   /** No period = every period of the meeting. */
   mark: (id: number, studentId: number, status: AttendanceStatus, period?: number | null, note?: string | null) =>
     api.put<{ data: SessionDetail }>(`/attendance/sessions/${id}/students/${studentId}`, { status, period: period ?? null, note: note || null }).then((r) => r.data),
+  /** Lets one student scan once more in the running session, or takes that back. */
+  rescan: (id: number, studentId: number, allow: boolean) =>
+    api.put<{ data: SessionDetail }>(`/attendance/sessions/${id}/students/${studentId}/rescan`, { allow }).then((r) => r.data),
 
   /** The academic calendar. Every change answers with the whole calendar. */
   terms: (signal?: AbortSignal) => api.get<{ data: CalendarTerm[] }>("/attendance/terms", { signal }).then((r) => r.data),

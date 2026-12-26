@@ -124,7 +124,7 @@ export function ClassDayModal({
             <div role="group" aria-label="What kind of class day" className="space-y-3">
               <div>
                 <p className="text-sm font-medium">What kind of class?</p>
-                {!scheduled && <p className="mt-0.5 text-xs text-fg-muted">This date is not in the schedule, so choose one. It is shown as a remark on every report.</p>}
+                {!scheduled && <p className="mt-0.5 text-xs text-fg-muted">This date is not in the schedule.</p>}
               </div>
               <div className="grid grid-cols-3 gap-2">
                 <ChoiceButton on={choice === "normal"} disabled={!scheduled} onPick={() => setPicked("normal")}>

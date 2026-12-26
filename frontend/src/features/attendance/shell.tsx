@@ -45,7 +45,7 @@ export function AttendanceShell({ description, actions, children }: { descriptio
 
   return (
     <AttendancePage>
-        <PageHeader title={user?.is_lecturer ? LECTURER_PORTAL : "Student Attendance"} description={allowed ? description : undefined} actions={allowed ? actions : undefined} />
+        <PageHeader title={user?.is_lecturer ? LECTURER_PORTAL : "Student Attendance"} description={allowed && description ? <span className="max-sm:hidden">{description}</span> : undefined} actions={allowed ? actions : undefined} />
         {/* A lecturer has one section only, so there is nothing to switch to. */}
         {sections.length > 1 && (
           <nav aria-label="Attendance sections" className="mb-5 flex gap-1 overflow-x-auto border-b border-border">

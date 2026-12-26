@@ -182,7 +182,7 @@ export function ClassFormModal({ value, mine = false, preset, onClose, onSaved }
       <div className="sm:col-span-2">
         <Combobox
           label="Majors"
-          hint="Add one or more. Leave empty for every major (shared subject)."
+          hint="Leave empty for every major."
           placeholder={form.major_ids.length ? "Add another major" : "Every major"}
           value=""
           onValueChange={(v) => v && setForm((f) => ({ ...f, major_ids: [...f.major_ids, v], class_group_id: "" }))}
@@ -230,7 +230,7 @@ export function ClassFormModal({ value, mine = false, preset, onClose, onSaved }
         <Input
           id="att-note"
           label="Note for the lecturer"
-          hint="Shown at the top of the class page."
+          hint={<span className="max-sm:hidden">Shown at the top of the class page.</span>}
           maxLength={2000}
           value={form.admin_note}
           onChange={(e) => set("admin_note", e.target.value)}
@@ -248,7 +248,7 @@ export function ClassFormModal({ value, mine = false, preset, onClose, onSaved }
       onClose={onClose}
       dismissible={!save.pending}
       title={value ? "Edit class" : "New class"}
-      description={value ? value.subject : mine ? "Your class. Its students are listed by themselves from the main student list." : "Choose the students, the lecturer, and the days and time."}
+      description={value?.subject}
       footer={
         <>
           <Button variant="outline" onClick={onClose} disabled={save.pending}>
@@ -299,14 +299,14 @@ export function ClassFormModal({ value, mine = false, preset, onClose, onSaved }
             min={0}
             max={240}
             label="Late after (minutes)"
-            hint="Counted from when the QR code of that session is first shown."
+            hint={<span className="max-sm:hidden">Counted from when the QR code of that session is first shown.</span>}
             value={form.late_after_minutes}
             onChange={(e) => set("late_after_minutes", e.target.value)}
             error={err("late_after_minutes")}
           />
           <Select
             label="Sessions per class day"
-            hint="2 = first half and second half, each with its own scan."
+            hint={<span className="max-sm:hidden">2 = first half and second half, each with its own scan.</span>}
             value={form.periods_per_meeting}
             onValueChange={(v) => set("periods_per_meeting", v)}
             options={range(4)}
@@ -383,7 +383,7 @@ function ListChoice({ on, title, text, onPick }: { on: boolean; title: string; t
       className={cn("rounded-xl border p-3 text-left transition-colors", on ? "border-primary bg-primary-soft ring-1 ring-primary" : "border-border hover:bg-surface-muted")}
     >
       <span className="block text-sm font-semibold">{title}</span>
-      <span className="mt-0.5 block text-xs text-fg-muted">{text}</span>
+      <span className="mt-0.5 block text-xs text-fg-muted max-sm:hidden">{text}</span>
     </button>
   );
 }
