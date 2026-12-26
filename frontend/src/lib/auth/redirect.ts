@@ -30,8 +30,12 @@ export function landingPath(user: Pick<User, "is_lecturer">, next: string | null
 // Which page signed in last on this device, so a lecturer whose session ended returns to the lecturer page.
 const ROLE_KEY = "sign-in-role";
 
+/** Set in this tab once the academic calendar reminder was closed. */
+export const CALENDAR_SEEN_KEY = "calendar-reminder-seen";
+
 export function rememberSignIn(user: Pick<User, "is_lecturer">) {
   try {
+    sessionStorage.removeItem(CALENDAR_SEEN_KEY); // every new sign-in reminds again
     localStorage.setItem(ROLE_KEY, user.is_lecturer ? "lecturer" : "staff");
   } catch {
     /* private mode: they pick the tab themselves */
