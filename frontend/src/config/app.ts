@@ -7,8 +7,8 @@ const trimSlash = (value: string) => value.replace(/\/+$/, "");
 const apiUrl = trimSlash(process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api");
 
 export const appConfig = {
-  name: "Reg System",
-  shortName: "Reg",
+  name: "KIM",
+  shortName: "KIM",
   description: "Registration management system",
 
   /** Laravel API base, e.g. http://localhost:8000/api */
