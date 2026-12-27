@@ -29,6 +29,8 @@ export type NavLinkItem = NavBase & {
   icon?: IconComponent; // required at top level, optional for nested children
   /** `exact` for "/" so it is not active on every page. Default: prefix match. */
   match?: "exact" | "prefix";
+  /** Pages below `href` that have their own menu, so this link is not active on them. */
+  except?: string[];
   badge?: string;
 };
 
@@ -49,7 +51,7 @@ export type NavSection = {
   items: NavItem[];
 };
 
-/** Name of the lecturers' own portal: on their sign-in page, menu and page title. The office sees "Lecturer Management". */
+/** Name of the lecturers' own portal: on their sign-in page, menu and page title. The office sees "Attendance Management". */
 export const LECTURER_PORTAL = "STUDENT ROSTER";
 
 export const navigation: NavSection[] = [
@@ -76,10 +78,20 @@ export const navigation: NavSection[] = [
       { type: "link", id: "student-moves", label: "Move Students", href: "/student-moves", icon: ChevronsRight, permission: "student-moves.view" },
       { type: "link", id: "academic-setup", label: "Academic Setup", href: "/academic-setup", icon: Building, permission: "academic-setup.view" },
       { type: "link", id: "id-cards", label: "ID Cards", href: "/id-cards", icon: IdCard, permission: "id-cards.view" },
-      { type: "link", id: "attendance", label: "Lecturer Management", lecturerLabel: LECTURER_PORTAL, href: "/attendance", icon: ClipboardList, permission: "attendance.view" },
-      { type: "link", id: "academic-calendar", label: "Academic Calendar", href: "/academic-calendar", icon: CalendarCheck, permission: "attendance.view" },
       { type: "link", id: "retakes", label: "Retake & Add Subject", href: "/retakes", icon: RotateCcw, permission: "retakes.view" },
       { type: "link", id: "student-problems", label: "Student's Problem", href: "/student-problems", icon: MessageSquareWarning, permission: "student-problems.view" },
+    ],
+  },
+  {
+    id: "lecturers",
+    label: "Attendance Management",
+    icon: Users,
+    items: [
+      { type: "link", id: "attendance", label: "Attendance", lecturerLabel: LECTURER_PORTAL, href: "/attendance", except: ["/attendance/lecturers", "/attendance/schedule", "/attendance/report-cards"], icon: ClipboardList, permission: "attendance.view" },
+      { type: "link", id: "attendance-lecturers", label: "Lecturers", href: "/attendance/lecturers", icon: UserCheck, permission: "attendance.create" },
+      { type: "link", id: "attendance-schedule", label: "Class Schedule", href: "/attendance/schedule", icon: CalendarDays, permission: "attendance.create" },
+      { type: "link", id: "attendance-report-cards", label: "Report Cards", href: "/attendance/report-cards", icon: GraduationCap, permission: "attendance.create" },
+      { type: "link", id: "academic-calendar", label: "Academic Calendar", href: "/academic-calendar", icon: CalendarCheck, permission: "attendance.view" },
     ],
   },
   {
@@ -158,7 +170,8 @@ export const navigation: NavSection[] = [
 
 export function isLinkActive(item: NavLinkItem, pathname: string): boolean {
   if (item.match === "exact" || item.href === "/") return pathname === item.href;
-  return pathname === item.href || pathname.startsWith(`${item.href}/`);
+  const under = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
+  return under(item.href) && !item.except?.some(under);
 }
 
 export function isGroupActive(group: NavGroupItem, pathname: string): boolean {
@@ -180,6 +193,36 @@ export function filterNavigation(sections: NavSection[], user: User | null): Nav
     }))
     .filter((section) => section.items.length > 0);
 }
+
+/**
+ * Menus matching every word of `query`, in their own name or their section's ("attendance" lists the
+ * whole Attendance Management section). A group's links are listed on their own, so none stays folded away.
+ */
+export function searchNavigation(sections: NavSection[], query: string): NavSection[] {
+  const words = searchWords(query);
+  if (words.length === 0) return sections;
+  return sections
+    .map((section) => ({
+      ...section,
+      items: section.items.flatMap((item) => {
+        const links = item.type === "link" ? [item] : item.children.map((child) => ({ ...child, icon: child.icon ?? item.icon }));
+        const parents = `${section.label ?? ""} ${item.type === "group" ? item.label : ""}`;
+        return links.filter((link) => hasWords(`${parents} ${link.label}`, words));
+      }),
+    }))
+    .filter((section) => section.items.length > 0);
+}
+
+/** The page Enter opens: a menu whose own name matches comes before one listed only because of its section. */
+export function getBestMatchHref(sections: NavSection[], query: string): string | null {
+  const words = searchWords(query);
+  if (words.length === 0) return null;
+  const links = searchNavigation(sections, query).flatMap((section) => section.items).filter((item) => item.type === "link");
+  return (links.find((link) => hasWords(link.label, words)) ?? links[0])?.href ?? null;
+}
+
+const searchWords = (query: string) => query.toLowerCase().split(/\s+/).filter(Boolean);
+const hasWords = (text: string, words: string[]) => words.every((word) => text.toLowerCase().includes(word));
 
 const navLabel = (item: NavLinkItem, user: User | null) => (user?.is_lecturer && item.lecturerLabel) || item.label;
 

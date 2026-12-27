@@ -23,7 +23,7 @@ function isSectionActive(section: NavSection, pathname: string): boolean {
 }
 
 /** Renders navigation sections from config. Knows nothing about specific modules. */
-export function SidebarNav({ sections }: { sections: NavSection[] }) {
+export function SidebarNav({ sections, searching = false }: { sections: NavSection[]; /** Search results: every section stays open. */ searching?: boolean }) {
   const pathname = usePathname();
   const folded = useSyncExternalStore(foldedSectionsStore.subscribe, foldedSectionsStore.get, foldedSectionsStore.getServerSnapshot);
   const foldedIds = useMemo(() => new Set(folded.split(",").filter(Boolean)), [folded]);
@@ -60,8 +60,8 @@ export function SidebarNav({ sections }: { sections: NavSection[] }) {
           <NavSectionFold
             key={section.id}
             section={section}
-            open={!foldedIds.has(section.id)}
-            onToggle={() => setFolded(section.id, !foldedIds.has(section.id))}
+            open={searching || !foldedIds.has(section.id)}
+            onToggle={() => !searching && setFolded(section.id, !foldedIds.has(section.id))}
           />
         ) : (
           <div key={section.id} className="flex flex-col gap-0.5">
