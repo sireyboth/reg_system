@@ -6,6 +6,7 @@ import { Button, Card, ConfirmationDialog, EmptyState, ErrorState, Input, PageSk
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api/errors";
+import { StudentAccounts } from "@/features/calendar/student-accounts";
 import { ChoiceSelect } from "@/features/students/shared";
 import { attendanceApi, type AttendanceSettings } from "./api";
 import { AttendanceShell } from "./shell";
@@ -20,8 +21,10 @@ export function AttendanceSettingsView() {
   const linkable = data.lecturers.filter((l) => !l.own_account);
 
   return (
-    <AttendanceShell description="Staff who also teach, and which phone each student uses. Semester dates are in the Academic Calendar.">
+    <AttendanceShell description="Locked student sign-ins, staff who also teach, and which phone each student uses. Semester dates are in the Academic Calendar.">
       <div className="space-y-5">
+        <StudentAccounts />
+
         <Card title="Staff who also teach" description="Only for a lecturer who already has a staff account: link it here and it shows only their own classes. Everyone else signs in with their lecturer ID (Lecturers tab).">
           {linkable.length === 0 ? (
             <EmptyState compact icon={UserCheck} title="Nothing to link" description="Every lecturer has their own sign-in." />
