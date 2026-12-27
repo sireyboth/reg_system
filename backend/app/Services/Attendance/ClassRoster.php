@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\DB;
  * Keeps a class list equal to the main student list, without anybody pressing a button:
  *
  *  - in: every registration of the class's campus, batch, shift (and majors / group when set) whose current
- *    year and semester are the class's and whose status in that semester is Active (students.monthly_report.active);
+ *    year and semester are the class's and whose status in that semester is one of attendance.auto_statuses;
  *  - out: a student who changed shift, major, batch, campus or group, or is no longer Active in that semester.
  *
  * A student who leaves keeps their marks (left_on is set). Moving a batch to the next semester does not empty
@@ -123,14 +123,15 @@ class ClassRoster
             }
         }
 
-        $active = (array) config('students.monthly_report.active');
+        $active = (array) config('students.monthly_report.active'); // who may stay
+        $auto = (array) config('attendance.auto_statuses'); // who is added by itself
         $enter = $stay = [];
         foreach ($students as $s) {
             if (! in_array($status[$s->id] ?? null, $active, true)) {
                 continue;
             }
             $stay[$s->id] = true;
-            if ((int) $s->current_year_level === $class->year_level && (int) $s->current_semester === $class->semester) {
+            if (in_array($status[$s->id], $auto, true) && (int) $s->current_year_level === $class->year_level && (int) $s->current_semester === $class->semester) {
                 $enter[$s->id] = true;
             }
         }

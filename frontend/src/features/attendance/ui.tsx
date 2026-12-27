@@ -3,6 +3,7 @@
 import { CircleX, Search } from "@/components/icons";
 import { EmptyState } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { useAuth } from "@/providers/auth-provider";
 import { DAY_KINDS, STATUSES, WEEKDAYS, statusInfo, type AbsenceAlert, type AttendanceClass, type AttendanceStatus, type DayKind } from "./api";
 
 /** One P / L / E / U cell, coloured like the registrar's sheet. Empty = no mark yet. */
@@ -164,3 +165,32 @@ export function matches(s: ListedStudent, search: string) {
 export function NoMatch() {
   return <EmptyState compact icon={Search} title="No matching students" description="Try another name or ID." />;
 }
+
+/** Office only: an Unpaid student scanned. Not a mark, so it counts in no score. */
+export function BlockedScan() {
+  return (
+    <span title="Unpaid: tried to scan" className="inline-flex size-7 items-center justify-center rounded-md border border-danger text-xs font-bold text-danger">
+      P<span className="sr-only"> (Unpaid: tried to scan)</span>
+    </span>
+  );
+}
+
+export function UnpaidBadge() {
+  // A lecturer is told where to send the student, not why.
+  const office = useAuth().can("attendance.create");
+  return <span className="inline-flex items-center whitespace-nowrap rounded-full bg-[#7c3aed] px-2 py-0.5 text-xs font-semibold text-white">{office ? "Unpaid · see Registrar" : "See Registrar's Office"}</span>;
+}
+
+/** Row colour of a student, by their mark. Unpaid has its own, so it is never read as Unexcused. */
+export const rowTint = (status: AttendanceStatus | null, unpaid: boolean) =>
+  unpaid
+    ? "bg-[#ede9fe] dark:bg-[#2e1065]"
+    : status === "present"
+      ? "bg-success-soft/50"
+      : status === "late"
+        ? "bg-info-soft/50"
+        : status === "excused"
+          ? "bg-warning-soft/50"
+          : status === "unexcused"
+            ? "bg-danger-soft/50"
+            : "";

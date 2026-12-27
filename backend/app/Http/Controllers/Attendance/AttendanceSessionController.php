@@ -11,9 +11,12 @@ use App\Models\Attendance\AttendanceSession;
 use App\Services\Attendance\AttendanceQr;
 use App\Services\Attendance\AttendanceSessions;
 use App\Services\Attendance\ClassRoster;
+use App\Services\Attendance\ManualUnlocks;
 use App\Services\Attendance\SessionClock;
+use App\Services\Attendance\UnpaidStudents;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -28,7 +31,7 @@ class AttendanceSessionController extends Controller
     public function open(Request $request, AttendanceClass $class, AttendanceSessions $sessions, ClassRoster $roster): JsonResponse
     {
         $this->authorizeClass($request, $class);
-        $day = $this->day($request, $class, AttendanceClass::localToday()->format('Y-m-d'));
+        $day = $this->day($request, $class, AttendanceClass::localToday()->format('Y-m-d'), qr: true);
         $roster->sync($class);
 
         return response()->json(['data' => $this->detail($sessions->openToday($class, $request->user(), $day))]);
@@ -39,6 +42,7 @@ class AttendanceSessionController extends Controller
     {
         $this->authorizeClass($request, $class);
         $date = $this->date($request, $class);
+        $this->requireUnlocked($request, $class, $class->sessions()->where('date', $date)->first(), $date);
 
         return response()->json(['data' => $this->detail($sessions->addByHand($class, $date, $request->user(), $this->day($request, $class, $date)))]);
     }
@@ -50,6 +54,10 @@ class AttendanceSessionController extends Controller
         $class = $session->attendanceClass;
         $date = $this->date($request, $class);
         abort_if($session->isOpen() && $date !== $session->date, 422, 'Close the session first: students can still scan.');
+        $this->requireUnlocked($request, $class, $session, $session->date);
+        if ($date !== $session->date) {
+            $this->requireUnlocked($request, $class, null, $date);
+        }
         $sessions->changeDay($session, $date, $this->day($request, $class, $date, $session));
 
         return response()->json(['data' => $this->detail($session->refresh())]);
@@ -63,21 +71,33 @@ class AttendanceSessionController extends Controller
     }
 
     /**
-     * What kind of day it is. A date outside the schedule must be a make-up or a substitute class (inside the
-     * office's make-up weeks it is a make-up by itself). A day that already has attendance is not asked again,
-     * unless it is the one being changed.
+     * What kind of day it is. A date outside the schedule, or a QR code shown outside the class time, needs the kind
+     * and the reason (both printed on the sheets). A day that was already answered is not asked again, unless it is
+     * the one being changed.
      *
      * @return array{kind: ?string, kind_note: ?string}
      */
-    private function day(Request $request, AttendanceClass $class, string $date, ?AttendanceSession $changing = null): array
+    private function day(Request $request, AttendanceClass $class, string $date, ?AttendanceSession $changing = null, bool $qr = false): array
     {
         $data = $request->validate([
             'kind' => ['nullable', Rule::in(array_keys(config('attendance.day_kinds')))],
             'kind_note' => ['nullable', 'string', 'max:150'],
         ]);
+        $existing = $changing ? null : $class->sessions()->where('date', $date)->first();
+        // Opened before (the QR code was shown), or saved by hand and not being opened now.
+        $answered = $existing && (! $qr || $existing->opened_at !== null);
         $kind = $data['kind'] ?? ($class->inMakeupWeeks($date) ? 'makeup' : null);
-        if ($kind === null && ! $class->meetsOn($date) && ($changing || ! $class->sessions()->where('date', $date)->exists())) {
-            throw ValidationException::withMessages(['kind' => ['This date is not in the class schedule. Choose Make-up or Substitute.']]);
+        $offDate = ! $class->meetsOn($date);
+        $offTime = $qr && ! $class->onTime();
+
+        if (! $answered && ($offDate || $offTime)) {
+            $what = $offDate ? 'date' : 'time';
+            if ($kind === null) {
+                throw ValidationException::withMessages(['kind' => ["This {$what} is not in the class schedule. Say what changed."]]);
+            }
+            if (trim((string) ($data['kind_note'] ?? '')) === '') {
+                throw ValidationException::withMessages(['kind_note' => ["This {$what} is not in the class schedule. Type the reason."]]);
+            }
         }
 
         return ['kind' => $kind, 'kind_note' => $kind ? ($data['kind_note'] ?? null) : null];
@@ -92,6 +112,7 @@ class AttendanceSessionController extends Controller
             'status' => ['required', Rule::in(array_keys(config('attendance.statuses')))],
             'period' => ['nullable', 'integer', 'between:1,'.$this->clock->periods($session)],
         ]);
+        $this->requireUnlocked($request, $session->attendanceClass, $session, $session->date);
         $sessions->markRest($session, $data['status'], $data['period'] ?? null, $request->user());
 
         return response()->json(['data' => $this->detail($session)]);
@@ -134,6 +155,7 @@ class AttendanceSessionController extends Controller
     public function close(Request $request, AttendanceSession $session, AttendanceSessions $sessions): JsonResponse
     {
         $this->authorizeSession($request, $session);
+        $this->requireUnlocked($request, $session->attendanceClass, $session, $session->date);
 
         return response()->json(['data' => $this->detail($sessions->close($session))]);
     }
@@ -149,6 +171,11 @@ class AttendanceSessionController extends Controller
         ]);
         abort_unless($session->attendanceClass->everyStudent()->withTrashed()->whereKey($student)->exists(), 422, 'This student is not on the class list.');
 
+        $this->requireUnlocked($request, $session->attendanceClass, $session, $session->date);
+        $this->requirePaid($request, $student);
+        // While the QR code is up, a lecturer works on the session they chose only.
+        abort_if(! $this->isOffice($request) && $session->isOpen() && $this->clock->periods($session) > 1 && (int) ($data['period'] ?? 0) !== $this->clock->period($session),
+            403, 'You are taking Session '.$this->clock->period($session).'. Choose the other session first, or close the class.');
         $sessions->mark($session, $student, $data['status'], $data['period'] ?? null, $data['note'] ?? null, $request->user());
 
         return response()->json(['data' => $this->detail($session)]);
@@ -165,6 +192,7 @@ class AttendanceSessionController extends Controller
         abort_unless($session->isOpen(), 422, 'This session is closed. Open it again to let a student scan.');
         abort_unless($session->attendanceClass->students()->whereKey($student)->exists(), 422, 'This student is not on the class list.');
 
+        $this->requirePaid($request, $student);
         $period = $this->clock->period($session);
         if ($allow) {
             AttendanceRescan::query()->updateOrCreate(
@@ -187,11 +215,16 @@ class AttendanceSessionController extends Controller
         $records = AttendanceRecord::query()->with('changedBy:id,name')->where('attendance_session_id', $session->id)->orderBy('period')->get()->groupBy('student_id');
         // While open: the period now running. Afterwards the first, as the day's answer.
         $current = $session->isOpen() ? $this->clock->period($session) : 1;
-        $students = $class->students()->withTrashed()->orderBy('name_en')->get(['students.id', 'student_code', 'name_en', 'name_kh', 'gender']);
+        $students = $class->students()->withTrashed()->with('major')->orderBy('name_en')->get(['students.id', 'student_code', 'name_en', 'name_kh', 'gender', 'major_id']);
 
         $rescans = $session->isOpen() ? AttendanceRescan::query()->waiting($session->id, $current)->pluck('student_id')->flip() : collect();
 
-        $rows = $students->map(function ($s) use ($records, $periods, $current, $rescans) {
+        $unpaid = UnpaidStudents::among($students->modelKeys());
+        $office = $this->isOffice(request());
+        // Unpaid students who scanned: for the office only.
+        $blocked = $office ? DB::table('attendance_blocked_scans')->where('attendance_session_id', $session->id)->get(['student_id', 'period'])->groupBy('student_id') : collect();
+
+        $rows = $students->map(function ($s) use ($records, $periods, $current, $rescans, $unpaid, $office, $blocked) {
             $mine = ($records[$s->id] ?? collect())->keyBy('period');
             $r = $mine->get($current);
 
@@ -201,7 +234,10 @@ class AttendanceSessionController extends Controller
                 'name_en' => $s->name_en,
                 'name_kh' => $s->name_kh,
                 'gender' => $s->gender,
+                'major' => $s->major?->code ?: $s->major?->name_en,
                 'status' => $r?->status,
+                'unpaid' => isset($unpaid[$s->id]),
+                ...($office ? ['blocked' => ($blocked[$s->id] ?? collect())->pluck('period')->map(fn ($p) => (int) $p)->sort()->values()->all()] : []),
                 // One mark per period (null = none yet).
                 'marks' => array_map(fn ($p) => $mine->get($p)?->status, $periods),
                 // Sessions scanned from a browser this student ID never used before.
@@ -228,17 +264,43 @@ class AttendanceSessionController extends Controller
             'ends_at' => $session->ends_at->toIso8601String(),
             'late_at' => $this->clock->lateAt($session, $current)?->toIso8601String(),
             'is_open' => $session->isOpen(),
+            // This user may not change the marks: a day without a QR code that the office has not unlocked.
+            'locked' => $this->locked(request(), $class, $session, $session->date),
+            'manual_reason' => ManualUnlocks::reason($class, $session->date),
             'opened_at' => $session->opened_at?->toIso8601String(),
             'closed_at' => $session->closed_at?->toIso8601String(),
             'class' => (new AttendanceClassResource($class))->resolve(),
             'totals' => [
                 // Students by their mark in that period.
                 ...collect(array_keys(config('attendance.statuses')))->mapWithKeys(fn ($s) => [$s => $rows->where('status', $s)->count()])->all(),
-                'not_scanned' => $rows->whereNull('status')->count(),
+                'not_scanned' => $rows->whereNull('status')->where('unpaid', false)->count(),
                 'students' => $rows->count(),
             ],
             'students' => $rows->all(),
         ];
+    }
+
+    /**
+     * A day whose QR code was never shown is marked by the lecturer only after the office unlocks it.
+     */
+    private function locked(Request $request, AttendanceClass $class, ?AttendanceSession $session, string $date): bool
+    {
+        return ! $this->isOffice($request) && $session?->opened_at === null && ManualUnlocks::reason($class, $date) === null;
+    }
+
+    private function requireUnlocked(Request $request, AttendanceClass $class, ?AttendanceSession $session, string $date): void
+    {
+        abort_if($this->locked($request, $class, $session, $date), 403, "The class was not opened for scanning on this day. Send your reason to the Registrar's Office on Telegram (096 8000 113) and they will let you mark it.");
+    }
+
+    private function requirePaid(Request $request, int $student): void
+    {
+        abort_if(! $this->isOffice($request) && isset(UnpaidStudents::among([$student])[$student]), 403, "This student has to see the Registrar's Office first.");
+    }
+
+    private function isOffice(Request $request): bool
+    {
+        return $request->user()->hasPermission('attendance.create');
     }
 
     private function authorizeClass(Request $request, AttendanceClass $class): void

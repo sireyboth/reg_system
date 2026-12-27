@@ -5,7 +5,7 @@ import { useState } from "react";
 import { GraduationCap, QrCode } from "@/components/icons";
 import { Button, ButtonLink, useToast } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
-import { getErrorMessage } from "@/lib/api/errors";
+import { ApiError, getErrorMessage } from "@/lib/api/errors";
 import { attendanceApi, type AttendanceClass } from "./api";
 import { ClassDayModal } from "./class-day-modal";
 import { ExportButton } from "./export-button";
@@ -21,7 +21,11 @@ export function ClassActions({ item: c, canOpen, showOpen }: { item: AttendanceC
   const [choosing, setChoosing] = useState(false);
   const open = useAsyncAction(() => attendanceApi.openToday(c.id), {
     onSuccess: (s) => router.push(`/attendance/sessions/${s.id}`),
-    onError: (e) => toast.error("Could not open today's session", { description: getErrorMessage(e) }),
+    // Another date or time than the schedule: ask what changed and why.
+    onError: (e) => {
+      if (e instanceof ApiError && (e.fieldError("kind") || e.fieldError("kind_note"))) setChoosing(true);
+      else toast.error("Could not open today's session", { description: getErrorMessage(e) });
+    },
   });
 
   return (

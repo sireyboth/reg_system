@@ -100,7 +100,7 @@ export function AttendView({ session, token }: { session: string; token: string 
         <ProblemCard
           problem={state.problem}
           // An old code stays old: only a new scan helps.
-          onRetry={["other_phone", "expired"].includes(state.problem.reason) ? undefined : () => void scan(phone)}
+          onRetry={["other_phone", "expired", "unpaid"].includes(state.problem.reason) ? undefined : () => void scan(phone)}
         />
       )}
     </StudentApp>
@@ -180,6 +180,7 @@ function ProblemCard({ problem, onRetry }: { problem: Problem; onRetry?: () => v
     expired: ["Code expired", "កូដផុតកំណត់", QrCode],
     other_phone: ["Linked to another phone", "បានភ្ជាប់ជាមួយទូរស័ព្ទផ្សេង", Smartphone],
     not_in_class: ["Not on this class list", "មិនមានឈ្មោះក្នុងបញ្ជីថ្នាក់", CircleX],
+    unpaid: ["Please see the Registrar's Office", "សូមទាក់ទងការិយាល័យសិក្សា", CircleX],
     closed: ["Attendance closed", "បិទការស្រង់វត្តមាន", Clock],
   };
   const [en, km, icon] = titles[problem.reason] ?? ["Could not check in", "មិនអាចស្រង់វត្តមានបានទេ", CircleX];

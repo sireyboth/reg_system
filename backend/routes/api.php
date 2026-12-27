@@ -31,6 +31,7 @@ use App\Http\Controllers\IdCards\PublicPhotoController;
 use App\Http\Controllers\Letters\LetterController;
 use App\Http\Controllers\Reports\MonthlyReportController;
 use App\Http\Controllers\Reports\MonthlyStatisticsController;
+use App\Http\Controllers\Reports\StudentReportController;
 use App\Http\Controllers\Reports\StudentsByClassController;
 use App\Http\Controllers\Setup\CourseController;
 use App\Http\Controllers\Setup\CurriculumSubjectController;
@@ -227,10 +228,6 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::post('/attendance/classes/{class}/students/import', [AttendanceClassController::class, 'importStudents'])->middleware('permission:attendance.create');
     Route::get('/attendance/classes/{class}/candidates', [AttendanceClassController::class, 'candidates'])->middleware('permission:attendance.create');
     Route::put('/attendance/classes/{class}/lecturer', [AttendanceClassController::class, 'assignLecturer'])->middleware('permission:attendance.create');
-    // A lecturer sets up a class they teach themselves (the controller refuses everybody else).
-    Route::get('/attendance/my-classes/form', [AttendanceClassController::class, 'classForm'])->middleware('permission:attendance.update');
-    Route::post('/attendance/my-classes', [AttendanceClassController::class, 'storeMine'])->middleware('permission:attendance.update');
-    Route::put('/attendance/my-classes/{class}', [AttendanceClassController::class, 'updateMine'])->middleware('permission:attendance.update');
     Route::get('/attendance/timetable', [AttendanceClassController::class, 'timetable'])->middleware('permission:attendance.create');
     Route::put('/attendance/classes/{class}/students/{student}/remark', [AttendanceClassController::class, 'remark'])->whereNumber('student')->middleware('permission:attendance.update');
     Route::delete('/attendance/classes/{class}/students/{student}', [AttendanceClassController::class, 'removeStudent'])->whereNumber('student')->middleware('permission:attendance.create');
@@ -242,7 +239,9 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::post('/attendance/sessions/{session}/close', [AttendanceSessionController::class, 'close'])->middleware('permission:attendance.update');
     Route::put('/attendance/sessions/{session}/students/{student}', [AttendanceSessionController::class, 'mark'])->whereNumber('student')->middleware('permission:attendance.update');
     Route::put('/attendance/sessions/{session}/students/{student}/rescan', [AttendanceSessionController::class, 'rescan'])->whereNumber('student')->middleware('permission:attendance.update');
-    Route::put('/attendance/classes/{class}/schedule', [AttendanceClassController::class, 'schedule'])->middleware('permission:attendance.update');
+    // A day without a QR code: the lecturer marks it only after the office unlocks it, with a reason.
+    Route::post('/attendance/classes/{class}/unlocks', [AttendanceClassController::class, 'unlock'])->middleware('permission:attendance.create');
+    Route::delete('/attendance/classes/{class}/unlocks', [AttendanceClassController::class, 'removeUnlock'])->middleware('permission:attendance.create');
     Route::put('/attendance/classes/{class}/students/{student}/note', [AttendanceClassController::class, 'studentNote'])->whereNumber('student')->middleware('permission:attendance.create');
     Route::post('/attendance/classes/{class}/sessions/by-hand', [AttendanceSessionController::class, 'addByHand'])->middleware('permission:attendance.update');
     Route::put('/attendance/sessions/{session}/rest', [AttendanceSessionController::class, 'markRest'])->middleware('permission:attendance.update');
@@ -251,9 +250,6 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::put('/attendance/classes/{class}/grade-max', [GradeController::class, 'updateMax'])->middleware('permission:attendance.update');
     Route::put('/attendance/classes/{class}/grades/{student}', [GradeController::class, 'update'])->whereNumber('student')->middleware('permission:attendance.update');
     Route::get('/attendance/report-cards', [GradeController::class, 'reportCards'])->middleware('permission:attendance.create');
-    // A lecturer's own name and phone (the controller refuses office accounts).
-    Route::get('/attendance/my-info', [LecturerAccountController::class, 'mine'])->middleware('permission:attendance.view');
-    Route::put('/attendance/my-info', [LecturerAccountController::class, 'updateMine'])->middleware('permission:attendance.view');
     Route::get('/attendance/lecturers', [LecturerAccountController::class, 'index'])->middleware('permission:attendance.create');
     Route::post('/attendance/lecturers', [LecturerAccountController::class, 'store'])->middleware('permission:attendance.create');
     Route::put('/attendance/lecturers/{lecturer}', [LecturerAccountController::class, 'update'])->middleware('permission:attendance.create');
@@ -290,6 +286,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/monthly-report/trends', [MonthlyReportController::class, 'trends'])->middleware('permission:monthly-report.view');
     Route::get('/reports/monthly-statistics', [MonthlyStatisticsController::class, 'show'])->middleware('permission:monthly-report.view');
     Route::get('/reports/monthly-statistics/export', [MonthlyStatisticsController::class, 'export'])->middleware('permission:monthly-report.export');
+    Route::get('/reports/student-report', [StudentReportController::class, 'show'])->middleware('permission:monthly-report.view');
+    Route::get('/reports/student-report/export', [StudentReportController::class, 'export'])->middleware('permission:monthly-report.export');
     Route::get('/reports/students-by-class', [StudentsByClassController::class, 'show'])->middleware('permission:monthly-report.view');
     Route::put('/reports/students-by-class/rooms', [StudentsByClassController::class, 'saveRoom'])->middleware('permission:monthly-report.update');
     Route::put('/monthly-report/colors', [MonthlyReportController::class, 'saveColors'])->middleware('permission:monthly-report.update');

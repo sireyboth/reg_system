@@ -1770,3 +1770,62 @@ html[data-lang-transition]::view-transition-new(root) {
     display: none !important;
   }
 }
+
+/* Academic calendar reminder (features/calendar/reminder.tsx): the bell rings, then rests; dates arrive one by one. */
+@keyframes reminder-ring {
+  0%, 40%, 100% { transform: rotate(0); }
+  4% { transform: rotate(18deg); }
+  9% { transform: rotate(-16deg); }
+  14% { transform: rotate(12deg); }
+  19% { transform: rotate(-8deg); }
+  24% { transform: rotate(4deg); }
+  30% { transform: rotate(0); }
+}
+@keyframes reminder-slide {
+  from { opacity: 0; transform: translateX(16px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .reminder-bell { transform-origin: 50% 10%; animation: reminder-ring 2.4s ease-in-out infinite; }
+  .reminder-list li { animation: reminder-slide 0.4s ease-out both; animation-delay: 0.5s; }
+  .reminder-list li:nth-child(1) { animation-delay: 0.15s; }
+  .reminder-list li:nth-child(2) { animation-delay: 0.25s; }
+  .reminder-list li:nth-child(3) { animation-delay: 0.35s; }
+  .reminder-list li:nth-child(4) { animation-delay: 0.45s; }
+}
+
+/* Its frosted glass, tinted by the season (--season-a, --season-b). */
+.season-cool { --season-a: #60a5fa; --season-b: #22d3ee; }
+.season-khmer { --season-a: #f472b6; --season-b: #fbbf24; }
+.season-hot { --season-a: #fb923c; --season-b: #facc15; }
+.season-rain { --season-a: #2dd4bf; --season-b: #6366f1; }
+.reminder-glass {
+  background:
+    radial-gradient(120% 70% at 0% 0%, color-mix(in srgb, var(--season-a) 28%, transparent), transparent 60%),
+    radial-gradient(100% 70% at 100% 100%, color-mix(in srgb, var(--season-b) 26%, transparent), transparent 60%),
+    color-mix(in srgb, var(--color-surface) 80%, transparent);
+  backdrop-filter: blur(24px) saturate(1.5);
+}
+.reminder-hero {
+  background: linear-gradient(120deg, color-mix(in srgb, var(--season-a) 30%, transparent), color-mix(in srgb, var(--season-b) 24%, transparent));
+  border-color: color-mix(in srgb, var(--season-a) 45%, transparent);
+}
+.reminder-weather { position: absolute; inset: 0; pointer-events: none; }
+.reminder-weather i { position: absolute; top: -12px; width: 6px; height: 6px; border-radius: 9999px; background: var(--season-a); opacity: 0; }
+.season-khmer .reminder-weather i { width: 8px; height: 8px; border-radius: 9999px 0; }
+.season-hot .reminder-weather i { background: var(--season-b); }
+.season-rain .reminder-weather i { width: 2px; height: 12px; }
+@keyframes reminder-fall {
+  0% { transform: translate(0, 0) rotate(0); opacity: 0; }
+  15%, 80% { opacity: 0.6; }
+  100% { transform: translate(14px, 150px) rotate(220deg); opacity: 0; }
+}
+@keyframes reminder-rain {
+  0% { transform: translateY(0); opacity: 0; }
+  20%, 80% { opacity: 0.55; }
+  100% { transform: translateY(150px); opacity: 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .reminder-weather i { animation: reminder-fall 6s linear infinite; }
+  .season-rain .reminder-weather i { animation: reminder-rain 1.4s linear infinite; }
+}

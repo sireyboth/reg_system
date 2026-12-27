@@ -81,7 +81,7 @@ export function LoginForm() {
       : null;
 
   return (
-    <LecturerFrame title="Office sign in" description="For the Registrar's Office and staff. Use your work email.">
+    <LecturerFrame office title="Office sign in" description="For the Registrar's Office and staff. Use your work email.">
       <SignOutReason reason={reason} />
       {mode === "mock" && (
         <Notice tone="warning">Development mock auth: any email and password are accepted. Nothing is sent to the backend.</Notice>

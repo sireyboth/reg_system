@@ -42,11 +42,21 @@ return [
         'WKD' => ['08:00', '11:00'],
     ],
 
+    // Put on a class list by itself: a student with one of these statuses in the class's semester. Retake Subject,
+    // Add Subject and Transferred students are added by hand by the office (registrar, 2026-12-26).
+    // Unpaid (students.monthly_report.unpaid) is listed, but cannot scan and the lecturer cannot mark them.
+    'auto_statuses' => ['active', 're_enrolled', 'campus_move_in', 'unpaid'],
+
+    // The QR code may be shown from this many minutes before the class until it ends. Outside that, or on another
+    // date, the lecturer says what changed and why first.
+    'open_early_minutes' => 30,
+
     // A class held on another date than the schedule says. The lecturer must say which it was; it is printed next to
     // the date on the attendance sheet, the E-Grade and the student's report. It never changes the score.
     'day_kinds' => [
         'makeup' => ['en' => 'Make-up', 'kh' => 'រៀនសង'],
         'substitute' => ['en' => 'Substitute', 'kh' => 'បង្រៀនជំនួស'],
+        'time_change' => ['en' => 'Changed time', 'kh' => 'ប្ដូរម៉ោង'],
     ],
 
     // Marks, with the letter the registrar's sheet uses. The scan gives P or L; closing the session gives U

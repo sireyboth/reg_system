@@ -1,11 +1,8 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { Button, Input, Modal, Select, useToast } from "@/components/ui";
-import { useAsyncAction } from "@/hooks/use-async-action";
-import { ApiError, getErrorMessage } from "@/lib/api/errors";
+import { Select } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import { WEEKDAYS, attendanceApi, type ClassDetail, type ScheduleInput } from "./api";
+import { WEEKDAYS, type ScheduleInput } from "./api";
 import { clock } from "./ui";
 
 /** 6:00 AM to 9:30 PM, every 30 minutes. A time already saved outside these steps stays selectable. */
@@ -18,7 +15,7 @@ const timeOptions = (value: string, after = "") =>
 
 type Schedule = Omit<ScheduleInput, "room">;
 
-/** Days and time are picked, never typed. Used by the class form (office) and the lecturer's own schedule. */
+/** Days and time are picked, never typed. Used by the class form. */
 export function ScheduleFields({ value, onChange, error }: { value: Schedule; onChange: (next: Partial<Schedule>) => void; error: (field: string) => string | undefined }) {
   return (
     <>
@@ -57,47 +54,5 @@ export function ScheduleFields({ value, onChange, error }: { value: Schedule; on
       />
       <Select required label="Ends at" placeholder="Choose" value={value.end_time} onValueChange={(v) => onChange({ end_time: v })} options={timeOptions(value.end_time, value.start_time)} error={error("end_time")} />
     </>
-  );
-}
-
-/** What a lecturer may change on their own class. */
-export function ScheduleModal({ value, onClose, onSaved }: { value: ClassDetail; onClose: () => void; onSaved: (d: ClassDetail) => void }) {
-  const toast = useToast();
-  const [form, setForm] = useState<ScheduleInput>({ weekdays: value.weekdays, start_time: value.start_time, end_time: value.end_time, room: value.room ?? "" });
-  const save = useAsyncAction(() => attendanceApi.schedule(value.id, { ...form, room: form.room.trim() }), {
-    onSuccess: (d) => {
-      toast.success("Days and time saved");
-      onSaved(d);
-    },
-  });
-  const error = (field: string) => (save.error instanceof ApiError ? save.error.fieldError(field) : undefined);
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    void save.run();
-  };
-  return (
-    <Modal
-      open
-      title="Days, time and room"
-      description={value.subject}
-      onClose={onClose}
-      dismissible={!save.pending}
-      footer={
-        <>
-          <Button variant="outline" onClick={onClose} disabled={save.pending}>
-            Cancel
-          </Button>
-          <Button type="submit" form="schedule-form" loading={save.pending} disabled={!form.weekdays.length || !form.start_time || !form.end_time}>
-            Save
-          </Button>
-        </>
-      }
-    >
-      <form id="schedule-form" onSubmit={submit} className="grid gap-4 sm:grid-cols-3">
-        {!!save.error && !(save.error instanceof ApiError && save.error.isValidation) && <p role="alert" className="text-sm text-danger sm:col-span-3">{getErrorMessage(save.error)}</p>}
-        <ScheduleFields value={form} onChange={(next) => setForm((f) => ({ ...f, ...next }))} error={error} />
-        <Input id="schedule-room" label="Room" maxLength={50} value={form.room} onChange={(e) => setForm((f) => ({ ...f, room: e.target.value }))} error={error("room")} />
-      </form>
-    </Modal>
   );
 }

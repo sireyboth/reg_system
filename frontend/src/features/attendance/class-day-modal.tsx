@@ -5,12 +5,20 @@ import { ClipboardCheck, QrCode } from "@/components/icons";
 import { Button, Input, Modal } from "@/components/ui";
 import { Callout } from "@/features/exams/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
-import { getErrorMessage } from "@/lib/api/errors";
+import { ApiError, getErrorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
 import { DAY_KINDS, attendanceApi, type AttendanceClass, type DayKind, type SessionDetail } from "./api";
+import { LockedNotice } from "./locked-notice";
 import { dayText, localToday, weekdayText } from "./ui";
 
 type Choice = DayKind | "normal";
+
+/** Outside the class time on campus (from 30 minutes before the start), as the backend checks it. */
+const offClassTime = (start: string, end: string) => {
+  const [h, m] = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Phnom_Penh", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date()).split(":").map(Number);
+  const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  return h * 60 + m < minutes(start) - 30 || h * 60 + m > minutes(end);
+};
 
 const weekday = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay() || 7;
 
@@ -42,6 +50,8 @@ export function ClassDayModal({
   const makeupWeeks = !!item.makeup_starts_on && !!item.makeup_ends_on && date >= item.makeup_starts_on && date <= item.makeup_ends_on;
   const choice: Choice | null = (picked === "normal" && !scheduled ? null : picked) ?? (scheduled ? "normal" : makeupWeeks ? "makeup" : null);
   const exists = !editing && !!held?.includes(date);
+  // Only the QR code cares about the time: a day marked by hand is filled in later anyway.
+  const offTime = !editing && date === today && offClassTime(item.start_time, item.end_time);
   const valid = !!date && date >= item.starts_on && date <= today;
 
   const save = useAsyncAction(
@@ -53,7 +63,11 @@ export function ClassDayModal({
     },
     { onSuccess: onDone },
   );
-  const blocked = !valid || (!exists && !choice);
+  const changedKind = !!choice && choice !== "normal";
+  // Off the schedule, the reason is required: it is printed on the Excel sheets.
+  const needsReason = changedKind && !exists && !note.trim();
+  const blocked = !valid || (!exists && (!choice || needsReason));
+  const qrBlocked = blocked || (offTime && !changedKind);
   const change = (next: string) => {
     setDate(next);
     setPicked(null);
@@ -92,7 +106,7 @@ export function ClassDayModal({
               Mark by hand
             </Button>
             {date === today && (
-              <Button leftIcon={QrCode} loading={save.pending} disabled={blocked} onClick={() => void save.run("qr")}>
+              <Button leftIcon={QrCode} loading={save.pending} disabled={qrBlocked} onClick={() => void save.run("qr")}>
                 Show QR code
               </Button>
             )}
@@ -101,7 +115,7 @@ export function ClassDayModal({
       }
     >
       <div className="space-y-5">
-        {!!save.error && <Callout tone="danger">{getErrorMessage(save.error)}</Callout>}
+        {!!save.error && (save.error instanceof ApiError && save.error.status === 403 ? <LockedNotice /> : <Callout tone="danger">{getErrorMessage(save.error)}</Callout>)}
         <Input id="class-day" type="date" label="Class date" min={item.starts_on} max={today} value={date} onChange={(e) => change(e.target.value)} hint={date ? dayText(date) : undefined} />
 
         {missing.length > 0 && (
@@ -117,6 +131,12 @@ export function ClassDayModal({
           </div>
         )}
 
+        {offTime && !exists && (
+          <Callout tone="warning" title="This is not the class time">
+            The schedule says {item.start_time.slice(0, 5)} to {item.end_time.slice(0, 5)}. To let students scan now, choose what changed and type the reason.
+          </Callout>
+        )}
+
         {exists ? (
           <Callout tone="info">This day already has attendance. It opens again.</Callout>
         ) : (
@@ -126,11 +146,11 @@ export function ClassDayModal({
                 <p className="text-sm font-medium">What kind of class?</p>
                 {!scheduled && <p className="mt-0.5 text-xs text-fg-muted">This date is not in the schedule.</p>}
               </div>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <ChoiceButton on={choice === "normal"} disabled={!scheduled} onPick={() => setPicked("normal")}>
                   Normal
                 </ChoiceButton>
-                {(Object.keys(DAY_KINDS) as DayKind[]).map((k) => (
+                {(Object.keys(DAY_KINDS) as DayKind[]).filter((k) => k !== "time_change" || offTime || picked === "time_change").map((k) => (
                   <ChoiceButton key={k} on={choice === k} onPick={() => setPicked(k)}>
                     {DAY_KINDS[k].en}
                   </ChoiceButton>
@@ -139,7 +159,8 @@ export function ClassDayModal({
               {choice && choice !== "normal" && (
                 <Input
                   id="class-day-note"
-                  label="Note (optional)"
+                  label="Reason"
+                  required
                   placeholder={choice === "makeup" ? "For the class of 24 Dec" : "Who taught, or which class"}
                   maxLength={150}
                   value={note}

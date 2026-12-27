@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
+import { CalendarReminder } from "@/features/calendar/reminder";
 import { useAuth } from "@/providers/auth-provider";
 import { DevAuthBanner } from "./dev-auth-banner";
 import { RouteGuard } from "./route-guard";
@@ -33,6 +34,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </div>
       <LogoutDialog />
+      <CalendarReminder />
     </ShellProvider>
   );
 }

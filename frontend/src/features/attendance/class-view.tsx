@@ -13,6 +13,7 @@ import {
   Ellipsis,
   Eye,
   FileText,
+  Lock,
   MessageSquareWarning,
   Pencil,
   QrCode,
@@ -36,10 +37,10 @@ import { ClassFormModal } from "./class-form";
 import { EGradePanel } from "./e-grade-panel";
 import { ExportButton } from "./export-button";
 import { saveReportCards } from "./report-card-pdf";
-import { ScheduleModal } from "./schedule-fields";
 import { AttendancePage } from "./shell";
 import { StudentPicker } from "./student-picker";
-import { AlertBadge, DayKindBadge, MarkKey, MarkLetter, NoMatch, classLine, dayText, localToday, matches, scoreText, timeRange, weekdayText, type ListedStudent } from "./ui";
+import { UnlockModal } from "./unlock-modal";
+import { AlertBadge, BlockedScan, DayKindBadge, MarkKey, MarkLetter, NoMatch, UnpaidBadge, classLine, dayText, localToday, matches, scoreText, timeRange, weekdayText, type ListedStudent } from "./ui";
 
 const shortDate = (date: string) => {
   const [, m, d] = date.split("-");
@@ -61,7 +62,7 @@ export function AttendanceClassView({ id, initialTab, initialPicking = false }: 
   const [tab, setTab] = useState<ClassTab>(initialTab);
   const [search, setSearch] = useState("");
   const [alertsOnly, setAlertsOnly] = useState(false);
-  const [scheduling, setScheduling] = useState(false);
+  const [unlocking, setUnlocking] = useState(false);
   const [taking, setTaking] = useState(false);
   const [picking, setPicking] = useState(initialPicking && can("attendance.create"));
   const [student, setStudent] = useState<ClassStudent | null>(null);
@@ -111,10 +112,8 @@ export function AttendanceClassView({ id, initialTab, initialPicking = false }: 
       { id: "cards", label: "Report cards (PDF)", icon: FileText, disabled: cards.pending, onSelect: () => void cards.run() },
       ...(data.auto_fill ? [{ id: "fill", label: "Update from main list", icon: RefreshCw, disabled: fill.pending, onSelect: () => void fill.run() }] : []),
       { id: "edit", label: "Edit class", icon: Pencil, onSelect: () => setEditing(true) },
+      { id: "unlock", label: "Allow marking by hand", icon: Lock, onSelect: () => setUnlocking(true) },
     );
-  } else if (canUpdate) {
-    if (data.added_by_lecturer) more.push({ id: "edit", label: "Edit class", icon: Pencil, onSelect: () => setEditing(true) });
-    else more.push({ id: "schedule", label: "Change days and time", icon: Pencil, onSelect: () => setScheduling(true) });
   }
   if (can("attendance.delete") && data.sessions.length === 0) {
     more.push({ type: "separator", id: "line" }, { id: "delete", label: "Delete class", icon: Trash, danger: true, onSelect: () => setDeleting(true) });
@@ -184,6 +183,12 @@ export function AttendanceClassView({ id, initialTab, initialPicking = false }: 
         </Callout>
       )}
 
+      {!isOffice && data.unlocks.length > 0 && (
+        <Callout tone="success" title="You can mark these days by hand" className="mb-5">
+          {data.unlocks.map((u) => dayText(u.date)).join(", ")}. Press Take attendance and choose the date.
+        </Callout>
+      )}
+
       {/* Not on a phone: the list is what is needed there, and the Alerts button carries its count. */}
       <div className="mb-5 grid grid-cols-2 gap-3 max-sm:hidden lg:grid-cols-4">
         <StatCard icon={Users} tone="indigo" label="Students" value={data.students.length} />
@@ -230,7 +235,7 @@ export function AttendanceClassView({ id, initialTab, initialPicking = false }: 
             {data.students.length === 0 ? (
               <EmptyState compact icon={Users} title="No students on the list" description={
                   data.auto_fill
-                    ? `No Active student in the main list is in ${classLine(data)}. ${isOffice || data.added_by_lecturer ? "If this is not the right class, change it with Edit class." : "Contact the Registrar's Office if this is not right."}`
+                    ? `No Active student in the main list is in ${classLine(data)}. ${isOffice ? "If this is not the right class, change it with Edit class." : "Contact the Registrar's Office if this is not right."}`
                     : isOffice
                       ? "Pick the students of this class from the student list."
                       : "The Registrar's Office adds the students of this class."
@@ -280,21 +285,11 @@ export function AttendanceClassView({ id, initialTab, initialPicking = false }: 
         router.push(`/attendance/sessions/${s.id}`);
       }} />}
 
-      {scheduling && (
-        <ScheduleModal
-          value={data}
-          onClose={() => setScheduling(false)}
-          onSaved={(saved) => {
-            setScheduling(false);
-            setFresh(saved);
-          }}
-        />
-      )}
+      {unlocking && <UnlockModal value={data} onClose={() => setUnlocking(false)} onSaved={setFresh} />}
 
       {editing && (
         <ClassFormModal
           value={data}
-          mine={!isOffice}
           onClose={() => setEditing(false)}
           onSaved={(saved) => {
             setEditing(false);
@@ -364,6 +359,7 @@ function RecordGrid({ data, shown, onStudent }: { data: ClassDetail; shown: (s: 
             <th rowSpan={2} className={cn(th, sticky, "left-10 min-w-48 border-r text-left")}>Name</th>
             <th rowSpan={2} className={cn(th, "text-center")}>Sex</th>
             <th rowSpan={2} className={cn(th, "text-left")}>ID</th>
+            <th rowSpan={2} className={cn(th, "text-left")}>Major</th>
             {data.sessions.map((s) => (
               <th key={s.id} colSpan={periods} className={cn(th, "border-l text-center")}>
                 <Link href={`/attendance/sessions/${s.id}`} className="inline-flex flex-col items-center rounded px-1 hover:bg-surface-muted hover:text-fg">
@@ -391,7 +387,7 @@ function RecordGrid({ data, shown, onStudent }: { data: ClassDetail; shown: (s: 
         </thead>
         <tbody>
           {rows.map(({ st, i }) => (
-            <tr key={st.id} onClick={() => onStudent(st)} className={cn("group cursor-pointer", st.removed_from_list && "opacity-50")}>
+            <tr key={st.id} onClick={() => onStudent(st)} className={cn("group cursor-pointer", st.removed_from_list && "opacity-50", st.unpaid && ["[&>td]:!bg-[#ede9fe] dark:[&>td]:!bg-[#2e1065]"])}>
               <td className={cn(sticky, "left-0 border-b border-border px-2 py-1.5 text-right text-xs tabular-nums text-fg-muted group-hover:bg-surface-muted")}>{i + 1}</td>
               <td className={cn(sticky, "left-10 border-b border-r border-border px-2 py-1.5 group-hover:bg-surface-muted")}>
                 <p className="font-medium leading-tight">{st.name_en || st.name_kh}</p>
@@ -400,10 +396,11 @@ function RecordGrid({ data, shown, onStudent }: { data: ClassDetail; shown: (s: 
               </td>
               <td className="border-b border-border px-2 text-center text-xs group-hover:bg-surface-muted">{st.gender?.charAt(0).toUpperCase() ?? ""}</td>
               <td className="border-b border-border px-2 text-xs tabular-nums group-hover:bg-surface-muted">{st.student_code}</td>
+              <td className="whitespace-nowrap border-b border-border px-2 text-xs group-hover:bg-surface-muted">{st.major ?? "—"}</td>
               {st.marks.map((day, d) =>
                 day.map((mark, p) => (
                   <td key={`${d}-${p}`} className={cn("border-b border-border px-0.5 text-center group-hover:bg-surface-muted", p === 0 && "border-l")}>
-                    <MarkLetter status={mark} />
+                    {st.blocked?.includes(`${data.sessions[d].id}-${p + 1}`) ? <BlockedScan /> : <MarkLetter status={mark} />}
                   </td>
                 )),
               )}
@@ -415,6 +412,7 @@ function RecordGrid({ data, shown, onStudent }: { data: ClassDetail; shown: (s: 
               <td className="border-b border-border px-2 py-1.5 group-hover:bg-surface-muted">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <AlertBadge alert={st.alert} />
+                  {st.unpaid && <UnpaidBadge />}
                   {st.admin_note && <span className="text-xs text-info">Office: {st.admin_note}</span>}
                   {st.remark && <span className="text-xs font-medium">{st.remark}</span>}
                   {st.removed_from_list && <Badge tone="neutral">Removed from main list</Badge>}
@@ -460,6 +458,8 @@ function StudentModal({
     onError: (e) => toast.error("Could not save", { description: getErrorMessage(e) }),
   });
   const t = student.totals;
+  // The lecturer can change nothing for an Unpaid student.
+  const editable = canUpdate && (isOffice || !student.unpaid);
 
   return (
     <Modal
@@ -469,7 +469,7 @@ function StudentModal({
       title={student.name_en || student.name_kh || student.student_code}
       description={`${student.student_code}${student.major ? ` · ${student.major}` : ""}${student.degree ? ` · ${student.degree}` : ""}`}
       footer={
-        canUpdate && (
+        editable && (
           <>
             {isOffice && (
               <Button variant="ghost" leftIcon={Trash} onClick={() => setRemoving(true)} className="mr-auto">
@@ -519,8 +519,9 @@ function StudentModal({
           maxLength={100}
           value={remark}
           onChange={(e) => setRemark(e.target.value)}
-          disabled={!canUpdate}
+          disabled={!editable}
         />
+        {student.unpaid && <UnpaidBadge />}
         {isOffice ? (
           <Input id="att-admin-note" label="Note from the office" hint="The lecturer sees it on the class list." maxLength={255} value={note} onChange={(e) => setNote(e.target.value)} />
         ) : (

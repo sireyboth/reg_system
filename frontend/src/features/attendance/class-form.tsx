@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { CalendarDays, TriangleExclamationPoint, X } from "@/components/icons";
-import { Button, Combobox, ErrorState, Input, Modal, Select, useToast } from "@/components/ui";
+import { Button, Combobox, Input, Modal, Select, useToast } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
@@ -70,17 +70,14 @@ export type ClassPreset = { lecturer_id?: number; weekday?: number };
 /**
  * Create or edit a class. With auto_fill the backend also fills the list with every Active student of
  * the same campus, batch, shift, year and semester (and major / group when set).
- * `mine`: a lecturer's own class. No lecturer to choose, and only the questions a lecturer can answer.
  */
-export function ClassFormModal({ value, mine = false, preset, onClose, onSaved }: { value: AttendanceClass | null; mine?: boolean; preset?: ClassPreset; onClose: () => void; onSaved: (saved: ClassDetail) => void }) {
+export function ClassFormModal({ value, preset, onClose, onSaved }: { value: AttendanceClass | null; preset?: ClassPreset; onClose: () => void; onSaved: (saved: ClassDetail) => void }) {
   const toast = useToast();
-  // The office's lists are closed to lecturers, who get a short version with the shift times.
-  const lookups = useRequest((signal) => studentsApi.lookups(signal), "lookups", { enabled: !mine });
-  const settings = useRequest((signal) => attendanceApi.settings(signal), "attendance-settings", { enabled: !mine });
-  const own = useRequest((signal) => attendanceApi.myClassForm(signal), "my-class-form", { enabled: mine });
-  const calendar = useRequest((signal) => attendanceApi.terms(signal), "attendance-terms", { enabled: !mine });
-  const L = mine ? own.data : lookups.data;
-  const shiftTimes = (mine ? own.data : settings.data)?.shift_times ?? {};
+  const lookups = useRequest((signal) => studentsApi.lookups(signal), "lookups");
+  const settings = useRequest((signal) => attendanceApi.settings(signal), "attendance-settings");
+  const calendar = useRequest((signal) => attendanceApi.terms(signal), "attendance-terms");
+  const L = lookups.data;
+  const shiftTimes = settings.data?.shift_times ?? {};
   const currentYear = L?.academic_years.find((y) => y.is_current)?.id;
   const [form, setForm] = useState<Form>(() => ({
     ...initial(value, currentYear),
@@ -96,28 +93,24 @@ export function ClassFormModal({ value, mine = false, preset, onClose, onSaved }
   // The current academic year arrives after the first render on a new class.
   if (!value && !form.academic_year_id && currentYear) set("academic_year_id", String(currentYear));
 
-  // Term dates come from the academic calendar. The office may type others for one class; a lecturer never types them.
-  const sameTerm = !!value && value.year_level === Number(form.year_level) && value.semester === Number(form.semester);
+  // Term dates come from the academic calendar. The office may type others for one class.
   const [intake, setIntake] = useState("");
   // The same choice the server makes (AcademicCalendar::termFor): the batch's own dates, else those for every batch.
-  const terms = (mine ? own.data?.terms : calendar.data) ?? [];
+  const terms = calendar.data ?? [];
   const study = form.weekdays.some((d) => d >= 6) ? "weekend" : "weekday";
   const batchTerms = terms.filter((t) => String(t.batch_id) === form.batch_id && t.year_level === Number(form.year_level) && t.semester === Number(form.semester) && (!t.study || t.study === study));
   const everyBatch = terms
-    .filter((t) => !t.batch_id && t.semester === Number(form.semester) && [0, Number(form.year_level)].includes(t.year_level) && (mine || String(t.academic_year_id) === form.academic_year_id))
+    .filter((t) => !t.batch_id && t.semester === Number(form.semester) && [0, Number(form.year_level)].includes(t.year_level) && String(t.academic_year_id) === form.academic_year_id)
     .sort((a, b) => b.year_level - a.year_level)[0]; // the dates of this year level before those of every year
   // Two intakes: never guess. An existing class shows the one whose dates it has.
   const chosen = batchTerms.length === 1 ? batchTerms[0] : (batchTerms.find((t) => String(t.intake) === intake) ?? batchTerms.find((t) => !!value && DATES.every((d) => value[d] === t[d])));
   const calendarTerm: TermDates | undefined = batchTerms.length ? chosen : everyBatch;
-  const sameClass = sameTerm && String(value?.batch?.id) === form.batch_id && !intake;
-  const term = mine && sameClass ? value : calendarTerm;
   const [ownDates, setOwnDates] = useState<boolean | null>(null);
   // An existing class keeps the dates it has, unless they are those of the calendar.
-  const typedDates = !mine && (ownDates === true || (!calendarTerm && batchTerms.length < 2) || (ownDates === null && !!value && !!calendarTerm && !DATES.every((d) => value[d] === calendarTerm[d])));
+  const typedDates = (ownDates === true || (!calendarTerm && batchTerms.length < 2) || (ownDates === null && !!value && !!calendarTerm && !DATES.every((d) => value[d] === calendarTerm[d])));
 
   const save = useAsyncAction(
     (input: ClassInput) => {
-      if (mine) return value ? attendanceApi.updateMyClass(value.id, input) : attendanceApi.createMyClass(input);
       return value ? attendanceApi.updateClass(value.id, input) : attendanceApi.createClass(input);
     },
     {
@@ -155,10 +148,9 @@ export function ClassFormModal({ value, mine = false, preset, onClose, onSaved }
       start_time: form.start_time,
       end_time: form.end_time,
       late_after_minutes: Number(form.late_after_minutes || 0),
-      ...(mine && intake ? { calendar_intake: Number(intake) } : {}),
       periods_per_meeting: Number(form.periods_per_meeting || 2),
-      ...(term && !typedDates
-        ? { starts_on: term.starts_on, ends_on: term.ends_on, makeup_starts_on: term.makeup_starts_on, makeup_ends_on: term.makeup_ends_on }
+      ...(calendarTerm && !typedDates
+        ? { starts_on: calendarTerm.starts_on, ends_on: calendarTerm.ends_on, makeup_starts_on: calendarTerm.makeup_starts_on, makeup_ends_on: calendarTerm.makeup_ends_on }
         : { starts_on: form.starts_on, ends_on: form.ends_on, makeup_starts_on: form.makeup_starts_on || null, makeup_ends_on: form.makeup_ends_on || null }),
     });
   };
@@ -180,13 +172,13 @@ export function ClassFormModal({ value, mine = false, preset, onClose, onSaved }
   const lecturers = (settings.data?.lecturers ?? []).map((l) => ({ value: String(l.id), label: `${l.name}${l.code ? ` (${l.code})` : ""}` }));
 
   const students = (
-    <Section title={mine ? "Which students" : "Who is in the class"}>
+    <Section title="Who is in the class">
       <ChoiceSelect required label="Campus" value={form.campus_id} onChange={(v) => set("campus_id", v)} options={toOptions(L?.campuses)} error={err("campus_id")} />
       <ChoiceSelect required label="Batch" value={form.batch_id} onChange={(v) => set("batch_id", v)} options={(L?.batches ?? []).map((b) => ({ value: String(b.id), label: b.code || b.name_en }))} error={err("batch_id")} />
       <ChoiceSelect required label="Shift" value={form.shift_id} onChange={pickShift} options={toOptions(L?.shifts)} error={err("shift_id")} />
       <Select label="Year" value={form.year_level} onValueChange={(v) => set("year_level", v)} options={range(L?.max_year_level)} error={err("year_level")} />
       <Select label="Semester" value={form.semester} onValueChange={(v) => set("semester", v)} options={range(L?.semesters_per_year)} error={err("semester")} />
-      {!mine && <ChoiceSelect label="Academic year" value={form.academic_year_id} onChange={(v) => set("academic_year_id", v)} options={toOptions(L?.academic_years)} error={err("academic_year_id")} />}
+      <ChoiceSelect label="Academic year" value={form.academic_year_id} onChange={(v) => set("academic_year_id", v)} options={toOptions(L?.academic_years)} error={err("academic_year_id")} />
       <div className="sm:col-span-2">
         <Combobox
           label="Majors"
@@ -230,11 +222,10 @@ export function ClassFormModal({ value, mine = false, preset, onClose, onSaved }
     </Section>
   );
   const subject = (
-    <Section title={mine ? "Subject and room" : "Subject, lecturer and room"}>
+    <Section title="Subject, lecturer and room">
       <Input id="att-subject" required label="Subject" value={form.subject} onChange={(e) => set("subject", e.target.value)} error={err("subject")} containerClassName="sm:col-span-2" />
-      {!mine && <Combobox label="Lecturer" placeholder="Type a name or ID" value={form.lecturer_id} onValueChange={(v) => set("lecturer_id", v)} options={lecturers} error={err("lecturer_id")} />}
+      <Combobox label="Lecturer" placeholder="Type a name or ID" value={form.lecturer_id} onValueChange={(v) => set("lecturer_id", v)} options={lecturers} error={err("lecturer_id")} />
       <Input id="att-room" label="Room" value={form.room} onChange={(e) => set("room", e.target.value)} error={err("room")} />
-      {!mine && (
         <Input
           id="att-note"
           label="Note for the lecturer"
@@ -245,7 +236,6 @@ export function ClassFormModal({ value, mine = false, preset, onClose, onSaved }
           error={err("admin_note")}
           containerClassName="sm:col-span-2"
         />
-      )}
     </Section>
   );
 
@@ -262,41 +252,29 @@ export function ClassFormModal({ value, mine = false, preset, onClose, onSaved }
           <Button variant="outline" onClick={onClose} disabled={save.pending}>
             Cancel
           </Button>
-          <Button type="submit" form="attendance-class-form" loading={save.pending} disabled={(mine && !term) || (!mine && batchTerms.length > 1 && !chosen && !typedDates)}>
+          <Button type="submit" form="attendance-class-form" loading={save.pending} disabled={batchTerms.length > 1 && !chosen && !typedDates}>
             {clashes.length ? (value ? "Save anyway" : "Create anyway") : value ? "Save" : "Create class"}
           </Button>
         </>
       }
     >
       <form id="attendance-class-form" onSubmit={submit} className="space-y-6">
-        {mine && !!own.error && !own.data && <ErrorState compact title="Could not load the lists" error={own.error} onRetry={own.refetch} />}
         {errors && !Object.keys(errors.errors).length && (
           <Callout tone="danger" title="Could not save">
             {getErrorMessage(errors)}
           </Callout>
         )}
 
-        {!mine && (
-          <fieldset>
-            <legend className="mb-3 text-xs font-semibold uppercase tracking-wide text-fg-muted">Student list</legend>
-            <div className="grid gap-2 sm:grid-cols-2">
-              <ListChoice on={form.auto_fill} title="Fill automatically" text="Every Active student of the campus, batch, shift, year and semester below. You can still add others." onPick={() => set("auto_fill", true)} />
-              <ListChoice on={!form.auto_fill} title="I choose the students" text="Starts empty. Pick the students from the student list after saving." onPick={() => set("auto_fill", false)} />
-            </div>
-          </fieldset>
-        )}
+        <fieldset>
+          <legend className="mb-3 text-xs font-semibold uppercase tracking-wide text-fg-muted">Student list</legend>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <ListChoice on={form.auto_fill} title="Fill automatically" text="Active, re-enrolled, campus move-in and unpaid students of the campus, batch, shift, year and semester below. Add retake, add-subject and transferred students yourself." onPick={() => set("auto_fill", true)} />
+            <ListChoice on={!form.auto_fill} title="I choose the students" text="Starts empty. Pick the students from the student list after saving." onPick={() => set("auto_fill", false)} />
+          </div>
+        </fieldset>
 
-        {mine ? (
-          <>
-            {subject}
-            {students}
-          </>
-        ) : (
-          <>
-            {students}
-            {subject}
-          </>
-        )}
+        {students}
+        {subject}
 
         <Section title="When">
           <ScheduleFields value={form} onChange={(next) => setForm((f) => ({ ...f, ...next }))} error={err} />
@@ -332,16 +310,14 @@ export function ClassFormModal({ value, mine = false, preset, onClose, onSaved }
           />
         )}
 
-        {mine || !typedDates ? (
+        {!typedDates ? (
           <section aria-label="Term dates">
-            {term ? (
-              <Callout tone="info" icon={CalendarDays} title={`Term: ${termText(term)}`}>
+            {calendarTerm ? (
+              <Callout tone="info" icon={CalendarDays} title={`Term: ${termText(calendarTerm)}`}>
                 Set by the Registrar&apos;s Office in the academic calendar.
-                {!mine && (
-                  <button type="button" className="ml-1 font-semibold underline underline-offset-2" onClick={() => setOwnDates(true)}>
-                    Use other dates
-                  </button>
-                )}
+                <button type="button" className="ml-1 font-semibold underline underline-offset-2" onClick={() => setOwnDates(true)}>
+                  Use other dates
+                </button>
               </Callout>
             ) : (
               !!L && (

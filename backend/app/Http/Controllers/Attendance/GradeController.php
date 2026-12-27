@@ -8,6 +8,7 @@ use App\Models\Attendance\AttendanceGrade;
 use App\Models\Student;
 use App\Services\Attendance\EGrade;
 use App\Services\Attendance\ReportCard;
+use App\Services\Attendance\UnpaidStudents;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -59,6 +60,7 @@ class GradeController extends Controller
     {
         $this->authorizeClass($request, $class);
         abort_unless($class->students()->whereKey($student)->exists(), 422, 'This student is not on the class list.');
+        abort_if(! $request->user()->hasPermission('attendance.create') && isset(UnpaidStudents::among([$student])[$student]), 403, "This student has to see the Registrar's Office first.");
         $max = $class->gradeMax();
         $score = fn (int|float $limit) => ['sometimes', 'nullable', 'numeric', 'min:0', "max:{$limit}"];
         $data = $request->validate([

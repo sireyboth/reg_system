@@ -2,20 +2,18 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { KeyRound, LogOut, Settings, User } from "@/components/icons";
+import { KeyRound, LogOut, Settings } from "@/components/icons";
 import { Avatar } from "@/components/ui/avatar";
 import { Dropdown } from "@/components/ui/dropdown";
-import { MyInfoModal } from "@/features/attendance/my-info-modal";
 import { ChangePasswordModal } from "@/features/auth/change-password";
 import { useAuth } from "@/providers/auth-provider";
 import { useShell } from "./shell-context";
 
 export function UserMenu() {
-  const { user, can, refresh } = useAuth();
+  const { user, can } = useAuth();
   const { requestLogout } = useShell();
   const router = useRouter();
   const [changing, setChanging] = useState(false);
-  const [editing, setEditing] = useState(false);
   if (!user) return null;
 
   return (
@@ -41,7 +39,6 @@ export function UserMenu() {
             : []),
           ...(user.is_lecturer
             ? [
-                { id: "info", label: "My information", icon: User, onSelect: () => setEditing(true) },
                 { id: "password", label: "Change password", icon: KeyRound, onSelect: () => setChanging(true) },
               ]
             : []),
@@ -62,15 +59,6 @@ export function UserMenu() {
           </button>
         )}
       />
-      {editing && (
-        <MyInfoModal
-          onClose={() => setEditing(false)}
-          onSaved={() => {
-            setEditing(false);
-            refresh(); // the new name shows in this menu and on the class pages
-          }}
-        />
-      )}
       {changing && <ChangePasswordModal onClose={() => setChanging(false)} />}
     </>
   );

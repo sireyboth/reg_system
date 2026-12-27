@@ -25,8 +25,11 @@ const longDate = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numer
 export function AttendanceClassesView() {
   const router = useRouter();
   const { can, user } = useAuth();
-  const canAdd = can("attendance.create") || !!user?.is_lecturer;
+  const canAdd = can("attendance.create");
   const lookups = useLookups();
+  // The office's lists are closed to lecturers: their campuses are those of their own classes.
+  const own = useRequest((signal) => attendanceApi.classes({ per_page: 100 }, signal), "attendance-my-campuses", { enabled: !!user?.is_lecturer });
+  const myCampuses = [...new Map((own.data?.data ?? []).flatMap((c) => (c.campus ? [[c.campus.id, { value: String(c.campus.id), label: c.campus.label }] as const] : []))).values()];
   const summary = useRequest((signal) => attendanceApi.summary(signal), "attendance-summary");
   const [picked, setPicked] = useState<Tab | null>(null);
   const [search, setSearch] = useState("");
@@ -91,7 +94,7 @@ export function AttendanceClassesView() {
         </div>
       ),
     },
-    { key: "place", header: "Place", hideBelow: "lg", cell: (c) => [c.campus?.label, c.room && `Room ${c.room}`].filter(Boolean).join(" · ") || "—" },
+    { key: "place", header: "Campus · Room", hideBelow: "lg", cell: (c) => [c.campus?.label, c.room && `Room ${c.room}`].filter(Boolean).join(" · ") || "—" },
     // A lecturer only sees their own classes, so their name on every row says nothing.
     ...(user?.is_lecturer ? [] : [{ key: "lecturer", header: "Lecturer", hideBelow: "lg", cell: (c) => c.lecturer?.name ?? <span className="text-fg-muted">No lecturer</span> } satisfies DataTableColumn<AttendanceClass>]),
     { key: "students_count", header: "Students", align: "center", hideBelow: "sm" },
@@ -143,20 +146,22 @@ export function AttendanceClassesView() {
             setPage(1);
           }}
         />
-        {/* A lecturer has a few classes of their own: the search is enough. */}
-        {can("attendance.create") && (
-          <div className="grid grid-cols-3 gap-2 xl:flex">
-            <Select aria-label="Campus" className="xl:w-40" value={campus || ALL} onValueChange={filter(setCampus)} options={[{ value: ALL, label: "Any campus" }, ...toOptions(lookups.data?.campuses)]} />
-            <Select
-              aria-label="Batch"
-              className="xl:w-36"
-              value={batch || ALL}
-              onValueChange={filter(setBatch)}
-              options={[{ value: ALL, label: "Any batch" }, ...(lookups.data?.batches ?? []).map((b) => ({ value: String(b.id), label: b.code || b.name_en }))]}
-            />
-            <Select aria-label="Shift" className="xl:w-36" value={shift || ALL} onValueChange={filter(setShift)} options={[{ value: ALL, label: "Any shift" }, ...toOptions(lookups.data?.shifts)]} />
-          </div>
-        )}
+        {/* Lecturers pick the campus; the office also narrows by batch and shift. */}
+        <div className={cn("gap-2 xl:flex", can("attendance.create") ? "grid grid-cols-3" : "flex flex-col")}>
+          <Select aria-label="Campus" className="xl:w-40" value={campus || ALL} onValueChange={filter(setCampus)} options={[{ value: ALL, label: "Any campus" }, ...(user?.is_lecturer ? myCampuses : toOptions(lookups.data?.campuses))]} />
+          {can("attendance.create") && (
+            <>
+              <Select
+                aria-label="Batch"
+                className="xl:w-36"
+                value={batch || ALL}
+                onValueChange={filter(setBatch)}
+                options={[{ value: ALL, label: "Any batch" }, ...(lookups.data?.batches ?? []).map((b) => ({ value: String(b.id), label: b.code || b.name_en }))]}
+              />
+              <Select aria-label="Shift" className="xl:w-36" value={shift || ALL} onValueChange={filter(setShift)} options={[{ value: ALL, label: "Any shift" }, ...toOptions(lookups.data?.shifts)]} />
+            </>
+          )}
+        </div>
       </div>
 
       <Card flush>
@@ -183,7 +188,7 @@ export function AttendanceClassesView() {
                   ? "No class has a lesson on this day of the week."
                   : can("attendance.create")
                     ? "Create a class: its list is filled from the main student list."
-                    : "Press New class to add a class you teach. Its students come from the main student list."
+                    : "The Registrar's Office sets up your classes. Contact them if one is missing."
             }
             action={
               tab === "today" ? (
@@ -205,7 +210,6 @@ export function AttendanceClassesView() {
       {creating && (
         <ClassFormModal
           value={null}
-          mine={!!user?.is_lecturer}
           onClose={() => setCreating(false)}
           onSaved={(saved) => {
             setCreating(false);

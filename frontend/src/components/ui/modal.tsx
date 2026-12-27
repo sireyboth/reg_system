@@ -30,6 +30,8 @@ export type ModalProps = {
    * doesn't pick up a wrapper's data-accent: public pages pass "wu" to keep their palette.
    */
   accent?: "wu";
+  /** Extra classes for the dialog box itself, such as a background of its own. */
+  className?: string;
 };
 
 const widths = { sm: "sm:max-w-sm", md: "sm:max-w-lg", lg: "sm:max-w-2xl", xl: "sm:max-w-4xl" };
@@ -49,6 +51,7 @@ export function Modal({
   dismissible = true,
   hideCloseButton = false,
   accent,
+  className,
 }: ModalProps) {
   return (
     <Dialog
@@ -70,6 +73,7 @@ export function Modal({
           "flex flex-col gap-0 overflow-hidden p-0 pb-[env(safe-area-inset-bottom)] sm:max-h-[90dvh] sm:pb-0",
           "[&>[data-slot=sheet-grabber]]:mb-0 [&>[data-slot=sheet-grabber]]:mt-2",
           widths[size],
+          className,
         )}
       >
         <DialogHeader className="flex-row items-start gap-4 px-6 pb-2 pt-2 text-left sm:pt-[22px]">

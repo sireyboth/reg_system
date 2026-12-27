@@ -91,17 +91,20 @@ class AttendanceClass extends Model
             && $date >= $this->starts_on->format('Y-m-d') && $date <= $this->ends_on->format('Y-m-d');
     }
 
+    /** Is it class time now? From a little before the start until the end. */
+    public function onTime(): bool
+    {
+        $now = CarbonImmutable::now((string) config('attendance.timezone'));
+        $from = $now->setTimeFromTimeString($this->start_time)->subMinutes((int) config('attendance.open_early_minutes'));
+
+        return $now->betweenIncluded($from, $now->setTimeFromTimeString($this->end_time));
+    }
+
     /** Inside the make-up weeks the office set after the term. */
     public function inMakeupWeeks(string $date): bool
     {
         return $this->makeup_starts_on && $this->makeup_ends_on
             && $date >= $this->makeup_starts_on->format('Y-m-d') && $date <= $this->makeup_ends_on->format('Y-m-d');
-    }
-
-    /** Set up by its own lecturer, not by the office. */
-    public function addedByLecturer(): bool
-    {
-        return $this->created_by !== null && (int) $this->created_by === (int) $this->lecturer?->user_id;
     }
 
     public function campus(): BelongsTo

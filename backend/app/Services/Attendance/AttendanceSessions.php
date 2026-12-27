@@ -28,6 +28,10 @@ class AttendanceSessions
     {
         $session = DB::transaction(function () use ($class, $user, $day) {
             $session = $this->find($class, AttendanceClass::localToday()->format('Y-m-d'), $day);
+            // Saved by hand earlier, shown as a QR code only now: keep what changed.
+            if ($session->exists && $session->opened_at === null && $day['kind'] !== null) {
+                $session->fill($day);
+            }
             $session->opened_at ??= now();
             $session->opened_by ??= $user->id;
             $session->closed_at = null;
@@ -146,10 +150,11 @@ class AttendanceSessions
             ->whereNull('left_on')
             ->where(fn ($q) => $q->whereNull('joined_on')->orWhere('joined_on', '<=', $session->date))
             ->pluck('student_id');
+        $unpaid = UnpaidStudents::among($listed->all()); // never marked for them: neither P nor U
 
         $now = now();
         $rows = [];
-        foreach ($listed as $studentId) {
+        foreach ($listed->reject(fn ($id) => isset($unpaid[$id])) as $studentId) {
             foreach ($periods as $period) {
                 if (! isset($marked["{$studentId}-{$period}"])) {
                     $rows[] = [

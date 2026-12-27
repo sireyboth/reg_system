@@ -28,8 +28,11 @@ class EGrade
         $grades = AttendanceGrade::query()->where('attendance_class_id', $class->id)->get()->keyBy('student_id');
         $degrees = self::retakeLabels($class, $students);
 
+        $unpaid = UnpaidStudents::among($students->modelKeys());
+
         return $students->map(fn ($s) => [
             'id' => $s->id,
+            'unpaid' => isset($unpaid[$s->id]),
             'student_code' => $s->student_code,
             'name_en' => $s->name_en,
             'name_kh' => $s->name_kh,

@@ -123,7 +123,7 @@ export function StatisticsView() {
             {tab === "sheet" && (
               // The sheet on a grey desk, as it prints.
               <div className="rounded-xl bg-[#d9d9d9] p-6">
-                <FitWidth>
+                <FitWidth width={SHEET_WIDTH}>
                   <StatisticsSheet data={data} />
                 </FitWidth>
               </div>
@@ -190,16 +190,16 @@ export function StatisticsPrintView() {
 }
 
 /** Shows the fixed-width sheet scaled down to the space available, like a page preview. */
-function FitWidth({ children }: { children: ReactNode }) {
+export function FitWidth({ width, children }: { width: number; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
   useEffect(() => {
     const el = box.current;
     if (!el) return;
-    const observer = new ResizeObserver(([entry]) => setScale(Math.min(1, entry.contentRect.width / SHEET_WIDTH)));
+    const observer = new ResizeObserver(([entry]) => setScale(Math.min(1, entry.contentRect.width / width)));
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [width]);
   return (
     <div ref={box} className="w-full">
       <div className="mx-auto w-fit shadow-lg" style={{ zoom: scale }}>
