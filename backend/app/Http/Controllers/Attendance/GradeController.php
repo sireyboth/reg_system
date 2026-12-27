@@ -100,7 +100,7 @@ class GradeController extends Controller
         }
 
         // Newest registration first; the one that has classes wins (an ID may have several registrations).
-        $students = Student::query()->whereRaw('lower(student_code) = ?', [mb_strtolower(trim($data['student_code']))])->orderByDesc('id')->pluck('id');
+        $students = Student::query()->withoutGlobalScope(Student::CLASS_ONLY_SCOPE)->whereRaw('lower(student_code) = ?', [mb_strtolower(trim($data['student_code']))])->orderByDesc('id')->pluck('id');
         abort_if($students->isEmpty(), 404, 'No student with this ID.');
         foreach ($students as $id) {
             if ($terms = $cards->terms($id)) {

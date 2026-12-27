@@ -191,7 +191,7 @@ class AttendanceClass extends Model
     /** Students in the class now or before (see ClassRoster). */
     public function everyStudent(): BelongsToMany
     {
-        return $this->belongsToMany(Student::class, 'attendance_class_students')
+        return $this->belongsToMany(Student::class, 'attendance_class_students')->withoutGlobalScope(Student::CLASS_ONLY_SCOPE)
             ->withPivot('added_by_hand', 'remark', 'admin_note', 'joined_on', 'left_on')->withTimestamps();
     }
 

@@ -178,7 +178,7 @@ class AttendanceTest extends TestCase
 
         $row = fn (array $data) => collect($data['students'])->firstWhere('student_code', $unpaid->student_code);
         $mine = $row($this->actingAs($user)->getJson("/api/attendance/sessions/{$session->id}")->assertOk()->json('data'));
-        $this->assertTrue($mine['unpaid']);
+        $this->assertTrue($mine['see_office']);
         $this->assertArrayNotHasKey('blocked', $mine);
         $this->assertArrayNotHasKey('blocked', $row($this->getJson("/api/attendance/classes/{$class->id}")->assertOk()->json('data')));
 
@@ -281,6 +281,83 @@ class AttendanceTest extends TestCase
         $this->scan($newPhone, $session, $token)->assertOk();
     }
 
+    public function test_a_student_checks_in_with_the_id_only_and_scans_as_often_as_they_wish(): void
+    {
+        $student = $this->student();
+        $stranger = Student::factory()->create();
+        $class = $this->createClass();
+        [$session, $qr] = $this->openSession($class);
+        $signIn = fn (string $code, array $scan) => $this->flushHeaders()->postJson('/api/public/attendance/sign-in', ['student_code' => $code, ...$scan]);
+
+        // Without the current QR code there is no sign-in without a password.
+        $signIn($student->student_code, [])->assertStatus(422)->assertJsonValidationErrors('password');
+        $signIn($student->student_code, ['session' => $session->code, 'token' => 'old'])->assertStatus(422)->assertJsonPath('reason', 'expired');
+        $signIn($stranger->student_code, ['session' => $session->code, 'token' => $qr])->assertStatus(422)->assertJsonPath('reason', 'not_in_class');
+
+        $phone = $signIn($student->student_code, ['session' => $session->code, 'token' => $qr])->assertOk()->json('data.token');
+        for ($i = 0; $i < 6; $i++) {
+            $this->scan($phone, $session, $qr)->assertOk()->assertJsonPath('data.status', 'present');
+        }
+        $this->assertDatabaseCount('attendance_records', 1);
+    }
+
+    public function test_the_lecturer_enables_another_phone_or_another_students_phone(): void
+    {
+        $owner = $this->student(attributes: ['name_en' => 'AAA']);
+        $friend = $this->student(attributes: ['name_en' => 'BBB']);
+        $class = $this->createClass();
+        [$session, $qr] = $this->openSession($class);
+        $phone = $this->signIn($owner)->json('data.token');
+        $friendSignIn = fn (?string $token) => $this->flushHeaders()->withHeaders($token ? ['Authorization' => "Bearer {$token}"] : [])
+            ->postJson('/api/public/attendance/sign-in', ['student_code' => $friend->student_code, 'password' => '123', 'session' => $session->code, 'token' => $qr]);
+        $row = fn () => $this->actingAs($this->admin)->getJson("/api/attendance/sessions/{$session->id}")->assertOk()->json('data.students.1');
+        $unlock = fn () => $this->actingAs($this->admin)->putJson("/api/attendance/sessions/{$session->id}/students/{$friend->id}/rescan", ['allow' => true])->assertOk();
+
+        $friendSignIn($phone)->assertStatus(423)->assertJsonPath('reason', 'other_id');
+        $this->assertSame('other_id', $row()['block']);
+        $unlock();
+        $friendSignIn($phone)->assertOk()->assertJsonPath('data.checked_in.status', 'present')->assertJsonMissingPath('data.token');
+        $this->assertNull($row()['block']);
+        $this->assertSame([1], $row()['other_phone_periods']);
+        $this->assertDatabaseMissing('attendance_devices', ['student_code' => $friend->student_code]);
+        // Once only, and the phone still belongs to its owner.
+        $friendSignIn($phone)->assertStatus(423);
+        $this->scan($phone, $session, $qr)->assertOk();
+
+        // The friend's ID on a second phone, after it was linked to a first one.
+        $this->actingAs($this->admin)->deleteJson("/api/attendance/devices/{$owner->student_code}")->assertNoContent();
+        $first = $friendSignIn(null)->assertOk()->json('data.token');
+        $friendSignIn(null)->assertStatus(423)->assertJsonPath('reason', 'other_phone');
+        $this->assertSame('other_phone', $row()['block']);
+        $unlock();
+        $second = $friendSignIn(null)->assertOk()->json('data.token');
+        $this->scan($second, $session, $qr)->assertOk();
+        $this->scan($first, $session, $qr)->assertStatus(401); // one ID, one phone
+    }
+
+    public function test_the_office_adds_a_student_who_is_not_in_the_main_list(): void
+    {
+        $listed = $this->student();
+        $class = $this->createClass();
+        $url = "/api/attendance/classes/{$class->id}/students/unlisted";
+        $input = ['student_code' => '0001234', 'name_en' => 'OLD STUDENT', 'gender' => 'F', 'major_id' => $listed->major_id];
+
+        $this->actingAs($this->admin)->postJson($url, [...$input, 'student_code' => $listed->student_code])->assertStatus(422)->assertJsonValidationErrors('student_code');
+        $this->postJson($url, $input)->assertOk()->assertJsonPath('added', 1);
+        $this->postJson($url, $input)->assertStatus(422); // already on the list
+
+        // In the class, and nowhere else.
+        $this->assertSame(1, Student::count());
+        [$session, $qr] = $this->openSession($class);
+        $phone = $this->flushHeaders()->postJson('/api/public/attendance/sign-in', ['student_code' => '0001234', 'session' => $session->code, 'token' => $qr])->assertOk()->json('data.token');
+        $this->scan($phone, $session, $qr)->assertOk()->assertJsonPath('data.status', 'present')->assertJsonPath('data.student.name_en', 'OLD STUDENT');
+        $this->actingAs($this->admin)->getJson("/api/attendance/sessions/{$session->id}")->assertOk()->assertJsonPath('data.totals.students', 2);
+
+        // The real record can still be registered later with the same ID, major and batch.
+        Student::factory()->create(['student_code' => '0001234', 'major_id' => $listed->major_id, 'batch_id' => $class->batch_id]);
+        $this->assertSame(2, Student::count());
+    }
+
     public function test_one_phone_cannot_sign_in_with_a_second_student_id(): void
     {
         $student = $this->student();
@@ -305,34 +382,26 @@ class AttendanceTest extends TestCase
         $this->signIn($friend)->assertOk();
     }
 
-    public function test_a_phone_that_lost_its_link_signs_in_again_for_session_2_only_after_session_1(): void
+    public function test_a_new_phone_or_browser_waits_for_the_lecturer_in_every_session(): void
     {
         $student = $this->student();
-        $class = $this->createClass(['start_time' => '08:00', 'end_time' => '11:00', 'periods_per_meeting' => 2]);
+        $class = $this->createClass(['periods_per_meeting' => 2]);
         [$session, $qr] = $this->openSession($class);
-        // Every request comes from a new, empty browser: no token and no cookie.
-        $signIn = fn (string $qr, ?string $type = '390@3', string $agent = 'iPhone') => $this->flushHeaders()->withHeaders(['User-Agent' => $agent])
-            ->postJson('/api/public/attendance/sign-in', ['student_code' => $student->student_code, 'password' => '123', 'phone_type' => $type, 'session' => $session->code, 'token' => $qr]);
+        // Every request comes from a new, empty browser of the same kind of phone: no token and no cookie.
+        $signIn = fn (string $qr) => $this->flushHeaders()->withHeaders(['User-Agent' => 'iPhone'])
+            ->postJson('/api/public/attendance/sign-in', ['student_code' => $student->student_code, 'phone_type' => '390@3', 'session' => $session->code, 'token' => $qr]);
 
         $first = $signIn($qr)->assertOk()->json('data.token');
-        $signIn($qr)->assertStatus(423)->assertJsonPath('reason', 'other_phone'); // not checked in today yet
-        $this->scan($first, $session, $qr)->assertOk()->assertJsonPath('data.period', 1);
-        // Still session 1: a new browser does not get a second scan.
-        $signIn($qr)->assertStatus(422)->assertJsonPath('reason', 'already');
+        $this->scan($first, $session, $qr)->assertOk();
+        $signIn($qr)->assertStatus(423)->assertJsonPath('reason', 'other_phone');
 
         $this->actingAs($this->admin)->putJson("/api/attendance/sessions/{$session->id}/period", ['period' => 2])->assertOk();
-        $signIn($qr)->assertStatus(422)->assertJsonPath('reason', 'expired'); // the code of session 1
         $qr = $this->openSession($class)[1];
-        // Another kind of phone, or one that does not say what it is.
-        $signIn($qr, '412@2.6')->assertStatus(423);
-        $signIn($qr, '390@3', 'Android')->assertStatus(423);
-        $signIn($qr, null)->assertStatus(423);
-
+        $signIn($qr)->assertStatus(423)->assertJsonPath('reason', 'other_phone');
+        $this->actingAs($this->admin)->putJson("/api/attendance/sessions/{$session->id}/students/{$student->id}/rescan", ['allow' => true])->assertOk();
         $second = $signIn($qr)->assertOk()->json('data.token');
-        $this->scan($second, $session, $qr)->assertOk()->assertJsonPath('data.period', 2)->assertJsonPath('data.already', false);
-        $this->scan($first, $session, $qr)->assertStatus(401); // one link at a time
-        $signIn($qr)->assertStatus(422)->assertJsonPath('reason', 'already');
-        $this->assertDatabaseCount('attendance_devices', 1);
+        $this->scan($second, $session, $qr)->assertOk()->assertJsonPath('data.period', 2)->assertJsonPath('data.status', 'present');
+        $this->scan($first, $session, $qr)->assertStatus(401);
     }
 
     public function test_the_first_scan_of_a_browser_is_marked_for_the_lecturer(): void
@@ -498,6 +567,7 @@ class AttendanceTest extends TestCase
         $this->at('2026-12-21 02:50:00'); // exactly 15 minutes: still present
         $token = $this->openSession($class)[1];
         $this->scan($phone, $session, $token)->assertOk()->assertJsonPath('data.status', 'present')->assertJsonPath('data.period', 2)->assertJsonPath('data.already', false);
+        $this->scan($phone, $session, $token)->assertJsonPath('data.today.0.status', 'present')->assertJsonPath('data.today.1.status', 'present');
         $this->at('2026-12-21 02:51:00');
         $token = $this->openSession($class)[1];
         $this->scan($this->signIn($late)->json('data.token'), $session, $token)->assertOk()->assertJsonPath('data.status', 'late');

@@ -21,6 +21,17 @@ class Student extends Model
     /** @use HasFactory<StudentFactory> */
     use HasFactory, RecordsActivity, SoftDeletes;
 
+    /**
+     * Global scope that hides class-only records everywhere: the main list, reports, ID cards, exams, letters.
+     * Attendance lifts it, because a class list may hold them.
+     */
+    public const CLASS_ONLY_SCOPE = 'classOnly';
+
+    protected static function booted(): void
+    {
+        static::addGlobalScope(self::CLASS_ONLY_SCOPE, fn (Builder $query) => $query->where($query->getModel()->qualifyColumn('class_only'), false));
+    }
+
     /** Fields the form writes directly. Placement and audit columns are set by the system. */
     public const FORM_FIELDS = [
         'student_code', 'batch_id', 'name_kh', 'name_en', 'surname', 'given_name', 'gender', 'date_of_birth',

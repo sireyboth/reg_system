@@ -24,7 +24,7 @@ class StudentSignIn
     public function attempt(string $studentCode, string $password): array
     {
         $code = StudentPortalAccount::normalizeCode($studentCode);
-        if (! Student::query()->whereRaw('lower(student_code) = ?', [$code])->exists()) {
+        if (! Student::query()->withoutGlobalScope(Student::CLASS_ONLY_SCOPE)->whereRaw('lower(student_code) = ?', [$code])->exists()) {
             return [self::WRONG, null];
         }
         $account = StudentPortalAccount::firstOrCreate(['student_code' => $code]);

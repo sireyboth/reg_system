@@ -105,6 +105,9 @@ class ClassRoster
     {
         $students = DB::table('students')
             ->whereNull('deleted_at')
+            ->where('class_only', false)
+            // Typed in by the office before the real record existed: one person, one line.
+            ->whereNotIn('student_code', $class->students()->where('students.class_only', true)->pluck('student_code'))
             ->where('campus_id', $class->campus_id)
             ->where('batch_id', $class->batch_id)
             ->where('shift_id', $class->shift_id)

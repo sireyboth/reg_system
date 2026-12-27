@@ -225,6 +225,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/attendance/classes/{class}/export', [AttendanceClassController::class, 'export'])->middleware('permission:attendance.export');
     Route::post('/attendance/classes/{class}/fill', [AttendanceClassController::class, 'fill'])->middleware('permission:attendance.update');
     Route::post('/attendance/classes/{class}/students', [AttendanceClassController::class, 'addStudents'])->middleware('permission:attendance.create');
+    Route::post('/attendance/classes/{class}/students/unlisted', [AttendanceClassController::class, 'addUnlisted'])->middleware('permission:attendance.create');
     Route::post('/attendance/classes/{class}/students/import', [AttendanceClassController::class, 'importStudents'])->middleware('permission:attendance.create');
     Route::get('/attendance/classes/{class}/candidates', [AttendanceClassController::class, 'candidates'])->middleware('permission:attendance.create');
     Route::put('/attendance/classes/{class}/lecturer', [AttendanceClassController::class, 'assignLecturer'])->middleware('permission:attendance.create');

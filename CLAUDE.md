@@ -86,6 +86,8 @@ These rules represent actual registrar business logic. Never change them based o
 - Only the office (`attendance.create`) sets up or changes classes and lecturer details. Lecturers take attendance and type marks and scores.
 - Added to a class list automatically: `attendance.auto_statuses` (active, re-enrolled, campus move-in, unpaid). Retake Subject, Add Subject and Transferred students are added by hand by the office.
 - Unpaid students stay on the list but cannot scan, and the lecturer cannot change anything for them. A refused scan is kept in `attendance_blocked_scans`, shown to the office only as a red P, and counts in no score.
+- Check-in needs only the student ID plus the current QR code (no password); the report page still asks the password. One ID, one phone. A new phone or browser, or a phone linked to another ID, needs the lecturer ("Enable scan", session list) or the office. Scans are not limited. Nothing is offered for Unpaid students, and a lecturer reads "Visit Registrar's Office" and is never told the student is Unpaid (the API field is `see_office`). Confirmed 2026-12-27.
+- The office can type a student who is not in the main list into a class (`students.class_only`, confirmed 2026-12-27). Such a record is hidden everywhere outside attendance by a global scope on `Student`, is part of the unique key (so the real record can still be imported), and is refused if the ID is already in the main list.
 - A day whose QR code was never shown is locked for the lecturer until the office unlocks it with a reason (`attendance_manual_unlocks`).
 
 ### ID card photos, confirmed 2026-12-27

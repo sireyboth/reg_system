@@ -11,6 +11,7 @@ import { cn } from "@/lib/cn";
 import { SegmentedTabs } from "@/features/exams/ui";
 import { attendanceApi, type AttendanceClass, type Candidate, type ClassDetail } from "./api";
 import { StudentImport } from "./student-import";
+import { UnlistedStudentForm } from "./unlisted-student-form";
 
 const ALL = "all";
 const PAGE_SIZE = 50;
@@ -24,7 +25,7 @@ const MAX_PICKED = 500;
 export function StudentPicker({ item, onClose, onAdded }: { item: AttendanceClass; onClose: () => void; onAdded: (d?: ClassDetail) => void }) {
   const toast = useToast();
   const lookups = useLookups();
-  const [way, setWay] = useState<"list" | "file">("list");
+  const [way, setWay] = useState<"list" | "file" | "new">("list");
   const [uploading, setUploading] = useState(false);
   const [search, setSearch] = useState("");
   // A class with chosen students starts on its own batch and shift. An automatic one already has those.
@@ -96,10 +97,13 @@ export function StudentPicker({ item, onClose, onAdded }: { item: AttendanceClas
           items={[
             { id: "list", label: "Student list" },
             { id: "file", label: "Import Excel" },
+            { id: "new", label: "Not in list" },
           ]}
         />
       </div>
-      {way === "file" ? (
+      {way === "new" ? (
+        <UnlistedStudentForm item={item} onAdded={onAdded} />
+      ) : way === "file" ? (
         <StudentImport
           classId={item.id}
           onPending={setUploading}

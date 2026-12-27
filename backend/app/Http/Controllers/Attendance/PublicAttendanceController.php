@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Attendance;
 
 use App\Http\Controllers\Concerns\SpeaksStudentLanguage;
 use App\Http\Controllers\Controller;
+use App\Models\Attendance\AttendanceRecord;
 use App\Models\Student;
 use App\Services\Attendance\AbsenceRules;
 use App\Services\Attendance\AttendanceRefused;
@@ -32,11 +33,12 @@ class PublicAttendanceController extends Controller
 
     private const PHONE_COOKIE_MINUTES = 400 * 24 * 60;
 
-    public function signIn(Request $request, AttendanceScanner $scanner): JsonResponse
+    public function signIn(Request $request, AttendanceScanner $scanner, SessionClock $clock): JsonResponse
     {
         $data = $request->validate([
             'student_code' => ['required', 'string', 'max:30'],
-            'password' => ['required', 'string', 'max:100'],
+            // Not asked when checking in: the current QR code stands in for it.
+            'password' => ['nullable', 'required_without:session', 'required_without:token', 'string', 'max:100'],
             'phone_type' => ['nullable', 'string', 'max:100'],
             // The QR code that opened the page, when signing in to check in.
             'session' => ['nullable', 'string', 'size:12'],
@@ -44,10 +46,15 @@ class PublicAttendanceController extends Controller
         ]);
 
         try {
-            $result = $scanner->signIn($data['student_code'], $data['password'], [$request->bearerToken(), $request->cookie(self::PHONE_COOKIE)],
+            $result = $scanner->signIn($data['student_code'], $data['password'] ?? null, [$request->bearerToken(), $request->cookie(self::PHONE_COOKIE)],
                 $request->userAgent(), $data['phone_type'] ?? null, ['session' => $data['session'] ?? null, 'qr' => $data['token'] ?? null]);
         } catch (AttendanceRefused $e) {
             return $this->refused($request, $e);
+        }
+
+        // Checked in from another student's phone: no token, and the phone keeps its own student.
+        if (isset($result['guest'])) {
+            return response()->json(['data' => ['checked_in' => $this->scanResult($result['guest'], $clock)]]);
         }
 
         return $this->rememberPhone(response()->json(['data' => $result]), $result['token']);
@@ -67,22 +74,32 @@ class PublicAttendanceController extends Controller
         }
 
         try {
-            ['record' => $record, 'already' => $already, 'session' => $session, 'period' => $period] = $scanner->scan($device, $data['session'], $data['token']);
+            $result = $scanner->scan($device, $data['session'], $data['token']);
         } catch (AttendanceRefused $e) {
             return $this->refused($request, $e);
         }
 
+        return $this->rememberPhone(response()->json(['data' => $this->scanResult($result, $clock)]), $request->bearerToken());
+    }
+
+    /** What the student's page shows after an accepted scan. */
+    private function scanResult(array $result, SessionClock $clock): array
+    {
+        ['record' => $record, 'already' => $already, 'session' => $session, 'period' => $period] = $result;
         $class = $session->attendanceClass->load('lecturer');
         $student = $record->student()->withTrashed()->first(['id', 'student_code', 'name_en', 'name_kh']);
 
         // The student's own count in this class, so a warning is seen at every scan.
         $totals = EGrade::markCounts([$class->id], [$record->student_id])["{$class->id}-{$record->student_id}"];
         $absences = AbsenceRules::absences($totals);
+        $today = AttendanceRecord::query()->where('attendance_session_id', $session->id)->where('student_id', $record->student_id)->get()->keyBy('period');
 
-        return $this->rememberPhone(response()->json(['data' => [
+        return [
             'period' => $period,
             'periods' => $clock->periods($session),
             'totals' => $totals,
+            // Each session of today with this student's mark (null = none yet).
+            'today' => array_map(fn (int $p) => ['period' => $p, 'status' => $today->get($p)?->status], range(1, $clock->periods($session))),
             'absences' => $absences,
             'alert' => AbsenceRules::alert($absences),
             'status' => $record->status,
@@ -96,7 +113,7 @@ class PublicAttendanceController extends Controller
                 'lecturer_kh' => $class->lecturer?->name_kh,
                 'late_at' => $clock->lateAt($session, $period)?->toIso8601String(),
             ],
-        ]]), $request->bearerToken());
+        ];
     }
 
     /** The student's own report card, on screen as often as they like. */
@@ -128,7 +145,7 @@ class PublicAttendanceController extends Controller
         $none = fn () => response()->json(['reason' => 'no_classes', 'message' => $this->say($request, 'You are not in any class yet.', 'អ្នកមិនទាន់មានឈ្មោះក្នុងថ្នាក់ណាមួយទេ។')], 404);
         $studentId = null;
         $terms = [];
-        foreach (Student::query()->whereRaw('lower(student_code) = ?', [$device->student_code])->orderByDesc('id')->pluck('id') as $id) {
+        foreach (Student::query()->withoutGlobalScope(Student::CLASS_ONLY_SCOPE)->whereRaw('lower(student_code) = ?', [$device->student_code])->orderByDesc('id')->pluck('id') as $id) {
             if ($terms = $cards->terms($id)) {
                 $studentId = $id;
                 break;

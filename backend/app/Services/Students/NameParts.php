@@ -43,7 +43,7 @@ class NameParts
         $result = ['ready' => [], 'review' => [], 'unsplit' => []];
 
         // Query builder: no campus scope. Deleted students are left alone.
-        $students = DB::table('students')->whereNull('deleted_at')->orderBy('student_code')->orderBy('id')
+        $students = DB::table('students')->whereNull('deleted_at')->where('class_only', false)->orderBy('student_code')->orderBy('id')
             ->get(['id', 'student_code', 'name_en', 'name_kh', 'surname', 'given_name', 'en_surname', 'en_given_name', 'kh_surname', 'kh_given_name']);
 
         foreach ($students as $s) {

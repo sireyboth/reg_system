@@ -18,6 +18,7 @@ import {
   Pencil,
   QrCode,
   RefreshCw,
+  Smartphone,
   Trash,
   TriangleExclamationPoint,
   User,
@@ -343,6 +344,7 @@ export function AttendanceClassView({ id, initialTab, initialPicking = false }: 
 
 /** Names on the left stay put while the weeks scroll, like freezing panes in Excel. */
 function RecordGrid({ data, shown, onStudent }: { data: ClassDetail; shown: (s: ListedStudent) => boolean; onStudent: (s: ClassStudent) => void }) {
+  const office = useAuth().can("attendance.create");
   const periods = Math.max(1, data.periods_per_meeting);
   const sticky = "sticky z-10 bg-surface";
   const th = "border-b border-border px-2 py-2 text-xs font-semibold text-fg-muted whitespace-nowrap";
@@ -387,7 +389,7 @@ function RecordGrid({ data, shown, onStudent }: { data: ClassDetail; shown: (s: 
         </thead>
         <tbody>
           {rows.map(({ st, i }) => (
-            <tr key={st.id} onClick={() => onStudent(st)} className={cn("group cursor-pointer", st.removed_from_list && "opacity-50", st.unpaid && ["[&>td]:!bg-[#ede9fe] dark:[&>td]:!bg-[#2e1065]"])}>
+            <tr key={st.id} onClick={() => onStudent(st)} className={cn("group cursor-pointer", st.removed_from_list && "opacity-50", office && st.see_office && ["[&>td]:!bg-[#ede9fe] dark:[&>td]:!bg-[#2e1065]"])}>
               <td className={cn(sticky, "left-0 border-b border-border px-2 py-1.5 text-right text-xs tabular-nums text-fg-muted group-hover:bg-surface-muted")}>{i + 1}</td>
               <td className={cn(sticky, "left-10 border-b border-r border-border px-2 py-1.5 group-hover:bg-surface-muted")}>
                 <p className="font-medium leading-tight">{st.name_en || st.name_kh}</p>
@@ -412,7 +414,7 @@ function RecordGrid({ data, shown, onStudent }: { data: ClassDetail; shown: (s: 
               <td className="border-b border-border px-2 py-1.5 group-hover:bg-surface-muted">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <AlertBadge alert={st.alert} />
-                  {st.unpaid && <UnpaidBadge />}
+                  {st.see_office && <UnpaidBadge />}
                   {st.admin_note && <span className="text-xs text-info">Office: {st.admin_note}</span>}
                   {st.remark && <span className="text-xs font-medium">{st.remark}</span>}
                   {st.removed_from_list && <Badge tone="neutral">Removed from main list</Badge>}
@@ -445,6 +447,7 @@ function StudentModal({
   const [remark, setRemark] = useState(student.remark ?? "");
   const [note, setNote] = useState(student.admin_note ?? "");
   const [removing, setRemoving] = useState(false);
+  const [enabling, setEnabling] = useState(false);
   const save = useAsyncAction(async () => {
     // The office writes the note, the lecturer the remark; only what changed is sent.
     const noteChanged = isOffice && note.trim() !== (student.admin_note ?? "");
@@ -459,7 +462,7 @@ function StudentModal({
   });
   const t = student.totals;
   // The lecturer can change nothing for an Unpaid student.
-  const editable = canUpdate && (isOffice || !student.unpaid);
+  const editable = canUpdate && (isOffice || !student.see_office);
 
   return (
     <Modal
@@ -521,7 +524,13 @@ function StudentModal({
           onChange={(e) => setRemark(e.target.value)}
           disabled={!editable}
         />
-        {student.unpaid && <UnpaidBadge />}
+        {student.see_office && <UnpaidBadge />}
+        {/* The office can do this at any time; a lecturer uses "Enable scan" on the open session. */}
+        {isOffice && (
+          <Button variant="outline" leftIcon={Smartphone} onClick={() => setEnabling(true)}>
+            Enable a new phone
+          </Button>
+        )}
         {isOffice ? (
           <Input id="att-admin-note" label="Note from the office" hint="The lecturer sees it on the class list." maxLength={255} value={note} onChange={(e) => setNote(e.target.value)} />
         ) : (
@@ -535,6 +544,18 @@ function StudentModal({
           To change a mark, click the date in the record <ArrowRight className="size-3" /> pick P, L, E or U.
         </p>
       </div>
+
+      <ConfirmationDialog
+        open={enabling}
+        onClose={() => setEnabling(false)}
+        title="Enable a new phone?"
+        description="The phone now linked to this student ID stops working for it. The next phone that checks in with this ID becomes theirs."
+        confirmLabel="Enable"
+        onConfirm={async () => {
+          await attendanceApi.unlinkDevice(student.student_code);
+          toast.success("The student can now scan from a new phone");
+        }}
+      />
 
       <ConfirmationDialog
         open={removing}

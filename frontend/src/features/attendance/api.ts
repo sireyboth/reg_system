@@ -102,7 +102,7 @@ export type ClassStudent = {
     class_group: string | null;
     added_by_hand: boolean;
     /** Current semester is Unpaid: listed, but cannot scan, and the lecturer cannot change anything. */
-    unpaid: boolean;
+    see_office: boolean;
     /** Office only: "session id-period" of each scan refused because the student is Unpaid (the red P). */
     blocked?: string[];
     /** Attendance counts from this day. */
@@ -137,7 +137,11 @@ export type SessionStudent = {
   gender: string | null;
   major: string | null;
   status: AttendanceStatus | null;
-  unpaid: boolean;
+  see_office: boolean;
+  /** Why the running session refused their scan. */
+  block: "other_phone" | "other_id" | null;
+  /** Sessions checked in from another student's phone, after an unlock. */
+  other_phone_periods: number[];
   /** Office only: periods this Unpaid student tried to scan. */
   blocked?: number[];
   /** One mark per period (null = none yet). */
@@ -290,7 +294,7 @@ export type GradeResult = {
   alert: AbsenceAlert;
 };
 
-export type GradeStudent = GradeResult & { unpaid?: boolean; id: number; student_code: string; name_en: string | null; name_kh: string | null; gender: string | null; major: string | null; degree: string };
+export type GradeStudent = GradeResult & { see_office?: boolean; id: number; student_code: string; name_en: string | null; name_kh: string | null; gender: string | null; major: string | null; degree: string };
 /** The most each part gives, 100 together. A lecturer may change it for their class. */
 export type GradeMax = Record<"attendance" | "homework" | "assignment" | "midterm" | "final", number>;
 /** sample: made-up students that show what a filled E-Grade looks like. */
@@ -358,6 +362,9 @@ export const attendanceApi = {
     api.put<{ data: ClassDetail }>(`/attendance/classes/${id}/lecturer`, { lecturer_id, allow_clash }).then((r) => r.data),
   candidates: (id: number, query: CandidateFilters, signal?: AbortSignal) => api.get<Paginated<Candidate>>(`/attendance/classes/${id}/candidates`, { query, signal }),
   addStudents: (id: number, student_ids: number[]) => api.post<{ added: number; data: ClassDetail }>(`/attendance/classes/${id}/students`, { student_ids }),
+  /** A student who is not in the main list; kept for attendance only. */
+  addUnlisted: (id: number, input: { student_code: string; name_en: string; name_kh: string; gender: string; major_id: number | null }) =>
+    api.post<{ added: number; data: ClassDetail }>(`/attendance/classes/${id}/students/unlisted`, input),
   importStudents: (id: number, file: File, dryRun: boolean) => {
     const body = new FormData();
     body.append("file", file);
@@ -469,6 +476,8 @@ export type ScanResult = {
   /** Which session of the day this scan was for. */
   period: number;
   periods: number;
+  /** Each session of today with the student's mark (null = none yet). */
+  today: { period: number; status: AttendanceStatus | null }[];
   /** The student's marks in this class so far, and the alert they have reached. */
   totals: Totals;
   absences: number;
@@ -486,10 +495,11 @@ const publicOptions = (token?: string) =>
   ({ skipAuthRedirect: true, headers: { ...publicLangHeaders(), ...(token ? { Authorization: `Bearer ${token}` } : {}) } }) as const;
 
 export const publicAttendanceApi = {
-  /** `scan`: the QR code that opened the page, so a phone whose browser forgot its link can check in again. */
-  signIn: (student_code: string, password: string, scan?: { session: string; token: string }) =>
+  /** With `scan` (the QR code that opened the page) no password is needed: the ID is enough to check in. */
+  signIn: (student_code: string, password: string | undefined, scan?: { session: string; token: string }) =>
     api
-      .post<{ data: { token: string; student_code: string; name_en: string | null; name_kh: string | null } }>("/public/attendance/sign-in", { student_code, password, phone_type: phoneType(), ...scan }, publicOptions(phoneToken.last()))
+      // checked_in: recorded from a phone that belongs to another student, which stays signed in as theirs.
+      .post<{ data: { token: string; student_code: string; name_en: string | null; name_kh: string | null } | { checked_in: ScanResult } }>("/public/attendance/sign-in", { student_code, password, phone_type: phoneType(), ...scan }, publicOptions(phoneToken.last()))
       .then((r) => r.data),
   scan: (token: string, body: { session: string; token: string }) =>
     api.post<{ data: ScanResult }>("/public/attendance/scan", body, publicOptions(token)).then((r) => r.data),

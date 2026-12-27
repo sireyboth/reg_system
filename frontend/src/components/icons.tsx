@@ -96,6 +96,7 @@ export {
   LayoutDashboard,
   LoaderCircle,
   Lock,
+  LockOpen,
   LogIn,
   LogOut,
   Menu,

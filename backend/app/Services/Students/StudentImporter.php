@@ -425,7 +425,7 @@ class StudentImporter
     {
         if ($this->registered === null) {
             $this->registered = [];
-            $rows = Student::withTrashed()->withoutGlobalScopes()->toBase()->get(['id', 'student_code', 'major_id', 'batch_id', 'deleted_at']);
+            $rows = Student::withTrashed()->withoutGlobalScopes()->where('class_only', false)->toBase()->get(['id', 'student_code', 'major_id', 'batch_id', 'deleted_at']);
             foreach ($rows as $row) {
                 $this->registered[$this->registrationKey($row->student_code, $row->major_id, $row->batch_id)] = $row->id;
                 if ($row->deleted_at !== null) {
@@ -509,7 +509,7 @@ class StudentImporter
 
         // The new ids, matched back by the registration key (unique, checked above).
         $ids = [];
-        $rows = DB::table('students')->whereIn('student_code', array_unique(array_column($items, 'code')))
+        $rows = DB::table('students')->where('class_only', false)->whereIn('student_code', array_unique(array_column($items, 'code')))
             ->get(['id', 'student_code', 'major_id', 'batch_id']);
         foreach ($rows as $row) {
             $ids[$this->registrationKey($row->student_code, $row->major_id, $row->batch_id)] = $row->id;

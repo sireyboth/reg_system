@@ -6,8 +6,8 @@
 |--------------------------------------------------------------------------
 |
 | The lecturer shows a QR code that changes every `qr_seconds`; the student scans it with the phone's
-| camera, signed in with their student ID and the ID card portal password (students.portal_password)
-| on the one phone their ID is linked to (and that phone works for no other ID). No location is asked: the short life of the code and the one
+| camera and, the first time, types only their student ID. It is linked
+| to the one phone their ID is linked to (and that phone works for no other ID). No location is asked: the short life of the code and the one
 | phone per student are what stop a student from checking in for a friend.
 |
 */

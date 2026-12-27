@@ -19,6 +19,7 @@ use App\Services\Attendance\ScheduleClashes;
 use App\Services\Attendance\UnpaidStudents;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -235,10 +236,62 @@ class AttendanceClassController extends Controller
             abort_unless($students->count() === count($data['student_ids']), 422, 'Some of these students are no longer in the student list. Search again.');
         } else {
             // The newest registration of the ID.
-            $students = Student::query()->whereRaw('lower(student_code) = ?', [mb_strtolower(trim($data['student_code']))])->orderByDesc('id')->limit(1)->get(['id', 'student_code']);
+            $students = Student::query()->withoutGlobalScope(Student::CLASS_ONLY_SCOPE)->whereRaw('lower(student_code) = ?', [mb_strtolower(trim($data['student_code']))])->orderByDesc('id')->limit(1)->get(['id', 'student_code']);
             abort_if($students->isEmpty(), 422, 'No student with this ID.');
         }
         $added = $roster->addByHand($class, $students);
+        abort_if($added === 0, 422, 'Already on the class list.');
+
+        return response()->json(['added' => $added, 'data' => $this->detail($class)]);
+    }
+
+    /**
+     * A student who is not in the main list (very old batches): the office types them in. The record is used by
+     * attendance only and takes the campus, batch and shift of the class, so no report or student total changes.
+     */
+    public function addUnlisted(Request $request, AttendanceClass $class, ClassRoster $roster): JsonResponse
+    {
+        $this->authorizeClass($request, $class);
+        $data = $request->validate([
+            'student_code' => ['required', 'string', 'max:30'],
+            'name_en' => ['required', 'string', 'max:100'],
+            'name_kh' => ['nullable', 'string', 'max:100'],
+            'gender' => ['required', Rule::in(['M', 'F'])],
+            // Only needed for a class that takes every major.
+            'major_id' => [$class->majorIds() ? 'nullable' : 'required', 'integer', 'exists:majors,id'],
+        ]);
+        $code = trim($data['student_code']);
+
+        $added = DB::transaction(function () use ($class, $roster, $data, $code) {
+            $same = Student::query()->withTrashed()->withoutGlobalScopes()->whereRaw('lower(student_code) = ?', [mb_strtolower($code)])
+                ->lockForUpdate()->get();
+            if ($real = $same->firstWhere('class_only', false)) {
+                throw ValidationException::withMessages(['student_code' => $real->trashed()
+                    ? 'This ID belongs to a deleted student in the main list. Restore that record first.'
+                    : 'This ID is already in the main list. Add the student from "Student list".']);
+            }
+            // Typed in before for another class: the same record, so one person stays one student.
+            $student = $same->first();
+            if (! $student) {
+                $student = new Student([
+                    'student_code' => $code,
+                    'name_en' => trim($data['name_en']),
+                    'name_kh' => trim($data['name_kh'] ?? '') ?: trim($data['name_en']),
+                    'gender' => $data['gender'],
+                    'campus_id' => $class->campus_id,
+                    'batch_id' => $class->batch_id,
+                    'shift_id' => $class->shift_id,
+                    'major_id' => $data['major_id'] ?? $class->majorIds()[0],
+                ]);
+                $student->forceFill(['class_only' => true])->save();
+            }
+
+            if ($class->students()->whereKey($student->id)->exists()) {
+                return 0;
+            }
+
+            return $roster->addByHand($class, collect([$student]));
+        });
         abort_if($added === 0, 422, 'Already on the class list.');
 
         return response()->json(['added' => $added, 'data' => $this->detail($class)]);
@@ -363,7 +416,7 @@ class AttendanceClassController extends Controller
                     'major' => $s->major?->code ?: $s->major?->name_en,
                     'degree' => $retakes[$s->id] ?? EGrade::degree($s->degreeType?->code),
                     'class_group' => $s->classGroup?->code ?: $s->classGroup?->name_en,
-                    'unpaid' => isset($unpaid[$s->id]),
+                    'see_office' => isset($unpaid[$s->id]),
                     // "session id-period" of each blocked scan.
                     ...($office ? ['blocked' => ($blocked[$s->id] ?? collect())->map(fn ($b) => "{$b->attendance_session_id}-{$b->period}")->values()->all()] : []),
                     'added_by_hand' => (bool) $s->pivot->added_by_hand,
