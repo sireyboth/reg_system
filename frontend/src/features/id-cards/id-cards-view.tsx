@@ -38,6 +38,7 @@ import { CardStats } from "./card-stats";
 import { CARD_GRID, CardTile, CardTileSkeleton } from "./card-tile";
 import { ProgramLabel, PROGRAMS } from "./card-program";
 import { PrintSheet } from "./id-card";
+import { findBadPhotos } from "./bad-photos";
 import { PdfExport } from "./pdf-export";
 import { StudentUploadSwitch } from "./upload-settings";
 import { defaultPassDay, signInBlocked, UploadPassBadge, useResetSignIns, useUploadPass } from "./upload-pass";
@@ -127,10 +128,19 @@ export function IdCardsView() {
   const output = useAsyncAction(
     async (target: "print" | "pdf", cards: IdCardData[]) => {
       if (cards.length > MAX_PRINT_CARDS) throw new Error(`Choose ${MAX_PRINT_CARDS} cards or fewer.`);
-      return { target, cards: await idCardsApi.byIds(cards.map((c) => c.id)) };
+      const fresh = await idCardsApi.byIds(cards.map((c) => c.id));
+      return { target, cards: fresh, bad: await findBadPhotos(fresh.filter(canOutput)) };
     },
     {
-      onSuccess: ({ target, cards }) => {
+      onSuccess: ({ target, cards, bad }) => {
+        if (bad.length > 0) {
+          const names = bad.slice(0, 5).map((b) => `${b.card.name_en}: ${b.problem}`);
+          if (bad.length > names.length) names.push(`and ${bad.length - names.length} more.`);
+          toast.error(`${bad.length} card${bad.length === 1 ? "" : "s"} left out: bad photo`, { description: names.join(" ") });
+          const ids = new Set(bad.map((b) => b.card.id));
+          cards = cards.filter((c) => !ids.has(c.id));
+          if (cards.length === 0) return;
+        }
         const ready = onlyPrintable(cards);
         if (ready) (target === "print" ? setPrintCards : setPdfCards)(ready);
       },

@@ -88,6 +88,10 @@ These rules represent actual registrar business logic. Never change them based o
 - Unpaid students stay on the list but cannot scan, and the lecturer cannot change anything for them. A refused scan is kept in `attendance_blocked_scans`, shown to the office only as a red P, and counts in no score.
 - A day whose QR code was never shown is locked for the lecturer until the office unlocks it with a reason (`attendance_manual_unlocks`).
 
+### ID card photos, confirmed 2026-12-27
+- A photo must be at least 600x800 px, sharp, and show exactly one front-facing human face. Students and staff alike; there is no override.
+- Checked in the browser (`features/id-cards/check-photo.ts`) before upload, print, PDF export and card download. The server enforces only the file type and size (`PublicPhotoController::PHOTO_RULES`).
+
 ### Student IDs
 - Newer Excel batches pad Student IDs to 7 digits (example: `0022909`).
 - Older records may be unpadded.

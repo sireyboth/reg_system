@@ -30,11 +30,11 @@ class PublicPhotoController extends Controller
     use SpeaksStudentLanguage;
 
     /**
-     * 2 MB, JPG or PNG, 200 to 5000 px a side (the portal shrinks photos in the browser first). Also used by
+     * 2 MB, JPG or PNG, at least 600 x 800 px (sharp enough to print), at most 5000 px a side. The browser also checks for one sharp face (check-photo.ts). Also used by
      * the staff upload on the ID cards screen. The upper limit matters as much as the 2 MB: a small PNG can
      * hold a 20000 x 20000 picture that takes over 1 GB to open, crashing the ID cards page and PDF export.
      */
-    public const PHOTO_RULES = ['required', 'file', 'mimes:jpg,jpeg,png', 'max:2048', 'dimensions:min_width=200,min_height=200,max_width=5000,max_height=5000'];
+    public const PHOTO_RULES = ['required', 'file', 'mimes:jpg,jpeg,png', 'max:2048', 'dimensions:min_width=600,min_height=800,max_width=5000,max_height=5000'];
 
     /**
      * Sign in: returns the card so the student can check it, and a session key for the next requests.
@@ -94,7 +94,7 @@ class PublicPhotoController extends Controller
             'photo.uploaded' => $this->say($request, 'The photo did not finish uploading. Please try again.', 'រូបថតបញ្ចូលមិនបានចប់ទេ។ សូមព្យាយាមម្តងទៀត។'),
             'photo.mimes' => $this->say($request, 'Please choose a JPG or PNG image.', 'សូមជ្រើសរើសរូបភាព JPG ឬ PNG។'),
             'photo.max' => $this->say($request, 'The image is larger than 2 MB. Choose a smaller one.', 'រូបភាពធំជាង 2 MB។ សូមជ្រើសរើសរូបភាពតូចជាងនេះ។'),
-            'photo.dimensions' => $this->say($request, 'The photo must be between 200 and 5000 pixels wide and high. Please choose another one.', 'រូបថតត្រូវមានទទឹង និងកម្ពស់ចន្លោះពី 200 ដល់ 5000 ភីកសែល។ សូមជ្រើសរើសរូបថតផ្សេង។'),
+            'photo.dimensions' => $this->say($request, 'Photo quality is too low or too large. It must be at least 600 x 800 pixels and at most 5000 pixels a side.', 'រូបថតត្រូវមានយ៉ាងតិច 600 x 800 ភីកសែល ហើយមិនលើសពី 5000 ភីកសែល។ សូមជ្រើសរើសរូបថតផ្សេង។'),
         ]);
 
         abort_unless($photos->store($student, $request->file('photo')), 503, $this->say(

@@ -20,6 +20,7 @@ import { firstErrorMessage, GLASS_CARD, GLASS_INPUT, KbachBackdrop, OfficeTelegr
 import { Button, Input, LoadingSpinner, PasswordInput, Skeleton } from "@/components/ui";
 import { ApiError } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
+import { checkPhoto } from "./check-photo";
 import { portalSession, publicPhotoApi, type PortalCredentials, type PublicStudent } from "./api";
 import { CardImageRenderer, saveImage } from "./card-image";
 import { CardPreview } from "./card-preview";
@@ -236,6 +237,9 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
     },
     [lang, onSignOut],
   );
+  // A photo uploaded before the check existed may fail it: then no card image is made, and the student is told why.
+  const [badPhoto, setBadPhoto] = useState<{ photo: string; problem: PhotoError } | null>(null);
+  const onBadPhoto = useCallback((photo: string, problem: PhotoError) => setBadPhoto({ photo, problem }), []);
   const onCardReady = useCallback((photo: string, png: Blob) => setCardImage({ photo, png }), []);
 
   // One photo per 24 hours: until then the upload button is replaced by a notice. Re-render when the
@@ -257,6 +261,7 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
     setShrinking(true);
     try {
       ready = await shrinkPhoto(picked);
+      await checkPhoto(ready); // blurred, small or not one human face: never uploaded
     } catch (err) {
       setError(err instanceof PhotoError ? t(err.message, err.km) : t("This photo could not be opened. Please choose a JPG or PNG image.", "មិនអាចបើករូបថតនេះបានទេ។ សូមជ្រើសរើសរូបភាព JPG ឬ PNG។"));
       return;
@@ -284,7 +289,8 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
   // Only a valid card, as saved (not while a new photo waits to be uploaded), can be downloaded, and
   // only once per photo: after that the server refuses the photo the image is built from.
   const hasCard = student.card_valid && !!student.photo_url;
-  const canDownload = hasCard && !student.card_downloaded;
+  const problem = badPhoto && badPhoto.photo === student.photo_url ? badPhoto.problem : null;
+  const canDownload = hasCard && !student.card_downloaded && !problem;
   const png = canDownload && cardImage?.photo === student.photo_url ? cardImage.png : null;
 
   async function download() {
@@ -407,6 +413,12 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
 
         {/* Only errors need a message of their own: success shows in the upload button, and an
             invalid card in the header and the contact line. */}
+        {problem && !error && (
+          <Notice tone="danger" icon={TriangleExclamationPoint} role="alert">
+            {t(problem.message, problem.km)}
+          </Notice>
+        )}
+
         {error && (
           <Notice tone="danger" icon={TriangleExclamationPoint} role="alert">
             {error}
@@ -433,7 +445,7 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
         <div className="hidden landscape-phone:block lg:block">{actions}</div>
       </div>
 
-      {canDownload && !png && <CardImagePreparer key={student.photo_url} student={student} credentials={credentials} onReady={onCardReady} onError={fail} />}
+      {canDownload && !png && <CardImagePreparer key={student.photo_url} student={student} credentials={credentials} onReady={onCardReady} onBadPhoto={onBadPhoto} onError={fail} />}
 
       <PublicBottomBar phoneOnly>{actions}</PublicBottomBar>
     </div>
@@ -789,11 +801,13 @@ function CardImagePreparer({
   student,
   credentials,
   onReady,
+  onBadPhoto,
   onError,
 }: {
   student: PublicStudent;
   credentials: PortalCredentials;
   onReady: (photo: string, png: Blob) => void;
+  onBadPhoto: (photo: string, problem: PhotoError) => void;
   onError: (error: unknown) => void;
 }) {
   const [card, setCard] = useState<PublicStudent | null>(null);
@@ -802,12 +816,19 @@ function CardImagePreparer({
     let cancelled = false;
     publicPhotoApi
       .photoDataUrl(credentials)
-      .then((photo) => !cancelled && setCard({ ...student, photo_url: photo }))
-      .catch((err) => !cancelled && onError(err));
+      .then(async (photo) => {
+        await checkPhoto(photo);
+        if (!cancelled) setCard({ ...student, photo_url: photo });
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        if (err instanceof PhotoError) onBadPhoto(student.photo_url!, err);
+        else onError(err);
+      });
     return () => {
       cancelled = true;
     };
-  }, [student, credentials, onError]);
+  }, [student, credentials, onBadPhoto, onError]);
 
   const photo = student.photo_url ?? "";
   const ready = useCallback((png: Blob) => onReady(photo, png), [onReady, photo]);

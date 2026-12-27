@@ -7,6 +7,7 @@ import { useAsyncAction } from "@/hooks/use-async-action";
 import { getErrorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
 import { idCardsApi, type IdCardData } from "./api";
+import { checkPhoto } from "./check-photo";
 import { canOutput, OutputPanel } from "./card-output";
 import { CardPreview, FullScreenCard, InvalidCardNotice, MissingPhotoNotice } from "./card-preview";
 import { CardStatusBadge } from "./card-tile";
@@ -51,7 +52,11 @@ function CardManager({ card, onClose, canManage, canEditStudent, canPrint, pdfBu
     if (picked) return () => URL.revokeObjectURL(picked.url);
   }, [picked]);
 
-  const prepare = useAsyncAction((file: File) => shrinkPhoto(file), {
+  const prepare = useAsyncAction(async (file: File) => {
+    const ready = await shrinkPhoto(file);
+    await checkPhoto(ready);
+    return ready;
+  }, {
     onSuccess: (file) => setPicked({ file, url: URL.createObjectURL(file) }),
     onError: (err) => setPhotoError(err instanceof PhotoError ? err.message : "This photo could not be opened. Please choose a JPG or PNG image."),
   });
@@ -141,7 +146,7 @@ function CardManager({ card, onClose, canManage, canEditStudent, canPrint, pdfBu
                 <label className="idc-drop flex min-h-14 cursor-pointer items-center justify-center gap-2.5 px-4 py-3 text-center text-sm focus-within:ring-2 focus-within:ring-ring">
                   <Camera size={18} className="shrink-0 text-primary" aria-hidden="true" />
                   <span>
-                    <span className="font-semibold">{prepare.pending ? "Opening photo…" : card.photo_url ? "Change photo" : "Upload photo"}</span>
+                    <span className="font-semibold">{prepare.pending ? "Checking photo…" : card.photo_url ? "Change photo" : "Upload photo"}</span>
                     <span className="hidden text-fg-muted sm:inline"> or drop an image on the card</span>
                   </span>
                   <input
