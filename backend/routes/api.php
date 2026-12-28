@@ -235,7 +235,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     // ---- Attendance -----------------------------------------------------------------------------
     // view: see classes and sessions; update: open / close sessions, show the QR code, correct marks, fill
     // the class list; create: set up classes, campus locations, lecturer accounts and phone links;
-    // delete: remove a class with no attendance yet. Lecturers (users linked to a lecturer) only reach
+    // delete: remove a class with no attendance yet, or a lecturer with no classes or exams. Lecturers (users linked to a lecturer) only reach
     // their own classes (AttendanceClass::visibleTo).
     Route::get('/attendance/summary', [AttendanceClassController::class, 'summary'])->middleware('permission:attendance.view');
     Route::get('/attendance/classes', [AttendanceClassController::class, 'index'])->middleware('permission:attendance.view');
@@ -276,6 +276,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/attendance/lecturers', [LecturerAccountController::class, 'index'])->middleware('permission:attendance.create');
     Route::post('/attendance/lecturers', [LecturerAccountController::class, 'store'])->middleware('permission:attendance.create');
     Route::put('/attendance/lecturers/{lecturer}', [LecturerAccountController::class, 'update'])->middleware('permission:attendance.create');
+    Route::delete('/attendance/lecturers/{lecturer}', [LecturerAccountController::class, 'destroy'])->middleware('permission:attendance.delete');
     Route::get('/attendance/lecturers/template', [LecturerAccountController::class, 'template'])->middleware('permission:attendance.create');
     Route::post('/attendance/lecturers/import', [LecturerAccountController::class, 'import'])->middleware('permission:attendance.create');
     Route::post('/attendance/lecturers/{lecturer}/reset-password', [LecturerAccountController::class, 'resetPassword'])->middleware('permission:attendance.create');

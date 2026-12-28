@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CalendarDays, ClipboardCheck, ClipboardList, Plus, QrCode, TriangleExclamationPoint, Users, type IconComponent } from "@/components/icons";
-import { Badge, Button, Card, DataTable, EmptyState, ErrorState, Pagination, SearchInput, Select, Skeleton, type DataTableColumn } from "@/components/ui";
+import { Badge, Button, Card, ConfirmationDialog, DataTable, EmptyState, ErrorState, Pagination, SearchInput, Select, Skeleton, useToast, type DataTableColumn } from "@/components/ui";
 import { SegmentedTabs, ToneIcon, subjectTone, toneStyle, type Tone } from "@/features/exams/ui";
 import { toOptions, useLookups } from "@/features/students/shared";
 import { useRequest } from "@/hooks/use-request";
@@ -24,6 +24,7 @@ const longDate = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numer
 
 export function AttendanceClassesView() {
   const router = useRouter();
+  const toast = useToast();
   const { can, user } = useAuth();
   const canAdd = can("attendance.create");
   const lookups = useLookups();
@@ -38,6 +39,7 @@ export function AttendanceClassesView() {
   const [shift, setShift] = useState("");
   const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
+  const [deleting, setDeleting] = useState<AttendanceClass | null>(null);
 
   // Start on today's classes; on a day without classes (or if the totals fail) start on the full list.
   const tab: Tab = picked ?? (summary.data?.today ? "today" : "all");
@@ -103,7 +105,15 @@ export function AttendanceClassesView() {
       key: "actions",
       header: <span className="sr-only">Actions</span>,
       align: "right",
-      cell: (c) => <ClassActions item={c} canOpen={can("attendance.update")} showOpen={tab === "today"} />,
+      cell: (c) => (
+        <ClassActions
+          item={c}
+          canOpen={can("attendance.update")}
+          showOpen={tab === "today"}
+          // Once attendance is taken the class is history and the server refuses to delete it.
+          onDelete={can("attendance.delete") && c.sessions_count === 0 ? () => setDeleting(c) : undefined}
+        />
+      ),
     },
   ];
 
@@ -206,6 +216,23 @@ export function AttendanceClassesView() {
           <Pagination page={page} pageCount={data.meta.last_page} total={data.meta.total} pageSize={PAGE_SIZE} onPageChange={setPage} disabled={loading} />
         </div>
       )}
+
+      <ConfirmationDialog
+        open={!!deleting}
+        onClose={() => setDeleting(null)}
+        tone="danger"
+        title="Delete this class?"
+        description={deleting && `${deleting.subject} (${classLine(deleting)}) and its list are removed. Students stay in the main list.`}
+        confirmLabel="Delete class"
+        onConfirm={async () => {
+          if (!deleting) return;
+          await attendanceApi.deleteClass(deleting.id);
+          toast.success("Class deleted");
+          summary.refetch();
+          if (page > 1 && data?.data.length === 1) setPage(page - 1);
+          else refetch();
+        }}
+      />
 
       {creating && (
         <ClassFormModal

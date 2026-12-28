@@ -2,8 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { GraduationCap, QrCode } from "@/components/icons";
-import { Button, ButtonLink, useToast } from "@/components/ui";
+import { GraduationCap, QrCode, Trash } from "@/components/icons";
+import { Button, ButtonLink, IconButton, useToast } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
 import { attendanceApi, type AttendanceClass } from "./api";
@@ -12,9 +12,10 @@ import { ExportButton } from "./export-button";
 
 /**
  * The buttons of one row in the class list. The QR button goes straight to the QR screen.
+ * `onDelete`: given when this row may be deleted (a class added by mistake).
  * `showOpen`: the class meets today, so one tap opens its QR code. Otherwise the lecturer chooses the date first.
  */
-export function ClassActions({ item: c, canOpen, showOpen }: { item: AttendanceClass; canOpen: boolean; showOpen: boolean }) {
+export function ClassActions({ item: c, canOpen, showOpen, onDelete }: { item: AttendanceClass; canOpen: boolean; showOpen: boolean; onDelete?: () => void }) {
   const router = useRouter();
   const toast = useToast();
   const session = c.today_session;
@@ -50,6 +51,7 @@ export function ClassActions({ item: c, canOpen, showOpen }: { item: AttendanceC
             {!showOpen ? "Take attendance" : session ? "Reopen" : "Open QR"}
           </Button>
         ))}
+      {onDelete && <IconButton icon={Trash} label={`Delete ${c.subject}`} variant="danger" size="sm" tooltip onClick={onDelete} />}
       {choosing && <ClassDayModal item={c} onClose={() => setChoosing(false)} onDone={(s) => {
         setChoosing(false); // Next.js keeps this page alive: Back must not show the window again
         router.push(`/attendance/sessions/${s.id}`);

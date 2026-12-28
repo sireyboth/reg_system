@@ -388,6 +388,7 @@ export const attendanceApi = {
   /** A new lecturer also gets a sign-in with the first password (123). */
   saveLecturer: (id: number | null, input: LecturerInput) =>
     id ? api.put<{ message: string }>(`/attendance/lecturers/${id}`, input) : api.post<{ message: string }>("/attendance/lecturers", input),
+  deleteLecturer: (id: number) => api.delete<null>(`/attendance/lecturers/${id}`),
   resetPassword: (id: number, password: string | null) => api.post<{ message: string }>(`/attendance/lecturers/${id}/reset-password`, { password }),
   lecturerTemplate: () => downloadFile("/attendance/lecturers/template", {}, "lecturer-list-template.xlsx"),
   importLecturers: (input: { file: File; starts_on: string; ends_on: string; academic_year_id: number | null }, dryRun: boolean) => {

@@ -82,7 +82,7 @@ class AttendanceLecturerTest extends TestCase
     private function student(array $attributes = []): Student
     {
         $student = Student::factory()->create(['campus_id' => $this->campus->id, 'batch_id' => $this->batch->id, 'shift_id' => $this->shift->id, ...$attributes]);
-        $student->termRecords()->create(['year_level' => 1, 'semester' => 1, 'status' => 'active']);
+        $student->termRecords()->create(['year_level' => 1, 'semester' => 1, 'late_after_minutes' => 15, 'status' => 'active']);
 
         return $student->refresh();
     }
@@ -91,7 +91,7 @@ class AttendanceLecturerTest extends TestCase
     {
         $id = $this->actingAs($this->admin)->postJson('/api/attendance/classes', [
             'campus_id' => $this->campus->id, 'batch_id' => $this->batch->id, 'shift_id' => $this->shift->id, 'lecturer_id' => $lecturer?->id,
-            'year_level' => 1, 'semester' => 1, 'subject' => 'Reading Skill 1', 'room' => '203', 'weekdays' => [1],
+            'year_level' => 1, 'semester' => 1, 'late_after_minutes' => 15, 'subject' => 'Reading Skill 1', 'room' => '203', 'weekdays' => [1],
             'start_time' => '17:30', 'end_time' => '20:30', 'starts_on' => '2026-12-01', 'ends_on' => '2027-03-31', 'allow_clash' => true, ...$overrides,
         ])->assertCreated()->json('data.id');
 
@@ -539,7 +539,7 @@ class AttendanceLecturerTest extends TestCase
         $lecturer = $this->lecturer();
         $this->createClass($lecturer);
         $date = fn (string $kind, array $more = []) => AcademicEvent::create([
-            'batch_id' => $this->batch->id, 'year_level' => 1, 'semester' => 1, 'study' => '', 'intake' => 0, 'kind' => $kind,
+            'batch_id' => $this->batch->id, 'year_level' => 1, 'semester' => 1, 'late_after_minutes' => 15, 'study' => '', 'intake' => 0, 'kind' => $kind,
             'phase' => '', 'sitting' => 0, 'title' => $kind, 'date' => '2027-01-05', ...$more,
         ])->id;
         $shown = [
@@ -598,7 +598,7 @@ class AttendanceLecturerTest extends TestCase
         config(['services.telegram.bot_token' => 'test-token']);
         Http::fake(['api.telegram.org/*' => Http::response(['ok' => true, 'result' => ['username' => 'kim_bot']])]);
         TelegramContact::create(['chat_id' => 77, 'username' => 'sok_parent']);
-        $send = fn (array $more = []) => $this->post($url, ['parent_telegram' => '@sok_parent', 'year_level' => 1, 'semester' => 1, 'file' => UploadedFile::fake()->create('a.pdf', 10, 'application/pdf'), ...$more], ['Accept' => 'application/json']);
+        $send = fn (array $more = []) => $this->post($url, ['parent_telegram' => '@sok_parent', 'year_level' => 1, 'semester' => 1, 'late_after_minutes' => 15, 'file' => UploadedFile::fake()->create('a.pdf', 10, 'application/pdf'), ...$more], ['Accept' => 'application/json']);
         $find = fn () => $this->getJson("/api/attendance/report-cards?student_code={$student->student_code}")->assertOk();
 
         $this->actingAs($this->admin);
@@ -625,7 +625,7 @@ class AttendanceLecturerTest extends TestCase
         });
         $student = $this->student(['name_en' => 'SOK DARA']);
         $send = fn () => $this->actingAs($this->admin)->post("/api/attendance/report-cards/{$student->id}/sends", [
-            'parent_telegram' => '012 345 678', 'year_level' => 1, 'semester' => 1, 'file' => UploadedFile::fake()->create('a.pdf', 10, 'application/pdf'),
+            'parent_telegram' => '012 345 678', 'year_level' => 1, 'semester' => 1, 'late_after_minutes' => 15, 'file' => UploadedFile::fake()->create('a.pdf', 10, 'application/pdf'),
         ], ['Accept' => 'application/json']);
         $webhook = fn (array $message, ?string $secret = null) => $this->postJson('/api/telegram/webhook', ['message' => [
             'chat' => ['id' => 555, 'type' => 'private'], 'from' => ['id' => 555, 'first_name' => 'Parent'], ...$message,
@@ -648,5 +648,25 @@ class AttendanceLecturerTest extends TestCase
         Http::assertSent(fn ($request) => str_ends_with($request->url(), '/sendDocument')
             && str_contains($request->body(), 'filename="SOK DARA '.$student->student_code.'.pdf"') && str_contains($request->body(), '555'));
         $this->assertDatabaseCount('parent_sends', 1);
+    }
+
+    public function test_only_a_lecturer_with_no_class_can_be_deleted_with_their_sign_in(): void
+    {
+        $lecturer = $this->lecturer();
+        $url = "/api/attendance/lecturers/{$lecturer->id}";
+        $class = AttendanceClass::create([
+            'subject' => 'Accounting', 'lecturer_id' => $lecturer->id, 'year_level' => 1, 'semester' => 1, 'late_after_minutes' => 15, 'campus_id' => $this->campus->id,
+            'batch_id' => $this->batch->id, 'shift_id' => $this->shift->id, 'weekdays' => [1],
+            'start_time' => '18:00', 'end_time' => '20:30', 'starts_on' => '2026-12-01', 'ends_on' => '2027-03-01',
+        ]);
+
+        $this->actingAs($this->readyUser($lecturer))->deleteJson($url)->assertForbidden();
+        $this->actingAs($this->admin)->deleteJson($url)->assertStatus(422);
+        $this->assertModelExists($lecturer);
+
+        $this->deleteJson("/api/attendance/classes/{$class->id}")->assertNoContent();
+        $this->deleteJson($url)->assertNoContent();
+        $this->assertModelMissing($lecturer);
+        $this->assertDatabaseMissing('users', ['id' => $lecturer->user_id]);
     }
 }

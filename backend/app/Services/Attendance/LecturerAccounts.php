@@ -3,10 +3,14 @@
 namespace App\Services\Attendance;
 
 use App\Models\ActivityLog;
+use App\Models\Attendance\AttendanceClass;
+use App\Models\Exam\ExamRegistration;
+use App\Models\Exam\ExamSection;
 use App\Models\Exam\Lecturer;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\Students\StudentPhotos;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -92,6 +96,35 @@ class LecturerAccounts
         $user->forceFill(['failed_sign_ins' => 0, 'last_login_at' => now()])->save();
 
         return $user;
+    }
+
+    /**
+     * Remove a lecturer the office added by mistake, with their own sign-in and photo. A lecturer who has
+     * classes or exams is refused, so no history loses its name: they are turned off instead (Edit).
+     * A staff account linked to the lecturer is never deleted.
+     */
+    public function delete(Lecturer $lecturer): void
+    {
+        // All campuses, not only the ones this admin sees: deleting would unassign every one of them.
+        $classes = AttendanceClass::query()->where('lecturer_id', $lecturer->id)->count();
+        abort_if($classes > 0, 422, "This lecturer still has {$classes} ".Str::plural('class', $classes).'. Delete the class or give it to another lecturer first.');
+        $inExams = ExamSection::query()->where('lecturer_id', $lecturer->id)->exists()
+            || ExamRegistration::query()->where('lecturer_id', $lecturer->id)->exists();
+        abort_if($inExams, 422, 'This lecturer is used by an exam and cannot be deleted. Turn off "Can sign in" instead (Edit).');
+
+        $photo = $lecturer->photo_path;
+        DB::transaction(function () use ($lecturer) {
+            $user = $lecturer->user_id ? User::query()->find($lecturer->user_id) : null;
+            $lecturer->delete();
+            if (self::isLecturerAccount($user)) {
+                $this->endSessions($user);
+                $user->tokens()->delete();
+                $user->delete();
+            }
+        });
+        if ($photo) {
+            StudentPhotos::disk()->delete($photo); // only after the lecturer is really gone
+        }
     }
 
     /** A new password from the office: unlocks the account, and ends its sessions. */

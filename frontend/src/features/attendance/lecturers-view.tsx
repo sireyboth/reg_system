@@ -1,14 +1,15 @@
 "use client";
 
 import { useState, type ChangeEvent, type FormEvent } from "react";
-import { Download, KeyRound, Pencil, Plus, Lock, TriangleExclamationPoint, Upload, UserCheck } from "@/components/icons";
-import { Badge, Button, Card, DataTable, EmptyState, Input, Modal, Pagination, SearchInput, Switch, useToast, type BadgeTone } from "@/components/ui";
+import { Download, KeyRound, Pencil, Plus, Lock, Trash, TriangleExclamationPoint, Upload, UserCheck } from "@/components/icons";
+import { Badge, Button, Card, ConfirmationDialog, DataTable, IconButton, EmptyState, Input, Modal, Pagination, SearchInput, Switch, useToast, type BadgeTone } from "@/components/ui";
 import { Callout, SegmentedTabs } from "@/features/exams/ui";
 import { ChoiceSelect, toOptions, useLookups } from "@/features/students/shared";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
+import { useAuth } from "@/providers/auth-provider";
 import { attendanceApi, type AccountStatus, type LecturerImportReport, type LecturerInput, type LecturerRow } from "./api";
 import { AttendanceShell } from "./shell";
 
@@ -27,6 +28,9 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-GB"
 
 export function LecturersView() {
   const toast = useToast();
+  const { can } = useAuth();
+  const canDelete = can("attendance.delete");
+  const [deleting, setDeleting] = useState<LecturerRow | null>(null);
   const [search, setSearch] = useState("");
   const [tab, setTab] = useState<"all" | "locked">("all");
   const [page, setPage] = useState(1);
@@ -131,6 +135,7 @@ export function LecturersView() {
                     {l.account === "none" ? "Create sign-in" : "Reset password"}
                   </Button>
                   )}
+                  {canDelete && <IconButton icon={Trash} label={`Delete ${l.name}`} variant="danger" size="sm" tooltip onClick={() => setDeleting(l)} />}
                 </div>
               ),
             },
@@ -163,6 +168,22 @@ export function LecturersView() {
           }}
         />
       )}
+      <ConfirmationDialog
+        open={!!deleting}
+        onClose={() => setDeleting(null)}
+        tone="danger"
+        title="Delete this lecturer?"
+        description={deleting && `${deleting.name}${deleting.code ? ` (${deleting.code})` : ""} and their sign-in are removed. A lecturer with a class or an exam cannot be deleted.`}
+        confirmLabel="Delete lecturer"
+        onConfirm={async () => {
+          if (!deleting) return;
+          await attendanceApi.deleteLecturer(deleting.id);
+          toast.success("Lecturer deleted");
+          // The last row of a later page: go back one, or the list would look empty.
+          if (page > 1 && data?.data.length === 1) setPage(page - 1);
+          else refetch();
+        }}
+      />
       {importing && <ImportModal onClose={() => setImporting(false)} onImported={refetch} />}
     </AttendanceShell>
   );
