@@ -1,4 +1,4 @@
-import { Activity, Award, CalendarClock, DoorOpen, FilePenLine, FileStack, FileText, BookOpen, Building, CalendarDays, ChevronsRight, ChartColumn, ClipboardCheck, ClipboardList, KeyRound, Server, Table, TrendingUp, GraduationCap, IdCard, LayoutDashboard, MessageSquareWarning, RotateCcw, Settings, Shapes, ScrollText, ShieldCheck, UserCheck, Users, type IconComponent } from "@/components/icons";
+import { Activity, Award, CalendarCheck, CalendarClock, DoorOpen, FilePenLine, FileStack, FileText, BookOpen, Building, CalendarDays, ChevronsRight, ChartColumn, ClipboardCheck, ClipboardList, KeyRound, Server, Table, TrendingUp, GraduationCap, IdCard, LayoutDashboard, MessageSquareWarning, RotateCcw, Settings, Shapes, ScrollText, ShieldCheck, UserCheck, Users, type IconComponent } from "@/components/icons";
 import { hasPermission } from "@/lib/auth/permissions";
 import type { User } from "@/lib/auth/types";
 
@@ -24,9 +24,13 @@ type NavBase = {
 export type NavLinkItem = NavBase & {
   type: "link";
   href: string;
+  /** The name a lecturer sees instead of `label`. */
+  lecturerLabel?: string;
   icon?: IconComponent; // required at top level, optional for nested children
   /** `exact` for "/" so it is not active on every page. Default: prefix match. */
   match?: "exact" | "prefix";
+  /** Pages below `href` that have their own menu, so this link is not active on them. */
+  except?: string[];
   badge?: string;
 };
 
@@ -46,6 +50,9 @@ export type NavSection = {
   icon?: IconComponent;
   items: NavItem[];
 };
+
+/** Name of the lecturers' own portal: on their sign-in page, menu and page title. The office sees "Attendance Management". */
+export const LECTURER_PORTAL = "STUDENT ROSTER";
 
 export const navigation: NavSection[] = [
   {
@@ -71,9 +78,20 @@ export const navigation: NavSection[] = [
       { type: "link", id: "student-moves", label: "Move Students", href: "/student-moves", icon: ChevronsRight, permission: "student-moves.view" },
       { type: "link", id: "academic-setup", label: "Academic Setup", href: "/academic-setup", icon: Building, permission: "academic-setup.view" },
       { type: "link", id: "id-cards", label: "ID Cards", href: "/id-cards", icon: IdCard, permission: "id-cards.view" },
-      { type: "link", id: "attendance", label: "Class Attendance", href: "/attendance", icon: ClipboardList, permission: "attendance.view" },
       { type: "link", id: "retakes", label: "Retake & Add Subject", href: "/retakes", icon: RotateCcw, permission: "retakes.view" },
       { type: "link", id: "student-problems", label: "Student's Problem", href: "/student-problems", icon: MessageSquareWarning, permission: "student-problems.view" },
+    ],
+  },
+  {
+    id: "lecturers",
+    label: "Attendance Management",
+    icon: Users,
+    items: [
+      { type: "link", id: "attendance", label: "Attendance", lecturerLabel: LECTURER_PORTAL, href: "/attendance", except: ["/attendance/lecturers", "/attendance/schedule", "/attendance/report-cards"], icon: ClipboardList, permission: "attendance.view" },
+      { type: "link", id: "attendance-lecturers", label: "Lecturers", href: "/attendance/lecturers", icon: UserCheck, permission: "attendance.create" },
+      { type: "link", id: "attendance-schedule", label: "Class Schedule", href: "/attendance/schedule", icon: CalendarDays, permission: "attendance.create" },
+      { type: "link", id: "attendance-report-cards", label: "Report Cards", href: "/attendance/report-cards", icon: GraduationCap, permission: "attendance.create" },
+      { type: "link", id: "academic-calendar", label: "Academic Calendar", href: "/academic-calendar", icon: CalendarCheck, permission: "attendance.view" },
     ],
   },
   {
@@ -82,6 +100,7 @@ export const navigation: NavSection[] = [
     icon: Activity,
     items: [
       { type: "link", id: "monthly-report", label: "Monthly Report", href: "/monthly-report", icon: ChartColumn, match: "exact", permission: "monthly-report.view" },
+      { type: "link", id: "student-report", label: "Student Report", href: "/monthly-report/summary", icon: Table, permission: "monthly-report.view" },
       { type: "link", id: "monthly-statistics", label: "Monthly Statistics", href: "/monthly-report/statistics", icon: Table, permission: "monthly-report.view" },
       { type: "link", id: "enrollment-trends", label: "Enrollment Trends", href: "/monthly-report/trends", icon: TrendingUp, permission: "monthly-report.view" },
       { type: "link", id: "major-detail", label: "Detail by Major", href: "/monthly-report/detail", icon: Table, permission: "monthly-report.view" },
@@ -151,7 +170,8 @@ export const navigation: NavSection[] = [
 
 export function isLinkActive(item: NavLinkItem, pathname: string): boolean {
   if (item.match === "exact" || item.href === "/") return pathname === item.href;
-  return pathname === item.href || pathname.startsWith(`${item.href}/`);
+  const under = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
+  return under(item.href) && !item.except?.some(under);
 }
 
 export function isGroupActive(group: NavGroupItem, pathname: string): boolean {
@@ -164,13 +184,47 @@ export function filterNavigation(sections: NavSection[], user: User | null): Nav
   return sections
     .map((section) => ({
       ...section,
+      // A lecturer has few menus, so they need no heading above them.
+      label: user?.is_lecturer ? undefined : section.label,
       items: section.items
         .filter(allowed)
-        .map((item) => (item.type === "group" ? { ...item, children: item.children.filter(allowed) } : item))
+        .map((item) => (item.type === "group" ? { ...item, children: item.children.filter(allowed) } : { ...item, label: navLabel(item, user) }))
         .filter((item) => item.type === "link" || item.children.length > 0),
     }))
     .filter((section) => section.items.length > 0);
 }
+
+/**
+ * Menus matching every word of `query`, in their own name or their section's ("attendance" lists the
+ * whole Attendance Management section). A group's links are listed on their own, so none stays folded away.
+ */
+export function searchNavigation(sections: NavSection[], query: string): NavSection[] {
+  const words = searchWords(query);
+  if (words.length === 0) return sections;
+  return sections
+    .map((section) => ({
+      ...section,
+      items: section.items.flatMap((item) => {
+        const links = item.type === "link" ? [item] : item.children.map((child) => ({ ...child, icon: child.icon ?? item.icon }));
+        const parents = `${section.label ?? ""} ${item.type === "group" ? item.label : ""}`;
+        return links.filter((link) => hasWords(`${parents} ${link.label}`, words));
+      }),
+    }))
+    .filter((section) => section.items.length > 0);
+}
+
+/** The page Enter opens: a menu whose own name matches comes before one listed only because of its section. */
+export function getBestMatchHref(sections: NavSection[], query: string): string | null {
+  const words = searchWords(query);
+  if (words.length === 0) return null;
+  const links = searchNavigation(sections, query).flatMap((section) => section.items).filter((item) => item.type === "link");
+  return (links.find((link) => hasWords(link.label, words)) ?? links[0])?.href ?? null;
+}
+
+const searchWords = (query: string) => query.toLowerCase().split(/\s+/).filter(Boolean);
+const hasWords = (text: string, words: string[]) => words.every((word) => text.toLowerCase().includes(word));
+
+const navLabel = (item: NavLinkItem, user: User | null) => (user?.is_lecturer && item.lecturerLabel) || item.label;
 
 /**
  * Every permission required to open `pathname` (a group's and its child's), or null when the
@@ -203,11 +257,11 @@ export function getFirstAllowedHref(user: User | null): string | null {
 }
 
 /** Breadcrumb trail for a pathname, derived from the navigation tree. */
-export function getBreadcrumbs(pathname: string): { label: string; href?: string }[] {
+export function getBreadcrumbs(pathname: string, user: User | null = null): { label: string; href?: string }[] {
   for (const section of navigation) {
     for (const item of section.items) {
       if (item.type === "link" && isLinkActive(item, pathname)) {
-        return [{ label: item.label, href: item.href }];
+        return [{ label: navLabel(item, user), href: item.href }];
       }
       if (item.type === "group") {
         const child = item.children.find((c) => isLinkActive(c, pathname));

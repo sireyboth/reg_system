@@ -174,10 +174,10 @@
 }
 
 @theme inline {
-  /* Kantumruy Pro is the only typeface. next/font exposes it as --font-kantumruy (app/layout.tsx). */
-  --font-sans: var(--font-kantumruy);
-  --font-serif: var(--font-kantumruy);
-  --font-mono: var(--font-kantumruy);
+  /* English in Poppins, Khmer in Google Sans (loaded in app/layout.tsx). */
+  --font-sans: var(--font-poppins), var(--font-google-sans);
+  --font-serif: var(--font-poppins), var(--font-google-sans);
+  --font-mono: var(--font-poppins), var(--font-google-sans);
 
   --color-white: #ffffff;
   --color-black: #000000;
@@ -223,6 +223,18 @@
   --color-chart-purple: var(--chart-purple);
   --color-chart-rose: var(--chart-rose);
   --color-chart-grey: var(--chart-grey);
+  /* Academic calendar: one colour for each kind of date (features/calendar/events.ts). */
+  --color-cal-term: #5b93c7;
+  --color-cal-makeup: #c4925e;
+  --color-cal-notice: #5f9faf;
+  --color-cal-admission: #5e9787;
+  --color-cal-exam: #c76d7f;
+  --color-cal-result: #9179b8;
+  --color-cal-appeal: #b0759f;
+  --color-cal-scholarship: #7781b5;
+  --color-cal-staff: #8793a3;
+  --color-cal-other: #7f949b;
+  --color-cal-holiday: #8f9f62;
   --color-tile-blue: var(--tile-blue);
   --color-tile-green: var(--tile-green);
   --color-tile-orange: var(--tile-orange);
@@ -288,7 +300,7 @@
 
 @layer base {
   html {
-    font-family: var(--font-kantumruy);
+    font-family: var(--font-poppins), var(--font-google-sans), sans-serif;
     -webkit-text-size-adjust: 100%;
     background: var(--bg);
   }
@@ -302,6 +314,13 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
+  }
+
+  /* Printed papers were fitted to one A4 page with this font; the wider Poppins would push text to a next page. */
+  .print-page,
+  .roster-sheet,
+  .statistics-sheet {
+    font-family: var(--font-kantumruy), sans-serif;
   }
 
   /* Form controls do not inherit fonts by default in every browser. */
@@ -1302,6 +1321,26 @@ html[data-theme-transition]::view-transition-new(root) {
     box-shadow: 0 0 0 1px var(--primary);
   }
 
+  /* The class and session pages: the same frosted look on their hero, totals and cards. */
+  .att-glass :is(.exam-hero, .exam-stat, [data-slot="card"]) {
+    border-color: rgb(255 255 255 / 0.85);
+    border-radius: 20px;
+    background-color: color-mix(in srgb, var(--surface) 68%, transparent) !important; /* over the bg-* class of Card */
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.35),
+      0 14px 32px -20px rgb(30 41 99 / 0.35);
+  }
+  /* Phones show the work, not the explanations: help text under a card title is for larger screens. */
+  @media (width < 40rem) {
+    .att-glass [data-slot="card-description"] {
+      display: none;
+    }
+  }
+  [data-theme="dark"] .att-glass :is(.exam-hero, .exam-stat, [data-slot="card"]) {
+    border-color: rgb(255 255 255 / 0.12);
+    box-shadow: 0 14px 32px -18px rgb(0 0 0 / 0.8);
+  }
+
   .idc-stat {
     outline: none;
     transition: border-color var(--duration-base) var(--ease-out);
@@ -1506,7 +1545,7 @@ html[data-theme-transition]::view-transition-new(root) {
   /* App-style bars: frosted, edge to edge, a hairline toward the content. */
   .public-appbar,
   .public-bottombar {
-    background: color-mix(in srgb, var(--surface) 78%, transparent);
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
     backdrop-filter: saturate(1.6) blur(16px);
     -webkit-backdrop-filter: saturate(1.6) blur(16px);
   }
@@ -1518,7 +1557,7 @@ html[data-theme-transition]::view-transition-new(root) {
     box-shadow: 0 -8px 24px -16px color-mix(in srgb, var(--fg) 25%, transparent);
   }
   /* Site footer (src/components/public/public-footer.tsx): a band set slightly apart from the page,
-     with a gold hairline on top. Port of the ROUMDOUL invitation footer. */
+     with a gold hairline on top. */
   .public-site-footer {
     background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--surface-muted) 70%, transparent) 30%);
   }
@@ -1529,65 +1568,6 @@ html[data-theme-transition]::view-transition-new(root) {
     height: 1px;
     background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--wu-gold) 55%, transparent), transparent);
   }
-  /* Back-to-top: midnight disc with a gold arrow, sitting on the footer's top edge. */
-  .public-totop {
-    position: absolute;
-    left: 50%;
-    top: -24px;
-    display: grid;
-    place-items: center;
-    width: 48px;
-    height: 48px;
-    margin-left: -24px;
-    border-radius: 999px;
-    background: var(--exam-grad);
-    color: var(--wu-gold-bright);
-    box-shadow:
-      0 0 0 5px var(--bg),
-      inset 0 0 0 1px color-mix(in srgb, var(--wu-gold-bright) 30%, transparent),
-      var(--exam-glow);
-    transition: transform var(--duration-base) var(--ease-out);
-  }
-  .public-totop:hover {
-    transform: translateY(-3px);
-  }
-  /* Round social icon: hairline ring, fills midnight + gold on hover. */
-  .public-social {
-    display: grid;
-    place-items: center;
-    width: 40px;
-    height: 40px;
-    border-radius: 999px;
-    color: var(--fg-muted);
-    background: var(--surface-muted);
-    box-shadow: inset 0 0 0 1px var(--border);
-    transition:
-      transform var(--duration-fast) var(--ease-out),
-      color var(--duration-fast) var(--ease-out);
-  }
-  .public-social:hover,
-  .public-social:focus-visible {
-    transform: translateY(-2px);
-    background: var(--exam-grad);
-    color: var(--wu-gold-bright);
-    box-shadow: none;
-  }
-  /* Pill link-button (e.g. «Chat on Telegram»); colour from .exam-active. */
-  .public-pill-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 44px;
-    padding: 10px 20px;
-    border-radius: 999px;
-    font-size: 0.9375rem;
-    font-weight: 600;
-    transition: transform var(--duration-fast) var(--ease-out);
-  }
-  .public-pill-btn:hover {
-    transform: translateY(-2px);
-  }
-
   /* A page marked .public-no-footer (the ID card portal) ends with its own bottom bar: no site footer. */
   body:has(.public-no-footer) .public-footer {
     display: none;
@@ -1782,4 +1762,70 @@ html[data-lang-transition]::view-transition-new(root) {
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
+}
+
+/* Academic calendar hard copy: only the printed list, not the app around it. */
+@media print {
+  body:has(> .calendar-print-sheet) > *:not(.calendar-print-sheet) {
+    display: none !important;
+  }
+}
+
+/* Academic calendar reminder (features/calendar/reminder.tsx): the bell rings, then rests; dates arrive one by one. */
+@keyframes reminder-ring {
+  0%, 40%, 100% { transform: rotate(0); }
+  4% { transform: rotate(18deg); }
+  9% { transform: rotate(-16deg); }
+  14% { transform: rotate(12deg); }
+  19% { transform: rotate(-8deg); }
+  24% { transform: rotate(4deg); }
+  30% { transform: rotate(0); }
+}
+@keyframes reminder-slide {
+  from { opacity: 0; transform: translateX(16px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .reminder-bell { transform-origin: 50% 10%; animation: reminder-ring 2.4s ease-in-out infinite; }
+  .reminder-list li { animation: reminder-slide 0.4s ease-out both; animation-delay: 0.5s; }
+  .reminder-list li:nth-child(1) { animation-delay: 0.15s; }
+  .reminder-list li:nth-child(2) { animation-delay: 0.25s; }
+  .reminder-list li:nth-child(3) { animation-delay: 0.35s; }
+  .reminder-list li:nth-child(4) { animation-delay: 0.45s; }
+}
+
+/* Its frosted glass, tinted by the season (--season-a, --season-b). */
+.season-cool { --season-a: #60a5fa; --season-b: #22d3ee; }
+.season-khmer { --season-a: #f472b6; --season-b: #fbbf24; }
+.season-hot { --season-a: #fb923c; --season-b: #facc15; }
+.season-rain { --season-a: #2dd4bf; --season-b: #6366f1; }
+.reminder-glass {
+  background:
+    radial-gradient(120% 70% at 0% 0%, color-mix(in srgb, var(--season-a) 28%, transparent), transparent 60%),
+    radial-gradient(100% 70% at 100% 100%, color-mix(in srgb, var(--season-b) 26%, transparent), transparent 60%),
+    color-mix(in srgb, var(--color-surface) 80%, transparent);
+  backdrop-filter: blur(24px) saturate(1.5);
+}
+.reminder-hero {
+  background: linear-gradient(120deg, color-mix(in srgb, var(--season-a) 30%, transparent), color-mix(in srgb, var(--season-b) 24%, transparent));
+  border-color: color-mix(in srgb, var(--season-a) 45%, transparent);
+}
+.reminder-weather { position: absolute; inset: 0; pointer-events: none; }
+.reminder-weather i { position: absolute; top: -12px; width: 6px; height: 6px; border-radius: 9999px; background: var(--season-a); opacity: 0; }
+.season-khmer .reminder-weather i { width: 8px; height: 8px; border-radius: 9999px 0; }
+.season-hot .reminder-weather i { background: var(--season-b); }
+.season-rain .reminder-weather i { width: 2px; height: 12px; }
+@keyframes reminder-fall {
+  0% { transform: translate(0, 0) rotate(0); opacity: 0; }
+  15%, 80% { opacity: 0.6; }
+  100% { transform: translate(14px, 150px) rotate(220deg); opacity: 0; }
+}
+@keyframes reminder-rain {
+  0% { transform: translateY(0); opacity: 0; }
+  20%, 80% { opacity: 0.55; }
+  100% { transform: translateY(150px); opacity: 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .reminder-weather i { animation: reminder-fall 6s linear infinite; }
+  .season-rain .reminder-weather i { animation: reminder-rain 1.4s linear infinite; }
 }

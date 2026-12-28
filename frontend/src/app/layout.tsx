@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Kantumruy_Pro, Moul } from "next/font/google";
+import { Google_Sans, Kantumruy_Pro, Moul, Poppins } from "next/font/google";
 import { appConfig } from "@/config/app";
 import { preferencesBootScript } from "@/lib/preferences";
 import { AppProviders } from "@/providers/app-providers";
@@ -9,24 +9,39 @@ import "./globals.css";
 import "@fontsource/metropolis/latin-400.css";
 
 /**
- * Kantumruy Pro is the only typeface in the product (Khmer + Latin, variable weight 100–700).
- * next/font downloads it at build time and serves it from this app — no runtime request to Google.
- * The generated fallback face only exists to prevent layout shift for the few ms before the
- * preloaded font file is ready; it is not a design font.
+ * The typefaces of the site: Poppins for English, Google Sans for Khmer (Poppins has no Khmer letters, so the
+ * browser takes those from the next font in --font-app, globals.css). next/font downloads them at build time
+ * and serves them from this app: no runtime request to Google.
  */
+const poppins = Poppins({
+  subsets: ["latin", "latin-ext"],
+  weight: ["400", "500", "600", "700", "800"],
+  variable: "--font-poppins",
+  display: "swap",
+});
+const googleSans = Google_Sans({
+  subsets: ["khmer"],
+  variable: "--font-google-sans",
+  display: "swap",
+  adjustFontFallback: false, // Latin text never reaches this font
+});
+
+/** Khmer on the ID card and the text of printed papers, whose layout was fitted to this font. */
 const kantumruy = Kantumruy_Pro({
   subsets: ["khmer", "latin", "latin-ext"],
   style: ["normal", "italic"], // italic is used on the ID card
   variable: "--font-kantumruy",
   display: "swap",
+  preload: false,
 });
 
-/** Moul is used only for formal Khmer titles: printed exam papers and the university's Khmer name on public pages (it matches the registrar's paper forms). */
+/** Moul: the university's Khmer name beside the logo, and the formal titles of printed papers. */
 const moul = Moul({
   subsets: ["khmer"],
   weight: "400",
   variable: "--font-moul",
   display: "swap",
+  preload: false,
 });
 
 export const metadata: Metadata = {
@@ -44,7 +59,7 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     // data-theme / data-sidebar are corrected by the boot script before paint, hence suppressHydrationWarning.
-    <html lang="en" data-theme="light" className={`${kantumruy.variable} ${moul.variable}`} suppressHydrationWarning>
+    <html lang="en" data-theme="light" className={`${poppins.variable} ${googleSans.variable} ${kantumruy.variable} ${moul.variable}`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: preferencesBootScript }} />
       </head>

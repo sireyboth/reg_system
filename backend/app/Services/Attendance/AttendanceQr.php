@@ -7,11 +7,14 @@ use Carbon\CarbonImmutable;
 
 /**
  * The changing QR code of an open session. Time is cut into steps of `qr_seconds`; the token of a step
- * is an HMAC of the step number with the session's secret, so only the server can make or check one.
- * A photo of the code stops working once its step and the grace steps have passed.
+ * is an HMAC of the step number and the running session of the day (1 or 2) with the session's secret, so only
+ * the server can make or check one. A photo of the code stops working once its step and the grace steps have
+ * passed, and at once when the lecturer goes on to the other session: that one needs a new scan.
  */
 class AttendanceQr
 {
+    public function __construct(private SessionClock $clock) {}
+
     public function step(?CarbonImmutable $at = null): int
     {
         return intdiv(($at ?? CarbonImmutable::now())->getTimestamp(), $this->seconds());
@@ -19,7 +22,7 @@ class AttendanceQr
 
     public function token(AttendanceSession $session, ?int $step = null): string
     {
-        return substr(hash_hmac('sha256', (string) ($step ?? $this->step()), $session->secret), 0, 16);
+        return substr(hash_hmac('sha256', ($step ?? $this->step()).'|'.$this->clock->period($session), $session->secret), 0, 16);
     }
 
     public function isValid(AttendanceSession $session, string $token): bool

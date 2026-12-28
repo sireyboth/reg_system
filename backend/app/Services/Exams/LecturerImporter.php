@@ -115,7 +115,7 @@ class LecturerImporter
     }
 
     /** Excel and CSV both drop the leading 0 of a phone number typed as a number: put it back. */
-    private function phone(mixed $value): ?string
+    public function phone(mixed $value): ?string
     {
         $phone = CellValue::phone($value);
 
@@ -137,7 +137,7 @@ class LecturerImporter
     }
 
     /** @return list<list<mixed>> */
-    private function readFirstSheet(string $path, string $extension): array
+    public function readFirstSheet(string $path, string $extension): array
     {
         $reader = in_array(strtolower($extension), ['csv', 'txt'], true) ? new CsvReader : new XlsxReader;
         $reader->open($path);

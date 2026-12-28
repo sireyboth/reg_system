@@ -113,7 +113,7 @@ export function StatisticsSheet({ data }: { data: MonthlyStatistics }) {
 }
 
 /** The office's rectangular stamp: double red border, Khmer name above the English one. */
-function Stamp() {
+export function Stamp() {
   return (
     <div aria-label="Registrar's Office stamp" className="rounded-[2px] border-[3px] border-double border-[#b91c1c] px-4 py-1.5 text-center text-[#b91c1c]">
       <p className="text-[19px] font-bold leading-tight">ការិយាល័យសិក្សា</p>

@@ -58,7 +58,7 @@ class CertificateRecordTest extends TestCase
             ->assertOk()->assertJsonPath('data.academic_year', '2022-2026');
 
         $this->actingAs($this->admin)->getJson('/api/certificate-records?search=Chan')->assertOk()->assertJsonCount(1, 'data');
-        $this->actingAs($this->admin)->getJson('/api/certificate-records?search=សុខ')->assertOk()->assertJsonCount(1, 'data');
+        $this->actingAs($this->admin)->getJson('/api/certificate-records?search='.rawurlencode('សុខ'))->assertOk()->assertJsonCount(1, 'data');
 
         $this->actingAs($this->admin)->deleteJson("/api/certificate-records/{$id}")->assertNoContent();
         $this->actingAs($this->admin)->getJson("/api/certificate-records/{$id}")->assertNotFound();

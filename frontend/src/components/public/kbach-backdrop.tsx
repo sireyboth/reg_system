@@ -37,3 +37,7 @@ export const GLASS_INPUT =
 
 /** The gold main button on the glass card. */
 export const GLASS_BUTTON = "h-12 rounded-xl border-0 bg-linear-to-b from-[#f0dcaa] to-[#c9a663] text-base font-semibold text-[#0a0f1d] shadow-[0_10px_24px_-10px_rgb(214_185_124/0.8)] hover:brightness-105";
+
+/** The navy blue "sign in" button, the same on every sign-in form. Lighter in dark mode, so it stands out from the card. */
+export const LOGIN_BUTTON =
+  "h-12 rounded-xl border-0 bg-linear-to-b from-[#24407c] to-[#14264f] text-base font-semibold text-white shadow-[0_10px_24px_-10px_rgb(20_38_79/0.7)] hover:brightness-115 disabled:opacity-60 dark:from-[#3a5ca8] dark:to-[#27437f]";

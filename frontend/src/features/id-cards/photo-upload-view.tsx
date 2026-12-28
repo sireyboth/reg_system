@@ -11,16 +11,16 @@ import {
   ListChecks,
   Lock,
   LogOut,
-  Send,
   TriangleExclamationPoint,
   User,
   X,
   type IconComponent,
 } from "@/components/icons";
-import { firstErrorMessage, GLASS_BUTTON, GLASS_CARD, GLASS_INPUT, KbachBackdrop, PublicBottomBar, usePublicLang } from "@/components/public";
+import { firstErrorMessage, GLASS_CARD, GLASS_INPUT, KbachBackdrop, OfficeTelegramLink, PublicBottomBar, usePublicLang, LOGIN_BUTTON, SignedOutCard } from "@/components/public";
 import { Button, Input, LoadingSpinner, PasswordInput, Skeleton } from "@/components/ui";
 import { ApiError } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
+import { checkPhoto } from "./check-photo";
 import { portalSession, publicPhotoApi, type PortalCredentials, type PublicStudent } from "./api";
 import { CardImageRenderer, saveImage } from "./card-image";
 import { CardPreview } from "./card-preview";
@@ -29,12 +29,6 @@ import { PhotoError, shrinkPhoto } from "./shrink-photo";
 
 
 type Session = { student: PublicStudent; credentials: PortalCredentials };
-
-/** The Registrar's Office's Telegram (by phone number), shown at the bottom of the portal. */
-const OFFICE_TELEGRAM = {
-  display: "096 8000 113",
-  url: "https://t.me/+855968000113",
-};
 
 /** Name of the student portal, in both languages. */
 const SYSTEM_NAME = { km: "ប្រព័ន្ធគ្រប់គ្រងកាតនិស្សិត", en: "Student ID Card System" };
@@ -53,6 +47,7 @@ export function PhotoUploadView() {
   const [resuming, setResuming] = useState(true);
   // Why the student is back on the sign-in screen (session ended, sign-in limit reached...).
   const [notice, setNotice] = useState<string | null>(null);
+  const [left, setLeft] = useState(false);
 
   // Signed in already (on /login, or before a refresh): open the card straight away. The saved session
   // key continues that sign-in, so this does not use up one of the student's sign-ins.
@@ -76,10 +71,12 @@ export function PhotoUploadView() {
     portalSession.clear();
     setSession(null);
     setNotice(reason ?? null);
+    setLeft(!reason); // no reason: the student chose to leave
     window.scrollTo({ top: 0 });
   }, []);
 
   if (resuming) return <PortalSkeleton />;
+  if (left) return <SignedOutCard onSignIn={() => setLeft(false)} />;
   if (!session) return <SignIn notice={notice} onSignedIn={setSession} />;
   return <CardPortal initial={session.student} credentials={session.credentials} onSignOut={signOut} />;
 }
@@ -186,7 +183,7 @@ function SignIn({ notice, onSignedIn }: { notice: string | null; onSignedIn: (se
             type="submit"
             size="lg"
             fullWidth
-            className={cn(GLASS_BUTTON, "disabled:opacity-60")}
+            className={LOGIN_BUTTON}
             loading={busy}
             loadingText={t("Signing in…", "កំពុងចូល…")}
             disabled={!code.trim() || !password}
@@ -240,6 +237,9 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
     },
     [lang, onSignOut],
   );
+  // A photo uploaded before the check existed may fail it: then no card image is made, and the student is told why.
+  const [badPhoto, setBadPhoto] = useState<{ photo: string; problem: PhotoError } | null>(null);
+  const onBadPhoto = useCallback((photo: string, problem: PhotoError) => setBadPhoto({ photo, problem }), []);
   const onCardReady = useCallback((photo: string, png: Blob) => setCardImage({ photo, png }), []);
 
   // One photo per 24 hours: until then the upload button is replaced by a notice. Re-render when the
@@ -261,6 +261,7 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
     setShrinking(true);
     try {
       ready = await shrinkPhoto(picked);
+      await checkPhoto(ready); // blurred, small or not one human face: never uploaded
     } catch (err) {
       setError(err instanceof PhotoError ? t(err.message, err.km) : t("This photo could not be opened. Please choose a JPG or PNG image.", "មិនអាចបើករូបថតនេះបានទេ។ សូមជ្រើសរើសរូបភាព JPG ឬ PNG។"));
       return;
@@ -288,7 +289,8 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
   // Only a valid card, as saved (not while a new photo waits to be uploaded), can be downloaded, and
   // only once per photo: after that the server refuses the photo the image is built from.
   const hasCard = student.card_valid && !!student.photo_url;
-  const canDownload = hasCard && !student.card_downloaded;
+  const problem = badPhoto && badPhoto.photo === student.photo_url ? badPhoto.problem : null;
+  const canDownload = hasCard && !student.card_downloaded && !problem;
   const png = canDownload && cardImage?.photo === student.photo_url ? cardImage.png : null;
 
   async function download() {
@@ -411,6 +413,12 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
 
         {/* Only errors need a message of their own: success shows in the upload button, and an
             invalid card in the header and the contact line. */}
+        {problem && !error && (
+          <Notice tone="danger" icon={TriangleExclamationPoint} role="alert">
+            {t(problem.message, problem.km)}
+          </Notice>
+        )}
+
         {error && (
           <Notice tone="danger" icon={TriangleExclamationPoint} role="alert">
             {error}
@@ -437,7 +445,7 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
         <div className="hidden landscape-phone:block lg:block">{actions}</div>
       </div>
 
-      {canDownload && !png && <CardImagePreparer key={student.photo_url} student={student} credentials={credentials} onReady={onCardReady} onError={fail} />}
+      {canDownload && !png && <CardImagePreparer key={student.photo_url} student={student} credentials={credentials} onReady={onCardReady} onBadPhoto={onBadPhoto} onError={fail} />}
 
       <PublicBottomBar phoneOnly>{actions}</PublicBottomBar>
     </div>
@@ -726,8 +734,7 @@ function SystemLogo({ className }: { className?: string }) {
 }
 
 /**
- * Footer of the portal: who to contact for help. The number opens a Telegram chat with the Academic
- * Office (t.me/+<phone> opens the chat in the Telegram app, or Telegram Web without the app).
+ * Footer of the portal: who to contact for help.
  * `compact`: one line, for the one-screen signed-in view; `cardInvalid` turns its text into the
  * "card not valid, contact the office" message (a dropped-out, deferred... student, decided by the server).
  */
@@ -742,26 +749,7 @@ function OfficeContact({ compact = false, cardInvalid = false, className }: { co
             ? t("Contact the Registrar's Office", "ទំនាក់ទំនងការិយាល័យសិក្សា")
             : t("For more information, contact the Registrar's Office", "សម្រាប់ព័ត៌មានបន្ថែម សូមទំនាក់ទំនងការិយាល័យសិក្សា")}
       </p>
-      <a
-        href={OFFICE_TELEGRAM.url}
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label={t(`Message the Registrar's Office on Telegram, ${OFFICE_TELEGRAM.display}`, `ផ្ញើសារទៅការិយាល័យសិក្សាតាម Telegram ${OFFICE_TELEGRAM.display}`)}
-        className={cn(
-          "inline-flex items-center gap-2 rounded-full border border-border bg-surface font-semibold text-fg tabular-nums shadow-xs",
-          "transition-[transform,box-shadow,background-color] duration-200 ease-out hover:-translate-y-px hover:bg-surface-hover hover:shadow-md active:translate-y-0",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-bg",
-          compact ? "py-1 pr-3 pl-1 text-xs" : "py-1.5 pr-4 pl-1.5",
-        )}
-      >
-        {/* Telegram's blue, so students recognise where the button takes them. */}
-        <span className={cn("grid place-items-center rounded-full bg-[#229ED9] text-white", compact ? "size-6" : "size-7")}>
-          <Send size={compact ? 12 : 14} aria-hidden="true" className="-translate-x-px" />
-        </span>
-        <span>
-          Telegram <span className="text-fg-subtle">·</span> {OFFICE_TELEGRAM.display}
-        </span>
-      </a>
+      <OfficeTelegramLink compact={compact} />
     </footer>
   );
 }
@@ -813,11 +801,13 @@ function CardImagePreparer({
   student,
   credentials,
   onReady,
+  onBadPhoto,
   onError,
 }: {
   student: PublicStudent;
   credentials: PortalCredentials;
   onReady: (photo: string, png: Blob) => void;
+  onBadPhoto: (photo: string, problem: PhotoError) => void;
   onError: (error: unknown) => void;
 }) {
   const [card, setCard] = useState<PublicStudent | null>(null);
@@ -826,12 +816,19 @@ function CardImagePreparer({
     let cancelled = false;
     publicPhotoApi
       .photoDataUrl(credentials)
-      .then((photo) => !cancelled && setCard({ ...student, photo_url: photo }))
-      .catch((err) => !cancelled && onError(err));
+      .then(async (photo) => {
+        await checkPhoto(photo);
+        if (!cancelled) setCard({ ...student, photo_url: photo });
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        if (err instanceof PhotoError) onBadPhoto(student.photo_url!, err);
+        else onError(err);
+      });
     return () => {
       cancelled = true;
     };
-  }, [student, credentials, onError]);
+  }, [student, credentials, onBadPhoto, onError]);
 
   const photo = student.photo_url ?? "";
   const ready = useCallback((png: Blob) => onReady(photo, png), [onReady, photo]);

@@ -22,14 +22,14 @@ class DigitalDocsTest extends TestCase
 
     protected bool $seed = true;
 
-    private const DEFAULT_PASSWORD = 'WU@123456';
+    private const DEFAULT_PASSWORD = '123';
 
     private Student $student;
 
     protected function setUp(): void
     {
         parent::setUp();
-        config(['students.docs_disk' => 'local', 'students.docs_default_password' => self::DEFAULT_PASSWORD]);
+        config(['students.docs_disk' => 'local', 'students.student_default_password' => self::DEFAULT_PASSWORD]);
         Storage::fake('local');
 
         $faculty = Faculty::create(['code' => 'FST', 'name_en' => 'Science']);
@@ -92,7 +92,7 @@ class DigitalDocsTest extends TestCase
 
     public function test_password_comes_from_config(): void
     {
-        config(['students.docs_default_password' => 'other-secret']);
+        config(['students.student_default_password' => 'other-secret']);
         $this->login()->assertUnprocessable();
         $this->login('other-secret')->assertOk();
     }
@@ -102,7 +102,8 @@ class DigitalDocsTest extends TestCase
         $unknown = $this->login(self::DEFAULT_PASSWORD, '9999999')->assertUnprocessable()->json('errors.student_code.0');
         $wrong = $this->login('nope')->assertUnprocessable()->json('errors.student_code.0');
         $this->assertSame($unknown, $wrong);
-        $this->assertSame(0, StudentPortalAccount::count());
+        // Only the real ID gets a row, to count its wrong tries.
+        $this->assertSame(1, StudentPortalAccount::count());
     }
 
     public function test_sign_in_is_rate_limited_per_student_id(): void

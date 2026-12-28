@@ -222,7 +222,7 @@ class IdCardTest extends TestCase
 
     private function photo(): UploadedFile
     {
-        return UploadedFile::fake()->image('me.jpg', 400, 500);
+        return UploadedFile::fake()->image('me.jpg', 600, 800);
     }
 
     public function test_card_contains_only_the_printed_fields(): void
@@ -383,7 +383,7 @@ class IdCardTest extends TestCase
     {
         $this->post('/api/public/id-photo/upload', [
             ...$this->signIn(),
-            'photo' => UploadedFile::fake()->image('big.jpg', 400, 500)->size(2049),
+            'photo' => UploadedFile::fake()->image('big.jpg', 600, 800)->size(2049),
         ], ['Accept' => 'application/json'])->assertUnprocessable()->assertJsonValidationErrors('photo');
     }
 
@@ -405,15 +405,23 @@ class IdCardTest extends TestCase
         ], ['Accept' => 'application/json'])->assertUnprocessable();
     }
 
+    public function test_low_quality_photo_is_refused(): void
+    {
+        $this->post('/api/public/id-photo/upload', [
+            ...$this->signIn(),
+            'photo' => UploadedFile::fake()->image('small.jpg', 599, 800),
+        ], ['Accept' => 'application/json'])->assertUnprocessable()->assertJsonValidationErrors('photo');
+    }
+
     public function test_photo_with_huge_dimensions_is_refused(): void
     {
         // A small file can still be a giant picture that crashes the browser when the card is drawn.
         $this->post('/api/public/id-photo/upload', [
             ...$this->signIn(),
-            'photo' => UploadedFile::fake()->image('wide.png', 5001, 300),
+            'photo' => UploadedFile::fake()->image('wide.png', 5001, 900),
         ], ['Accept' => 'application/json', 'Accept-Language' => 'km'])
             ->assertUnprocessable()
-            ->assertJsonPath('errors.photo.0', 'រូបថតត្រូវមានទទឹង និងកម្ពស់ចន្លោះពី 200 ដល់ 5000 ភីកសែល។ សូមជ្រើសរើសរូបថតផ្សេង។');
+            ->assertJsonPath('errors.photo.0', 'រូបថតត្រូវមានយ៉ាងតិច 600 x 800 ភីកសែល ហើយមិនលើសពី 5000 ភីកសែល។ សូមជ្រើសរើសរូបថតផ្សេង។');
 
         $this->assertNull($this->student->refresh()->photo_path);
     }

@@ -5,6 +5,7 @@ namespace Database\Seeders;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\Attendance\LecturerAccounts;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 
@@ -35,14 +36,7 @@ class DatabaseSeeder extends Seeder
             $staff->permissions()->sync(Permission::whereIn('key', ['dashboard.view', 'settings.view'])->pluck('id'));
         }
 
-        // Lecturers: their own classes' attendance only (the user is linked to a lecturer in Attendance > Settings).
-        $lecturer = Role::query()->firstOrCreate(
-            ['name' => 'Lecturer'],
-            ['description' => 'Takes attendance for their own classes: shows the QR code and corrects marks.'],
-        );
-        if ($lecturer->wasRecentlyCreated) {
-            $lecturer->permissions()->sync(Permission::whereIn('key', ['dashboard.view', 'settings.view', 'attendance.view', 'attendance.update'])->pluck('id'));
-        }
+        LecturerAccounts::role();
 
         $adminUser = User::query()->firstOrCreate(
             ['email' => 'admin@example.com'],

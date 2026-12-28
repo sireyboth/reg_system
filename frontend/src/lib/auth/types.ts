@@ -11,15 +11,18 @@ export type User = {
    * hide menus and block routes; the backend enforces the same keys on every API call.
    */
   permissions?: string[];
+  /** Signs in with a lecturer ID (the email is a made-up one). */
+  is_lecturer?: boolean;
 };
 
 export type LoginCredentials = {
-  email: string;
   password: string;
   remember?: boolean;
-};
+} & ({ email: string; code?: undefined } | { /** Lecturer ID. */ code: string; email?: undefined });
+
+export type PasswordChange = { current_password: string; password: string; password_confirmation: string };
 
 export type AuthStatus = "loading" | "authenticated" | "unauthenticated" | "error";
 
 /** Why the user ended up signed out — shown as a notice on the login page. */
-export type SignedOutReason = "expired" | "logged-out";
+export type SignedOutReason = "expired";

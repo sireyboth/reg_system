@@ -95,10 +95,10 @@ export function LetterFormModal({
   const chooseSigner = (code: string) => setForm((f) => ({ ...f, signer_position: code }));
   const wantedEn = signer ? (signer.person_en ?? null) : null;
   const wantedKh = signer?.person_kh ?? null;
-  useEffect(() => {
-    if (!signer) return;
-    setForm((f) => (f.signer_name_kh === (wantedKh ?? f.signer_name_kh) && f.signer_name === (wantedEn ?? f.signer_name) ? f : { ...f, signer_name: wantedEn ?? f.signer_name, signer_name_kh: wantedKh ?? f.signer_name_kh }));
-  }, [signer, wantedEn, wantedKh]);
+  // Set while rendering, not in an effect, so an old name is never on screen next to a new position.
+  if ((wantedEn !== null && form.signer_name !== wantedEn) || (wantedKh !== null && form.signer_name_kh !== wantedKh)) {
+    setForm((f) => ({ ...f, signer_name: wantedEn ?? f.signer_name, signer_name_kh: wantedKh ?? f.signer_name_kh }));
+  }
 
   // Certificate details: read from the certificate record, never typed here.
   // Read as soon as a student is chosen: the server's answer on which documents they may get also locks the type tabs.
