@@ -121,6 +121,7 @@ class AttendanceSessions
     {
         $session = AttendanceSession::query()->lockForUpdate()->firstOrNew(['attendance_class_id' => $class->id, 'date' => $date]);
         if (! $session->exists) {
+            $this->requireRoom($class);
             $session->fill([
                 ...$this->times($class, $date),
                 ...$day,
@@ -130,6 +131,16 @@ class AttendanceSessions
         }
 
         return $session;
+    }
+
+    /** The list holds a semester's sessions and no more, whether the day is a normal, make-up or substitute one. */
+    private function requireRoom(AttendanceClass $class): void
+    {
+        AttendanceClass::query()->lockForUpdate()->find($class->id); // two days added at once: one at a time
+        $max = (int) config('attendance.sessions_per_semester');
+        if ($class->sessions()->count() >= intdiv($max, max(1, (int) $class->periods_per_meeting))) {
+            throw ValidationException::withMessages(['date' => ["This class already has its {$max} sessions for the semester. No more days can be added."]]);
+        }
     }
 
     /** The class's times on that local date. @return array{starts_at: CarbonImmutable, ends_at: CarbonImmutable} */

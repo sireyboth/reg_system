@@ -2,10 +2,11 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { KeyRound, LogOut, Settings } from "@/components/icons";
+import { Camera, KeyRound, LogOut, Settings } from "@/components/icons";
 import { Avatar } from "@/components/ui/avatar";
 import { Dropdown } from "@/components/ui/dropdown";
 import { ChangePasswordModal } from "@/features/auth/change-password";
+import { LecturerPhotoModal } from "@/features/auth/lecturer-photo";
 import { useAuth } from "@/providers/auth-provider";
 import { useShell } from "./shell-context";
 
@@ -14,6 +15,7 @@ export function UserMenu() {
   const { requestLogout } = useShell();
   const router = useRouter();
   const [changing, setChanging] = useState(false);
+  const [photo, setPhoto] = useState(false);
   if (!user) return null;
 
   return (
@@ -39,6 +41,7 @@ export function UserMenu() {
             : []),
           ...(user.is_lecturer
             ? [
+                { id: "photo", label: "My photo", icon: Camera, onSelect: () => setPhoto(true) },
                 { id: "password", label: "Change password", icon: KeyRound, onSelect: () => setChanging(true) },
               ]
             : []),
@@ -60,6 +63,7 @@ export function UserMenu() {
         )}
       />
       {changing && <ChangePasswordModal onClose={() => setChanging(false)} />}
+      {photo && <LecturerPhotoModal onClose={() => setPhoto(false)} />}
     </>
   );
 }

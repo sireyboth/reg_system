@@ -1,13 +1,13 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Download, GraduationCap, Search } from "@/components/icons";
-import { Button, Card, EmptyState, Input, Select, useToast } from "@/components/ui";
+import { Download, GraduationCap, Search, Send } from "@/components/icons";
+import { Button, Card, ConfirmationDialog, EmptyState, Input, Select, useToast } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { getErrorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
-import { attendanceApi, type ReportCardData, type Term } from "./api";
-import { saveReportCards } from "./report-card-pdf";
+import { attendanceApi, type ParentSend, type ReportCardData, type Term } from "./api";
+import { reportCardFile, reportFileName, saveReportCards } from "./report-card-pdf";
 import { AttendanceShell } from "./shell";
 import { AlertBadge, scoreText } from "./ui";
 
@@ -17,12 +17,12 @@ const termKey = (t: Term) => `${t.year_level}-${t.semester}`;
 export function ReportCardsView() {
   const toast = useToast();
   const [code, setCode] = useState("");
-  const [found, setFound] = useState<{ code: string; card: ReportCardData | null; terms: Term[] } | null>(null);
-  const find = useAsyncAction((student_code: string, term?: Term) => attendanceApi.reportCards({ student_code, ...term }).then((r) => ({ code: student_code, card: r.data[0] ?? null, terms: r.terms })), {
+  const [found, setFound] = useState<{ code: string; card: ReportCardData | null; terms: Term[]; telegram: string; sends: ParentSend[]; bot: string | null } | null>(null);
+  const find = useAsyncAction((student_code: string, term?: Term) => attendanceApi.reportCards({ student_code, ...term }).then((r) => ({ code: student_code, card: r.data[0] ?? null, terms: r.terms, telegram: r.parent_telegram ?? "", sends: r.sends ?? [], bot: r.parent_bot ?? null })), {
     onSuccess: setFound,
     onError: () => setFound(null),
   });
-  const pdf = useAsyncAction((card: ReportCardData) => saveReportCards([card], `report-card-${card.student.student_code}-Y${card.year_level}S${card.semester}.pdf`), {
+  const pdf = useAsyncAction((card: ReportCardData) => saveReportCards([card], reportFileName(card)), {
     onError: (e) => toast.error("Could not make the PDF", { description: getErrorMessage(e) }),
   });
   const submit = (e: FormEvent) => {
@@ -55,6 +55,22 @@ export function ReportCardsView() {
       ) : !card ? (
         <EmptyState icon={GraduationCap} title="No subjects in this semester" />
       ) : (
+        <>
+        {/* Without the bot nothing can be sent from here: the office downloads the PDF and sends it itself. */}
+        {found.bot ? (
+          <SendToParent
+            key={`${card.student.id}-${termKey(card)}`}
+            card={card}
+            saved={found.telegram}
+            bot={found.bot}
+            onSent={(telegram, sends) => setFound((f) => f && { ...f, telegram, sends })}
+          />
+        ) : (
+          <p className="mb-5 text-sm text-fg-muted">
+            To send it to a parent, click <span className="font-semibold text-fg">Download PDF</span> and attach the file in Telegram.
+            {found.telegram && ` Parent's Telegram: ${found.telegram}`}
+          </p>
+        )}
         <Card
           flush
           title={card.student.name_en || card.student.name_kh || card.student.student_code}
@@ -81,8 +97,93 @@ export function ReportCardsView() {
         >
           <CardTable card={card} />
         </Card>
+        <SendHistory sends={found.sends} />
+        </>
       )}
     </AttendanceShell>
+  );
+}
+
+/** The parent's Telegram and one confirmation: the office bot sends them the PDF. */
+function SendToParent({ card, saved, bot, onSent }: { card: ReportCardData; saved: string; bot: string; onSent: (telegram: string, sends: ParentSend[]) => void }) {
+  const toast = useToast();
+  const [contact, setContact] = useState(saved);
+  const [confirming, setConfirming] = useState(false);
+  const value = contact.trim();
+  const valid = /^(@?[A-Za-z][A-Za-z0-9_]{3,31}|\+?[0-9][0-9 ]{7,19})$/.test(value);
+  const file = reportFileName(card);
+  const send = useAsyncAction(
+    async () => attendanceApi.sendReportCard(card.student.id, { parent_telegram: value, year_level: card.year_level, semester: card.semester, file: await reportCardFile([card], file) }),
+    {
+      onSuccess: (sends) => {
+        onSent(value, sends);
+        toast.success("Report card sent to the parent");
+      },
+      onError: (e) => toast.error("Not sent", { description: getErrorMessage(e) }),
+    },
+  );
+
+  return (
+    <Card title="Send to parent on Telegram" className="mb-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+        <Input
+          id="parent-telegram"
+          label="Parent's Telegram"
+          placeholder="012 345 678 or @username"
+          value={contact}
+          onChange={(e) => setContact(e.target.value)}
+          error={value && !valid ? "Type a phone number or a @username." : undefined}
+          containerClassName="sm:w-72"
+          autoComplete="off"
+        />
+        <Button leftIcon={Send} disabled={!valid} loading={send.pending} loadingText="Sending…" onClick={() => setConfirming(true)}>
+          Confirm and send
+        </Button>
+      </div>
+      <p className="mt-2 text-sm text-fg-muted">
+        Sends <span className="font-semibold text-fg">{file}</span>.{" "}
+        The parent must first open{" "}
+        <a href={bot} target="_blank" rel="noopener noreferrer" className="font-semibold text-primary underline">
+          {bot.replace("https://", "")}
+        </a>
+        , press Start and share their phone number.
+      </p>
+      <ConfirmationDialog
+        open={confirming}
+        onClose={() => setConfirming(false)}
+        title="Send this report card to the parent?"
+        description={`${file} is sent to ${value} on Telegram.`}
+        confirmLabel="Confirm"
+        onConfirm={() => void send.run()}
+      />
+    </Card>
+  );
+}
+
+const sentAt = (iso: string) => new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Phnom_Penh" }).format(new Date(iso));
+
+/** Who sent what to the parent, and when. */
+function SendHistory({ sends }: { sends: ParentSend[] }) {
+  return (
+    <Card title="Sent to parent: history" className="mt-5">
+      {sends.length === 0 ? (
+        <p className="text-sm text-fg-muted">Nothing has been sent for this student yet.</p>
+      ) : (
+        <ul className="divide-y divide-border">
+          {sends.map((s) => (
+            <li key={s.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2.5 text-sm">
+              <span>
+                <span className="font-semibold tabular-nums">{sentAt(s.sent_at)}</span>
+                <span className="text-fg-muted"> · by {s.sent_by ?? "a removed user"}</span>
+              </span>
+              <span className="text-fg-muted">
+                {s.kind === "report" ? "Report card" : `Attendance${s.subject ? `: ${s.subject}` : ""}`} · Year {s.year_level} / Semester {s.semester} · to {s.sent_to}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
   );
 }
 

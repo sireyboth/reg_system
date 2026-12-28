@@ -8,6 +8,7 @@ use App\Models\Attendance\AttendanceSession;
 use App\Models\Batch;
 use App\Models\Campus;
 use App\Models\Exam\Lecturer;
+use App\Models\Permission;
 use App\Models\Role;
 use App\Models\Shift;
 use App\Models\Student;
@@ -67,7 +68,7 @@ class AttendanceTest extends TestCase
         return [
             'campus_id' => $this->campus->id, 'batch_id' => $this->batch, 'shift_id' => $this->shift,
             'year_level' => 2, 'semester' => 1, 'subject' => 'Database Systems', 'room' => 'A201',
-            'weekdays' => [1, 3], 'start_time' => '08:00', 'end_time' => '10:00',
+            'weekdays' => [1], 'start_time' => '08:00', 'end_time' => '10:00',
             'periods_per_meeting' => 1, 'starts_on' => '2026-12-01', 'ends_on' => '2027-03-31', ...$overrides,
         ];
     }
@@ -634,7 +635,7 @@ class AttendanceTest extends TestCase
         $new = $this->student(); // appears in the main list after the first class day opened
         $this->actingAs($this->admin)->getJson("/api/attendance/classes/{$class->id}")->assertOk()->assertJsonCount(2, 'data.students');
 
-        $id = $this->actingAs($this->admin)->postJson("/api/attendance/classes/{$class->id}/sessions/by-hand", ['date' => '2026-12-16'])->assertOk()
+        $id = $this->actingAs($this->admin)->postJson("/api/attendance/classes/{$class->id}/sessions/by-hand", ['date' => '2026-12-14'])->assertOk()
             ->assertJsonPath('data.is_open', false)->json('data.id');
         $this->actingAs($this->admin)->putJson("/api/attendance/sessions/{$id}/rest", ['status' => 'present'])->assertOk();
         $this->assertSame(2, AttendanceSession::find($id)->records()->where('student_id', $old->id)->count());
@@ -829,7 +830,7 @@ class AttendanceTest extends TestCase
         $url = '/api/attendance/classes';
 
         // Same lecturer, one common day, overlapping hours.
-        $this->postJson($url, $this->classPayload(['lecturer_id' => $dara->id, 'room' => 'B1', 'weekdays' => [3, 5], 'start_time' => '09:00', 'end_time' => '11:00']))
+        $this->postJson($url, $this->classPayload(['lecturer_id' => $dara->id, 'room' => 'B1', 'weekdays' => [1], 'start_time' => '09:00', 'end_time' => '11:00']))
             ->assertStatus(409)->assertJsonPath('clashes.0.type', 'lecturer')->assertJsonCount(1, 'clashes');
         // Same room, written another way.
         $this->postJson($url, $this->classPayload(['room' => ' a201 ']))->assertStatus(409)->assertJsonPath('clashes.0.type', 'room');
@@ -906,5 +907,56 @@ class AttendanceTest extends TestCase
         $this->post($url, ['file' => $file("Name\nSOK\n")], ['Accept' => 'application/json'])->assertStatus(422)->assertJsonPath('added', 0);
 
         $this->actingAs(User::factory()->create(['is_active' => true]))->post($url, ['file' => $file()], ['Accept' => 'application/json'])->assertForbidden();
+    }
+
+    public function test_a_class_meets_one_day_a_week_and_its_list_stops_at_thirty_sessions(): void
+    {
+        $url = '/api/attendance/classes';
+        $this->actingAs($this->admin)->postJson($url, $this->classPayload(['weekdays' => [1, 3]]))->assertStatus(422)->assertJsonValidationErrors('weekdays');
+        // Only an Administrator may add a third session; the rest of the office cannot.
+        $role = Role::create(['name' => 'Office']);
+        $role->permissions()->sync(Permission::whereIn('key', ['attendance.view', 'attendance.create'])->pluck('id'));
+        $office = User::factory()->create(['is_active' => true]);
+        $office->roles()->attach($role->id);
+        $this->actingAs($office)->postJson($url, $this->classPayload(['periods_per_meeting' => 3]))->assertStatus(422)->assertJsonValidationErrors('periods_per_meeting');
+        $this->actingAs($this->admin)->postJson($url, $this->classPayload(['periods_per_meeting' => 3, 'subject' => 'Extra', 'weekdays' => [3], 'room' => 'C3']))->assertSuccessful();
+
+        // One lecturer, several classes: each with its own list.
+        $dara = Lecturer::create(['code' => 'L900', 'name_en' => 'DARA', 'is_active' => true]);
+        $class = $this->createClass(['lecturer_id' => $dara->id, 'periods_per_meeting' => 2]);
+        $this->createClass(['lecturer_id' => $dara->id, 'periods_per_meeting' => 2, 'subject' => 'Networks', 'weekdays' => [2], 'room' => 'B2']);
+
+        // 14 days held, then the 15th; a 16th is refused, whether it is a normal or a make-up day.
+        foreach (range(1, 14) as $i) {
+            AttendanceSession::create([
+                'attendance_class_id' => $class->id, 'date' => CarbonImmutable::parse('2026-09-01')->addDays($i)->format('Y-m-d'),
+                'starts_at' => now(), 'ends_at' => now(), 'code' => "past{$i}", 'secret' => str_repeat('a', 64),
+            ]);
+        }
+        $this->openSession($class);
+        $this->assertSame(15, $class->sessions()->count());
+        $this->travel(1)->days();
+        CarbonImmutable::setTestNow(CarbonImmutable::getTestNow()->addDay());
+        $this->actingAs($this->admin)->postJson("{$url}/{$class->id}/sessions", ['kind' => 'makeup', 'kind_note' => 'Holiday'])
+            ->assertStatus(422)->assertJsonValidationErrors('date');
+        $this->assertSame(15, $class->sessions()->count());
+    }
+
+    public function test_only_the_office_sees_the_parents_telegram(): void
+    {
+        $student = $this->student('active', ['parent_telegram' => '012 345 678']);
+        $lecturer = Lecturer::create(['code' => 'L901', 'name_en' => 'DARA', 'is_active' => true]);
+        app(\App\Services\Attendance\LecturerAccounts::class)->create($lecturer);
+        $class = $this->createClass(['lecturer_id' => $lecturer->id]);
+        $url = "/api/attendance/classes/{$class->id}";
+
+        $this->actingAs($this->admin)->getJson($url)->assertOk()->assertJsonPath('data.students.0.parent_telegram', '012 345 678');
+        $this->actingAs(User::findOrFail($lecturer->refresh()->user_id))->getJson($url)->assertOk()->assertJsonMissingPath('data.students.0.parent_telegram');
+
+        foreach (['012 345 678' => true, '+85512345678' => true, '@sok_dara' => true, 'https://t.me/x?y' => false, 'ab' => false] as $value => $valid) {
+            $errors = validator(['parent_telegram' => $value], ['parent_telegram' => (new \App\Http\Requests\StudentRequest)->rules()['parent_telegram']])->errors();
+            $this->assertSame($valid, $errors->isEmpty(), $value);
+        }
+        $this->assertSame($student->id, $class->students()->first()->id);
     }
 }

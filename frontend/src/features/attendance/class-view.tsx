@@ -24,6 +24,7 @@ import {
   User,
   UserPlus,
   Users,
+  Download,
 } from "@/components/icons";
 import { Badge, Button, ButtonLink, Card, ConfirmationDialog, Dropdown, EmptyState, ErrorState, Input, Modal, PageSkeleton, SearchInput, useToast, type DropdownItem } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
@@ -37,6 +38,7 @@ import { ClassDayModal } from "./class-day-modal";
 import { ClassFormModal } from "./class-form";
 import { EGradePanel } from "./e-grade-panel";
 import { ExportButton } from "./export-button";
+import { saveAttendanceRecord } from "./attendance-record-pdf";
 import { saveReportCards } from "./report-card-pdf";
 import { AttendancePage } from "./shell";
 import { StudentPicker } from "./student-picker";
@@ -193,7 +195,7 @@ export function AttendanceClassView({ id, initialTab, initialPicking = false }: 
       {/* Not on a phone: the list is what is needed there, and the Alerts button carries its count. */}
       <div className="mb-5 grid grid-cols-2 gap-3 max-sm:hidden lg:grid-cols-4">
         <StatCard icon={Users} tone="indigo" label="Students" value={data.students.length} />
-        <StatCard icon={CalendarDays} tone="blue" label="Class days held" value={data.sessions.length} hint={`${data.periods_held} session${data.periods_held === 1 ? "" : "s"}`} />
+        <StatCard icon={CalendarDays} tone="blue" label="Class days held" value={data.sessions.length} hint={`${data.periods_held} of ${data.sessions_max} sessions`} />
         <StatCard icon={TriangleExclamationPoint} tone="orange" label="With an absence alert" value={withAlert.length} hint="6 or more E + U" />
         <StatCard icon={BookOpen} tone="rose" label="Exam or course at risk" value={atRisk} hint="13+ supplementary exam, 16+ retake" />
       </div>
@@ -305,15 +307,14 @@ export function AttendanceClassView({ id, initialTab, initialPicking = false }: 
           onClose={closePicker}
           onAdded={(saved) => {
             closePicker();
-            setFresh(saved ?? null);
-            if (!saved) request.refetch();
+            setFresh(saved);
           }}
         />
       )}
 
       {student && (
         <StudentModal
-          classId={id}
+          item={data}
           student={student}
           canUpdate={canUpdate}
           isOffice={isOffice}
@@ -429,14 +430,14 @@ function RecordGrid({ data, shown, onStudent }: { data: ClassDetail; shown: (s: 
 }
 
 function StudentModal({
-  classId,
+  item,
   student,
   canUpdate,
   isOffice,
   onClose,
   onSaved,
 }: {
-  classId: number;
+  item: ClassDetail;
   student: ClassStudent;
   canUpdate: boolean;
   isOffice: boolean;
@@ -448,6 +449,15 @@ function StudentModal({
   const [note, setNote] = useState(student.admin_note ?? "");
   const [removing, setRemoving] = useState(false);
   const [enabling, setEnabling] = useState(false);
+  // Read again first: a scan made after this page loaded must be in the record.
+  const download = useAsyncAction(
+    async () => {
+      const fresh = await attendanceApi.class(item.id);
+      await saveAttendanceRecord(fresh, fresh.students.find((x) => x.id === student.id) ?? student);
+    },
+    { onError: (e) => toast.error("Could not make the PDF", { description: getErrorMessage(e) }) },
+  );
+  const classId = item.id;
   const save = useAsyncAction(async () => {
     // The office writes the note, the lecturer the remark; only what changed is sent.
     const noteChanged = isOffice && note.trim() !== (student.admin_note ?? "");
@@ -530,6 +540,14 @@ function StudentModal({
           <Button variant="outline" leftIcon={Smartphone} onClick={() => setEnabling(true)}>
             Enable a new phone
           </Button>
+        )}
+        {isOffice && (
+          <div>
+            <Button variant="outline" leftIcon={Download} loading={download.pending} onClick={() => void download.run()}>
+              Download attendance record
+            </Button>
+            {student.parent_telegram && <p className="mt-1 text-xs text-fg-muted">Parent&apos;s Telegram: {student.parent_telegram}</p>}
+          </div>
         )}
         {isOffice ? (
           <Input id="att-admin-note" label="Note from the office" hint="The lecturer sees it on the class list." maxLength={255} value={note} onChange={(e) => setNote(e.target.value)} />

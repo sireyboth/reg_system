@@ -146,9 +146,9 @@ class LecturerClassImporter
         $writer->addRow(Row::fromValues(self::TEMPLATE, (new Style)->setFontBold()->setBackgroundColor('EDEDED')));
         $faculty = 'Faculty of Arts, Humanities and Languages';
         foreach ([
-            ['L001', 'SOK DARA', 'សុខ ដារ៉ា', '012345678', 'MON, WED', 'Evening', '5:30 - 8:30 PM', '203', 'B24', 1, 1, 'Toul Kork', $faculty, 'TESOL + COMM', 'Reading Skill 1'],
+            ['L001', 'SOK DARA', 'សុខ ដារ៉ា', '012345678', 'MON', 'Evening', '5:30 - 8:30 PM', '203', 'B24', 1, 1, 'Toul Kork', $faculty, 'TESOL + COMM', 'Reading Skill 1'],
             ['L001', 'SOK DARA', 'សុខ ដារ៉ា', '012345678', 'TUE', 'Evening', '5:30 - 8:30 PM', '204', 'B24', 1, 1, 'Toul Kork', $faculty, 'TESOL', 'Writing Skill 1'],
-            ['L002', 'CHAN SREYNEANG', 'ចាន់ ស្រីនាង', '098765432', 'SAT, SUN', 'Weekend', '8:00 - 11:00 AM', '105', 'B23', 2, 1, 'Toul Kork', $faculty, 'COMM', 'Public Speaking'],
+            ['L002', 'CHAN SREYNEANG', 'ចាន់ ស្រីនាង', '098765432', 'SAT', 'Weekend', '8:00 - 11:00 AM', '105', 'B23', 2, 1, 'Toul Kork', $faculty, 'COMM', 'Public Speaking'],
         ] as $row) {
             $writer->addRow(Row::fromValues($row));
         }
@@ -217,6 +217,9 @@ class LecturerClassImporter
         $days = $this->days($v['days']);
         if (! $days) {
             return "Day \"{$v['days']}\" is not valid. Use MON, TUE, WED…";
+        }
+        if (count($days) > (int) config('attendance.days_per_week')) {
+            return "Day \"{$v['days']}\": a class meets on one day a week. Give one day.";
         }
         $times = $this->times($v, $shift);
         if (! $times) {

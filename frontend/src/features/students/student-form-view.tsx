@@ -106,7 +106,7 @@ function initialForm(student: StudentDetail | null, lookups: Lookups | undefined
   const fields = [
     "student_code", "name_kh", "name_en", "en_surname", "en_given_name", "kh_surname", "kh_given_name", "academic_year", "gender", "date_of_birth", "batch_id", "degree_type_id", "shift_id", "major_id",
     "campus_id", "intake_id", "status", "registered_at", "class_group_id", "nationality", "phone", "father_phone",
-    "mother_phone", "place_of_birth_en", "place_of_birth_kh", "current_address_en", "current_address_kh", "occupation", "marital_status", "absent_option_id", "paid_option_id", "account_approval_option_id", "account_approved_at", "note",
+    "mother_phone", "parent_telegram", "place_of_birth_en", "place_of_birth_kh", "current_address_en", "current_address_kh", "occupation", "marital_status", "absent_option_id", "paid_option_id", "account_approval_option_id", "account_approved_at", "note",
   ] as const;
   for (const f of fields) form[f] = str(student[f]);
   // The old single-column names still count until staff retype them (same rule as the letter snapshot).
@@ -428,6 +428,7 @@ function StudentForm({ lookups, student }: { lookups: Lookups; student: StudentD
         <Input id="f-phone" label="Personal phone" inputMode="tel" {...input("phone")} />
         <Input id="f-father_phone" label="Father's phone" inputMode="tel" {...input("father_phone")} />
         <Input id="f-mother_phone" label="Mother's phone" inputMode="tel" {...input("mother_phone")} />
+        <Input id="f-parent_telegram" label="Parent's Telegram" placeholder="012 345 678 or @username" hint="Where the office sends the attendance record when the parent asks." {...input("parent_telegram")} />
         <Input id="f-occupation" label="Occupation · មុខរបរ" {...input("occupation")} />
         <ChoiceSelect id="f-marital_status" label="Family status · ស្ថានភាពគ្រួសារ" options={fixedOptions(lookups.marital_statuses)} {...select("marital_status")} />
         <ChoiceSelect id="f-absent_option_id" label="Absent" options={toOptions(lookups.options.absent)} {...select("absent_option_id")} />

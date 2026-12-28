@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Models\Student;
 use App\Support\StudentDuplicates;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -51,6 +52,7 @@ class StudentRequest extends FormRequest
             'phone' => ['nullable', 'string', 'max:30'],
             'father_phone' => ['nullable', 'string', 'max:30'],
             'mother_phone' => ['nullable', 'string', 'max:30'],
+            'parent_telegram' => ['nullable', 'string', 'max:40', Student::TELEGRAM_RULE],
             'place_of_birth' => ['nullable', 'string', 'max:255'],
             'en_surname' => ['nullable', 'string', 'max:100'],
             'en_given_name' => ['nullable', 'string', 'max:100'],

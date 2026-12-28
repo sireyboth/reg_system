@@ -3,9 +3,13 @@
 import { Card } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import type { AcademicEvent, Holiday } from "./api";
-import { dateText, daysBetween, semesters, studyText, type Semester } from "./events";
+import { dateText, daysBetween, eventName, semesters, studyText, type Semester } from "./events";
 
 const range = (from?: string, to?: string) => (from || to ? `${from ? dateText(from) : "?"} – ${to ? dateText(to) : "?"}` : "—");
+
+/** Is this date for this group of students? A date without weekday/weekend or intake is for both. */
+const belongsTo = (e: AcademicEvent, s: Semester) =>
+  e.batch_id === s.batch_id && e.year_level === s.year_level && e.semester === s.semester && (!e.study || !s.study || e.study === s.study) && (!e.intake || !s.intake || e.intake === s.intake);
 
 const lastDay = (s: Semester) => s.makeupEnd ?? s.end ?? s.start ?? "";
 
@@ -19,7 +23,7 @@ function status(s: Semester, today: string) {
  * One card per batch: when each group of students starts next (the date to give a student who returns from
  * a suspension or transfers in), then every semester.
  */
-export function BatchView({ events, holidays, today, batches }: { events: AcademicEvent[]; holidays: Holiday[]; today: string; batches: { id: number; code: string }[] }) {
+export function BatchView({ events, holidays, today, batches, detailed }: { events: AcademicEvent[]; holidays: Holiday[]; today: string; batches: { id: number; code: string }[]; detailed?: boolean /** Also name the holidays and result dates of each semester. */ }) {
   const all = semesters(events);
   const shown = batches.filter((b) => all.some((s) => s.batch_id === b.id));
   if (!shown.length) return <Card><p className="text-sm text-fg-muted">No semester dates for this search.</p></Card>;
@@ -50,7 +54,9 @@ export function BatchView({ events, holidays, today, batches }: { events: Academ
             <ul className="space-y-2">
               {rows.map((s) => {
                 const state = status(s, today);
-                const off = s.start && s.end ? holidays.filter((h) => h.date >= s.start! && h.date <= s.end!).length : 0;
+                const inTerm = s.start && s.end ? holidays.filter((h) => h.date >= s.start! && h.date <= s.end!) : [];
+                const off = inTerm.length;
+                const results = detailed ? events.filter((e) => e.kind === "result" && belongsTo(e, s)).sort((a, b) => a.date.localeCompare(b.date)) : [];
                 const total = s.start && s.end ? daysBetween(s.start, s.end) : 0;
                 const done = total > 0 ? Math.min(100, Math.max(0, (daysBetween(s.start!, today) / total) * 100)) : 0;
                 return (
@@ -64,7 +70,13 @@ export function BatchView({ events, holidays, today, batches }: { events: Academ
                     </div>
                     <p className="mt-1 text-sm tabular-nums">Term: {range(s.start, s.end)}</p>
                     {off > 0 && <p className="text-sm text-fg-muted">Public holidays in term: {off} {off === 1 ? "day" : "days"}</p>}
+                    {detailed && off > 0 && (
+                      <ul className="ml-3 text-sm text-fg-muted">
+                        {inTerm.map((h) => <li key={h.id}><span className="tabular-nums">{dateText(h.date)}</span> · {h.name_en}</li>)}
+                      </ul>
+                    )}
                     {(s.makeupStart || s.makeupEnd) && <p className="text-sm tabular-nums text-fg-muted">Make-up: {range(s.makeupStart, s.makeupEnd)}</p>}
+                    {results.map((e) => <p key={e.id} className="text-sm font-semibold">{eventName(e)}: <span className="tabular-nums">{dateText(e.date)}</span></p>)}
                     <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-fg/10" aria-hidden="true">
                       <div className="h-full rounded-full bg-linear-to-r from-cal-term to-cal-admission" style={{ width: `${done}%` }} />
                     </div>

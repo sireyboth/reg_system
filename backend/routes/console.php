@@ -6,6 +6,7 @@ use App\Models\Role;
 use App\Models\Student;
 use App\Models\User;
 use App\Services\Attendance\CalendarReminder;
+use App\Services\Attendance\ParentBot;
 use App\Services\Courses\CourseBackfill;
 use App\Services\Letters\LetterRecordLinker;
 use App\Services\Reports\MonthlySnapshotTaker;
@@ -673,5 +674,32 @@ Artisan::command('telegram:chats', function () {
 
     return 0;
 })->purpose('List the Telegram groups the bot can see, with their chat IDs');
+
+Artisan::command('telegram:webhook {url? : https://your-site/backend/api/telegram/webhook} {--remove}', function (ParentBot $bot) {
+    $token = config('services.telegram.bot_token');
+    if (! $token) {
+        $this->error('TELEGRAM_BOT_TOKEN is not set.');
+
+        return 1;
+    }
+    $url = (string) $this->argument('url');
+    if (! $this->option('remove') && ! str_starts_with($url, 'https://')) {
+        $this->error('Give the public https:// address of /api/telegram/webhook.');
+
+        return 1;
+    }
+    $response = rescue(fn () => Http::timeout(10)->post(
+        "https://api.telegram.org/bot{$token}/".($this->option('remove') ? 'deleteWebhook' : 'setWebhook'),
+        $this->option('remove') ? [] : ['url' => $url, 'secret_token' => $bot->webhookSecret(), 'allowed_updates' => ['message']],
+    ), null, false);
+    if (! $response?->successful()) {
+        $this->error($response?->json('description') ?? 'Telegram could not be reached.');
+
+        return 1;
+    }
+    $this->info($this->option('remove') ? 'Webhook removed.' : 'Parents who write to the bot are now remembered.');
+
+    return 0;
+})->purpose('Connect the Telegram bot to this server, so parents who start it can receive report cards');
 
 Schedule::command('calendar:remind')->dailyAt('08:00')->timezone('Asia/Phnom_Penh');

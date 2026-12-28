@@ -122,6 +122,7 @@ class AttendanceClassController extends Controller
     public function store(Request $request, ClassRoster $roster, ScheduleClashes $clashes): JsonResponse
     {
         $data = $this->validated($request);
+        $this->requireOneDayAWeek(new AttendanceClass($data));
         if ($clash = $this->clash($request, new AttendanceClass($data), $clashes)) {
             return $clash;
         }
@@ -149,6 +150,7 @@ class AttendanceClassController extends Controller
     {
         $this->authorizeClass($request, $class);
         $class->fill($this->validated($request));
+        $this->requireOneDayAWeek($class);
         if ($clash = $this->clash($request, $class, $clashes)) {
             return $clash;
         }
@@ -372,7 +374,7 @@ class AttendanceClassController extends Controller
         // Students who left are listed apart, with the day they left; their marks are kept.
         [$left, $students] = $class->everyStudent()->withTrashed()->with(['major', 'classGroup', 'degreeType'])
             ->orderBy('name_en')
-            ->get(['students.id', 'student_code', 'name_en', 'name_kh', 'gender', 'major_id', 'class_group_id', 'degree_type_id', 'deleted_at'])
+            ->get(['students.id', 'student_code', 'name_en', 'name_kh', 'gender', 'major_id', 'class_group_id', 'degree_type_id', 'parent_telegram', 'deleted_at'])
             ->partition(fn ($s) => $s->pivot->left_on !== null);
         $retakes = EGrade::retakeLabels($class, $students);
 
@@ -418,6 +420,7 @@ class AttendanceClassController extends Controller
                     'class_group' => $s->classGroup?->code ?: $s->classGroup?->name_en,
                     'see_office' => isset($unpaid[$s->id]),
                     // "session id-period" of each blocked scan.
+                    ...($office ? ['parent_telegram' => $s->parent_telegram] : []),
                     ...($office ? ['blocked' => ($blocked[$s->id] ?? collect())->map(fn ($b) => "{$b->attendance_session_id}-{$b->period}")->values()->all()] : []),
                     'added_by_hand' => (bool) $s->pivot->added_by_hand,
                     'joined_on' => $s->pivot->joined_on,
@@ -432,6 +435,7 @@ class AttendanceClassController extends Controller
                     'score' => AbsenceRules::score($totals),
                 ];
             })->values()->all(),
+            'sessions_max' => (int) config('attendance.sessions_per_semester'),
             'sessions' => $sessions->values()->map(fn ($s, $i) => [
                 'id' => $s->id,
                 'date' => $s->date,
@@ -453,6 +457,23 @@ class AttendanceClassController extends Controller
     private function week(AttendanceClass $class, int $index): int
     {
         return intdiv($index, max(1, count((array) $class->weekdays))) + 1;
+    }
+
+    /** Older classes that meet more often can still be edited, as long as their days are left as they are. */
+    private function requireOneDayAWeek(AttendanceClass $class): void
+    {
+        if ($class->exists && ! $class->isDirty(['weekdays', 'periods_per_meeting'])) {
+            return;
+        }
+        if (count((array) $class->weekdays) > (int) config('attendance.days_per_week')) {
+            throw ValidationException::withMessages(['weekdays' => ['A class meets on one day a week. Choose one day.']]);
+        }
+        // Only a full-access Administrator may give a class more sessions a day. Anyone else from the office
+        // can still edit such a class while its number of sessions is left as it is.
+        if ($class->periods_per_meeting > (int) config('attendance.periods_per_meeting')
+            && $class->isDirty('periods_per_meeting') && ! request()->user()->isSuperAdmin()) {
+            throw ValidationException::withMessages(['periods_per_meeting' => ['A class has '.config('attendance.periods_per_meeting').' sessions a week. Only an Administrator can add more.']]);
+        }
     }
 
     private function authorizeClass(Request $request, AttendanceClass $class): void

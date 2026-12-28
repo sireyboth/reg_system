@@ -20,7 +20,7 @@ export function ScheduleFields({ value, onChange, error }: { value: Schedule; on
   return (
     <>
       <div className="sm:col-span-3">
-        <p className="mb-1.5 text-sm font-medium">Class days</p>
+        <p className="mb-1.5 text-sm font-medium">Class day <span className="font-normal text-fg-muted">(one a week)</span></p>
         <div className="grid grid-cols-4 gap-1.5 sm:flex sm:flex-wrap">
           {WEEKDAYS.map((d) => {
             const on = value.weekdays.includes(d.id);
@@ -29,7 +29,7 @@ export function ScheduleFields({ value, onChange, error }: { value: Schedule; on
                 key={d.id}
                 type="button"
                 aria-pressed={on}
-                onClick={() => onChange({ weekdays: on ? value.weekdays.filter((x) => x !== d.id) : [...value.weekdays, d.id] })}
+                onClick={() => onChange({ weekdays: on ? [] : [d.id] })}
                 className={cn(
                   "min-h-10 rounded-lg border px-3 text-sm uppercase transition-colors sm:min-w-14",
                   on ? "border-primary bg-primary font-semibold text-primary-fg" : "border-border text-fg-muted hover:bg-surface-muted",

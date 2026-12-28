@@ -103,6 +103,8 @@ export type ClassStudent = {
     added_by_hand: boolean;
     /** Current semester is Unpaid: listed, but cannot scan, and the lecturer cannot change anything. */
     see_office: boolean;
+    /** The office only. */
+    parent_telegram?: string | null;
     /** Office only: "session id-period" of each scan refused because the student is Unpaid (the red P). */
     blocked?: string[];
     /** Attendance counts from this day. */
@@ -123,6 +125,8 @@ export type ClassDetail = AttendanceClass & {
   /** Days the office let the lecturer mark by hand. */
   unlocks: { date: string; reason: string }[];
   periods_held: number;
+  /** The most sessions the list holds in a semester, make-up and substitute days included. */
+  sessions_max: number;
   students: ClassStudent[];
   /** Students who moved shift, major… or stopped; their marks are kept. */
   left: { id: number; student_code: string; name_en: string | null; name_kh: string | null; left_on: string }[];
@@ -206,16 +210,6 @@ export type Candidate = {
   semester: number | null;
   /** Already on the class list. */
   listed: boolean;
-};
-/** What an Excel list of student IDs does (dry_run: would do) to a class list. */
-export type StudentImportReport = {
-  dry_run: boolean;
-  fatal: string | null;
-  total: number;
-  added: number;
-  already: number;
-  students: Pick<Candidate, "id" | "student_code" | "name_en" | "name_kh" | "major" | "batch">[];
-  problems: { row: number; message: string }[];
 };
 export type CandidateFilters = { search?: string; campus_id?: string; batch_id?: string; shift_id?: string; major_id?: string; year_level?: string; semester?: string; active?: 1; page?: number; per_page?: number };
 
@@ -301,6 +295,9 @@ export type GradeMax = Record<"attendance" | "homework" | "assignment" | "midter
 export type GradeSheet = { max: GradeMax; standard_max: GradeMax; students: GradeStudent[]; sample: GradeStudent[] };
 
 export type Term = { year_level: number; semester: number };
+/** One message to a parent, as recorded when the office confirmed it. */
+export type ParentSend = { id: number; kind: "report" | "attendance"; year_level: number; semester: number; subject: string | null; sent_to: string; sent_by: string | null; sent_at: string };
+
 export type ReportCardData = Term & {
   student: { id: number; student_code: string; name_en: string | null; name_kh: string | null; major: string | null; faculty: string | null; batch: string | null };
   academic_year: string | null;
@@ -362,15 +359,6 @@ export const attendanceApi = {
     api.put<{ data: ClassDetail }>(`/attendance/classes/${id}/lecturer`, { lecturer_id, allow_clash }).then((r) => r.data),
   candidates: (id: number, query: CandidateFilters, signal?: AbortSignal) => api.get<Paginated<Candidate>>(`/attendance/classes/${id}/candidates`, { query, signal }),
   addStudents: (id: number, student_ids: number[]) => api.post<{ added: number; data: ClassDetail }>(`/attendance/classes/${id}/students`, { student_ids }),
-  /** A student who is not in the main list; kept for attendance only. */
-  addUnlisted: (id: number, input: { student_code: string; name_en: string; name_kh: string; gender: string; major_id: number | null }) =>
-    api.post<{ added: number; data: ClassDetail }>(`/attendance/classes/${id}/students/unlisted`, input),
-  importStudents: (id: number, file: File, dryRun: boolean) => {
-    const body = new FormData();
-    body.append("file", file);
-    body.append("dry_run", dryRun ? "1" : "0");
-    return api.post<StudentImportReport>(`/attendance/classes/${id}/students/import`, body, { timeoutMs: 60_000 });
-  },
   removeStudent: (id: number, studentId: number) => api.delete<{ data: ClassDetail }>(`/attendance/classes/${id}/students/${studentId}`).then((r) => r.data),
   remark: (id: number, studentId: number, remark: string | null) =>
     api.put<{ data: ClassDetail }>(`/attendance/classes/${id}/students/${studentId}/remark`, { remark: remark || null }).then((r) => r.data),
@@ -384,7 +372,16 @@ export const attendanceApi = {
   saveGrade: (id: number, studentId: number, scores: Partial<Record<GradeField, number | null>> & { remark?: string | null }) =>
     api.put<{ data: GradeResult & { id: number } }>(`/attendance/classes/${id}/grades/${studentId}`, scores).then((r) => r.data),
   reportCards: (query: { student_code?: string; class_id?: number; year_level?: number; semester?: number }) =>
-    api.get<{ data: ReportCardData[]; terms: Term[] }>("/attendance/report-cards", { query }),
+    api.get<{ data: ReportCardData[]; terms: Term[]; parent_telegram?: string | null; sends?: ParentSend[]; parent_bot?: string | null }>("/attendance/report-cards", { query }),
+  /** The office bot sends the PDF to the parent; the history line is written only when Telegram took it. */
+  sendReportCard: (studentId: number, input: { parent_telegram: string; year_level: number; semester: number; file: File }) => {
+    const form = new FormData();
+    Object.entries(input).forEach(([key, value]) => form.append(key, value instanceof File ? value : String(value)));
+    return api.post<{ data: ParentSend[] }>(`/attendance/report-cards/${studentId}/sends`, form).then((r) => r.data);
+  },
+  /** For a message the office sent itself: saves the Telegram and writes the history line. */
+  sendToParent: (studentId: number, input: { parent_telegram: string; year_level: number; semester: number; attendance_class_id?: number }) =>
+    api.post<{ data: ParentSend[] }>(`/attendance/report-cards/${studentId}/sends`, input).then((r) => r.data),
 
   lecturers: (query: { search?: string; locked?: 1; page?: number; per_page?: number }, signal?: AbortSignal) =>
     api.get<Paginated<LecturerRow> & { locked: number }>("/attendance/lecturers", { query, signal }),

@@ -6,6 +6,7 @@ import { Button, Combobox, Input, Modal, Select, useToast } from "@/components/u
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
+import { useAuth } from "@/providers/auth-provider";
 import { cn } from "@/lib/cn";
 import { Callout } from "@/features/exams/ui";
 import { studentsApi } from "@/features/students/api";
@@ -166,6 +167,9 @@ export function ClassFormModal({ value, preset, onClose, onSaved }: { value: Att
   };
 
   const err = (field: string) => errors?.fieldError(field);
+  // Only an Administrator may give a class more than 2 sessions; others still see the number it already has.
+  const { user } = useAuth();
+  const maxSessions = user?.is_super ? 4 : Math.max(2, Number(form.periods_per_meeting) || 2);
   const range = (count: number | undefined) => Array.from({ length: count ?? 0 }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }));
   const majors = (L?.majors ?? []);
   const groups = (L?.class_groups ?? []).filter((g) => (!form.major_ids.length || !g.major_id || form.major_ids.includes(String(g.major_id))) && (!g.year_level || String(g.year_level) === form.year_level));
@@ -291,11 +295,11 @@ export function ClassFormModal({ value, preset, onClose, onSaved }: { value: Att
             error={err("late_after_minutes")}
           />
           <Select
-            label="Sessions per class day"
+            label="Sessions a week"
             hint={<span className="max-sm:hidden">2 = first half and second half, each with its own scan.</span>}
             value={form.periods_per_meeting}
             onValueChange={(v) => set("periods_per_meeting", v)}
-            options={range(4)}
+            options={range(maxSessions)}
             error={err("periods_per_meeting")}
           />
         </Section>

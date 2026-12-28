@@ -8,10 +8,7 @@ import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
-import { SegmentedTabs } from "@/features/exams/ui";
 import { attendanceApi, type AttendanceClass, type Candidate, type ClassDetail } from "./api";
-import { StudentImport } from "./student-import";
-import { UnlistedStudentForm } from "./unlisted-student-form";
 
 const ALL = "all";
 const PAGE_SIZE = 50;
@@ -20,13 +17,11 @@ const MAX_PICKED = 500;
 
 /**
  * Add students to a class: pick them in the main list (search, filter, tick; ticks stay when the filter or page
- * changes) or upload an Excel list. `onAdded` gets the new class page, or nothing after an upload.
+ * changes). `onAdded` gets the new class page.
  */
-export function StudentPicker({ item, onClose, onAdded }: { item: AttendanceClass; onClose: () => void; onAdded: (d?: ClassDetail) => void }) {
+export function StudentPicker({ item, onClose, onAdded }: { item: AttendanceClass; onClose: () => void; onAdded: (d: ClassDetail) => void }) {
   const toast = useToast();
   const lookups = useLookups();
-  const [way, setWay] = useState<"list" | "file" | "new">("list");
-  const [uploading, setUploading] = useState(false);
   const [search, setSearch] = useState("");
   // A class with chosen students starts on its own batch and shift. An automatic one already has those.
   const [filters, setFilters] = useState(() => ({
@@ -73,46 +68,23 @@ export function StudentPicker({ item, onClose, onAdded }: { item: AttendanceClas
       title="Add students"
       description={[item.subject, item.lecturer?.name].filter(Boolean).join(" · ")}
       onClose={onClose}
-      dismissible={!add.pending && !uploading}
+      dismissible={!add.pending}
       footer={
         <>
-          {way === "list" && picked.size > 0 && (
+          {picked.size > 0 && (
             <Button variant="ghost" className="mr-auto" onClick={() => setPicked(new Set())} disabled={add.pending}>
               Clear
             </Button>
           )}
-          <Button variant="outline" onClick={onClose} disabled={add.pending || uploading}>
+          <Button variant="outline" onClick={onClose} disabled={add.pending}>
             Cancel
           </Button>
-          {way === "list" && <Button leftIcon={UserPlus} loading={add.pending} disabled={!picked.size || picked.size > MAX_PICKED} onClick={() => void add.run()}>
+          <Button leftIcon={UserPlus} loading={add.pending} disabled={!picked.size || picked.size > MAX_PICKED} onClick={() => void add.run()}>
             {picked.size > MAX_PICKED ? `At most ${MAX_PICKED} at once` : picked.size ? `Add ${picked.size} student${picked.size === 1 ? "" : "s"}` : "Add students"}
-          </Button>}
+          </Button>
         </>
       }
     >
-      <div className="mb-4">
-        <SegmentedTabs
-          value={way}
-          onChange={(v) => !uploading && setWay(v)}
-          items={[
-            { id: "list", label: "Student list" },
-            { id: "file", label: "Import Excel" },
-            { id: "new", label: "Not in list" },
-          ]}
-        />
-      </div>
-      {way === "new" ? (
-        <UnlistedStudentForm item={item} onAdded={onAdded} />
-      ) : way === "file" ? (
-        <StudentImport
-          classId={item.id}
-          onPending={setUploading}
-          onImported={(r) => {
-            toast.success(`${r.added} student${r.added === 1 ? "" : "s"} added`, { description: item.subject });
-            onAdded();
-          }}
-        />
-      ) : (
       <div className="space-y-3">
         <SearchInput
           label="Search the student list"
@@ -172,7 +144,6 @@ export function StudentPicker({ item, onClose, onAdded }: { item: AttendanceClas
           </>
         )}
       </div>
-      )}
     </Modal>
   );
 }

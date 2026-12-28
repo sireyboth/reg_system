@@ -11,8 +11,10 @@ use App\Http\Controllers\Attendance\AttendanceTermController;
 use App\Http\Controllers\Attendance\GradeController;
 use App\Http\Controllers\Attendance\HolidayController;
 use App\Http\Controllers\Attendance\LecturerAccountController;
+use App\Http\Controllers\Attendance\LecturerPhotoController;
 use App\Http\Controllers\Attendance\PublicAcademicCalendarController;
 use App\Http\Controllers\Attendance\PublicAttendanceController;
+use App\Http\Controllers\Attendance\TelegramWebhookController;
 use App\Http\Controllers\Auth\LecturerSessionController;
 use App\Http\Controllers\Certificates\CertificateRecordController;
 use App\Http\Controllers\DashboardController;
@@ -116,6 +118,9 @@ Route::prefix('public/attendance')->middleware('throttle:attendance')->group(fun
     Route::get('/report', [PublicAttendanceController::class, 'report']);
     Route::post('/report/download', [PublicAttendanceController::class, 'downloadReport']);
 });
+
+// Telegram calls this itself; the secret header set by `telegram:webhook` is what lets it in.
+Route::post('/telegram/webhook', TelegramWebhookController::class)->middleware('throttle:300,1');
 
 /*
 | Every route below requires a signed-in, active user. Each menu's endpoints additionally require
@@ -251,12 +256,14 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::put('/attendance/classes/{class}/grade-max', [GradeController::class, 'updateMax'])->middleware('permission:attendance.update');
     Route::put('/attendance/classes/{class}/grades/{student}', [GradeController::class, 'update'])->whereNumber('student')->middleware('permission:attendance.update');
     Route::get('/attendance/report-cards', [GradeController::class, 'reportCards'])->middleware('permission:attendance.create');
+    Route::post('/attendance/report-cards/{student}/sends', [GradeController::class, 'sendToParent'])->whereNumber('student')->middleware('permission:attendance.create');
     Route::get('/attendance/lecturers', [LecturerAccountController::class, 'index'])->middleware('permission:attendance.create');
     Route::post('/attendance/lecturers', [LecturerAccountController::class, 'store'])->middleware('permission:attendance.create');
     Route::put('/attendance/lecturers/{lecturer}', [LecturerAccountController::class, 'update'])->middleware('permission:attendance.create');
     Route::get('/attendance/lecturers/template', [LecturerAccountController::class, 'template'])->middleware('permission:attendance.create');
     Route::post('/attendance/lecturers/import', [LecturerAccountController::class, 'import'])->middleware('permission:attendance.create');
     Route::post('/attendance/lecturers/{lecturer}/reset-password', [LecturerAccountController::class, 'resetPassword'])->middleware('permission:attendance.create');
+    Route::post('/lecturer/photo', [LecturerPhotoController::class, 'store'])->middleware(['permission:attendance.view', 'throttle:10,1']);
     // Academic Calendar: whoever sees attendance (lecturers too) reads it; the office changes it.
     Route::get('/academic-calendar', [AcademicEventController::class, 'index'])->middleware('permission:attendance.view');
     Route::get('/academic-calendar/export', [AcademicEventController::class, 'export'])->middleware('permission:attendance.view');

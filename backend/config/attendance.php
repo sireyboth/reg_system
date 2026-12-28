@@ -31,6 +31,12 @@ return [
     // A class day has this many sessions (each marked on its own): 3 hours = 2 sessions of 90 minutes.
     'periods_per_meeting' => 2,
 
+    // The registrar's teaching load (confirmed 2026-12-27): a class meets on one day a week, 2 sessions, and its
+    // attendance list holds 30 sessions in a semester, make-up and substitute days included. A lecturer may teach
+    // several classes; each has its own list.
+    'days_per_week' => 1,
+    'sessions_per_semester' => 30,
+
     // Late: scanned more than this many minutes after the QR code of that session was first shown.
     'late_after_minutes' => 15,
 

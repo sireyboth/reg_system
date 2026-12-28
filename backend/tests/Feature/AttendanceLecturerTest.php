@@ -3,10 +3,12 @@
 namespace Tests\Feature;
 
 use App\Models\AcademicYear;
+use App\Models\Attendance\AcademicEvent;
 use App\Models\Attendance\AttendanceClass;
 use App\Models\Attendance\AttendanceDevice;
 use App\Models\Attendance\AttendanceSession;
 use App\Models\Attendance\AttendanceTerm;
+use App\Models\Attendance\TelegramContact;
 use App\Models\Batch;
 use App\Models\Campus;
 use App\Models\Exam\Lecturer;
@@ -17,10 +19,13 @@ use App\Models\Student;
 use App\Models\User;
 use App\Services\Attendance\EGrade;
 use App\Services\Attendance\LecturerAccounts;
+use App\Services\Attendance\ParentBot;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 /** Lecturer accounts, the lecturer list import, the E-Grade and the report card. */
@@ -441,7 +446,7 @@ class AttendanceLecturerTest extends TestCase
         $b = $this->student(['major_id' => $comm->id]);
         $this->student(['major_id' => Major::create(['code' => 'OTHERX', 'name_en' => 'OTHERX', 'faculty_id' => $faculty->id])->id]); // another major
         $csv = "ID,Name,Phone,Major,Subject,Campus,Batch,Year,Semester,Shift,Day,Time,Room\n"
-            ."L010,KEO SOPHEA,012345678,TESOLX + COMMX,Reading Skill 1,Main,B24,I,1,Evening,\"MON, WED\",5:30 - 8:30 PM,203\n"
+            ."L010,KEO SOPHEA,012345678,TESOLX + COMMX,Reading Skill 1,Main,B24,I,1,Evening,MON,5:30 - 8:30 PM,203\n"
             ."L010,KEO SOPHEA,012345678,TESOLX,Writing,Main,B24,1,1,EVE,TUE,,204\n"
             ."L011,LIM VANNA,,TESOLX,Grammar,Main,B24,1,1,EVE,Someday,5:30 - 8:30 PM,205\n";
         $import = fn (bool $dry) => $this->actingAs($this->admin)->post('/api/attendance/lecturers/import', [
@@ -462,7 +467,7 @@ class AttendanceLecturerTest extends TestCase
         $this->assertSame(2, AttendanceClass::count());
 
         $reading = AttendanceClass::where('subject', 'Reading Skill 1')->firstOrFail();
-        $this->assertSame([1, 3], $reading->weekdays);
+        $this->assertSame([1], $reading->weekdays);
         $this->assertEqualsCanonicalizing([$a->id, $b->id], $reading->students()->pluck('students.id')->all());
         $writing = AttendanceClass::where('subject', 'Writing')->firstOrFail(); // no time: the shift's usual time
         $this->assertSame(['17:30', '20:30'], [substr($writing->start_time, 0, 5), substr($writing->end_time, 0, 5)]);
@@ -526,5 +531,122 @@ class AttendanceLecturerTest extends TestCase
 
         $this->actingAs($user)->postJson($url, [...$data, 'code' => 'L051'])->assertForbidden();
         $this->putJson("{$url}/{$lecturer->id}", [...$data, 'is_active' => true])->assertForbidden();
+    }
+
+    public function test_a_lecturer_sees_the_calendar_of_the_batches_they_teach_only(): void
+    {
+        $other = Batch::create(['code' => 'B99', 'name_en' => 'Batch 99']);
+        $lecturer = $this->lecturer();
+        $this->createClass($lecturer);
+        $date = fn (string $kind, array $more = []) => AcademicEvent::create([
+            'batch_id' => $this->batch->id, 'year_level' => 1, 'semester' => 1, 'study' => '', 'intake' => 0, 'kind' => $kind,
+            'phase' => '', 'sitting' => 0, 'title' => $kind, 'date' => '2027-01-05', ...$more,
+        ])->id;
+        $shown = [
+            $date('term', ['phase' => 'start']), $date('term', ['phase' => 'end']),
+            $date('makeup', ['phase' => 'start']), $date('result', ['study' => 'weekday']),
+        ];
+        $date('staff');
+        $date('exam');
+        $date('admission', ['sitting' => 1]);
+        $date('result', ['study' => 'weekend']);         // the class meets on Mondays
+        $date('result', ['semester' => 2]);              // not the semester they teach
+        $date('result', ['batch_id' => $other->id]);     // not their batch
+
+        $office = $this->actingAs($this->admin)->getJson('/api/academic-calendar')->assertOk();
+        $this->assertCount(10, $office->json('data'));
+
+        $data = $this->actingAs($this->readyUser($lecturer))->getJson('/api/academic-calendar')->assertOk();
+        $this->assertEqualsCanonicalizing($shown, array_column($data->json('data'), 'id'));
+        $this->assertSame([$this->batch->id], array_column($data->json('batches'), 'id'));
+
+        // A lecturer with no classes sees no batch dates.
+        $new = $this->lecturer('L002', 'CHAN SOPHEA');
+        $this->actingAs($this->readyUser($new))->getJson('/api/academic-calendar')->assertOk()->assertJsonCount(0, 'data');
+    }
+
+    public function test_a_lecturer_uploads_their_own_photo(): void
+    {
+        config(['students.photo_disk' => 'public']);
+        Storage::fake('public');
+        $lecturer = $this->lecturer();
+        $user = $this->readyUser($lecturer);
+        $send = fn (int $width, int $height) => $this->post('/api/lecturer/photo', ['photo' => UploadedFile::fake()->image('me.jpg', $width, $height)], ['Accept' => 'application/json']);
+
+        $this->actingAs($user);
+        $this->post('/api/lecturer/photo', ['photo' => UploadedFile::fake()->create('me.pdf', 10, 'application/pdf')], ['Accept' => 'application/json'])->assertStatus(422);
+        $send(300, 300)->assertOk(); // a profile picture: no ID card size rule
+        $first = $lecturer->refresh()->photo_path;
+        Storage::disk('public')->assertExists($first);
+        $this->assertNotNull($this->getJson('/api/user')->json('avatarUrl'));
+
+        $send(300, 300)->assertOk();
+        Storage::disk('public')->assertMissing($first);
+        Storage::disk('public')->assertExists($lecturer->refresh()->photo_path);
+
+        $this->actingAs($this->admin);
+        $send(300, 300)->assertForbidden(); // the office is no lecturer
+    }
+
+    public function test_sending_to_a_parent_saves_the_telegram_and_records_who_and_when(): void
+    {
+        $student = $this->student();
+        $lecturer = $this->lecturer();
+        $class = $this->createClass($lecturer);
+        $url = "/api/attendance/report-cards/{$student->id}/sends";
+        // Report cards go out through the bot; the parent has already written to it.
+        config(['services.telegram.bot_token' => 'test-token']);
+        Http::fake(['api.telegram.org/*' => Http::response(['ok' => true, 'result' => ['username' => 'kim_bot']])]);
+        TelegramContact::create(['chat_id' => 77, 'username' => 'sok_parent']);
+        $send = fn (array $more = []) => $this->post($url, ['parent_telegram' => '@sok_parent', 'year_level' => 1, 'semester' => 1, 'file' => UploadedFile::fake()->create('a.pdf', 10, 'application/pdf'), ...$more], ['Accept' => 'application/json']);
+        $find = fn () => $this->getJson("/api/attendance/report-cards?student_code={$student->student_code}")->assertOk();
+
+        $this->actingAs($this->admin);
+        $find()->assertJsonPath('parent_telegram', null)->assertJsonPath('sends', [])->assertJsonMissingPath('data.0.student.parent_telegram');
+        $send(['parent_telegram' => 'not a contact!'])->assertStatus(422);
+        $send()->assertOk()->assertJsonPath('data.0.kind', 'report')->assertJsonPath('data.0.sent_by', $this->admin->name);
+        $send(['attendance_class_id' => $class->id])->assertOk();
+
+        $find()->assertJsonPath('parent_telegram', '@sok_parent')->assertJsonCount(2, 'sends')
+            ->assertJsonPath('sends.0.kind', 'attendance')->assertJsonPath('sends.0.subject', 'Reading Skill 1')
+            ->assertJsonPath('sends.0.sent_at', now()->toIso8601String());
+
+        $this->actingAs($this->readyUser($lecturer));
+        $send()->assertForbidden();
+        $this->assertDatabaseCount('parent_sends', 2);
+    }
+
+    public function test_a_report_card_reaches_only_a_parent_who_contacted_the_bot(): void
+    {
+        config(['services.telegram.bot_token' => 'test-token']);
+        $status = 200;
+        Http::fake(function () use (&$status) {
+            return Http::response(['ok' => $status === 200, 'result' => ['username' => 'kim_bot']], $status);
+        });
+        $student = $this->student(['name_en' => 'SOK DARA']);
+        $send = fn () => $this->actingAs($this->admin)->post("/api/attendance/report-cards/{$student->id}/sends", [
+            'parent_telegram' => '012 345 678', 'year_level' => 1, 'semester' => 1, 'file' => UploadedFile::fake()->create('a.pdf', 10, 'application/pdf'),
+        ], ['Accept' => 'application/json']);
+        $webhook = fn (array $message, ?string $secret = null) => $this->postJson('/api/telegram/webhook', ['message' => [
+            'chat' => ['id' => 555, 'type' => 'private'], 'from' => ['id' => 555, 'first_name' => 'Parent'], ...$message,
+        ]], ['X-Telegram-Bot-Api-Secret-Token' => $secret ?? app(ParentBot::class)->webhookSecret()]);
+
+        $send()->assertStatus(422)->assertJsonValidationErrorFor('parent_telegram');
+        $webhook(['text' => '/start'], 'wrong')->assertForbidden();
+        // Someone else's forwarded contact card is not proof of the number.
+        $webhook(['contact' => ['phone_number' => '+85512345678', 'user_id' => 999]])->assertNoContent();
+        $send()->assertStatus(422);
+        $this->assertDatabaseCount('parent_sends', 0);
+
+        $webhook(['contact' => ['phone_number' => '+85512345678', 'user_id' => 555]])->assertNoContent();
+        $status = 403; // blocked the bot
+        $send()->assertStatus(422);
+        $this->assertDatabaseCount('parent_sends', 0);
+
+        $status = 200;
+        $send()->assertOk();
+        Http::assertSent(fn ($request) => str_ends_with($request->url(), '/sendDocument')
+            && str_contains($request->body(), 'filename="SOK DARA '.$student->student_code.'.pdf"') && str_contains($request->body(), '555'));
+        $this->assertDatabaseCount('parent_sends', 1);
     }
 }

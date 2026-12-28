@@ -31,7 +31,7 @@ use OpenSpout\Writer\XLSX\Writer;
  * marking in Excel. The writer library cannot do pictures, drop-downs or colour rules, so patch() adds them
  * to the finished file, the same way ExamReports adds its logo.
  *
- * Columns: each week has (class days a week x periods a meeting) columns, at least 15 weeks like the sheet.
+ * Columns: each week has (class days a week x periods a meeting) columns, enough weeks for the semester's sessions.
  * Meetings fill them in order, so Week n is the n-th teaching week (a holiday week is skipped, not left blank).
  */
 class AttendanceSheetExporter
@@ -65,7 +65,7 @@ class AttendanceSheetExporter
 
         // ---- Data ----
         $sessions = $class->sessions()->orderBy('date')->get(['id', 'date', 'kind', 'kind_note'])->values();
-        $weeks = max(15, (int) ceil($sessions->count() * $periods / $perWeek));
+        $weeks = (int) ceil(max((int) config('attendance.sessions_per_semester'), $sessions->count() * $periods) / $perWeek);
         $markCount = $weeks * $perWeek;
         // Column slots in order: meeting i takes `periods` columns.
         $slots = array_map(fn ($i) => [
