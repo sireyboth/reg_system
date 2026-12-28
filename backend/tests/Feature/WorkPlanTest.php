@@ -81,12 +81,30 @@ class WorkPlanTest extends TestCase
         $outsider = $this->member(3);
         $today = CarbonImmutable::now('Asia/Phnom_Penh')->toDateString();
 
-        $this->actingAs($one)->postJson('/api/awp/activities', $this->row(['person_user_id' => $outsider->id]))->assertStatus(422)->assertJsonValidationErrors('person_user_id');
+        $former = User::factory()->create(['is_active' => false]);
+        $this->actingAs($one)->postJson('/api/awp/activities', $this->row(['person_user_id' => $former->id]))->assertStatus(422)->assertJsonValidationErrors('person_user_id');
         $this->postJson('/api/awp/activities', $this->row(['name' => 'Mine', 'priority' => 'High', 'start_date' => $today, 'person_user_id' => $colleague->id, 'person' => 'ignored']))->assertCreated();
         $this->assertSame($colleague->name, AwpActivity::where('name', 'Mine')->value('person'));
 
         $this->actingAs($colleague)->getJson('/api/awp/alerts')->assertJsonCount(1, 'data.mine')->assertJsonPath('data.mine.0.name', 'Mine');
         $this->actingAs($one)->getJson('/api/awp/alerts')->assertJsonCount(0, 'data.mine');
+    }
+
+    public function test_work_given_to_another_units_member_is_listed_apart_for_that_unit(): void
+    {
+        $this->headings('1.1');
+        $one = $this->member(1);
+        $three = $this->member(3);
+        $id = $this->actingAs($one)->postJson('/api/awp/activities', $this->row(['person_user_id' => $three->id]))->assertCreated()->json('data.id');
+
+        $this->getJson('/api/awp/activities?year=2027&unit=3')->assertOk()->assertJsonCount(0, 'data')->assertJsonPath('assigned.0.id', $id);
+        $this->getJson('/api/awp/activities?year=2027&unit=1')->assertJsonCount(0, 'assigned');
+
+        // Only the activity's own unit changes it, also from the table.
+        $this->patchJson("/api/awp/activities/{$id}", ['status' => 'done'])->assertOk();
+        $this->assertSame('done', AwpActivity::find($id)->status);
+        $this->patchJson("/api/awp/activities/{$id}", ['priority' => 'Urgent'])->assertStatus(422);
+        $this->actingAs($three)->patchJson("/api/awp/activities/{$id}", ['status' => 'on_hold'])->assertForbidden();
     }
 
     public function test_a_repeated_activity_is_warned_about_before_it_is_saved(): void

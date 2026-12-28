@@ -31,7 +31,26 @@ class WorkPlanController extends Controller
     {
         $data = $request->validate(['year' => ['required', 'integer', 'between:2000,2100'], 'unit' => ['nullable', Rule::in(array_keys(config('awp.units')))]]);
 
-        return response()->json(['data' => $this->plan->rows((int) $data['year'], isset($data['unit']) ? (int) $data['unit'] : null, $this->today())]);
+        $unit = isset($data['unit']) ? (int) $data['unit'] : null;
+
+        return response()->json([
+            'data' => $this->plan->rows((int) $data['year'], $unit, $this->today()),
+            // Work of other units given to this unit's people; shown apart, at the bottom of its page.
+            'assigned' => $unit ? $this->plan->assignedFromOtherUnits((int) $data['year'], $unit, $this->today()) : [],
+        ]);
+    }
+
+    /** Priority or status changed straight from the table, without opening the whole row. */
+    public function quick(Request $request, AwpActivity $activity): JsonResponse
+    {
+        $this->requireUnit($request, $activity->unit);
+        abort_unless($activity->isCounted(), 422, 'A heading has no priority or status.');
+        $activity->update($request->validate([
+            'priority' => ['sometimes', 'required', Rule::in(config('awp.priorities'))],
+            'status' => ['sometimes', 'required', Rule::in(array_keys(config('awp.statuses')))],
+        ]));
+
+        return response()->json(['data' => ['id' => $activity->id]]);
     }
 
     public function summary(Request $request): JsonResponse
@@ -52,15 +71,15 @@ class WorkPlanController extends Controller
         ]]);
     }
 
-    /** The accounts that can be put in charge of a unit's activity: its members and focal, and whoever is asking. */
+    /** Any staff account can be put in charge, also one of another unit; `unit` says which team they are in. */
     public function people(Request $request): JsonResponse
     {
         $data = $request->validate(['unit' => ['required', Rule::in(array_keys(config('awp.units')))]]);
         $this->requireUnit($request, (int) $data['unit']);
 
-        return response()->json(['data' => User::query()->where('is_active', true)
-            ->where(fn ($q) => $q->where('awp_unit', $data['unit'])->orWhereIn('id', [$request->user()->id, ...$this->focalIds((int) $data['unit'])]))
-            ->orderBy('name')->get(['id', 'name'])]);
+        return response()->json(['data' => LecturerAccounts::exceptLecturers(User::query()->where('is_active', true))
+            ->orderBy('name')->get(['id', 'name', 'awp_unit'])
+            ->map(fn (User $u) => ['id' => $u->id, 'name' => $u->name, 'unit' => $u->awp_unit])->values()]);
     }
 
     /** The number is given by the system: the next one under the chosen heading (`parent`). */
@@ -78,7 +97,7 @@ class WorkPlanController extends Controller
             $used = AwpActivity::query()->where('year', $year)->where('wbs', 'like', "{$parent}.%")->lockForUpdate()->pluck('wbs')
                 ->map(fn (string $wbs) => (int) explode('.', substr($wbs, strlen($parent) + 1))[0]);
             $wbs = $parent.'.'.(($used->max() ?? 0) + 1);
-            $data = $this->validated($request, $year, $unit, $wbs, null);
+            $data = $this->validated($request, $wbs);
             if ($warning = $this->duplicateWarning($request, $year, $unit, ['wbs' => $wbs, ...$data], null)) {
                 return $warning;
             }
@@ -91,7 +110,7 @@ class WorkPlanController extends Controller
     public function update(Request $request, AwpActivity $activity): JsonResponse
     {
         $this->requireUnit($request, $activity->unit);
-        $data = $this->validated($request, $activity->year, $activity->unit, $activity->wbs, $activity);
+        $data = $this->validated($request, $activity->wbs);
         // Only a changed name can make a new duplicate.
         if ($data['name'] !== $activity->name && ($warning = $this->duplicateWarning($request, $activity->year, $activity->unit, ['wbs' => $activity->wbs, ...$data], $activity))) {
             return $warning;
@@ -257,7 +276,7 @@ class WorkPlanController extends Controller
     }
 
     /** A heading needs only its name; an activity also its dates, status and priority. */
-    private function validated(Request $request, int $year, int $unit, string $wbs, ?AwpActivity $current): array
+    private function validated(Request $request, string $wbs): array
     {
         if (! (new AwpActivity(['wbs' => $wbs]))->isCounted()) {
             return $request->validate(['name' => ['required', 'string', 'max:500']]);
@@ -268,8 +287,13 @@ class WorkPlanController extends Controller
             'person' => ['nullable', 'string', 'max:150'],
             'person_user_id' => [
                 'nullable', 'integer',
-                Rule::exists('users', 'id')->where(fn ($q) => $q->where('is_active', true)
-                    ->where(fn ($q) => $q->where('awp_unit', $unit)->orWhereIn('id', array_filter([$request->user()->id, $current?->person_user_id, ...$this->focalIds($unit)])))),
+                Rule::exists('users', 'id')->where(fn ($q) => $q->where('is_active', true)),
+                // A lecturer account is not staff and never sees the work plan.
+                function (string $attribute, mixed $value, \Closure $fail) {
+                    if (LecturerAccounts::isLecturerAccount(User::query()->find($value))) {
+                        $fail('A lecturer account cannot be put in charge.');
+                    }
+                },
             ],
             'priority' => ['required', Rule::in(config('awp.priorities'))],
             'status' => ['required', Rule::in(array_keys(config('awp.statuses')))],

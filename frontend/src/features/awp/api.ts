@@ -96,8 +96,11 @@ export const awpApi = {
   setFocal: (unit: number, focal: { user_id: number | null; name: string }) => api.put(`/awp/focals/${unit}`, focal),
   activities: (year: number, unit: number | undefined, signal?: AbortSignal) => api.get<{ data: Activity[] }>("/awp/activities", { query: { year, unit }, signal }).then((r) => r.data),
   summary: (year: number, signal?: AbortSignal) => api.get<{ data: Summary }>("/awp/summary", { query: { year }, signal }).then((r) => r.data),
+  /** One unit's page also gets the work of other units given to its people (`assigned`). */
+  plan: (year: number, unit: number | undefined, signal?: AbortSignal) => api.get<{ data: Activity[]; assigned: Activity[] }>("/awp/activities", { query: { year, unit }, signal }),
+  quick: (id: number, input: { priority?: string; status?: AwpStatus }) => api.patch(`/awp/activities/${id}`, input),
   create: (year: number, unit: number, parent: string, input: ActivityInput, allow_duplicate: boolean) => api.post("/awp/activities", { year, unit, parent, ...input, allow_duplicate }),
-  people: (unit: number, signal?: AbortSignal) => api.get<{ data: { id: number; name: string }[] }>("/awp/people", { query: { unit }, signal }).then((r) => r.data),
+  people: (unit: number, signal?: AbortSignal) => api.get<{ data: { id: number; name: string; unit: number | null }[] }>("/awp/people", { query: { unit }, signal }).then((r) => r.data),
   update: (id: number, input: ActivityInput, allow_duplicate: boolean) => api.put(`/awp/activities/${id}`, { ...input, allow_duplicate }),
   remove: (id: number) => api.delete(`/awp/activities/${id}`),
   alerts: (signal?: AbortSignal) => api.get<{ data: { mine: MyActivity[]; units: UnitAlert[] } }>("/awp/alerts", { signal }).then((r) => r.data),

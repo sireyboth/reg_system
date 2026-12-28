@@ -3,6 +3,8 @@
 namespace App\Services\Awp;
 
 use App\Models\Awp\AwpActivity;
+use App\Models\Awp\AwpFocal;
+use App\Models\User;
 use Illuminate\Support\Collection;
 
 /** The combined plan and its figures, counted the way the registrar's sheet counts them. */
@@ -38,6 +40,20 @@ class WorkPlan
                 'overdue' => $counted && $this->isOverdue($a, $today),
             ];
         })->values()->all();
+    }
+
+    /**
+     * Activities of other units whose person in charge belongs to this one (member or focal). Someone who is
+     * also in the activity's own unit already sees it there, so it is not repeated.
+     */
+    public function assignedFromOtherUnits(int $year, int $unit, string $today): array
+    {
+        $members = User::query()->where('is_active', true)
+            ->where(fn ($q) => $q->where('awp_unit', $unit)->orWhereIn('id', AwpFocal::query()->where('unit', $unit)->whereNotNull('user_id')->select('user_id')))
+            ->get()->mapWithKeys(fn (User $u) => [$u->id => $u->awpUnits()]);
+
+        return array_values(array_filter($this->rows($year, null, $today), fn (array $r) => ! $r['heading'] && $r['unit'] !== $unit
+            && $members->has($r['person_user_id']) && ! in_array($r['unit'], $members[$r['person_user_id']], true)));
     }
 
     /** Totals by unit and for the office, and by unit, status and due month. */

@@ -9,6 +9,21 @@ import { ApiError, getErrorMessage } from "@/lib/api/errors";
 import { awpApi, duplicatesOf, PRIORITIES, STATUSES, UNITS, type Activity, type AwpStatus, type Duplicate } from "./api";
 import { Callout } from "@/features/exams/ui";
 
+const DAY = 86_400_000;
+
+/** "2027-01-01" plus "10" days; empty while either is missing. UTC, so a time zone never shifts the day. */
+function addDays(start: string, days: string) {
+  if (!start || days === "") return "";
+  const end = new Date(Date.parse(start) + Number(days) * DAY);
+  return Number.isNaN(end.getTime()) ? "" : end.toISOString().slice(0, 10);
+}
+
+/** Empty when the end is before the start, so the form asks for the period again. */
+function daysBetween(start: string, end: string) {
+  const days = Math.round((Date.parse(end) - Date.parse(start)) / DAY);
+  return days >= 0 ? String(days) : "";
+}
+
 /** Add or change one row of a unit's plan. The number is given by the system; a heading only needs a name. */
 export function ActivityModal({ year, unit, row, headings, onClose, onSaved }: { year: number; unit: number; row: Activity | null; headings: Activity[]; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
@@ -39,6 +54,11 @@ export function ActivityModal({ year, unit, row, headings, onClose, onSaved }: {
   };
   const err = (field: string) => errors?.fieldError(field);
   const heading = row ? row.heading : parent === String(unit);
+  // The unit's own people first, then everyone else with their team named.
+  const staff = [...(people.data ?? [])].sort((a, b) => Number(b.unit === unit) - Number(a.unit === unit));
+  const endDate = addDays(form.start_date, form.duration_days);
+  // The plan stores the number of days, so a typed end date is turned into days from the start.
+  const setEndDate = (end: string) => set("duration_days")(daysBetween(form.start_date, end));
 
   const save = useAsyncAction(
     () => {
@@ -141,7 +161,7 @@ export function ActivityModal({ year, unit, row, headings, onClose, onSaved }: {
               value={form.person_user_id || "typed"}
               onValueChange={(v) => set("person_user_id")(v === "typed" ? "" : v)}
               error={err("person_user_id")}
-              options={[{ value: "typed", label: "Type a name (no account)" }, ...(people.data ?? []).map((p) => ({ value: String(p.id), label: p.name }))]}
+              options={[{ value: "typed", label: "Type a name (no account)" }, ...staff.map((p) => ({ value: String(p.id), label: p.unit === unit ? p.name : `${p.name} · ${(p.unit && UNITS[p.unit]) || "No team"}` }))]}
             />
             {form.person_user_id ? (
               <span className="hidden sm:block" />
@@ -152,7 +172,8 @@ export function ActivityModal({ year, unit, row, headings, onClose, onSaved }: {
             <Select label="Priority" value={form.priority} onValueChange={set("priority")} options={PRIORITIES.map((p) => ({ value: p, label: p }))} error={err("priority")} />
             <Select label="Status" value={form.status} onValueChange={set("status")} options={STATUSES.map((s) => ({ value: s.id, label: s.label }))} />
             <Input id="awp-start" type="date" label="Start date" required value={form.start_date} onChange={(e) => set("start_date")(e.target.value)} error={err("start_date")} />
-            <Input id="awp-days" type="number" min={0} max={1500} label="Days to complete" required hint="The due date is start + days." value={form.duration_days} onChange={(e) => set("duration_days")(e.target.value)} error={err("duration_days")} />
+            <Input id="awp-days" type="number" min={0} max={1500} label="Period (days)" required hint="Fill this or the end date." value={form.duration_days} onChange={(e) => set("duration_days")(e.target.value)} error={err("duration_days")} />
+            <Input id="awp-end" type="date" label="End date (due)" min={form.start_date || undefined} disabled={!form.start_date} hint={form.start_date ? "Start date + period." : "Fill the start date first."} value={endDate} onChange={(e) => setEndDate(e.target.value)} />
             <Input id="awp-final" type="date" label="Finalize date" value={form.finalized_on} onChange={(e) => set("finalized_on")(e.target.value)} error={err("finalized_on")} />
             <Input id="awp-note" label="Concern note" maxLength={1000} value={form.concern_note} onChange={(e) => set("concern_note")(e.target.value)} error={err("concern_note")} />
           </>

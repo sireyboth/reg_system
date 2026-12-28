@@ -140,6 +140,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/awp/summary', [WorkPlanController::class, 'summary'])->middleware('permission:awp.view');
     Route::post('/awp/activities', [WorkPlanController::class, 'store'])->middleware('permission:awp.update');
     Route::put('/awp/activities/{activity}', [WorkPlanController::class, 'update'])->middleware('permission:awp.update');
+    Route::patch('/awp/activities/{activity}', [WorkPlanController::class, 'quick'])->middleware('permission:awp.update');
     Route::delete('/awp/activities/{activity}', [WorkPlanController::class, 'destroy'])->middleware('permission:awp.update');
     Route::get('/awp/export', [WorkPlanController::class, 'export'])->middleware('permission:awp.view');
     Route::post('/awp/import', [WorkPlanController::class, 'import'])->middleware('permission:awp.update');

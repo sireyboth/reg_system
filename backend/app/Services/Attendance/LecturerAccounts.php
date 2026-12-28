@@ -11,6 +11,7 @@ use App\Models\Permission;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\Students\StudentPhotos;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -33,6 +34,12 @@ class LecturerAccounts
     public static function isLecturerAccount(?User $user): bool
     {
         return $user !== null && str_ends_with($user->email, self::EMAIL_DOMAIN);
+    }
+
+    /** Leaves lecturers out of a list of users: theirs are not staff accounts. */
+    public static function exceptLecturers(Builder $users): Builder
+    {
+        return $users->where('email', 'not like', '%'.self::EMAIL_DOMAIN);
     }
 
     public static function role(): Role

@@ -1,13 +1,14 @@
 "use client";
 
 import { Fragment, useState } from "react";
-import { Button, Card, EmptyState, ErrorState, Input, PageSkeleton, Select } from "@/components/ui";
-import { ClipboardList } from "@/components/icons";
+import { Button, Card, ConfirmationDialog, EmptyState, ErrorState, IconButton, Input, PageSkeleton, Select, useToast } from "@/components/ui";
+import { ClipboardList, Pencil, Trash } from "@/components/icons";
 import { useRequest } from "@/hooks/use-request";
+import { getErrorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
 import { ActivityModal } from "./activity-modal";
-import { awpApi, DEFAULT_YEAR, STATUSES, UNIT_ORDER, UNITS, type Activity } from "./api";
+import { awpApi, DEFAULT_YEAR, PRIORITIES, STATUSES, UNIT_ORDER, UNITS, type Activity, type AwpStatus } from "./api";
 import { TransferButtons } from "./transfer-buttons";
 import { FocalBar } from "./focal-bar";
 import { FILTERS, UnitFigures } from "./unit-figures";
@@ -54,6 +55,20 @@ function groupRows(rows: Activity[], by: "none" | GroupBy) {
   });
 }
 
+/** A browser select: a unit has hundreds of rows, too many for the styled one in every cell. */
+function CellSelect({ label, value, options, onChange }: { label: string; value: string; options: { value: string; label: string }[]; onChange: (value: string) => void }) {
+  return (
+    <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className="h-8 rounded-md border border-border bg-surface px-1.5 text-xs text-fg">
+      {!value && <option value="">—</option>}
+      {options.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 /** With a unit: that unit's own part, editable by its members. Without: the combined plan, read-only for everyone. */
 export function PlanView({ unit }: { unit?: number }) {
   const { user } = useAuth();
@@ -64,11 +79,21 @@ export function PlanView({ unit }: { unit?: number }) {
   const [picked, setPicked] = useState<number[]>(Object.keys(UNITS).map(Number));
   const [groupBy, setGroupBy] = useState<GroupBy>("unit");
   const [editing, setEditing] = useState<Activity | "new" | null>(null);
-  const request = useRequest((signal) => awpApi.activities(year, unit, signal), ["awp", year, unit]);
+  const request = useRequest((signal) => awpApi.plan(year, unit, signal), ["awp-plan", year, unit]);
+  const toast = useToast();
+  const [removing, setRemoving] = useState<Activity | null>(null);
   const focals = useRequest((signal) => awpApi.focals(signal), ["awp-focals"]).data ?? [];
   const focalOf = (n: number) => focals.find((f) => f.unit === n)?.name;
   const canEdit = !!unit && (!!user?.is_super || !!user?.awp_units?.includes(unit));
-  const rows = request.data ?? [];
+  const rows = request.data?.data ?? [];
+  const change = async (r: Activity, input: { priority?: string; status?: AwpStatus }) => {
+    try {
+      await awpApi.quick(r.id, input);
+      request.refetch();
+    } catch (e) {
+      toast.error("Could not save", { description: getErrorMessage(e) });
+    }
+  };
   const isMineNow = (r: Activity) => r.needs_action && r.person_user_id === Number(user?.id);
   const term = search.trim().toLowerCase();
   const filtering = term !== "" || status !== "all";
@@ -78,6 +103,7 @@ export function PlanView({ unit }: { unit?: number }) {
   const matches = (r: Activity) => FILTERS[status].test(r) && `${r.wbs} ${r.name} ${r.person ?? ""}`.toLowerCase().includes(term);
   const inUnits = unit ? rows : rows.filter((r) => picked.includes(r.unit));
   const shown = !filtering && !regrouped ? inUnits : inUnits.filter((r) => !r.heading && matches(r));
+  const assigned = (request.data?.assigned ?? []).filter((r) => !filtering || matches(r));
   const groups = groupRows(shown, unit ? "none" : groupBy);
 
   return (
@@ -130,15 +156,15 @@ export function PlanView({ unit }: { unit?: number }) {
         <ErrorState onRetry={request.refetch} />
       ) : !request.data ? (
         <PageSkeleton />
-      ) : shown.length === 0 ? (
+      ) : shown.length === 0 && assigned.length === 0 ? (
         <EmptyState icon={ClipboardList} title="No activities" description={rows.length ? "Nothing matches what is chosen." : `There is no plan for ${year} yet.`} />
       ) : (
         <Card flush>
           <div className={cn("max-h-[70dvh] overflow-auto", request.loading && "opacity-60")}>
-            <table className="w-full min-w-[980px] text-sm">
+            <table className="w-full min-w-[1180px] text-sm">
               <thead className="sticky top-0 z-10 bg-surface-muted text-left text-xs uppercase text-fg-muted">
                 <tr>
-                  {["WBS", "Activity", "Person", "Priority", "Status", "Start", "Days", "Due", "Complete"].map((h) => (
+                  {["WBS", "Activity", "Person", "Priority", "Status", "Expense", "Start", "Days", "Due", "Complete", ...(canEdit ? ["Actions"] : [])].map((h) => (
                     <th key={h} className="px-3 py-2 font-semibold">{h}</th>
                   ))}
                 </tr>
@@ -149,7 +175,7 @@ export function PlanView({ unit }: { unit?: number }) {
                     {/* A unit's title is solid in its colour; month, status and person titles mix units. */}
                     {group.title && (
                       <tr className={cn("border-t-2 border-border", groupBy === "unit" && !unit ? "bg-(--unit) text-white [&_span]:text-white" : "bg-primary-soft")} style={groupBy === "unit" && !unit ? unitStyle(UNIT_ORDER[Number(group.key)]) : undefined}>
-                        <th colSpan={9} className="px-3 py-2 text-left text-sm font-bold">
+                        <th colSpan={canEdit ? 11 : 10} className="px-3 py-2 text-left text-sm font-bold">
                           {group.title}
                           <span className="ml-2 font-normal text-fg-muted">
                             {groupBy === "unit" && !unit && focalOf(UNIT_ORDER[Number(group.key)]) && `Focal: ${focalOf(UNIT_ORDER[Number(group.key)])} · `}
@@ -190,22 +216,84 @@ export function PlanView({ unit }: { unit?: number }) {
                       {r.concern_note && <p className="text-xs font-normal text-warning-soft-fg">{r.concern_note}</p>}
                     </td>
                     <td className="px-3 py-1.5">{r.person}</td>
-                    <td className="px-3 py-1.5">{r.priority}</td>
-                    <td className="px-3 py-1.5">{r.status && <StatusBadge status={r.status} />}</td>
+                    <td className="px-3 py-1.5">
+                      {canEdit && !r.heading ? (
+                        <CellSelect label={`Priority of ${r.wbs}`} value={r.priority ?? ""} options={PRIORITIES.map((p) => ({ value: p, label: p }))} onChange={(priority) => void change(r, { priority })} />
+                      ) : (
+                        r.priority
+                      )}
+                    </td>
+                    <td className="px-3 py-1.5">
+                      {canEdit && r.status ? (
+                        <CellSelect label={`Status of ${r.wbs}`} value={r.status} options={STATUSES.map((o) => ({ value: o.id, label: o.label }))} onChange={(status) => void change(r, { status: status as AwpStatus })} />
+                      ) : (
+                        r.status && <StatusBadge status={r.status} />
+                      )}
+                    </td>
+                    <td className="px-3 py-1.5">{r.expense}</td>
                     <td className="whitespace-nowrap px-3 py-1.5">{shortDate(r.start_date)}</td>
                     <td className="px-3 py-1.5 tabular-nums">{r.duration_days}</td>
                     <td className={cn("whitespace-nowrap px-3 py-1.5", r.overdue && "font-semibold text-danger")}>{shortDate(r.due_date)}</td>
                     <td className="w-40 px-3 py-1.5"><Progress percent={r.percent} color={solid ? "#fff" : UNIT_COLORS[r.unit]} /></td>
+                    {canEdit && (
+                      <td className="whitespace-nowrap px-3 py-1.5">
+                        <IconButton icon={Pencil} label={`Edit ${r.wbs}`} size="sm" onClick={() => setEditing(r)} />
+                        <IconButton icon={Trash} label={`Delete ${r.wbs}`} variant="danger" size="sm" onClick={() => setRemoving(r)} />
+                      </td>
+                    )}
                   </tr>
                       );
                     })}
                   </Fragment>
                 ))}
+                {assigned.length > 0 && (
+                  <>
+                    <tr className="border-t-4 border-border bg-warning-soft text-warning-soft-fg">
+                      <th colSpan={canEdit ? 11 : 10} className="px-3 py-2 text-left text-sm font-bold">
+                        Given to our team by other units
+                        <span className="ml-2 font-normal">{assigned.length} activities · changed by the unit that owns them</span>
+                      </th>
+                    </tr>
+                    {assigned.map((r) => (
+                      <tr key={r.id} style={unitStyle(r.unit)} className="border-t border-border">
+                        <td className="border-l-[6px] border-l-(--unit) px-3 py-1.5 font-bold tabular-nums">{r.wbs}</td>
+                        <td className="px-3 py-1.5">
+                          {r.name}
+                          <p className="text-xs text-fg-muted">From {UNITS[r.unit]}</p>
+                          {r.concern_note && <p className="text-xs text-warning-soft-fg">{r.concern_note}</p>}
+                        </td>
+                        <td className="px-3 py-1.5">{r.person}</td>
+                        <td className="px-3 py-1.5">{r.priority}</td>
+                        <td className="px-3 py-1.5">{r.status && <StatusBadge status={r.status} />}</td>
+                        <td className="px-3 py-1.5">{r.expense}</td>
+                        <td className="whitespace-nowrap px-3 py-1.5">{shortDate(r.start_date)}</td>
+                        <td className="px-3 py-1.5 tabular-nums">{r.duration_days}</td>
+                        <td className={cn("whitespace-nowrap px-3 py-1.5", r.overdue && "font-semibold text-danger")}>{shortDate(r.due_date)}</td>
+                        <td className="w-40 px-3 py-1.5"><Progress percent={r.percent} color={UNIT_COLORS[r.unit]} /></td>
+                        {canEdit && <td />}
+                      </tr>
+                    ))}
+                  </>
+                )}
               </tbody>
             </table>
           </div>
         </Card>
       )}
+      <ConfirmationDialog
+        open={!!removing}
+        onClose={() => setRemoving(null)}
+        tone="danger"
+        title="Delete this row?"
+        description={removing && `${removing.wbs} ${removing.name} is removed from the plan.`}
+        confirmLabel="Delete"
+        onConfirm={async () => {
+          if (!removing) return;
+          await awpApi.remove(removing.id);
+          toast.success("Deleted");
+          request.refetch();
+        }}
+      />
       {editing && unit && (
         <ActivityModal
           year={year}
