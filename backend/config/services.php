@@ -34,6 +34,8 @@ return [
         'staff_chat_id' => env('TELEGRAM_STAFF_CHAT_ID'),
         // The group that gets the academic calendar's one-week reminders (CalendarReminder), e.g. @GroupName.
         'calendar_chat_id' => env('TELEGRAM_CALENDAR_CHAT_ID'),
+        // Group for the daily work plan alert (WorkPlanReminder). Empty = the staff group.
+        'awp_chat_id' => env('TELEGRAM_AWP_CHAT_ID'),
         // The staff site the message links to.
         'staff_url' => rtrim(trim(explode(',', env('FRONTEND_URLS', 'http://localhost:3000'))[0]), '/'),
     ],

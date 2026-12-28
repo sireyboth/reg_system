@@ -21,6 +21,10 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schedule;
+use Carbon\CarbonImmutable;
+use App\Services\Awp\WorkPlanReminder;
+use App\Services\Awp\WorkPlanArranger;
+use App\Services\Awp\WorkPlanImporter;
 use Illuminate\Support\Str;
 
 Artisan::command('inspire', function () {
@@ -701,5 +705,46 @@ Artisan::command('telegram:webhook {url? : https://your-site/backend/api/telegra
 
     return 0;
 })->purpose('Connect the Telegram bot to this server, so parents who start it can receive report cards');
+
+Artisan::command('awp:arrange {--year=2027}', function (WorkPlanArranger $arranger) {
+    $this->info('Renumbered '.$arranger->arrange((int) $this->option('year')).' activities.');
+})->purpose('Put related work plan activities together (order in config/awp.php); changes numbers only');
+
+Artisan::command('awp:import {file : The work plan workbook (.xlsx)} {--year=2027}', function (WorkPlanImporter $importer) {
+    try {
+        $result = $importer->import($this->argument('file'), (int) $this->option('year'));
+    } catch (\Throwable $e) {
+        $this->error($e->getMessage());
+
+        return 1;
+    }
+    $this->info("Added {$result['added']}, already there {$result['kept']}, skipped ".count($result['skipped']).'.');
+    foreach ($result['skipped'] as $line) {
+        $this->warn($line);
+    }
+
+    return 0;
+})->purpose('Import the unit tabs of the REG-AWP work plan; activities already in the system are not changed');
+
+Artisan::command('awp:remind {--show : Print the message instead of sending it}', function (WorkPlanReminder $reminder) {
+    $today = CarbonImmutable::now('Asia/Phnom_Penh');
+    if ($this->option('show')) {
+        $this->line($reminder->message($today) ?? 'Nothing to report today.');
+
+        return 0;
+    }
+    try {
+        $this->info($reminder->send($today));
+    } catch (\Throwable $e) {
+        report($e);
+        $this->error($e->getMessage());
+
+        return 1;
+    }
+
+    return 0;
+})->purpose('Send the daily REG-AWP alert to the Telegram group');
+
+Schedule::command('awp:remind')->dailyAt('08:00')->timezone('Asia/Phnom_Penh');
 
 Schedule::command('calendar:remind')->dailyAt('08:00')->timezone('Asia/Phnom_Penh');

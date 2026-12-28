@@ -23,6 +23,7 @@ class CurrentUserResource extends JsonResource
             'name' => $this->name,
             'email' => $this->email,
             'is_super' => $this->isSuperAdmin(),
+            'awp_units' => $this->awpUnits(),
             'roles' => $this->roles->map(fn ($role) => ['id' => $role->id, 'name' => $role->name])->values(),
             'is_lecturer' => $isLecturer,
             'avatarUrl' => $lecturer ? LecturerPhotos::url($lecturer) : null,

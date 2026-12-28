@@ -5,6 +5,8 @@ export type User = {
   avatarUrl?: string | null;
   /** Holds a super role: every permission. The backend already expands `permissions` for these users. */
   is_super?: boolean;
+  /** The REG-AWP unit whose part of the work plan this user edits. */
+  awp_units?: number[];
   roles?: { id: number; name: string }[];
   /**
    * Permission keys "<menu>.<action>" (e.g. "users.create") from the backend. The UI uses them to

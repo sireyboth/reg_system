@@ -16,6 +16,7 @@ use App\Http\Controllers\Attendance\PublicAcademicCalendarController;
 use App\Http\Controllers\Attendance\PublicAttendanceController;
 use App\Http\Controllers\Attendance\TelegramWebhookController;
 use App\Http\Controllers\Auth\LecturerSessionController;
+use App\Http\Controllers\Awp\WorkPlanController;
 use App\Http\Controllers\Certificates\CertificateRecordController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DigitalDocs\PublicRequestCheckController;
@@ -131,6 +132,21 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/user', fn (Request $request) => new CurrentUserResource($request->user()));
 
     Route::put('/user/password', [LecturerSessionController::class, 'changePassword'])->middleware('throttle:10,1');
+
+    // REG-AWP annual work plan. Who may change a row is checked again by unit in the controller.
+    Route::get('/awp/activities', [WorkPlanController::class, 'index'])->middleware('permission:awp.view');
+    Route::get('/awp/people', [WorkPlanController::class, 'people'])->middleware('permission:awp.update');
+    Route::get('/awp/alerts', [WorkPlanController::class, 'alerts'])->middleware('permission:awp.view');
+    Route::get('/awp/summary', [WorkPlanController::class, 'summary'])->middleware('permission:awp.view');
+    Route::post('/awp/activities', [WorkPlanController::class, 'store'])->middleware('permission:awp.update');
+    Route::put('/awp/activities/{activity}', [WorkPlanController::class, 'update'])->middleware('permission:awp.update');
+    Route::delete('/awp/activities/{activity}', [WorkPlanController::class, 'destroy'])->middleware('permission:awp.update');
+    Route::get('/awp/export', [WorkPlanController::class, 'export'])->middleware('permission:awp.view');
+    Route::post('/awp/import', [WorkPlanController::class, 'import'])->middleware('permission:awp.update');
+    Route::get('/awp/focals', [WorkPlanController::class, 'focals'])->middleware('permission:awp.view');
+    Route::put('/awp/focals/{unit}', [WorkPlanController::class, 'setFocal'])->whereNumber('unit')->middleware('permission:awp.view');
+    Route::get('/awp/members', [WorkPlanController::class, 'members'])->middleware('permission:awp.view');
+    Route::put('/awp/members/{user}', [WorkPlanController::class, 'assign'])->middleware('permission:awp.view');
 
     Route::get('/dashboard/summary', [DashboardController::class, 'summary'])->middleware('permission:dashboard.view');
     Route::get('/dashboard/students', [DashboardController::class, 'students'])->middleware('permission:dashboard.view');

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Awp\AwpFocal;
 use App\Models\Concerns\RecordsActivity;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -51,6 +52,13 @@ class User extends Authenticatable
     protected function activityIgnoredColumns(): array
     {
         return ['last_login_at', 'remember_token', 'email_verified_at', 'failed_sign_ins'];
+    }
+
+    /** The work plan units this account may edit: the one it belongs to, and any it is focal person of. */
+    public function awpUnits(): array
+    {
+        return AwpFocal::query()->where('user_id', $this->id)->pluck('unit')
+            ->push($this->awp_unit)->filter()->map(fn ($unit) => (int) $unit)->unique()->sort()->values()->all();
     }
 
     /** Per-request cache of the user's permission keys. */

@@ -19,6 +19,12 @@
 return [
 
     'menus' => [
+        // view: the whole plan and its report; update: change the activities of one's own unit.
+        'awp' => [
+            'label' => 'REG-AWP',
+            'group' => 'REG-AWP',
+            'actions' => ['view', 'update'],
+        ],
         'dashboard' => [
             'label' => 'Dashboard',
             'group' => 'Main',

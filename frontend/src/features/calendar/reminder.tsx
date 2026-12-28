@@ -9,6 +9,8 @@ import { cn } from "@/lib/cn";
 import { CALENDAR_SEEN_KEY } from "@/lib/auth/redirect";
 import { useAuth } from "@/providers/auth-provider";
 import { calendarApi } from "./api";
+import { awpApi, type UnitAlert } from "@/features/awp/api";
+import { MyActivitiesAlert, WorkPlanReminderList } from "@/features/awp/reminder-list";
 import { dateText, daysBetween, eventName, groupText, holidayEvent, KINDS, todayIso, whenText } from "./events";
 import { DayList, MonthGrid } from "./month-view";
 
@@ -32,38 +34,45 @@ const seen = () => {
 };
 
 /**
- * Pops up after sign-in for the office (whoever may change the calendar, not lecturers) with the coming dates.
- * Once closed it stays closed in this tab until the next sign-in.
+ * Pops up after sign-in: the coming calendar dates for the office (whoever may change the calendar), and the
+ * work plan activities for whoever may read REG-AWP. Never for lecturers. Once closed it stays closed in this
+ * tab until the next sign-in.
  */
 export function CalendarReminder() {
-  const { status, can } = useAuth();
-  if (status !== "authenticated" || !can("attendance.create")) return null;
-  return <Reminder />;
+  const { status, can, user } = useAuth();
+  const calendar = can("attendance.create");
+  const plan = can("awp.view");
+  if (status !== "authenticated" || user?.is_lecturer || (!calendar && !plan)) return null;
+  return <Reminder calendar={calendar} plan={plan} />;
 }
 
-function Reminder() {
+function Reminder({ calendar, plan }: { calendar: boolean; plan: boolean }) {
   const router = useRouter();
   const [open, setOpen] = useState(() => !seen());
-  // A reminder only: if the calendar cannot load, say nothing. The Academic Calendar page shows the error.
-  const request = useRequest((signal) => calendarApi.all(signal), "calendar-reminder", { enabled: open });
+  // A reminder only: if something cannot load, say nothing about it. Its own page shows the error.
+  const request = useRequest((signal) => calendarApi.all(signal), "calendar-reminder", { enabled: open && calendar });
+  const alerts = useRequest((signal) => awpApi.alerts(signal), "awp-reminder", { enabled: open && plan });
 
-  if (!open || !request.data) return null;
+  // Wait for both, so the window does not change under the reader.
+  if (!open || request.loading || alerts.loading) return null;
 
-  const { data, holidays, batches } = request.data;
+  const units: UnitAlert[] = alerts.data?.units ?? [];
+  const mine = alerts.data?.mine ?? [];
+  const { data, holidays, batches } = request.data ?? { data: [], holidays: [], batches: [] };
   const today = todayIso();
   const events = [...data, ...holidays.map(holidayEvent)];
   const byDay = Map.groupBy(events, (e) => e.date);
   const coming = [...byDay.keys()].filter((date) => date >= today).sort();
-  if (!coming.length) return null; // an empty or finished calendar has nothing to remind about
+  if (!coming.length && !units.length && !mine.length) return null; // nothing to remind about
 
   const soon = coming.filter((date) => daysBetween(today, date) <= DAYS_AHEAD);
   const codes = new Map(batches.map((b) => [b.id, b.code]));
-  const next = coming[0];
-  const left = daysBetween(today, next);
-  const urgent = left <= 3; // the same 3 days ahead as the Telegram reminder
-  const season = seasonOf(Number(next.slice(5, 7)));
+  const next: string | undefined = coming[0];
+  const left = next ? daysBetween(today, next) : 0;
+  const urgent = !!next && left <= 3; // the same 3 days ahead as the Telegram reminder
+  const season = seasonOf(Number((next ?? today).slice(5, 7)));
   // The same event of several batches is named once.
-  const names = [...new Map(byDay.get(next)!.map((e) => [eventName(e), e.kind])).entries()];
+  const names = [...new Map((next ? byDay.get(next)! : []).map((e) => [eventName(e), e.kind])).entries()];
 
   const close = () => {
     try {
@@ -73,10 +82,11 @@ function Reminder() {
     }
     setOpen(false);
   };
-  const openCalendar = () => {
+  const goTo = (href: string) => {
     close();
-    router.push("/academic-calendar");
+    router.push(href);
   };
+  const openCalendar = () => goTo("/academic-calendar");
 
   return (
     <Modal
@@ -91,22 +101,32 @@ function Reminder() {
               <Icon icon={Bell} size={22} className="reminder-bell" />
             </span>
           </span>
-          Academic calendar reminder
+          {next ? "Academic calendar reminder" : "Work plan reminder"}
         </span>
       }
       description={
-        soon.length
-          ? `${soon.length} ${soon.length === 1 ? "day has" : "days have"} something coming in the next ${DAYS_AHEAD} days.`
-          : `Nothing in the next ${DAYS_AHEAD} days.`
+        !next
+          ? "Activities that are due soon or overdue."
+          : soon.length
+            ? `${soon.length} ${soon.length === 1 ? "day has" : "days have"} something coming in the next ${DAYS_AHEAD} days.`
+            : `Nothing in the next ${DAYS_AHEAD} days.`
       }
       onClose={close}
       footer={
         <>
           <Button variant="outline" onClick={close}>Close</Button>
-          <Button leftIcon={CalendarDays} onClick={openCalendar}>Open calendar</Button>
+          {(units.length > 0 || mine.length > 0) && (
+            <Button variant={next ? "outline" : "primary"} onClick={() => goTo("/awp")}>
+              Open work plan
+            </Button>
+          )}
+          {next && <Button leftIcon={CalendarDays} onClick={openCalendar}>Open calendar</Button>}
         </>
       }
     >
+      {mine.length > 0 && <MyActivitiesAlert items={mine} onUnit={(unit) => goTo(`/awp/unit/${unit}`)} />}
+      {next && (
+        <>
       <button
         type="button"
         onClick={openCalendar}
@@ -157,6 +177,13 @@ function Reminder() {
           onDay={openCalendar}
         />
       </div>
+        </>
+      )}
+      {units.length > 0 && (
+        <div className={next ? "mt-5" : undefined}>
+          <WorkPlanReminderList units={units} onUnit={(unit) => goTo(`/awp/unit/${unit}`)} />
+        </div>
+      )}
     </Modal>
   );
 }
