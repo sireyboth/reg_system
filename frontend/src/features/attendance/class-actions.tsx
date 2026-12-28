@@ -36,7 +36,7 @@ export function ClassActions({ item: c, canOpen, showOpen, onToggle }: { item: A
 
   return (
     // The row opens the class, so clicks here (and in the date window, which bubbles through React) stop at this box.
-    <div className="flex flex-wrap items-center justify-end gap-2 md:min-w-64 [&_a]:rounded-full [&_button]:rounded-full" onClick={(e) => e.stopPropagation()}>
+    <div className="flex flex-wrap items-center justify-end gap-2 md:min-w-64 [&_a]:rounded-lg [&_button]:rounded-lg" onClick={(e) => e.stopPropagation()}>
       {/* Phones keep only the QR button: Excel and E-Grade are also inside the class. */}
       <span className="contents max-md:hidden">
         <span className="contents [&_button]:border-[color-mix(in_srgb,var(--c)_40%,transparent)]! [&_button]:bg-[color-mix(in_srgb,var(--c)_14%,var(--surface))]! [&_button]:text-[color-mix(in_srgb,var(--c)_72%,var(--fg))]!" style={tint("#059669")}>

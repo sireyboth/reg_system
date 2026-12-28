@@ -11,9 +11,9 @@ import { shortDate } from "./ui";
 export const STATUS_COLORS: Record<AwpStatus, string> = { not_started: "#64748b", in_progress: "#2563eb", done: "#059669", on_hold: "#d97706" };
 export const PRIORITY_COLORS: Record<string, string> = { High: "#e11d48", Medium: "#d97706", Low: "#0d9488" };
 
-/** Frosted pill tinted with one colour (--c): every clickable value and row button of the plan. */
+/** Frosted button tinted with one colour (--c): every clickable value and row button of the plan. */
 export const glassPill =
-  "inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-xs font-semibold shadow-sm backdrop-blur-md transition hover:-translate-y-px hover:shadow-md focus-visible:outline-2 focus-visible:outline-(--c) " +
+  "inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-xs font-semibold shadow-sm backdrop-blur-md transition hover:-translate-y-px hover:shadow-md focus-visible:outline-2 focus-visible:outline-(--c) " +
   "border-[color-mix(in_srgb,var(--c)_35%,transparent)] bg-[color-mix(in_srgb,var(--c)_14%,var(--surface))] text-[color-mix(in_srgb,var(--c)_72%,var(--fg))]";
 export const tint = (color: string) => ({ "--c": color }) as CSSProperties;
 
@@ -21,7 +21,7 @@ const glassPanel = "rounded-2xl border border-white/50 bg-[color-mix(in_srgb,var
 const Dot = ({ color }: { color: string }) => <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />;
 
 /** A coloured button that opens its choices; the chosen one is ticked. */
-export function PillMenu({ label, value, options, onChange }: { label: string; value: string; options: { value: string; label: string; color: string }[]; onChange: (value: string) => void }) {
+export function PillMenu({ label, value, options, onChange, className }: { label: string; value: string; options: { value: string; label: string; color: string }[]; onChange: (value: string) => void; className?: string }) {
   const chosen = options.find((o) => o.value === value);
   return (
     <Dropdown
@@ -38,10 +38,10 @@ export function PillMenu({ label, value, options, onChange }: { label: string; v
         onSelect: () => o.value !== value && onChange(o.value),
       }))}
       trigger={(props) => (
-        <button {...props} type="button" aria-label={`${label}: ${chosen?.label ?? "not set"}`} style={tint(chosen?.color ?? "#64748b")} className={glassPill}>
+        <button {...props} type="button" aria-label={`${label}: ${chosen?.label ?? "not set"}`} style={tint(chosen?.color ?? "#64748b")} className={cn(glassPill, className)}>
           <Dot color={chosen?.color ?? "#64748b"} />
           {chosen?.label ?? `Set ${label.split(" ")[0].toLowerCase()}`}
-          <Icon icon={ChevronDown} size={12} />
+          <Icon icon={ChevronDown} size={12} className="ml-auto" />
         </button>
       )}
     />
@@ -73,7 +73,7 @@ export function DatePicker({ label, value, min, onChange, placeholder = "Pick a 
     setOpen(false);
     if (day !== value) onChange(day);
   };
-  const arrow = "inline-flex size-8 cursor-pointer items-center justify-center rounded-full hover:bg-surface-active";
+  const arrow = "inline-flex size-8 cursor-pointer items-center justify-center rounded-lg hover:bg-surface-active";
 
   return (
     <Popover open={open} onOpenChange={show}>
@@ -110,7 +110,7 @@ export function DatePicker({ label, value, min, onChange, placeholder = "Pick a 
                 disabled={!!min && day < min}
                 onClick={() => pick(day)}
                 className={cn(
-                  "h-8 cursor-pointer rounded-full tabular-nums hover:bg-primary-soft disabled:pointer-events-none disabled:opacity-30",
+                  "h-8 cursor-pointer rounded-lg tabular-nums hover:bg-primary-soft disabled:pointer-events-none disabled:opacity-30",
                   day === today && "ring-1 ring-primary",
                   day === value && "bg-primary font-bold text-white hover:bg-primary",
                 )}

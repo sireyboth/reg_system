@@ -52,7 +52,7 @@ export type Activity = {
 export type ActivityInput = Pick<Activity, "name" | "expense" | "person" | "person_user_id" | "priority" | "start_date" | "duration_days" | "finalized_on" | "concern_note"> & { status: AwpStatus };
 
 /** What can be changed from the table. `due_date` is turned into days from the start by the server. */
-export type QuickInput = { priority?: string; status?: AwpStatus; start_date?: string; due_date?: string };
+export type QuickInput = { priority?: string; status?: AwpStatus; start_date?: string; due_date?: string; duration_days?: number };
 
 export type MyActivity = { id: number; unit: number; wbs: string; name: string; priority: string | null; status: AwpStatus; due_date: string | null; overdue: boolean };
 

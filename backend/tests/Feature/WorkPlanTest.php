@@ -108,6 +108,8 @@ class WorkPlanTest extends TestCase
         $this->patchJson("/api/awp/activities/{$id}", ['due_date' => '2027-03-11'])->assertOk();
         $this->assertSame([10, '2027-03-11'], [AwpActivity::find($id)->duration_days, AwpActivity::find($id)->due_date]);
         $this->patchJson("/api/awp/activities/{$id}", ['due_date' => '2027-02-01'])->assertStatus(422);
+        $this->patchJson("/api/awp/activities/{$id}", ['duration_days' => 4])->assertOk();
+        $this->assertSame('2027-03-05', AwpActivity::find($id)->due_date);
         $this->actingAs($three)->patchJson("/api/awp/activities/{$id}", ['status' => 'on_hold'])->assertForbidden();
     }
 

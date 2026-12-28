@@ -183,14 +183,14 @@ export function ActivityModal({ year, unit, row, headings, onClose, onSaved }: {
             <Select label="Priority" value={form.priority} onValueChange={set("priority")} options={PRIORITIES.map((p) => ({ value: p, label: p }))} error={err("priority")} />
             <Select label="Status" value={form.status} onValueChange={set("status")} options={STATUSES.map((s) => ({ value: s.id, label: s.label }))} />
             <DateField label="Start date" error={err("start_date")}>
-              <DatePicker label="Start date" value={form.start_date} onChange={set("start_date")} className="h-10 w-full justify-start rounded-xl" />
+              <DatePicker label="Start date" value={form.start_date} onChange={set("start_date")} className="h-10 w-full justify-start rounded-lg" />
             </DateField>
             <Input id="awp-days" type="number" min={0} max={1500} label="Period (days)" required hint="Fill this or the end date." value={form.duration_days} onChange={(e) => set("duration_days")(e.target.value)} error={err("duration_days")} />
             <DateField label="End date (due)" error={undefined}>
-              <DatePicker label="End date (due)" value={endDate} min={form.start_date || undefined} disabled={!form.start_date} onChange={setEndDate} placeholder={form.start_date ? "Pick a date" : "Start date first"} className="h-10 w-full justify-start rounded-xl" />
+              <DatePicker label="End date (due)" value={endDate} min={form.start_date || undefined} disabled={!form.start_date} onChange={setEndDate} placeholder={form.start_date ? "Pick a date" : "Start date first"} className="h-10 w-full justify-start rounded-lg" />
             </DateField>
             <DateField label="Finalize date" error={err("finalized_on")}>
-              <DatePicker label="Finalize date" value={form.finalized_on} onChange={set("finalized_on")} className="h-10 w-full justify-start rounded-xl" />
+              <DatePicker label="Finalize date" value={form.finalized_on} onChange={set("finalized_on")} className="h-10 w-full justify-start rounded-lg" />
             </DateField>
             <Input id="awp-note" label="Concern note" maxLength={1000} value={form.concern_note} onChange={(e) => set("concern_note")(e.target.value)} error={err("concern_note")} />
           </>

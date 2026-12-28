@@ -50,6 +50,7 @@ class WorkPlanController extends Controller
             'status' => ['sometimes', 'required', Rule::in(array_keys(config('awp.statuses')))],
             'start_date' => ['sometimes', 'required', 'date_format:Y-m-d'],
             'due_date' => ['sometimes', 'required', 'date_format:Y-m-d'],
+            'duration_days' => ['sometimes', 'required', 'integer', 'between:0,1500'],
         ]);
         // The plan stores the number of days; the model works the due date out from it.
         if (isset($data['due_date'])) {
