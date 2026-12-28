@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { CircleCheck, EyeOff, GraduationCap, QrCode } from "@/components/icons";
 import { Button, ButtonLink, useToast } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
@@ -10,6 +10,10 @@ import { cn } from "@/lib/cn";
 import { attendanceApi, type AttendanceClass } from "./api";
 import { ClassDayModal } from "./class-day-modal";
 import { ExportButton } from "./export-button";
+
+// Each row button has its own tint, set through --c: the theme has no named colour scale.
+const TINTED = "border-[color-mix(in_srgb,var(--c)_40%,transparent)]! bg-[color-mix(in_srgb,var(--c)_14%,var(--surface))]! text-[color-mix(in_srgb,var(--c)_72%,var(--fg))]!";
+const tint = (color: string) => ({ "--c": color }) as CSSProperties;
 
 /**
  * The buttons of one row in the class list. The QR button goes straight to the QR screen.
@@ -35,12 +39,12 @@ export function ClassActions({ item: c, canOpen, showOpen, onToggle }: { item: A
     <div className="flex flex-wrap items-center justify-end gap-2 md:min-w-64 [&_a]:rounded-full [&_button]:rounded-full" onClick={(e) => e.stopPropagation()}>
       {/* Phones keep only the QR button: Excel and E-Grade are also inside the class. */}
       <span className="contents max-md:hidden">
-        <span className="contents [&_button]:border-emerald-500/40! [&_button]:bg-emerald-500/10! [&_button]:text-emerald-700! dark:[&_button]:text-emerald-300!">
+        <span className="contents [&_button]:border-[color-mix(in_srgb,var(--c)_40%,transparent)]! [&_button]:bg-[color-mix(in_srgb,var(--c)_14%,var(--surface))]! [&_button]:text-[color-mix(in_srgb,var(--c)_72%,var(--fg))]!" style={tint("#059669")}>
         <ExportButton classId={c.id} size="sm">
           Excel
         </ExportButton>
         </span>
-        <ButtonLink size="sm" variant="outline" href={`/attendance/classes/${c.id}?tab=grades`} leftIcon={GraduationCap} className="border-violet-500/40! bg-violet-500/10! text-violet-700! dark:text-violet-300!">
+        <ButtonLink size="sm" variant="outline" href={`/attendance/classes/${c.id}?tab=grades`} leftIcon={GraduationCap} className={TINTED} style={tint("#7c3aed")}>
           E-Grade
         </ButtonLink>
       </span>
@@ -60,10 +64,8 @@ export function ClassActions({ item: c, canOpen, showOpen, onToggle }: { item: A
           variant="outline"
           leftIcon={c.disabled ? CircleCheck : EyeOff}
           onClick={onToggle}
-          className={cn(
-            "rounded-full backdrop-blur-md",
-            c.disabled ? "border-emerald-500/40! bg-emerald-500/15! text-emerald-700! dark:text-emerald-300!" : "border-amber-500/50! bg-amber-500/15! text-amber-700! dark:text-amber-300!",
-          )}
+          className={cn("backdrop-blur-md", TINTED)}
+          style={tint(c.disabled ? "#059669" : "#d97706")}
         >
           {c.disabled ? "Enable" : "Disable"}
         </Button>
