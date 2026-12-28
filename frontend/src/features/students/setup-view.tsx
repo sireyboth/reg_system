@@ -28,6 +28,7 @@ import { useAuth } from "@/providers/auth-provider";
 import { downloadFile, studentsApi, type Lookups, type SetupItem } from "./api";
 import { SetupImportModal } from "./setup-import-modal";
 import { CoursesSetup } from "./courses-setup";
+import { FoundationCoursesSetup } from "./foundation-courses-setup";
 import { ChoiceSelect, formatDate, toOptions, useLookups } from "./shared";
 
 type FieldKind = "number" | "date" | "bool" | "faculty" | "major" | "year" | "place_kind";
@@ -75,6 +76,7 @@ const LISTS: ListDef[] = [
     ],
   },
   { id: "courses", type: "courses", label: "Courses", description: "Code, title and credits offered on the score page." },
+  { id: "foundation-courses", type: "foundation-courses", label: "Foundation courses", description: "Foundation Certificate courses, per batch and major." },
   { id: "degree-types", type: "degree-types", label: "Degree types", description: "Associate, Bachelor…", extra: [{ key: "duration_years", label: "Years", kind: "number" }] },
   {
     id: "provinces",
@@ -101,7 +103,8 @@ export function SetupView() {
   const [importing, setImporting] = useState(false);
   const [version, setVersion] = useState(0);
   const list = LISTS.find((l) => l.id === active) ?? LISTS[0];
-  const isCourses = list.id === "courses";
+  // Course pages have their own component: no generic list import / CSV export.
+  const isCourses = list.id === "courses" || list.id === "foundation-courses";
   const lookups = useLookups();
   const toast = useToast();
   const exporting = useAsyncAction(
@@ -155,8 +158,10 @@ export function SetupView() {
             </button>
           ))}
         </nav>
-        {isCourses ? (
+        {list.id === "courses" ? (
           <CoursesSetup />
+        ) : list.id === "foundation-courses" ? (
+          <FoundationCoursesSetup />
         ) : (
           <SetupList key={`${list.id}-${version}`} list={list} lookups={lookups.data} onChanged={lookups.refetch} />
         )}

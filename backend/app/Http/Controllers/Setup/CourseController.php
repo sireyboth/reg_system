@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Setup;
 use App\Http\Controllers\Controller;
 use App\Models\CertificateSubjectResult;
 use App\Models\Course;
+use App\Models\FoundationCourse;
 use App\Services\Courses\CourseImporter;
 use App\Services\Courses\CourseSearch;
 use Illuminate\Http\JsonResponse;
@@ -31,7 +32,8 @@ class CourseController extends Controller
             ->with('creator:id,name')
             ->when($search !== '', fn ($q) => $q->where(fn ($q) => $q
                 ->where('code', 'like', '%'.Course::normalizeCode($search).'%')
-                ->orWhereRaw('LOWER(title) like ?', ['%'.mb_strtolower(Course::normalizeTitle($search)).'%'])))
+                ->orWhereRaw('LOWER(title) like ?', ['%'.mb_strtolower(Course::normalizeTitle($search)).'%'])
+                ->orWhere('title_kh', 'like', '%'.Course::normalizeTitle($search).'%')))
             ->when($request->boolean('auto_added'), fn ($q) => $q->where('source', Course::SOURCE_SCORE_INPUT))
             ->orderBy('code', ($f['sort'] ?? 'code') === '-code' ? 'desc' : 'asc')
             ->paginate($f['per_page'] ?? 25);
@@ -68,6 +70,11 @@ class CourseController extends Controller
             return response()->json(['message' => "This course is used by {$used} saved score".($used === 1 ? '' : 's').' and cannot be deleted.'], 422);
         }
 
+        $lists = FoundationCourse::where('course_id', $course->id)->count();
+        if ($lists > 0) {
+            return response()->json(['message' => "This course is on {$lists} foundation list".($lists === 1 ? '' : 's').' and cannot be deleted.'], 422);
+        }
+
         $course->delete();
 
         return response()->json(['message' => 'Deleted.']);
@@ -100,9 +107,15 @@ class CourseController extends Controller
         // Normalize first so " eng 102 " is checked (and stored) as ENG102.
         $request->merge(['code' => Course::normalizeCode($request->input('code')), 'title' => Course::normalizeTitle($request->input('title'))]);
 
+        // Only when sent, so a client that does not know the field never wipes it. Blank = no Khmer title.
+        if ($request->has('title_kh')) {
+            $request->merge(['title_kh' => Course::normalizeTitle($request->input('title_kh')) ?: null]);
+        }
+
         return $request->validate([
             'code' => ['required', 'string', 'max:30', Rule::unique('courses', 'code')->ignore($course?->id)],
             'title' => ['required', 'string', 'max:255'],
+            'title_kh' => ['sometimes', 'nullable', 'string', 'max:255'],
             'credits' => ['required', 'numeric', 'gt:0', 'max:30'],
         ]);
     }
@@ -110,7 +123,7 @@ class CourseController extends Controller
     private function present(Course $c): array
     {
         return [
-            'id' => $c->id, 'code' => $c->code, 'title' => $c->title, 'credits' => $c->credits, 'source' => $c->source,
+            'id' => $c->id, 'code' => $c->code, 'title' => $c->title, 'title_kh' => $c->title_kh, 'credits' => $c->credits, 'source' => $c->source,
             'created_by' => $c->creator?->name, 'created_at' => $c->created_at?->toIso8601String(),
         ];
     }

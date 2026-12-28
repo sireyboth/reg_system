@@ -128,6 +128,9 @@ export type GradeScaleData = { scale: GradeBand[]; pass_score: number };
 
 export type SetupSubject = { code: string | null; title: string; credits: number; is_special: boolean };
 
+/** Where "Load" takes subjects from: Academic Setup > Subjects, or > Foundation courses (Year I). */
+export type SetupSource = "subjects" | "foundation";
+
 /** A saved course offered while typing. credits is a decimal string such as "3.0". */
 export type CourseSuggestion = { id: number; code: string; title: string; credits: string | number };
 
@@ -150,7 +153,7 @@ export const certificatesApi = {
   /** Details of the student with this ID, to pre-fill a new record; null when the ID is not in the system. */
   fromStudent: (query: { student_code: string }, signal?: AbortSignal) =>
     api.get<{ data: Record<string, string | number | null> | null }>("/certificate-records/from-student", { query, signal }).then((r) => r.data),
-  setupSubjects: (query: { semester: number; major: string; degree: string; batch: string }, signal?: AbortSignal) =>
+  setupSubjects: (query: { source: SetupSource; semester: number; major: string; degree: string; batch: string }, signal?: AbortSignal) =>
     api.get<{ data: SetupSubject[]; message: string | null }>("/certificate-records/setup-subjects", { query, signal }),
 };
 

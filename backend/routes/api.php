@@ -25,6 +25,7 @@ use App\Http\Controllers\IdCards\PublicPhotoController;
 use App\Http\Controllers\Reports\MonthlyReportController;
 use App\Http\Controllers\Setup\CourseController;
 use App\Http\Controllers\Setup\CurriculumSubjectController;
+use App\Http\Controllers\Setup\FoundationCourseController;
 use App\Http\Controllers\Setup\LookupController;
 use App\Http\Controllers\Setup\SetupController;
 use App\Http\Controllers\Setup\SetupTransferController;
@@ -252,6 +253,10 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::delete('/courses/{id}', [CourseController::class, 'destroy'])->whereNumber('id')->middleware('permission:academic-setup.delete');
     // Suggestions for the Code / Course title inputs: allowed to whoever can type scores.
     Route::get('/courses/search', [CourseController::class, 'search'])->middleware('permission:certificates.create|certificates.update');
+
+    // Academic Setup > Foundation courses: the courses of each major's Foundation Certificate.
+    Route::get('/foundation-courses', [FoundationCourseController::class, 'index'])->middleware('permission:academic-setup.view');
+    Route::put('/foundation-courses', [FoundationCourseController::class, 'update'])->middleware('permission:academic-setup.update');
 
     // Academic Setup > Subjects (curriculum), listed by display_order. Declared outside the {type} group above.
     Route::get('/curriculum-subjects/template', [CurriculumSubjectController::class, 'template'])->middleware('permission:academic-setup.view');

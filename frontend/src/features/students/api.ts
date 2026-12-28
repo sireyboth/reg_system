@@ -185,6 +185,7 @@ export type Course = {
   id: number;
   code: string;
   title: string;
+  title_kh: string | null;
   credits: number;
   source: "manual" | "score_input";
   created_by: string | null;
@@ -201,6 +202,9 @@ export type CourseImportReport = {
   skipped: number;
   problems: { row: number; message: string }[];
 };
+/** A course on the foundation list of a batch and major, in printed order. */
+export type FoundationCourse = { course_id: number; semester_no: 1 | 2; is_oriented: boolean; code: string; title: string; title_kh: string | null; credits: number };
+export type FoundationItem = Pick<FoundationCourse, "course_id" | "is_oriented"> & { semester_no: number };
 export type CoursePage = { data: Course[]; meta: { current_page: number; last_page: number; per_page: number; total: number } };
 
 export type Totals = {
@@ -366,6 +370,11 @@ export const studentsApi = {
   retakeScore: (studentId: number, input: Omit<ScoreRowInput, "credits"> & { credits?: number | null }) =>
     api.post<{ data: SemesterScores }>(`/students/${studentId}/scores/retake`, input).then((r) => r.data),
 
+  foundationCourses: (batchId: number | string, majorId: number | string, signal?: AbortSignal) =>
+    api.get<{ data: FoundationCourse[] }>("/foundation-courses", { query: { batch_id: batchId, major_id: majorId }, signal }).then((r) => r.data),
+  /** Replaces the whole list of that batch and major. */
+  saveFoundationCourses: (batchId: number, majorId: number, items: FoundationItem[]) =>
+    api.put<{ data: FoundationCourse[] }>("/foundation-courses", { batch_id: batchId, major_id: majorId, items }).then((r) => r.data),
   courses: (params: Record<string, string>, signal?: AbortSignal) => api.get<CoursePage>(`/courses?${new URLSearchParams(params)}`, { signal }),
   saveCourse: (input: Record<string, unknown>, id?: number) => (id ? api.put(`/courses/${id}`, input) : api.post(`/courses`, input)),
   deleteCourse: (id: number) => api.delete(`/courses/${id}`),
