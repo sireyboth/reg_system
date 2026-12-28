@@ -1,15 +1,16 @@
 "use client";
 
-import { Fragment, useState } from "react";
-import { Button, Card, ConfirmationDialog, EmptyState, ErrorState, IconButton, Input, PageSkeleton, Select, useToast } from "@/components/ui";
-import { ClipboardList, Pencil, Trash } from "@/components/icons";
+import { Fragment, useState, type ReactNode } from "react";
+import { Button, Card, ConfirmationDialog, EmptyState, ErrorState, Input, PageSkeleton, Select, useToast } from "@/components/ui";
+import { ClipboardList, Icon, Pencil, Trash } from "@/components/icons";
 import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
 import { ActivityModal } from "./activity-modal";
-import { awpApi, DEFAULT_YEAR, PRIORITIES, STATUSES, UNIT_ORDER, UNITS, type Activity, type AwpStatus } from "./api";
+import { awpApi, DEFAULT_YEAR, PRIORITIES, STATUSES, UNIT_ORDER, UNITS, type Activity, type AwpStatus, type QuickInput } from "./api";
 import { TransferButtons } from "./transfer-buttons";
+import { DatePicker, glassPill, PillMenu, PRIORITY_COLORS, STATUS_COLORS, statusOptions, tint } from "./controls";
 import { FocalBar } from "./focal-bar";
 import { FILTERS, UnitFigures } from "./unit-figures";
 import { AwpShell, Progress, shortDate, StatusBadge, UNIT_COLORS, unitStyle } from "./ui";
@@ -55,17 +56,14 @@ function groupRows(rows: Activity[], by: "none" | GroupBy) {
   });
 }
 
-/** A browser select: a unit has hundreds of rows, too many for the styled one in every cell. */
-function CellSelect({ label, value, options, onChange }: { label: string; value: string; options: { value: string; label: string }[]; onChange: (value: string) => void }) {
+const priorityOptions = PRIORITIES.map((p) => ({ value: p, label: p, color: PRIORITY_COLORS[p] }));
+
+/** The same pill as the buttons, for people who may only read. */
+function Chip({ color, children }: { color: string; children: ReactNode }) {
   return (
-    <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className="h-8 rounded-md border border-border bg-surface px-1.5 text-xs text-fg">
-      {!value && <option value="">—</option>}
-      {options.map((o) => (
-        <option key={o.value} value={o.value}>
-          {o.label}
-        </option>
-      ))}
-    </select>
+    <span style={tint(color)} className={cn(glassPill, "pointer-events-none h-6 px-2.5 shadow-none")}>
+      {children}
+    </span>
   );
 }
 
@@ -86,7 +84,7 @@ export function PlanView({ unit }: { unit?: number }) {
   const focalOf = (n: number) => focals.find((f) => f.unit === n)?.name;
   const canEdit = !!unit && (!!user?.is_super || !!user?.awp_units?.includes(unit));
   const rows = request.data?.data ?? [];
-  const change = async (r: Activity, input: { priority?: string; status?: AwpStatus }) => {
+  const change = async (r: Activity, input: QuickInput) => {
     try {
       await awpApi.quick(r.id, input);
       request.refetch();
@@ -159,13 +157,13 @@ export function PlanView({ unit }: { unit?: number }) {
       ) : shown.length === 0 && assigned.length === 0 ? (
         <EmptyState icon={ClipboardList} title="No activities" description={rows.length ? "Nothing matches what is chosen." : `There is no plan for ${year} yet.`} />
       ) : (
-        <Card flush>
+        <Card flush className="idc-glass overflow-hidden">
           <div className={cn("max-h-[70dvh] overflow-auto", request.loading && "opacity-60")}>
-            <table className="w-full min-w-[1180px] text-sm">
-              <thead className="sticky top-0 z-10 bg-surface-muted text-left text-xs uppercase text-fg-muted">
+            <table className="w-full min-w-[1100px] text-sm">
+              <thead className="sticky top-0 z-10 bg-[color-mix(in_srgb,var(--surface)_80%,transparent)] text-left text-[11px] uppercase tracking-wide text-fg-muted backdrop-blur-xl">
                 <tr>
-                  {["WBS", "Activity", "Person", "Priority", "Status", "Expense", "Start", "Days", "Due", "Complete", ...(canEdit ? ["Actions"] : [])].map((h) => (
-                    <th key={h} className="px-3 py-2 font-semibold">{h}</th>
+                  {["WBS", "Activity", "Person", "Priority", "Status", "Expense", "Start", "Days", "Due", "Complete"].map((h) => (
+                    <th key={h} className="px-2.5 py-2.5 font-semibold">{h}</th>
                   ))}
                 </tr>
               </thead>
@@ -175,7 +173,7 @@ export function PlanView({ unit }: { unit?: number }) {
                     {/* A unit's title is solid in its colour; month, status and person titles mix units. */}
                     {group.title && (
                       <tr className={cn("border-t-2 border-border", groupBy === "unit" && !unit ? "bg-(--unit) text-white [&_span]:text-white" : "bg-primary-soft")} style={groupBy === "unit" && !unit ? unitStyle(UNIT_ORDER[Number(group.key)]) : undefined}>
-                        <th colSpan={canEdit ? 11 : 10} className="px-3 py-2 text-left text-sm font-bold">
+                        <th colSpan={10} className="px-3 py-2 text-left text-sm font-bold">
                           {group.title}
                           <span className="ml-2 font-normal text-fg-muted">
                             {groupBy === "unit" && !unit && focalOf(UNIT_ORDER[Number(group.key)]) && `Focal: ${focalOf(UNIT_ORDER[Number(group.key)])} · `}
@@ -187,60 +185,72 @@ export function PlanView({ unit }: { unit?: number }) {
                     {group.rows.map((r) => {
                       // Main activities (headings) are solid bands, the unit's own title darkest; "1.1.1" rows stay light.
                       const main = r.wbs.split(".").length === 1;
-                      const solid = r.heading || isMineNow(r);
+                      const solid = isMineNow(r);
                       return (
                   <tr
                     key={r.id}
                     style={unitStyle(r.unit)}
                     // Dark red: the signed-in person is in charge and has to act.
                     className={cn(
-                      "border-t border-border",
-                      solid && "text-white [&_.text-danger]:text-white [&_[role=progressbar]]:bg-white/30 [&_[role=progressbar]+span]:text-white [&_button:hover]:text-white [&_p]:text-white",
-                      r.heading && "border-t-4 border-t-surface text-[15px] font-bold [&_td]:py-2.5",
+                      "border-t border-border/60 transition-colors",
+                      solid && "text-white [&_.text-danger]:text-white [&_[role=progressbar]]:bg-white/30 [&_[role=progressbar]+span]:text-white [&_p]:text-white [&_td>button]:text-white [&_td>div>button]:bg-white/15 [&_td>div>button]:text-white",
+                      r.heading && "font-bold [&_td]:py-2.5",
                       isMineNow(r)
                         ? "bg-[#7f1d1d]"
                         : r.heading
-                          ? main ? "bg-[color-mix(in_srgb,var(--unit)_60%,black)] uppercase" : "bg-(--unit)"
-                          : "bg-[color-mix(in_srgb,var(--unit)_5%,transparent)] even:bg-[color-mix(in_srgb,var(--unit)_10%,transparent)] hover:bg-[color-mix(in_srgb,var(--unit)_20%,transparent)]",
+                          ? main ? "bg-[color-mix(in_srgb,var(--unit)_22%,transparent)] uppercase" : "bg-[color-mix(in_srgb,var(--unit)_12%,transparent)]"
+                          : "hover:bg-[color-mix(in_srgb,var(--unit)_8%,transparent)]",
                     )}
                   >
-                    <td className="border-l-[6px] border-l-(--unit) px-3 py-1.5">
+                    <td className="border-l-[6px] border-l-(--unit) px-2.5 py-1.5">
                       <span className={cn("inline-block rounded-md px-1.5 text-xs font-bold leading-5 tabular-nums", r.heading ? "bg-white text-black" : "bg-(--unit) text-white")}>{r.wbs}</span>
                     </td>
-                    <td className="px-3 py-1.5">
+                    <td className="min-w-64 px-2.5 py-1.5">
                       {canEdit ? (
                         <button type="button" onClick={() => setEditing(r)} className="text-left hover:text-primary hover:underline">{r.name}</button>
                       ) : (
                         r.name
                       )}
                       {r.concern_note && <p className="text-xs font-normal text-warning-soft-fg">{r.concern_note}</p>}
+                      {canEdit && (
+                        <div className="mt-1 flex gap-1.5">
+                          <button type="button" style={tint("#4f46e5")} className={cn(glassPill, "h-6 px-2.5")} onClick={() => setEditing(r)}>
+                            <Icon icon={Pencil} size={12} /> Edit
+                          </button>
+                          <button type="button" style={tint("#e11d48")} className={cn(glassPill, "h-6 px-2.5")} onClick={() => setRemoving(r)}>
+                            <Icon icon={Trash} size={12} /> Delete
+                          </button>
+                        </div>
+                      )}
                     </td>
-                    <td className="px-3 py-1.5">{r.person}</td>
-                    <td className="px-3 py-1.5">
+                    <td className="px-2.5 py-1.5">{r.person}</td>
+                    <td className="px-2.5 py-1.5">
                       {canEdit && !r.heading ? (
-                        <CellSelect label={`Priority of ${r.wbs}`} value={r.priority ?? ""} options={PRIORITIES.map((p) => ({ value: p, label: p }))} onChange={(priority) => void change(r, { priority })} />
+                        <PillMenu label={`Priority of ${r.wbs}`} value={r.priority ?? ""} options={priorityOptions} onChange={(priority) => void change(r, { priority })} />
                       ) : (
-                        r.priority
+                        r.priority && <Chip color={PRIORITY_COLORS[r.priority]}>{r.priority}</Chip>
                       )}
                     </td>
-                    <td className="px-3 py-1.5">
+                    <td className="px-2.5 py-1.5">
                       {canEdit && r.status ? (
-                        <CellSelect label={`Status of ${r.wbs}`} value={r.status} options={STATUSES.map((o) => ({ value: o.id, label: o.label }))} onChange={(status) => void change(r, { status: status as AwpStatus })} />
+                        <PillMenu label={`Status of ${r.wbs}`} value={r.status} options={statusOptions} onChange={(status) => void change(r, { status: status as AwpStatus })} />
                       ) : (
-                        r.status && <StatusBadge status={r.status} />
+                        r.status && <Chip color={STATUS_COLORS[r.status]}>{STATUSES.find((o) => o.id === r.status)?.label}</Chip>
                       )}
                     </td>
-                    <td className="px-3 py-1.5">{r.expense}</td>
-                    <td className="whitespace-nowrap px-3 py-1.5">{shortDate(r.start_date)}</td>
-                    <td className="px-3 py-1.5 tabular-nums">{r.duration_days}</td>
-                    <td className={cn("whitespace-nowrap px-3 py-1.5", r.overdue && "font-semibold text-danger")}>{shortDate(r.due_date)}</td>
-                    <td className="w-40 px-3 py-1.5"><Progress percent={r.percent} color={solid ? "#fff" : UNIT_COLORS[r.unit]} /></td>
-                    {canEdit && (
-                      <td className="whitespace-nowrap px-3 py-1.5">
-                        <IconButton icon={Pencil} label={`Edit ${r.wbs}`} size="sm" onClick={() => setEditing(r)} />
-                        <IconButton icon={Trash} label={`Delete ${r.wbs}`} variant="danger" size="sm" onClick={() => setRemoving(r)} />
-                      </td>
-                    )}
+                    <td className="px-2.5 py-1.5">{r.expense}</td>
+                    <td className="whitespace-nowrap px-2.5 py-1.5">
+                      {canEdit && !r.heading ? <DatePicker label={`Start of ${r.wbs}`} value={r.start_date ?? ""} onChange={(start_date) => void change(r, { start_date })} /> : shortDate(r.start_date)}
+                    </td>
+                    <td className="px-2.5 py-1.5 tabular-nums">{r.duration_days}</td>
+                    <td className={cn("whitespace-nowrap px-2.5 py-1.5", r.overdue && "font-semibold text-danger")}>
+                      {canEdit && !r.heading && r.start_date ? (
+                        <DatePicker label={`Due date of ${r.wbs}`} value={r.due_date ?? ""} min={r.start_date} onChange={(due_date) => void change(r, { due_date })} className={r.overdue ? "ring-2 ring-danger" : undefined} />
+                      ) : (
+                        shortDate(r.due_date)
+                      )}
+                    </td>
+                    <td className="w-32 px-2.5 py-1.5"><Progress percent={r.percent} color={solid ? "#fff" : UNIT_COLORS[r.unit]} /></td>
                   </tr>
                       );
                     })}
@@ -249,28 +259,27 @@ export function PlanView({ unit }: { unit?: number }) {
                 {assigned.length > 0 && (
                   <>
                     <tr className="border-t-4 border-border bg-warning-soft text-warning-soft-fg">
-                      <th colSpan={canEdit ? 11 : 10} className="px-3 py-2 text-left text-sm font-bold">
+                      <th colSpan={10} className="px-3 py-2 text-left text-sm font-bold">
                         Given to our team by other units
                         <span className="ml-2 font-normal">{assigned.length} activities · changed by the unit that owns them</span>
                       </th>
                     </tr>
                     {assigned.map((r) => (
                       <tr key={r.id} style={unitStyle(r.unit)} className="border-t border-border">
-                        <td className="border-l-[6px] border-l-(--unit) px-3 py-1.5 font-bold tabular-nums">{r.wbs}</td>
-                        <td className="px-3 py-1.5">
+                        <td className="border-l-[6px] border-l-(--unit) px-2.5 py-1.5 font-bold tabular-nums">{r.wbs}</td>
+                        <td className="px-2.5 py-1.5">
                           {r.name}
                           <p className="text-xs text-fg-muted">From {UNITS[r.unit]}</p>
                           {r.concern_note && <p className="text-xs text-warning-soft-fg">{r.concern_note}</p>}
                         </td>
-                        <td className="px-3 py-1.5">{r.person}</td>
-                        <td className="px-3 py-1.5">{r.priority}</td>
-                        <td className="px-3 py-1.5">{r.status && <StatusBadge status={r.status} />}</td>
-                        <td className="px-3 py-1.5">{r.expense}</td>
-                        <td className="whitespace-nowrap px-3 py-1.5">{shortDate(r.start_date)}</td>
-                        <td className="px-3 py-1.5 tabular-nums">{r.duration_days}</td>
-                        <td className={cn("whitespace-nowrap px-3 py-1.5", r.overdue && "font-semibold text-danger")}>{shortDate(r.due_date)}</td>
-                        <td className="w-40 px-3 py-1.5"><Progress percent={r.percent} color={UNIT_COLORS[r.unit]} /></td>
-                        {canEdit && <td />}
+                        <td className="px-2.5 py-1.5">{r.person}</td>
+                        <td className="px-2.5 py-1.5">{r.priority}</td>
+                        <td className="px-2.5 py-1.5">{r.status && <StatusBadge status={r.status} />}</td>
+                        <td className="px-2.5 py-1.5">{r.expense}</td>
+                        <td className="whitespace-nowrap px-2.5 py-1.5">{shortDate(r.start_date)}</td>
+                        <td className="px-2.5 py-1.5 tabular-nums">{r.duration_days}</td>
+                        <td className={cn("whitespace-nowrap px-2.5 py-1.5", r.overdue && "font-semibold text-danger")}>{shortDate(r.due_date)}</td>
+                        <td className="w-32 px-2.5 py-1.5"><Progress percent={r.percent} color={UNIT_COLORS[r.unit]} /></td>
                       </tr>
                     ))}
                   </>

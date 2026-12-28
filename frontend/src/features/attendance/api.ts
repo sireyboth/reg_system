@@ -45,6 +45,7 @@ export type AbsenceAlert = { from: number; key: "warning" | "second_warning" | "
 
 export type AttendanceClass = {
   id: number;
+  disabled: boolean;
   subject: string;
   campus: Named;
   batch: Named;
@@ -351,6 +352,7 @@ export const attendanceApi = {
   class: (id: number, signal?: AbortSignal) => api.get<{ data: ClassDetail }>(`/attendance/classes/${id}`, { signal }).then((r) => r.data),
   createClass: (input: ClassInput) => api.post<{ data: ClassDetail }>("/attendance/classes", input).then((r) => r.data),
   updateClass: (id: number, input: ClassInput) => api.put<{ data: ClassDetail }>(`/attendance/classes/${id}`, input).then((r) => r.data),
+  setClassDisabled: (id: number, disabled: boolean) => api.put<{ message: string }>(`/attendance/classes/${id}/disabled`, { disabled }),
   deleteClass: (id: number) => api.delete<null>(`/attendance/classes/${id}`),
   fill: (id: number) => api.post<{ added: number; removed: number; data: ClassDetail }>(`/attendance/classes/${id}/fill`),
   /** The office's timetable: every class whose term is not over. */

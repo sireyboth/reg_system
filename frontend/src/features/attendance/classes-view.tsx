@@ -39,7 +39,7 @@ export function AttendanceClassesView() {
   const [shift, setShift] = useState("");
   const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
-  const [deleting, setDeleting] = useState<AttendanceClass | null>(null);
+  const [toggling, setToggling] = useState<AttendanceClass | null>(null);
 
   // Start on today's classes; on a day without classes (or if the totals fail) start on the full list.
   const tab: Tab = picked ?? (summary.data?.today ? "today" : "all");
@@ -71,6 +71,7 @@ export function AttendanceClassesView() {
             <Link href={`/attendance/classes/${c.id}`} onClick={(e) => e.stopPropagation()} className="font-semibold break-words hover:underline">
               {c.subject}
             </Link>
+            {c.disabled && <Badge tone="warning">Disabled</Badge>}
             {c.today_session && (
               <Badge tone={c.today_session.is_open ? "success" : "neutral"} dot>
                 {c.today_session.is_open ? "Open now" : "Closed"}
@@ -110,8 +111,7 @@ export function AttendanceClassesView() {
           item={c}
           canOpen={can("attendance.update")}
           showOpen={tab === "today"}
-          // Once attendance is taken the class is history and the server refuses to delete it.
-          onDelete={can("attendance.delete") && c.sessions_count === 0 ? () => setDeleting(c) : undefined}
+          onToggle={canAdd ? () => setToggling(c) : undefined}
         />
       ),
     },
@@ -218,19 +218,22 @@ export function AttendanceClassesView() {
       )}
 
       <ConfirmationDialog
-        open={!!deleting}
-        onClose={() => setDeleting(null)}
-        tone="danger"
-        title="Delete this class?"
-        description={deleting && `${deleting.subject} (${classLine(deleting)}) and its list are removed. Students stay in the main list.`}
-        confirmLabel="Delete class"
+        open={!!toggling}
+        onClose={() => setToggling(null)}
+        title={toggling?.disabled ? "Enable this class?" : "Disable this class?"}
+        description={
+          toggling &&
+          (toggling.disabled
+            ? `${toggling.subject} (${classLine(toggling)}) takes attendance again and returns to the lecturer's list.`
+            : `${toggling.subject} (${classLine(toggling)}) stops taking attendance and leaves the lecturer's list. Nothing is deleted.`)
+        }
+        confirmLabel={toggling?.disabled ? "Enable" : "Disable"}
         onConfirm={async () => {
-          if (!deleting) return;
-          await attendanceApi.deleteClass(deleting.id);
-          toast.success("Class deleted");
+          if (!toggling) return;
+          await attendanceApi.setClassDisabled(toggling.id, !toggling.disabled);
+          toast.success(toggling.disabled ? "Class enabled" : "Class disabled");
           summary.refetch();
-          if (page > 1 && data?.data.length === 1) setPage(page - 1);
-          else refetch();
+          refetch();
         }}
       />
 

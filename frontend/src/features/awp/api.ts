@@ -51,6 +51,9 @@ export type Activity = {
 
 export type ActivityInput = Pick<Activity, "name" | "expense" | "person" | "person_user_id" | "priority" | "start_date" | "duration_days" | "finalized_on" | "concern_note"> & { status: AwpStatus };
 
+/** What can be changed from the table. `due_date` is turned into days from the start by the server. */
+export type QuickInput = { priority?: string; status?: AwpStatus; start_date?: string; due_date?: string };
+
 export type MyActivity = { id: number; unit: number; wbs: string; name: string; priority: string | null; status: AwpStatus; due_date: string | null; overdue: boolean };
 
 export type Figures = Record<AwpStatus, number> & {
@@ -98,7 +101,7 @@ export const awpApi = {
   summary: (year: number, signal?: AbortSignal) => api.get<{ data: Summary }>("/awp/summary", { query: { year }, signal }).then((r) => r.data),
   /** One unit's page also gets the work of other units given to its people (`assigned`). */
   plan: (year: number, unit: number | undefined, signal?: AbortSignal) => api.get<{ data: Activity[]; assigned: Activity[] }>("/awp/activities", { query: { year, unit }, signal }),
-  quick: (id: number, input: { priority?: string; status?: AwpStatus }) => api.patch(`/awp/activities/${id}`, input),
+  quick: (id: number, input: QuickInput) => api.patch(`/awp/activities/${id}`, input),
   create: (year: number, unit: number, parent: string, input: ActivityInput, allow_duplicate: boolean) => api.post("/awp/activities", { year, unit, parent, ...input, allow_duplicate }),
   people: (unit: number, signal?: AbortSignal) => api.get<{ data: { id: number; name: string; unit: number | null }[] }>("/awp/people", { query: { unit }, signal }).then((r) => r.data),
   update: (id: number, input: ActivityInput, allow_duplicate: boolean) => api.put(`/awp/activities/${id}`, { ...input, allow_duplicate }),

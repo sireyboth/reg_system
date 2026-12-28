@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { Button, ConfirmationDialog, Input, Modal, Select, useToast } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
@@ -8,6 +8,7 @@ import { useAuth } from "@/providers/auth-provider";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
 import { awpApi, duplicatesOf, PRIORITIES, STATUSES, UNITS, type Activity, type AwpStatus, type Duplicate } from "./api";
 import { Callout } from "@/features/exams/ui";
+import { DatePicker } from "./controls";
 
 const DAY = 86_400_000;
 
@@ -22,6 +23,16 @@ function addDays(start: string, days: string) {
 function daysBetween(start: string, end: string) {
   const days = Math.round((Date.parse(end) - Date.parse(start)) / DAY);
   return days >= 0 ? String(days) : "";
+}
+
+function DateField({ label, error, children }: { label: string; error?: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-sm font-medium">{label}</span>
+      {children}
+      {error && <p className="text-xs text-danger">{error}</p>}
+    </div>
+  );
 }
 
 /** Add or change one row of a unit's plan. The number is given by the system; a heading only needs a name. */
@@ -171,10 +182,16 @@ export function ActivityModal({ year, unit, row, headings, onClose, onSaved }: {
             <Input id="awp-expense" label="Expense" maxLength={100} value={form.expense} onChange={(e) => set("expense")(e.target.value)} error={err("expense")} />
             <Select label="Priority" value={form.priority} onValueChange={set("priority")} options={PRIORITIES.map((p) => ({ value: p, label: p }))} error={err("priority")} />
             <Select label="Status" value={form.status} onValueChange={set("status")} options={STATUSES.map((s) => ({ value: s.id, label: s.label }))} />
-            <Input id="awp-start" type="date" label="Start date" required value={form.start_date} onChange={(e) => set("start_date")(e.target.value)} error={err("start_date")} />
+            <DateField label="Start date" error={err("start_date")}>
+              <DatePicker label="Start date" value={form.start_date} onChange={set("start_date")} className="h-10 w-full justify-start rounded-xl" />
+            </DateField>
             <Input id="awp-days" type="number" min={0} max={1500} label="Period (days)" required hint="Fill this or the end date." value={form.duration_days} onChange={(e) => set("duration_days")(e.target.value)} error={err("duration_days")} />
-            <Input id="awp-end" type="date" label="End date (due)" min={form.start_date || undefined} disabled={!form.start_date} hint={form.start_date ? "Start date + period." : "Fill the start date first."} value={endDate} onChange={(e) => setEndDate(e.target.value)} />
-            <Input id="awp-final" type="date" label="Finalize date" value={form.finalized_on} onChange={(e) => set("finalized_on")(e.target.value)} error={err("finalized_on")} />
+            <DateField label="End date (due)" error={undefined}>
+              <DatePicker label="End date (due)" value={endDate} min={form.start_date || undefined} disabled={!form.start_date} onChange={setEndDate} placeholder={form.start_date ? "Pick a date" : "Start date first"} className="h-10 w-full justify-start rounded-xl" />
+            </DateField>
+            <DateField label="Finalize date" error={err("finalized_on")}>
+              <DatePicker label="Finalize date" value={form.finalized_on} onChange={set("finalized_on")} className="h-10 w-full justify-start rounded-xl" />
+            </DateField>
             <Input id="awp-note" label="Concern note" maxLength={1000} value={form.concern_note} onChange={(e) => set("concern_note")(e.target.value)} error={err("concern_note")} />
           </>
         )}

@@ -2,6 +2,7 @@
 
 import type { CSSProperties, ReactNode } from "react";
 import { Badge, PageContainer, PageHeader, Select } from "@/components/ui";
+import { useExamAccent } from "@/features/exams/ui";
 import { STATUSES, YEARS, type AwpStatus } from "./api";
 
 // One colour per unit, used everywhere its activities show. All dark enough for white text,
@@ -12,8 +13,13 @@ export const UNIT_COLORS: Record<number, string> = { 1: "#1d4ed8", 3: "#6d28d9",
 export const unitStyle = (unit: number) => ({ "--unit": UNIT_COLORS[unit] }) as CSSProperties;
 
 export function AwpShell({ title, description, year, onYear, actions, children }: { title: string; description: string; year: number; onYear: (year: number) => void; actions?: ReactNode; children: ReactNode }) {
+  useExamAccent();
   return (
-    <PageContainer width="full">
+    <PageContainer width="full" className="relative isolate min-h-[calc(100dvh-var(--topbar-height))]">
+      {/* The same soft glow as the attendance and ID card pages, behind the frosted cards. */}
+      <div className="idc-backdrop print:hidden" aria-hidden="true">
+        <div />
+      </div>
       <PageHeader
         eyebrow="REG-AWP"
         title={title}

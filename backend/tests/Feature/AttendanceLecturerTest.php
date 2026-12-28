@@ -650,6 +650,21 @@ class AttendanceLecturerTest extends TestCase
         $this->assertDatabaseCount('parent_sends', 1);
     }
 
+    public function test_a_disabled_class_leaves_the_lecturers_list_until_enabled(): void
+    {
+        $lecturer = $this->lecturer();
+        $class = $this->createClass($lecturer);
+        $url = "/api/attendance/classes/{$class->id}";
+
+        $this->actingAs($this->admin)->putJson("{$url}/disabled", ['disabled' => true])->assertOk();
+        $this->postJson("{$url}/sessions")->assertStatus(422);
+        $this->actingAs($this->readyUser($lecturer))->getJson($url)->assertNotFound();
+        $this->putJson("{$url}/disabled", ['disabled' => false])->assertForbidden();
+
+        $this->actingAs($this->admin)->putJson("{$url}/disabled", ['disabled' => false])->assertOk();
+        $this->actingAs($this->readyUser($lecturer))->getJson($url)->assertOk();
+    }
+
     public function test_only_a_lecturer_with_no_class_can_be_deleted_with_their_sign_in(): void
     {
         $lecturer = $this->lecturer();

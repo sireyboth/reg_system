@@ -32,6 +32,7 @@ class AttendanceSessionController extends Controller
     public function open(Request $request, AttendanceClass $class, AttendanceSessions $sessions, ClassRoster $roster): JsonResponse
     {
         $this->authorizeClass($request, $class);
+        $this->requireEnabled($class);
         $day = $this->day($request, $class, AttendanceClass::localToday()->format('Y-m-d'), qr: true);
         $roster->sync($class);
 
@@ -42,6 +43,7 @@ class AttendanceSessionController extends Controller
     public function addByHand(Request $request, AttendanceClass $class, AttendanceSessions $sessions): JsonResponse
     {
         $this->authorizeClass($request, $class);
+        $this->requireEnabled($class);
         $date = $this->date($request, $class);
         $this->requireUnlocked($request, $class, $class->sessions()->where('date', $date)->first(), $date);
 
@@ -130,6 +132,7 @@ class AttendanceSessionController extends Controller
     public function qr(Request $request, AttendanceSession $session, AttendanceQr $qr): JsonResponse
     {
         $this->authorizeSession($request, $session);
+        $this->requireEnabled($session->attendanceClass);
         abort_unless($session->isOpen(), 422, 'This session is closed. Open it again to show the QR code.');
 
         // Showing the code is what starts a session of the day: Late counts from here.
@@ -309,6 +312,11 @@ class AttendanceSessionController extends Controller
     private function isOffice(Request $request): bool
     {
         return $request->user()->hasPermission('attendance.create');
+    }
+
+    private function requireEnabled(AttendanceClass $class): void
+    {
+        abort_if($class->disabled_at !== null, 422, 'This class is disabled. Enable it in the class list first.');
     }
 
     private function authorizeClass(Request $request, AttendanceClass $class): void

@@ -40,15 +40,28 @@ class WorkPlanController extends Controller
         ]);
     }
 
-    /** Priority or status changed straight from the table, without opening the whole row. */
+    /** Priority, status or a date changed straight from the table, without opening the whole row. */
     public function quick(Request $request, AwpActivity $activity): JsonResponse
     {
         $this->requireUnit($request, $activity->unit);
-        abort_unless($activity->isCounted(), 422, 'A heading has no priority or status.');
-        $activity->update($request->validate([
+        abort_unless($activity->isCounted(), 422, 'A heading takes its figures from the activities under it.');
+        $data = $request->validate([
             'priority' => ['sometimes', 'required', Rule::in(config('awp.priorities'))],
             'status' => ['sometimes', 'required', Rule::in(array_keys(config('awp.statuses')))],
-        ]));
+            'start_date' => ['sometimes', 'required', 'date_format:Y-m-d'],
+            'due_date' => ['sometimes', 'required', 'date_format:Y-m-d'],
+        ]);
+        // The plan stores the number of days; the model works the due date out from it.
+        if (isset($data['due_date'])) {
+            $start = $data['start_date'] ?? $activity->start_date;
+            $days = $start ? (int) CarbonImmutable::parse($start)->diffInDays(CarbonImmutable::parse($data['due_date']), false) : -1;
+            if ($days < 0 || $days > 1500) {
+                throw ValidationException::withMessages(['due_date' => ['The due date must be on or after the start date.']]);
+            }
+            $data['duration_days'] = $days;
+            unset($data['due_date']);
+        }
+        $activity->update($data);
 
         return response()->json(['data' => ['id' => $activity->id]]);
     }

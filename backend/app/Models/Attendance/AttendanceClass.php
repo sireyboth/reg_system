@@ -50,7 +50,8 @@ class AttendanceClass extends Model
     {
         $lecturerId = Lecturer::query()->where('user_id', $user->id)->value('id');
         if ($lecturerId !== null) {
-            return $query->where('lecturer_id', $lecturerId);
+            // A disabled class is the office's business only.
+            return $query->where('lecturer_id', $lecturerId)->whereNull('disabled_at');
         }
         // A lecturer's own account whose lecturer was deleted: nothing, never the whole office list.
         if (LecturerAccounts::isLecturerAccount($user)) {
@@ -75,7 +76,7 @@ class AttendanceClass extends Model
         $today = self::localToday();
         $date = $today->format('Y-m-d');
 
-        return $query->where(fn ($q) => $q
+        return $query->whereNull('disabled_at')->where(fn ($q) => $q
             ->where(fn ($w) => $w
                 ->whereJsonContains('weekdays', $today->dayOfWeekIso)
                 ->where(fn ($d) => $d

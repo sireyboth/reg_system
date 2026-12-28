@@ -193,6 +193,16 @@ class AttendanceClassController extends Controller
         return response()->json(['data' => $this->detail($class)]);
     }
 
+    /** Disable or enable: nothing is removed, the class only stops taking attendance and leaves the lecturer's list. */
+    public function setDisabled(Request $request, AttendanceClass $class): JsonResponse
+    {
+        $this->authorizeClass($request, $class);
+        $disabled = $request->validate(['disabled' => ['required', 'boolean']])['disabled'];
+        $class->update(['disabled_at' => $disabled ? now() : null]);
+
+        return response()->json(['message' => $disabled ? 'Class disabled.' : 'Class enabled.']);
+    }
+
     public function destroy(Request $request, AttendanceClass $class): JsonResponse
     {
         $this->authorizeClass($request, $class);
