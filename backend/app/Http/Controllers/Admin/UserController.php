@@ -13,6 +13,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
@@ -43,7 +44,7 @@ class UserController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
-            'password' => ['required', 'string', Password::min(8)],
+            'password' => ['required', 'string', Password::defaults()],
             'is_active' => ['sometimes', 'boolean'],
             'role_ids' => ['array'],
             'role_ids.*' => ['integer', 'exists:roles,id'],
@@ -54,6 +55,7 @@ class UserController extends Controller
 
         $roles = Role::with('permissions')->findMany($data['role_ids'] ?? []);
         AccessControl::assertCanAssignRoles($request->user(), $roles);
+        AccessControl::assertCanAssignCampuses($request->user(), $data['campus_ids'] ?? []);
 
         $user = DB::transaction(function () use ($data, $roles) {
             $user = User::create([
@@ -81,7 +83,7 @@ class UserController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
             // Optional on update: blank keeps the current password.
-            'password' => ['nullable', 'string', Password::min(8)],
+            'password' => ['nullable', 'string', Password::defaults()],
             'is_active' => ['sometimes', 'boolean'],
             'role_ids' => ['array'],
             'role_ids.*' => ['integer', 'exists:roles,id'],
@@ -97,6 +99,17 @@ class UserController extends Controller
 
         // Only check roles the actor is adding; keeping a role someone else gave is always allowed.
         AccessControl::assertCanAssignRoles($actor, $roles->whereNotIn('id', $user->roles->pluck('id')));
+
+        // Only when the campuses change: saving a user whose campuses someone else chose is still allowed.
+        $campusIds = array_map('intval', $data['campus_ids'] ?? []);
+        $currentIds = $user->campusIds() ?? [];
+        if (array_diff($campusIds, $currentIds) !== [] || array_diff($currentIds, $campusIds) !== []) {
+            AccessControl::assertCanAssignCampuses($actor, $campusIds);
+        }
+
+        if (! empty($data['password']) || Str::lower($data['email']) !== Str::lower($user->email)) {
+            AccessControl::assertCanChangeSignIn($actor, $user);
+        }
 
         if ($isSelf && $deactivating) {
             throw ValidationException::withMessages(['is_active' => ['You cannot disable your own account.']]);

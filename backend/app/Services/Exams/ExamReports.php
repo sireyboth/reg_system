@@ -14,7 +14,6 @@ use App\Services\Exports\ExcelFormat;
 use App\Services\Exports\ExcelSheet;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use OpenSpout\Common\Entity\Cell;
 use OpenSpout\Common\Entity\Row;
 use OpenSpout\Common\Entity\Style\Border;
 use OpenSpout\Common\Entity\Style\BorderPart;
@@ -724,52 +723,52 @@ class ExamReports
             $sheet->setColumnWidth($w, $col + 1);
         }
 
-        $writer->addRow(Row::fromValues($at(9, 'ព្រះរាជាណាចក្រកម្ពុជា'), $muol(12))->setHeight(26));
-        $writer->addRow(Row::fromValues($at(9, 'ជាតិ សាសនា ព្រះមហាក្សត្រ'), $muol(11))->setHeight(26));
-        $writer->addRow(Row::fromValues([])->setHeight(16));
-        $writer->addRow(Row::fromValues([])->setHeight(40)); // room for the logo (rows 1-4)
-        $writer->addRow(Row::fromValues([$this->studentListTitle($period)], $muol(13))->setHeight(28));
-        $writer->addRow(Row::fromValues([$period->term_title], $muol(12))->setHeight(28));
-        $writer->addRow(Row::fromValues([$lunarText], $muol(11))->setHeight(26));
-        $writer->addRow(Row::fromValues([$solarText], $muol(11))->setHeight(26));
-        $writer->addRow(Row::fromValues(
+        $writer->addRow(ExcelFormat::valueRow($at(9, 'ព្រះរាជាណាចក្រកម្ពុជា'), $muol(12))->setHeight(26));
+        $writer->addRow(ExcelFormat::valueRow($at(9, 'ជាតិ សាសនា ព្រះមហាក្សត្រ'), $muol(11))->setHeight(26));
+        $writer->addRow(ExcelFormat::valueRow([])->setHeight(16));
+        $writer->addRow(ExcelFormat::valueRow([])->setHeight(40)); // room for the logo (rows 1-4)
+        $writer->addRow(ExcelFormat::valueRow([$this->studentListTitle($period)], $muol(13))->setHeight(28));
+        $writer->addRow(ExcelFormat::valueRow([$period->term_title], $muol(12))->setHeight(28));
+        $writer->addRow(ExcelFormat::valueRow([$lunarText], $muol(11))->setHeight(26));
+        $writer->addRow(ExcelFormat::valueRow([$solarText], $muol(11))->setHeight(26));
+        $writer->addRow(ExcelFormat::valueRow(
             ['No', 'Student ID', 'Full Name', 'Phone', 'Major', 'Batch', 'Subjects paid', 'Total subjects', 'Subject', 'Lecturer', 'Payment', 'Marked paid on', 'In schedule'],
             $header,
         )->setHeight(34));
 
         foreach ($rows as $i => $r) {
             $writer->addRow((new Row([
-                Cell::fromValue($i + 1, $center),
-                Cell::fromValue($r[0], $center),
-                Cell::fromValue($r[1], $cell),
-                Cell::fromValue($r[2] ?? '', $center),
-                Cell::fromValue($r[3] ?? '', $cell),
-                Cell::fromValue($r[4] ?? '', $center),
-                Cell::fromValue($r[5], $center),
-                Cell::fromValue($r[6], $center),
-                Cell::fromValue($r[7], $cell),
-                Cell::fromValue($r[8] ?? '', $cell),
-                Cell::fromValue($r[9], $r[9] === 'Paid' ? $paid : $unpaid),
-                Cell::fromValue($r[10] ?? '', $center),
-                Cell::fromValue($r[11], $center),
+                ExcelFormat::valueCell($i + 1, $center),
+                ExcelFormat::valueCell($r[0], $center),
+                ExcelFormat::valueCell($r[1], $cell),
+                ExcelFormat::valueCell($r[2] ?? '', $center),
+                ExcelFormat::valueCell($r[3] ?? '', $cell),
+                ExcelFormat::valueCell($r[4] ?? '', $center),
+                ExcelFormat::valueCell($r[5], $center),
+                ExcelFormat::valueCell($r[6], $center),
+                ExcelFormat::valueCell($r[7], $cell),
+                ExcelFormat::valueCell($r[8] ?? '', $cell),
+                ExcelFormat::valueCell($r[9], $r[9] === 'Paid' ? $paid : $unpaid),
+                ExcelFormat::valueCell($r[10] ?? '', $center),
+                ExcelFormat::valueCell($r[11], $center),
             ]))->setHeight(22));
         }
         if ($rows->isEmpty()) {
-            $writer->addRow(Row::fromValues(['No students match these filters.'], $center)->setHeight(22));
+            $writer->addRow(ExcelFormat::valueRow(['No students match these filters.'], $center)->setHeight(22));
         }
 
         // Footer: the filled signature blocks; the date lines on the right belong to the preparer (right block).
         $blank = 'ថ្ងៃ          ទី          ខែ          ឆ្នាំ២០';
-        $writer->addRow(Row::fromValues([])->setHeight(12));
-        $writer->addRow(Row::fromValues($at(6, $lunarText), $dateRight)->setHeight(20));
-        $writer->addRow(Row::fromValues($at(6, $solarText), $dateRight)->setHeight(20));
-        $writer->addRow(Row::fromValues($footerRow(array_column($signers, 'heading')), $muol(10))->setHeight(24));
-        $writer->addRow(Row::fromValues($footerRow(array_column($signers, 'position')), $muol(10))->setHeight(24));
-        $writer->addRow(Row::fromValues($footerRow(array_map(fn ($s) => $s['date_line'] ? $blank : null, $signers)), $blankDate)->setHeight(22));
+        $writer->addRow(ExcelFormat::valueRow([])->setHeight(12));
+        $writer->addRow(ExcelFormat::valueRow($at(6, $lunarText), $dateRight)->setHeight(20));
+        $writer->addRow(ExcelFormat::valueRow($at(6, $solarText), $dateRight)->setHeight(20));
+        $writer->addRow(ExcelFormat::valueRow($footerRow(array_column($signers, 'heading')), $muol(10))->setHeight(24));
+        $writer->addRow(ExcelFormat::valueRow($footerRow(array_column($signers, 'position')), $muol(10))->setHeight(24));
+        $writer->addRow(ExcelFormat::valueRow($footerRow(array_map(fn ($s) => $s['date_line'] ? $blank : null, $signers)), $blankDate)->setHeight(22));
         foreach ([1, 2, 3] as $_) {
-            $writer->addRow(Row::fromValues([])->setHeight(20));
+            $writer->addRow(ExcelFormat::valueRow([])->setHeight(20));
         }
-        $writer->addRow(Row::fromValues($footerRow(array_column($signers, 'name')), $muol(10))->setHeight(26));
+        $writer->addRow(ExcelFormat::valueRow($footerRow(array_column($signers, 'name')), $muol(10))->setHeight(26));
         $writer->close();
         $this->addLogo($path, 1);
     }
@@ -920,45 +919,45 @@ class ExamReports
                 $sheet->setName($day['date']);
             }
 
-            $writer->addRow(Row::fromValues($at(9, 'ព្រះរាជាណាចក្រកម្ពុជា'), $muol(12))->setHeight(26));
-            $writer->addRow(Row::fromValues($at(9, 'ជាតិ សាសនា ព្រះមហាក្សត្រ'), $muol(11))->setHeight(26));
-            $writer->addRow(Row::fromValues([])->setHeight(16));
-            $writer->addRow(Row::fromValues([])->setHeight(40)); // room for the logo (rows 1-4)
-            $writer->addRow(Row::fromValues([$roster['title']], $muol(13))->setHeight(28));
-            $writer->addRow(Row::fromValues([$roster['term_title']], $muol(12))->setHeight(28));
-            $writer->addRow(Row::fromValues([$day['lunar_text'] ?? null], $heading(11))->setHeight(22));
-            $writer->addRow(Row::fromValues([$day['solar_text'] ?? null], $heading(11))->setHeight(22));
-            $writer->addRow(Row::fromValues(self::ROSTER_HEADERS, $header)->setHeight(42));
+            $writer->addRow(ExcelFormat::valueRow($at(9, 'ព្រះរាជាណាចក្រកម្ពុជា'), $muol(12))->setHeight(26));
+            $writer->addRow(ExcelFormat::valueRow($at(9, 'ជាតិ សាសនា ព្រះមហាក្សត្រ'), $muol(11))->setHeight(26));
+            $writer->addRow(ExcelFormat::valueRow([])->setHeight(16));
+            $writer->addRow(ExcelFormat::valueRow([])->setHeight(40)); // room for the logo (rows 1-4)
+            $writer->addRow(ExcelFormat::valueRow([$roster['title']], $muol(13))->setHeight(28));
+            $writer->addRow(ExcelFormat::valueRow([$roster['term_title']], $muol(12))->setHeight(28));
+            $writer->addRow(ExcelFormat::valueRow([$day['lunar_text'] ?? null], $heading(11))->setHeight(22));
+            $writer->addRow(ExcelFormat::valueRow([$day['solar_text'] ?? null], $heading(11))->setHeight(22));
+            $writer->addRow(ExcelFormat::valueRow(self::ROSTER_HEADERS, $header)->setHeight(42));
 
             foreach ($day['rows'] ?? [] as $r) {
                 $s = $r['sheets'] === 0 ? $red : $plain;
                 $writer->addRow((new Row([
-                    Cell::fromValue(KhmerCalendar::digits($r['no']), $s['center']),
-                    Cell::fromValue($r['subject'], $s['cell']),
-                    Cell::fromValue($r['lecturer'] ?? '', $s['cell']),
-                    Cell::fromValue($r['room'], $s['center']),
-                    Cell::fromValue($r['time'], $s['center']),
-                    Cell::fromValue($r['sheets'] ?? '', $s['bold']),
-                    Cell::fromValue($r['lecturer_code'] ?? '', $s['center']),
-                    ...array_map(fn () => Cell::fromValue('', $s['cell']), range(1, 6)),
+                    ExcelFormat::valueCell(KhmerCalendar::digits($r['no']), $s['center']),
+                    ExcelFormat::valueCell($r['subject'], $s['cell']),
+                    ExcelFormat::valueCell($r['lecturer'] ?? '', $s['cell']),
+                    ExcelFormat::valueCell($r['room'], $s['center']),
+                    ExcelFormat::valueCell($r['time'], $s['center']),
+                    ExcelFormat::valueCell($r['sheets'] ?? '', $s['bold']),
+                    ExcelFormat::valueCell($r['lecturer_code'] ?? '', $s['center']),
+                    ...array_map(fn () => ExcelFormat::valueCell('', $s['cell']), range(1, 6)),
                 ]))->setHeight(24));
             }
             if ($day && count($day['rows']) === 0) {
-                $writer->addRow(Row::fromValues(['No exams scheduled on this day.'], $plain['center'])->setHeight(24));
+                $writer->addRow(ExcelFormat::valueRow(['No exams scheduled on this day.'], $plain['center'])->setHeight(24));
             }
 
             // Footer: the signature blocks that are filled in; the date lines on the right belong to the preparer.
             $blank = 'ថ្ងៃ          ទី          ខែ          ឆ្នាំ២០';
-            $writer->addRow(Row::fromValues([])->setHeight(12));
-            $writer->addRow(Row::fromValues($at(6, $day['lunar_text'] ?? null), $dateRight)->setHeight(20));
-            $writer->addRow(Row::fromValues($at(6, $day['solar_text'] ?? null), $dateRight)->setHeight(20));
-            $writer->addRow(Row::fromValues($footerRow(array_column($signers, 'heading')), $muol(10))->setHeight(24));
-            $writer->addRow(Row::fromValues($footerRow(array_column($signers, 'position')), $muol(10))->setHeight(24));
-            $writer->addRow(Row::fromValues($footerRow(array_map(fn ($s) => $s['date_line'] ? $blank : null, $signers)), $blankDate)->setHeight(22));
+            $writer->addRow(ExcelFormat::valueRow([])->setHeight(12));
+            $writer->addRow(ExcelFormat::valueRow($at(6, $day['lunar_text'] ?? null), $dateRight)->setHeight(20));
+            $writer->addRow(ExcelFormat::valueRow($at(6, $day['solar_text'] ?? null), $dateRight)->setHeight(20));
+            $writer->addRow(ExcelFormat::valueRow($footerRow(array_column($signers, 'heading')), $muol(10))->setHeight(24));
+            $writer->addRow(ExcelFormat::valueRow($footerRow(array_column($signers, 'position')), $muol(10))->setHeight(24));
+            $writer->addRow(ExcelFormat::valueRow($footerRow(array_map(fn ($s) => $s['date_line'] ? $blank : null, $signers)), $blankDate)->setHeight(22));
             foreach ([1, 2, 3] as $_) {
-                $writer->addRow(Row::fromValues([])->setHeight(20));
+                $writer->addRow(ExcelFormat::valueRow([])->setHeight(20));
             }
-            $writer->addRow(Row::fromValues($footerRow(array_column($signers, 'name')), $muol(10))->setHeight(26));
+            $writer->addRow(ExcelFormat::valueRow($footerRow(array_column($signers, 'name')), $muol(10))->setHeight(26));
         }
         $writer->close();
         $this->addLogo($path, $count);
@@ -1073,55 +1072,55 @@ class ExamReports
                 $sheet->setName($day['date']);
             }
 
-            $writer->addRow(Row::fromValues($at(5, 'ព្រះរាជាណាចក្រកម្ពុជា'), $muol(12))->setHeight(26));
-            $writer->addRow(Row::fromValues($at(5, 'ជាតិ សាសនា ព្រះមហាក្សត្រ'), $muol(11))->setHeight(26));
-            $writer->addRow(Row::fromValues([])->setHeight(16));
-            $writer->addRow(Row::fromValues([])->setHeight(40)); // room for the logo (rows 1-4)
-            $writer->addRow(Row::fromValues([$pay['title']], $muol(13))->setHeight(28));
-            $writer->addRow(Row::fromValues([$pay['term_title']], $muol(12))->setHeight(28));
-            $writer->addRow(Row::fromValues([$day['lunar_text'] ?? null], $muol(11))->setHeight(22));
-            $writer->addRow(Row::fromValues([$day['solar_text'] ?? null], $muol(11))->setHeight(22));
-            $writer->addRow(Row::fromValues(self::LECTURER_PAY_HEADERS, $header)->setHeight(42));
+            $writer->addRow(ExcelFormat::valueRow($at(5, 'ព្រះរាជាណាចក្រកម្ពុជា'), $muol(12))->setHeight(26));
+            $writer->addRow(ExcelFormat::valueRow($at(5, 'ជាតិ សាសនា ព្រះមហាក្សត្រ'), $muol(11))->setHeight(26));
+            $writer->addRow(ExcelFormat::valueRow([])->setHeight(16));
+            $writer->addRow(ExcelFormat::valueRow([])->setHeight(40)); // room for the logo (rows 1-4)
+            $writer->addRow(ExcelFormat::valueRow([$pay['title']], $muol(13))->setHeight(28));
+            $writer->addRow(ExcelFormat::valueRow([$pay['term_title']], $muol(12))->setHeight(28));
+            $writer->addRow(ExcelFormat::valueRow([$day['lunar_text'] ?? null], $muol(11))->setHeight(22));
+            $writer->addRow(ExcelFormat::valueRow([$day['solar_text'] ?? null], $muol(11))->setHeight(22));
+            $writer->addRow(ExcelFormat::valueRow(self::LECTURER_PAY_HEADERS, $header)->setHeight(42));
 
             foreach ($day['rows'] ?? [] as $r) {
                 $s = $r['total'] === null ? $red : $plain;
                 $writer->addRow((new Row([
-                    Cell::fromValue(KhmerCalendar::digits($r['no']), $s['center']),
-                    Cell::fromValue($r['subject'], $s['cell']),
-                    Cell::fromValue($r['lecturer'] ?? '', $s['cell']),
-                    Cell::fromValue($r['lecturer_code'] ?? '', $s['center']),
-                    Cell::fromValue($r['papers'] ?? '', $s['center']),
-                    Cell::fromValue($r['price'] ?? '', $s['money']),
-                    Cell::fromValue($r['total'] ?? '', $s['bold_money']),
-                    Cell::fromValue($r['note'] ?? ($r['papers'] === null ? 'Attendance not saved' : ($r['price'] === null ? 'No price' : '')), $s['cell']),
+                    ExcelFormat::valueCell(KhmerCalendar::digits($r['no']), $s['center']),
+                    ExcelFormat::valueCell($r['subject'], $s['cell']),
+                    ExcelFormat::valueCell($r['lecturer'] ?? '', $s['cell']),
+                    ExcelFormat::valueCell($r['lecturer_code'] ?? '', $s['center']),
+                    ExcelFormat::valueCell($r['papers'] ?? '', $s['center']),
+                    ExcelFormat::valueCell($r['price'] ?? '', $s['money']),
+                    ExcelFormat::valueCell($r['total'] ?? '', $s['bold_money']),
+                    ExcelFormat::valueCell($r['note'] ?? ($r['papers'] === null ? 'Attendance not saved' : ($r['price'] === null ? 'No price' : '')), $s['cell']),
                 ]))->setHeight(24));
             }
             if ($day && count($day['rows']) === 0) {
-                $writer->addRow(Row::fromValues(['No exams with a lecturer on this day.'], $plain['center'])->setHeight(24));
+                $writer->addRow(ExcelFormat::valueRow(['No exams with a lecturer on this day.'], $plain['center'])->setHeight(24));
             }
             if ($day) {
                 $writer->addRow((new Row([
-                    Cell::fromValue('សរុប', $totalLabel),
-                    Cell::fromValue('', $totalLabel), Cell::fromValue('', $totalLabel), Cell::fromValue('', $totalLabel),
-                    Cell::fromValue($day['papers'], $totalNumber),
-                    Cell::fromValue('', $totalLabel),
-                    Cell::fromValue($day['amount'], $totalMoney),
-                    Cell::fromValue('', $totalLabel),
+                    ExcelFormat::valueCell('សរុប', $totalLabel),
+                    ExcelFormat::valueCell('', $totalLabel), ExcelFormat::valueCell('', $totalLabel), ExcelFormat::valueCell('', $totalLabel),
+                    ExcelFormat::valueCell($day['papers'], $totalNumber),
+                    ExcelFormat::valueCell('', $totalLabel),
+                    ExcelFormat::valueCell($day['amount'], $totalMoney),
+                    ExcelFormat::valueCell('', $totalLabel),
                 ]))->setHeight(26));
             }
 
             // Footer: the signature blocks that are filled in; the date lines on the right belong to the preparer.
             $blank = 'ថ្ងៃ          ទី          ខែ          ឆ្នាំ២០';
-            $writer->addRow(Row::fromValues([])->setHeight(12));
-            $writer->addRow(Row::fromValues($at(4, $day['lunar_text'] ?? null), $dateRight)->setHeight(20));
-            $writer->addRow(Row::fromValues($at(4, $day['solar_text'] ?? null), $dateRight)->setHeight(20));
-            $writer->addRow(Row::fromValues($footerRow(array_column($signers, 'heading')), $muol(10))->setHeight(24));
-            $writer->addRow(Row::fromValues($footerRow(array_column($signers, 'position')), $muol(10))->setHeight(24));
-            $writer->addRow(Row::fromValues($footerRow(array_map(fn ($s) => $s['date_line'] ? $blank : null, $signers)), $blankDate)->setHeight(22));
+            $writer->addRow(ExcelFormat::valueRow([])->setHeight(12));
+            $writer->addRow(ExcelFormat::valueRow($at(4, $day['lunar_text'] ?? null), $dateRight)->setHeight(20));
+            $writer->addRow(ExcelFormat::valueRow($at(4, $day['solar_text'] ?? null), $dateRight)->setHeight(20));
+            $writer->addRow(ExcelFormat::valueRow($footerRow(array_column($signers, 'heading')), $muol(10))->setHeight(24));
+            $writer->addRow(ExcelFormat::valueRow($footerRow(array_column($signers, 'position')), $muol(10))->setHeight(24));
+            $writer->addRow(ExcelFormat::valueRow($footerRow(array_map(fn ($s) => $s['date_line'] ? $blank : null, $signers)), $blankDate)->setHeight(22));
             foreach ([1, 2, 3] as $_) {
-                $writer->addRow(Row::fromValues([])->setHeight(20));
+                $writer->addRow(ExcelFormat::valueRow([])->setHeight(20));
             }
-            $writer->addRow(Row::fromValues($footerRow(array_column($signers, 'name')), $muol(10))->setHeight(26));
+            $writer->addRow(ExcelFormat::valueRow($footerRow(array_column($signers, 'name')), $muol(10))->setHeight(26));
         }
         $writer->close();
         $this->addLogo($path, $count);
@@ -1187,26 +1186,26 @@ class ExamReports
             $pad = fn (array $cells) => array_pad($cells, count(self::ATT_WIDTHS), null);
             $right = $base()->setFontBold()->setFontSize(11)->setCellAlignment(CellAlignment::CENTER);
             // Rows 1-4: logo on the left (added after saving), country heading on the right.
-            $writer->addRow(Row::fromValues($pad([null, null, null, null, null, null, 'ព្រះរាជាណាចក្រកម្ពុជា']), $right)->setHeight(27));
-            $writer->addRow(Row::fromValues($pad([null, null, null, null, null, null, 'ជាតិ សាសនា ព្រះមហាក្សត្រ']), $right)->setHeight(27));
-            $writer->addRow(Row::fromValues([])->setHeight(27));
-            $writer->addRow(Row::fromValues([])->setHeight(27));
+            $writer->addRow(ExcelFormat::valueRow($pad([null, null, null, null, null, null, 'ព្រះរាជាណាចក្រកម្ពុជា']), $right)->setHeight(27));
+            $writer->addRow(ExcelFormat::valueRow($pad([null, null, null, null, null, null, 'ជាតិ សាសនា ព្រះមហាក្សត្រ']), $right)->setHeight(27));
+            $writer->addRow(ExcelFormat::valueRow([])->setHeight(27));
+            $writer->addRow(ExcelFormat::valueRow([])->setHeight(27));
 
             preg_match('/លើកទី\s*([0-9០-៩]+)/u', $period->title, $m);
             $title = isset($m[1]) ? 'បញ្ជីរាយនាមនិស្សិតប្រឡងសងលើកទី'.KhmerCalendar::digits(str_pad(strtr($m[1], ['០' => '0', '១' => '1', '២' => '2', '៣' => '3', '៤' => '4', '៥' => '5', '៦' => '6', '៧' => '7', '៨' => '8', '៩' => '9']), 2, '0', STR_PAD_LEFT)) : $period->title;
             foreach ([$title, $period->term_title, $first ? $lunar($first['date']) : null, $first ? $this->calendar->solarText($first['date']) : null] as $line) {
-                $writer->addRow(Row::fromValues([$line], $muol())->setHeight(30));
+                $writer->addRow(ExcelFormat::valueRow([$line], $muol())->setHeight(30));
             }
 
             $time = $first ? implode(' ដល់ ', array_map(fn ($t) => ltrim($t, '0') ?: '0', explode(' - ', $first['time']))) : '';
             $time = preg_replace('/(^|\s)0(\d:)/', '$1$2', $time);
             $info = $base()->setFontBold();
-            $writer->addRow(Row::fromValues($pad(['បន្ទប់៖', $first['room'] ?? '', null, null, null, null, null, 'ម៉ោងប្រឡង៖', $time]), $info)->setHeight(24));
-            $writer->addRow(Row::fromValues(self::ATT_HEADERS, $header)->setHeight(30));
+            $writer->addRow(ExcelFormat::valueRow($pad(['បន្ទប់៖', $first['room'] ?? '', null, null, null, null, null, 'ម៉ោងប្រឡង៖', $time]), $info)->setHeight(24));
+            $writer->addRow(ExcelFormat::valueRow(self::ATT_HEADERS, $header)->setHeight(30));
 
             foreach ($group->sortBy('seat')->values() as $n => $r) {
                 $s = $students->get($r['student_code']);
-                $writer->addRow(Row::fromValues([
+                $writer->addRow(ExcelFormat::valueRow([
                     $n + 1,
                     $s->name_kh ?? '',
                     $s->name_en ?? $r['full_name'],
@@ -1295,44 +1294,44 @@ class ExamReports
             $names[$name] = ($names[$name] ?? 0) + 1;
             $sheet->setName($names[$name] > 1 ? $name.' ('.$names[$name].')' : $name);
 
-            $writer->addRow(Row::fromValues($pad([null, null, null, null, null, 'ព្រះរាជាណាចក្រកម្ពុជា']), $muol(10))->setHeight(24));
-            $writer->addRow(Row::fromValues($pad([null, null, null, null, null, 'ជាតិ សាសនា ព្រះមហាក្សត្រ']), $muol(10))->setHeight(24));
-            $writer->addRow(Row::fromValues([])->setHeight(24));
-            $writer->addRow(Row::fromValues([])->setHeight(24));
+            $writer->addRow(ExcelFormat::valueRow($pad([null, null, null, null, null, 'ព្រះរាជាណាចក្រកម្ពុជា']), $muol(10))->setHeight(24));
+            $writer->addRow(ExcelFormat::valueRow($pad([null, null, null, null, null, 'ជាតិ សាសនា ព្រះមហាក្សត្រ']), $muol(10))->setHeight(24));
+            $writer->addRow(ExcelFormat::valueRow([])->setHeight(24));
+            $writer->addRow(ExcelFormat::valueRow([])->setHeight(24));
 
             $solar = $first ? $this->calendar->solarText($first['date']) : null;
             foreach (['បញ្ជីរាយនាមនិស្សិត'.$period->title, $period->term_title, $lunar($first), $solar] as $line) {
-                $writer->addRow(Row::fromValues([$line], $muol(12))->setHeight(28));
+                $writer->addRow(ExcelFormat::valueRow([$line], $muol(12))->setHeight(28));
             }
 
             [$from, $to] = array_pad($first ? preg_split('/\s*[-–]\s*/u', $first['time']) : [''], 2, null);
-            $writer->addRow(Row::fromValues($pad([
+            $writer->addRow(ExcelFormat::valueRow($pad([
                 'បន្ទប់៖ '.($first['room'] ?? ''), null, null, null, null, 'ម៉ោងប្រឡង៖ '.($to ? "$from ដល់ $to" : $from),
             ]), $base()->setFontBold())->setHeight(22));
-            $writer->addRow(Row::fromValues(self::ROOM_HEADERS, $header)->setHeight(26));
+            $writer->addRow(ExcelFormat::valueRow(self::ROOM_HEADERS, $header)->setHeight(26));
 
             foreach ($sorted as $r) {
                 $writer->addRow((new Row([
-                    Cell::fromValue($r['seat'], $centerBold),
-                    Cell::fromValue($r['student_code'], $center),
-                    Cell::fromValue($r['full_name'], $cell),
-                    Cell::fromValue($r['batch'] ?? '', $center),
-                    Cell::fromValue($r['subject'], $cell),
-                    Cell::fromValue($r['lecturer'] ?? '', $cell),
-                    Cell::fromValue('', $cell),
-                    Cell::fromValue('', $cell),
+                    ExcelFormat::valueCell($r['seat'], $centerBold),
+                    ExcelFormat::valueCell($r['student_code'], $center),
+                    ExcelFormat::valueCell($r['full_name'], $cell),
+                    ExcelFormat::valueCell($r['batch'] ?? '', $center),
+                    ExcelFormat::valueCell($r['subject'], $cell),
+                    ExcelFormat::valueCell($r['lecturer'] ?? '', $cell),
+                    ExcelFormat::valueCell('', $cell),
+                    ExcelFormat::valueCell('', $cell),
                 ]))->setHeight(24));
             }
 
             $women = $sorted->where('gender', 'F')->count();
-            $writer->addRow(Row::fromValues(['ចំនួនសរុប៖ '.KhmerCalendar::digits($sorted->count()).' នាក់ ក្នុងនោះស្រី '.KhmerCalendar::digits($women).' នាក់'], $base())->setHeight(22));
-            $writer->addRow(Row::fromValues([])->setHeight(10));
+            $writer->addRow(ExcelFormat::valueRow(['ចំនួនសរុប៖ '.KhmerCalendar::digits($sorted->count()).' នាក់ ក្នុងនោះស្រី '.KhmerCalendar::digits($women).' នាក់'], $base())->setHeight(22));
+            $writer->addRow(ExcelFormat::valueRow([])->setHeight(10));
             // Footer: date lines on the right; ហត្ថលេខាអនុរក្ស level with កិច្ចការប្រឡង; stamp below (added after saving).
-            $writer->addRow(Row::fromValues($pad([null, null, null, null, null, $lunar($first)]), $plainCenter)->setHeight(20));
-            $writer->addRow(Row::fromValues($pad([null, null, null, null, null, $solar ? 'រាជធានីភ្នំពេញ, '.str_replace('ត្រូវនឹង', '', $solar) : null]), $plainCenter)->setHeight(20));
-            $writer->addRow(Row::fromValues($pad(['ហត្ថលេខាអនុរក្ស', null, null, null, null, 'កិច្ចការប្រឡង']), $muol(10))->setHeight(24));
+            $writer->addRow(ExcelFormat::valueRow($pad([null, null, null, null, null, $lunar($first)]), $plainCenter)->setHeight(20));
+            $writer->addRow(ExcelFormat::valueRow($pad([null, null, null, null, null, $solar ? 'រាជធានីភ្នំពេញ, '.str_replace('ត្រូវនឹង', '', $solar) : null]), $plainCenter)->setHeight(20));
+            $writer->addRow(ExcelFormat::valueRow($pad(['ហត្ថលេខាអនុរក្ស', null, null, null, null, 'កិច្ចការប្រឡង']), $muol(10))->setHeight(24));
             for ($k = 0; $k < 4; $k++) {
-                $writer->addRow(Row::fromValues([])->setHeight(18));
+                $writer->addRow(ExcelFormat::valueRow([])->setHeight(18));
             }
             $stamps[$i + 1] = $footerRow($i) + 2; // 0-based row just below កិច្ចការប្រឡង
         }
@@ -1474,57 +1473,57 @@ class ExamReports
             $names[$name] = ($names[$name] ?? 0) + 1;
             $sheet->setName($names[$name] > 1 ? $name.' ('.$names[$name].')' : $name);
 
-            $writer->addRow(Row::fromValues($pad([null, null, null, null, 'ព្រះរាជាណាចក្រកម្ពុជា']), $muol(10))->setHeight(24));
-            $writer->addRow(Row::fromValues($pad([null, null, null, null, 'ជាតិ សាសនា ព្រះមហាក្សត្រ']), $muol(10))->setHeight(24));
-            $writer->addRow(Row::fromValues([])->setHeight(24));
-            $writer->addRow(Row::fromValues([])->setHeight(24));
+            $writer->addRow(ExcelFormat::valueRow($pad([null, null, null, null, 'ព្រះរាជាណាចក្រកម្ពុជា']), $muol(10))->setHeight(24));
+            $writer->addRow(ExcelFormat::valueRow($pad([null, null, null, null, 'ជាតិ សាសនា ព្រះមហាក្សត្រ']), $muol(10))->setHeight(24));
+            $writer->addRow(ExcelFormat::valueRow([])->setHeight(24));
+            $writer->addRow(ExcelFormat::valueRow([])->setHeight(24));
 
             $solar = $first ? $this->calendar->solarText($first['date']) : null;
             foreach (['បញ្ជីរាយនាមនិស្សិត'.$period->title, $period->term_title, $lunar($first), $solar] as $line) {
-                $writer->addRow(Row::fromValues([$line], $muol(12))->setHeight(28));
+                $writer->addRow(ExcelFormat::valueRow([$line], $muol(12))->setHeight(28));
             }
 
             [$from, $to] = array_pad($first ? preg_split('/\s*[-–]\s*/u', $first['time']) : [''], 2, null);
             $time = $to ? $clock($from).' ដល់ '.$clock($to) : $from;
             $right = $base()->setCellAlignment(CellAlignment::RIGHT);
             $writer->addRow((new Row([
-                Cell::fromValue('សាស្ត្រាចារ្យ៖ '.($first['lecturer'] ?? ''), $base()), Cell::fromValue(null), Cell::fromValue(null), Cell::fromValue(null),
-                Cell::fromValue('ម៉ោងប្រឡង៖ '.$time, $right), Cell::fromValue(null), Cell::fromValue(null),
+                ExcelFormat::valueCell('សាស្ត្រាចារ្យ៖ '.($first['lecturer'] ?? ''), $base()), ExcelFormat::valueCell(null), ExcelFormat::valueCell(null), ExcelFormat::valueCell(null),
+                ExcelFormat::valueCell('ម៉ោងប្រឡង៖ '.$time, $right), ExcelFormat::valueCell(null), ExcelFormat::valueCell(null),
             ]))->setHeight(22));
             $writer->addRow((new Row([
-                Cell::fromValue('មុខវិជ្ជា៖ '.($first['subject'] ?? ''), $base()), Cell::fromValue(null), Cell::fromValue(null), Cell::fromValue(null),
-                Cell::fromValue('បន្ទប់ប្រឡង៖ '.($first['room'] ?? ''), $right), Cell::fromValue(null), Cell::fromValue(null),
+                ExcelFormat::valueCell('មុខវិជ្ជា៖ '.($first['subject'] ?? ''), $base()), ExcelFormat::valueCell(null), ExcelFormat::valueCell(null), ExcelFormat::valueCell(null),
+                ExcelFormat::valueCell('បន្ទប់ប្រឡង៖ '.($first['room'] ?? ''), $right), ExcelFormat::valueCell(null), ExcelFormat::valueCell(null),
             ]))->setHeight(22));
-            $writer->addRow(Row::fromValues(self::SCORE_HEADERS, $header)->setHeight(26));
+            $writer->addRow(ExcelFormat::valueRow(self::SCORE_HEADERS, $header)->setHeight(26));
 
             foreach ($sorted as $k => $r) {
                 $writer->addRow((new Row([
-                    Cell::fromValue($k + 1, $center),
-                    Cell::fromValue($r['full_name'], $cell),
-                    Cell::fromValue($r['student_code'], $center),
-                    Cell::fromValue($r['subject'], $cell),
-                    Cell::fromValue($r['lecturer'] ?? '', $cell),
-                    Cell::fromValue('/100', $score),
-                    Cell::fromValue('', $cell),
+                    ExcelFormat::valueCell($k + 1, $center),
+                    ExcelFormat::valueCell($r['full_name'], $cell),
+                    ExcelFormat::valueCell($r['student_code'], $center),
+                    ExcelFormat::valueCell($r['subject'], $cell),
+                    ExcelFormat::valueCell($r['lecturer'] ?? '', $cell),
+                    ExcelFormat::valueCell('/100', $score),
+                    ExcelFormat::valueCell('', $cell),
                 ]))->setHeight(24));
             }
 
             $women = $sorted->where('gender', 'F')->count();
-            $writer->addRow(Row::fromValues(['និស្សិតសរុបចំនួន៖ '.KhmerCalendar::digits($sorted->count()).' នាក់ ក្នុងនោះស្រី '.KhmerCalendar::digits($women).' នាក់'], $base())->setHeight(22));
-            $writer->addRow(Row::fromValues([])->setHeight(10));
-            $writer->addRow(Row::fromValues(['ចំណាំ៖'], $base()->setFontBold())->setHeight(22));
+            $writer->addRow(ExcelFormat::valueRow(['និស្សិតសរុបចំនួន៖ '.KhmerCalendar::digits($sorted->count()).' នាក់ ក្នុងនោះស្រី '.KhmerCalendar::digits($women).' នាក់'], $base())->setHeight(22));
+            $writer->addRow(ExcelFormat::valueRow([])->setHeight(10));
+            $writer->addRow(ExcelFormat::valueRow(['ចំណាំ៖'], $base()->setFontBold())->setHeight(22));
             foreach ($notes as $k => $text) {
-                $writer->addRow(Row::fromValues([KhmerCalendar::digits($k + 1).'. '.$text], $note(in_array($k, $redNotes, true)))->setHeight(30));
+                $writer->addRow(ExcelFormat::valueRow([KhmerCalendar::digits($k + 1).'. '.$text], $note(in_array($k, $redNotes, true)))->setHeight(30));
             }
 
-            $writer->addRow(Row::fromValues($pad([null, null, null, null, $lunar($first)]), $plainCenter)->setHeight(20));
-            $writer->addRow(Row::fromValues($pad([null, null, null, null, $solar ? 'រាជធានីភ្នំពេញ, '.str_replace('ត្រូវនឹង', '', $solar) : null]), $plainCenter)->setHeight(20));
-            $writer->addRow(Row::fromValues($blockRow(fn ($s) => trim($s['heading']."\n".$s['position'])),
+            $writer->addRow(ExcelFormat::valueRow($pad([null, null, null, null, $lunar($first)]), $plainCenter)->setHeight(20));
+            $writer->addRow(ExcelFormat::valueRow($pad([null, null, null, null, $solar ? 'រាជធានីភ្នំពេញ, '.str_replace('ត្រូវនឹង', '', $solar) : null]), $plainCenter)->setHeight(20));
+            $writer->addRow(ExcelFormat::valueRow($blockRow(fn ($s) => trim($s['heading']."\n".$s['position'])),
                 $muol(10)->setShouldWrapText(true)->setCellVerticalAlignment(CellVerticalAlignment::TOP))->setHeight(44));
             for ($k = 0; $k < 4; $k++) {
-                $writer->addRow(Row::fromValues([])->setHeight(18));
+                $writer->addRow(ExcelFormat::valueRow([])->setHeight(18));
             }
-            $writer->addRow(Row::fromValues($blockRow(fn ($s) => $s['name']), $muol(10))->setHeight(24));
+            $writer->addRow(ExcelFormat::valueRow($blockRow(fn ($s) => $s['name']), $muol(10))->setHeight(24));
             if ($stampBlock) {
                 $stamps[$i + 1] = 23 + $sorted->count(); // 0-based row just below the signature headings
             }

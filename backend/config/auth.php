@@ -42,6 +42,13 @@ return [
             'driver' => 'session',
             'provider' => 'users',
         ],
+
+        // Named here so staff routes accept only a User. Without it Sanctum takes any token, also the ones
+        // students get when they sign in to Digital Docs.
+        'sanctum' => [
+            'driver' => 'sanctum',
+            'provider' => 'users',
+        ],
     ],
 
     /*

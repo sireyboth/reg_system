@@ -26,6 +26,8 @@ export type ConfirmationDialogProps = {
   pendingLabel?: string;
   cancelLabel?: string;
   tone?: "default" | "danger";
+  /** Start on Cancel, so pressing Enter twice cannot confirm a serious action. */
+  focusCancel?: boolean;
 };
 
 /** shadcn/ui AlertDialog (role="alertdialog"; outside clicks never dismiss it) with async confirm. */
@@ -39,6 +41,7 @@ export function ConfirmationDialog({
   pendingLabel,
   cancelLabel = "Cancel",
   tone = "default",
+  focusCancel = false,
 }: ConfirmationDialogProps) {
   const { run, pending, error, reset } = useAsyncAction(async () => {
     await onConfirm();
@@ -81,7 +84,7 @@ export function ConfirmationDialog({
         ) : null}
 
         <AlertDialogFooter>
-          <Button variant="outline" onClick={close} disabled={pending}>
+          <Button variant="outline" onClick={close} disabled={pending} autoFocus={focusCancel}>
             {cancelLabel}
           </Button>
           <Button
@@ -89,7 +92,7 @@ export function ConfirmationDialog({
             onClick={() => run()}
             loading={pending}
             loadingText={pendingLabel}
-            autoFocus
+            autoFocus={!focusCancel}
           >
             {confirmLabel}
           </Button>

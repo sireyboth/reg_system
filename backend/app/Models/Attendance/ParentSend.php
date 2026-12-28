@@ -34,6 +34,7 @@ class ParentSend extends Model
 
     public function attendanceClass(): BelongsTo
     {
-        return $this->belongsTo(AttendanceClass::class);
+        // History: the subject is still shown after its class was deleted.
+        return $this->belongsTo(AttendanceClass::class)->withTrashed();
     }
 }

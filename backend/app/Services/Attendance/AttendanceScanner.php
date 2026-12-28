@@ -254,7 +254,8 @@ class AttendanceScanner
     private function openSession(string $sessionCode, string $qrToken): AttendanceSession
     {
         $session = AttendanceSession::query()->with('attendanceClass')->where('code', $sessionCode)->first();
-        if (! $session || ! $session->isOpen()) {
+        // No class = the office deleted it while its QR code was still on the screen.
+        if (! $session?->attendanceClass || ! $session->isOpen()) {
             throw new AttendanceRefused('closed', 'This class is not taking attendance now.', 'ថ្នាក់នេះមិនកំពុងស្រង់វត្តមានទេឥឡូវនេះ។');
         }
         if (! $this->qr->isValid($session, $qrToken)) {

@@ -60,7 +60,6 @@ Route::get('/health', function () {
     return response()->json([
         'status' => 'ok',
         'app' => config('app.name'),
-        'database' => config('database.default'),
     ]);
 });
 
@@ -235,14 +234,14 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     // ---- Attendance -----------------------------------------------------------------------------
     // view: see classes and sessions; update: open / close sessions, show the QR code, correct marks, fill
     // the class list; create: set up classes, campus locations, lecturer accounts and phone links;
-    // delete: remove a class with no attendance yet. Lecturers (users linked to a lecturer) only reach
+    // delete: hide a class (soft delete), the office only. Lecturers (users linked to a lecturer) only reach
     // their own classes (AttendanceClass::visibleTo).
     Route::get('/attendance/summary', [AttendanceClassController::class, 'summary'])->middleware('permission:attendance.view');
     Route::get('/attendance/classes', [AttendanceClassController::class, 'index'])->middleware('permission:attendance.view');
     Route::post('/attendance/classes', [AttendanceClassController::class, 'store'])->middleware('permission:attendance.create');
     Route::get('/attendance/classes/{class}', [AttendanceClassController::class, 'show'])->middleware('permission:attendance.view');
     Route::put('/attendance/classes/{class}', [AttendanceClassController::class, 'update'])->middleware('permission:attendance.create');
-    Route::delete('/attendance/classes/{class}', [AttendanceClassController::class, 'destroy'])->middleware('permission:attendance.delete');
+    Route::delete('/attendance/classes/{class}', [AttendanceClassController::class, 'destroy'])->middleware(['permission:attendance.create', 'permission:attendance.delete']);
     Route::get('/attendance/classes/{class}/export', [AttendanceClassController::class, 'export'])->middleware('permission:attendance.export');
     Route::post('/attendance/classes/{class}/fill', [AttendanceClassController::class, 'fill'])->middleware('permission:attendance.update');
     Route::post('/attendance/classes/{class}/students', [AttendanceClassController::class, 'addStudents'])->middleware('permission:attendance.create');

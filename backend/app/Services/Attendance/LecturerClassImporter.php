@@ -2,6 +2,7 @@
 
 namespace App\Services\Attendance;
 
+use App\Services\Exports\ExcelFormat;
 use App\Models\Attendance\AttendanceClass;
 use App\Models\Batch;
 use App\Models\Campus;
@@ -143,14 +144,14 @@ class LecturerClassImporter
     {
         $writer = new Writer;
         $writer->openToFile($path);
-        $writer->addRow(Row::fromValues(self::TEMPLATE, (new Style)->setFontBold()->setBackgroundColor('EDEDED')));
+        $writer->addRow(ExcelFormat::valueRow(self::TEMPLATE, (new Style)->setFontBold()->setBackgroundColor('EDEDED')));
         $faculty = 'Faculty of Arts, Humanities and Languages';
         foreach ([
             ['L001', 'SOK DARA', 'សុខ ដារ៉ា', '012345678', 'MON', 'Evening', '5:30 - 8:30 PM', '203', 'B24', 1, 1, 'Toul Kork', $faculty, 'TESOL + COMM', 'Reading Skill 1'],
             ['L001', 'SOK DARA', 'សុខ ដារ៉ា', '012345678', 'TUE', 'Evening', '5:30 - 8:30 PM', '204', 'B24', 1, 1, 'Toul Kork', $faculty, 'TESOL', 'Writing Skill 1'],
             ['L002', 'CHAN SREYNEANG', 'ចាន់ ស្រីនាង', '098765432', 'SAT', 'Weekend', '8:00 - 11:00 AM', '105', 'B23', 2, 1, 'Toul Kork', $faculty, 'COMM', 'Public Speaking'],
         ] as $row) {
-            $writer->addRow(Row::fromValues($row));
+            $writer->addRow(ExcelFormat::valueRow($row));
         }
         $writer->close();
     }

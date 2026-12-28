@@ -7,8 +7,28 @@ import type { NextConfig } from "next";
  */
 const backendProxyUrl = process.env.BACKEND_PROXY_URL?.trim().replace(/\/+$/, "");
 
+/**
+ * Sent with every page. They stop other websites from showing ours inside a hidden frame (to steal clicks
+ * or passwords), from guessing file types, and from receiving our links, which can hold secret tokens.
+ * `object-src` is left out on purpose: it would block opening student PDFs in a new tab.
+ */
+const securityHeaders = [
+  { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'self'; form-action 'self'" },
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  // No page asks for these. Students scan with the phone's own camera app.
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+  // Browsers ignore this on http, so local development is not affected.
+  { key: "Strict-Transport-Security", value: "max-age=31536000" },
+];
+
 const nextConfig: NextConfig = {
   cacheComponents: true,
+  poweredByHeader: false,
+  async headers() {
+    return [{ source: "/:path*", headers: securityHeaders }];
+  },
   async rewrites() {
     return backendProxyUrl ? [{ source: "/backend/:path*", destination: `${backendProxyUrl}/:path*` }] : [];
   },

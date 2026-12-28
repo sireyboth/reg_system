@@ -14,11 +14,13 @@ use App\Services\Setup\AcademicSetupTransfer;
 use App\Services\Students\NameParts;
 use App\Services\Students\StudentImporter;
 use App\Services\Students\StudentPhotos;
+use Database\Seeders\DatabaseSeeder;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schedule;
 use Carbon\CarbonImmutable;
@@ -30,6 +32,38 @@ use Illuminate\Support\Str;
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
+
+/*
+| security:check
+| READ-ONLY. Run it on the live server after a deploy: it lists settings and accounts that would make a break-in
+| easy. It never prints a password or key. Exit code 1 when something must be fixed.
+*/
+Artisan::command('security:check', function () {
+    $problems = 0;
+    $check = function (bool $ok, string $good, string $bad) use (&$problems) {
+        $problems += $ok ? 0 : 1;
+        $ok ? $this->info("  OK   {$good}") : $this->error("  FIX  {$bad}");
+    };
+    $isCommon = fn (string $password) => strlen($password) < 6 || in_array($password, ['123456', 'password', 'WU@123456'], true);
+
+    $this->line('Settings');
+    $check(app()->isProduction(), 'APP_ENV is production', 'APP_ENV is not production (normal on a development computer)');
+    $check(! config('app.debug'), 'APP_DEBUG is off', 'APP_DEBUG is on: errors show code and settings to visitors');
+    $check((bool) config('session.secure'), 'Sign-in cookies need https', 'Sign-in cookies may travel over http: set SESSION_SECURE_COOKIE=true');
+    $check(! in_array('*', config('cors.allowed_origins'), true), 'Only listed websites may call the API', 'FRONTEND_URLS contains *');
+
+    $this->line('Default passwords');
+    $check(! $isCommon((string) config('students.portal_password')), 'ID photo page', 'The ID photo page uses a short, well-known password: set STUDENT_PORTAL_PASSWORD');
+    $check(! $isCommon((string) config('students.student_default_password')), 'Students', 'Students start with a short, well-known password: set STUDENT_DEFAULT_PASSWORD');
+    $check(! $isCommon((string) config('attendance.lecturer_default_password')), 'Lecturers', 'Lecturers start with a short, well-known password: set LECTURER_DEFAULT_PASSWORD');
+
+    $this->line('Staff accounts');
+    $weak = User::query()->where('is_active', true)->where('email', 'not like', '%@lecturer.invalid')->get()
+        ->filter(fn (User $u) => collect(DatabaseSeeder::LOCAL_PASSWORDS)->contains(fn ($p) => Hash::check($p, $u->password)));
+    $check($weak->isEmpty(), 'No account uses a password from the source code', 'Change the password or disable: '.$weak->pluck('email')->implode(', '));
+
+    return $problems ? 1 : 0;
+})->purpose('List unsafe settings and default passwords (read-only)');
 
 Artisan::command('permissions:sync', function () {
     Permission::syncCatalog();

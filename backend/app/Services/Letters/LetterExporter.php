@@ -2,10 +2,10 @@
 
 namespace App\Services\Letters;
 
+use App\Services\Exports\ExcelFormat;
 use App\Models\Letter;
 use App\Models\LookupOption;
 use Carbon\CarbonInterface;
-use OpenSpout\Common\Entity\Row;
 use OpenSpout\Common\Entity\Style\Style;
 use OpenSpout\Writer\XLSX\Writer as XlsxWriter;
 
@@ -30,7 +30,7 @@ class LetterExporter
         $writer = new XlsxWriter;
         $writer->openToFile($path);
         $writer->getCurrentSheet()->setName('Letters');
-        $writer->addRow(Row::fromValues(self::HEADERS, (new Style)->setFontBold()));
+        $writer->addRow(ExcelFormat::valueRow(self::HEADERS, (new Style)->setFontBold()));
 
         $types = LookupOption::where('type', 'letter_type')->pluck('name_en', 'code');
         $n = 0;
@@ -41,7 +41,7 @@ class LetterExporter
             ->orderBy('year')->orderBy('number')
             ->chunk(500, function ($letters) use ($writer, $types, &$n) {
                 foreach ($letters as $letter) {
-                    $writer->addRow(Row::fromValues($this->row(++$n, $letter, $types)));
+                    $writer->addRow(ExcelFormat::valueRow($this->row(++$n, $letter, $types)));
                 }
             });
 

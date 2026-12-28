@@ -13,6 +13,7 @@ import { useAuth } from "@/providers/auth-provider";
 import { attendanceApi, type AttendanceClass, type AttendanceSummary } from "./api";
 import { ClassActions } from "./class-actions";
 import { ClassFormModal } from "./class-form";
+import { canDeleteClass } from "./delete-class-dialog";
 import { AttendanceShell } from "./shell";
 import { classLine, classPath, timeRange, weekdayText } from "./ui";
 
@@ -54,6 +55,13 @@ export function AttendanceClassesView() {
   const showTab = (next: Tab) => {
     setPicked(next);
     setPage(1);
+  };
+
+  const afterDelete = () => {
+    // The last class of a page: go back one page instead of showing an empty one.
+    if (page > 1 && data?.data.length === 1) setPage(page - 1);
+    else refetch();
+    summary.refetch();
   };
 
   const columns: DataTableColumn<AttendanceClass>[] = [
@@ -103,7 +111,7 @@ export function AttendanceClassesView() {
       key: "actions",
       header: <span className="sr-only">Actions</span>,
       align: "right",
-      cell: (c) => <ClassActions item={c} canOpen={can("attendance.update")} showOpen={tab === "today"} />,
+      cell: (c) => <ClassActions item={c} canOpen={can("attendance.update")} showOpen={tab === "today"} onDeleted={canDeleteClass(can) ? afterDelete : undefined} />,
     },
   ];
 

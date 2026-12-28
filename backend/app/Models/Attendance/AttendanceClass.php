@@ -18,10 +18,15 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 /** One subject taught to one class for a term: who, where, which days and when it starts. */
 class AttendanceClass extends Model
 {
+    // A deleted class is hidden everywhere but keeps its list, attendance and scores.
+    // Raw queries that join attendance_classes must skip deleted_at themselves (ReportCard).
+    use SoftDeletes;
+
     protected $guarded = ['id', 'created_at', 'updated_at'];
 
     protected function casts(): array

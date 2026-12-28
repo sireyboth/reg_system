@@ -132,7 +132,7 @@ class GradeController extends Controller
             'parent_telegram' => ['required', 'string', 'max:40', Student::TELEGRAM_RULE],
             'year_level' => ['required', 'integer', 'between:1,'.config('students.max_year_level')],
             'semester' => ['required', 'integer', 'between:1,'.config('students.semesters_per_year')],
-            'attendance_class_id' => ['nullable', 'integer', Rule::exists('attendance_classes', 'id')],
+            'attendance_class_id' => ['nullable', 'integer', Rule::exists('attendance_classes', 'id')->withoutTrashed()],
             'file' => ['required_without:attendance_class_id', 'file', 'mimes:pdf', 'max:2048'],
         ], ['parent_telegram.regex' => 'Type a phone number (012 345 678) or a Telegram @username.']);
         // The campus limit of the signed-in user still applies (CampusScope).
