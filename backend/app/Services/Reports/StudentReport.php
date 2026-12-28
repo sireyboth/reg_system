@@ -121,9 +121,40 @@ class StudentReport
     }
 
     /** A registration at a campus: moving campus makes the student new (and countable) at the new one. */
-    private function key(object $row): string
+    public static function registrationKey(object $row): string
     {
         return "{$row->campus_id}|{$row->student_code}|{$row->major_id}|{$row->batch_id}";
+    }
+
+    /**
+     * The New and Drop-out rows one registration counts in this month. Shared with the dashboard
+     * (StudentDashboard), so the screen and the exported sheet always agree.
+     *
+     * @param  object|null  $last  the same registration in the month before; null = it was not there
+     * @return list<string> row keys of ROWS, without the totals
+     */
+    public static function movements(object $row, ?object $last): array
+    {
+        $config = config('students.monthly_report');
+        $active = (array) $config['active'];
+        $left = (array) $config['left'];
+        $rows = [];
+
+        if (in_array($row->term_status, $active, true) && ! in_array($last?->term_status, $active, true)) {
+            $rows[] = match (true) {
+                $row->term_status === 're_enrolled' => 're_enrolled',
+                $row->term_status === 'campus_move_in' => 'campus_move_in',
+                in_array($row->term_status, (array) $config['transferred'], true) || $row->is_transfer => 'transferred',
+                in_array($row->term_status, (array) $config['unpaid'], true) => 'new_unpaid',
+                default => 'new_active',
+            };
+        }
+        // Someone first seen already dropped (old history just imported) did not leave this month.
+        if ($last && in_array($row->term_status, $left, true) && ! in_array($last->term_status, $left, true)) {
+            $rows[] = $row->term_status;
+        }
+
+        return $rows;
     }
 
     /**
@@ -137,9 +168,7 @@ class StudentReport
         $config = config('students.monthly_report');
         $active = (array) $config['active'];
         $unpaid = (array) $config['unpaid'];
-        $transferred = (array) $config['transferred'];
-        $left = (array) $config['left'];
-        $beforeByKey = $before?->keyBy(fn ($r) => $this->key($r));
+        $beforeByKey = $before?->keyBy(fn ($r) => self::registrationKey($r));
 
         $cells = [];
         foreach ($rows as $r) {
@@ -165,24 +194,11 @@ class StudentReport
             }
 
             if ($beforeByKey !== null) {
-                $last = $beforeByKey->get($this->key($r));
-                if ($isActive && ! in_array($last?->term_status, $active, true)) {
-                    $part = match (true) {
-                        $r->term_status === 're_enrolled' => 're_enrolled',
-                        $r->term_status === 'campus_move_in' => 'campus_move_in',
-                        in_array($r->term_status, $transferred, true) || $r->is_transfer => 'transferred',
-                        $isUnpaid => 'new_unpaid',
-                        default => 'new_active',
-                    };
-                    $v[$part]++;
-                    $v['new_total']++;
-                }
-                // Someone first seen already dropped (old history just imported) did not leave this month.
-                if ($last && in_array($r->term_status, $left, true) && ! in_array($last->term_status, $left, true)) {
-                    if (isset($v[$r->term_status])) {
-                        $v[$r->term_status]++;
+                foreach (self::movements($r, $beforeByKey->get(self::registrationKey($r))) as $part) {
+                    if (isset($v[$part])) {
+                        $v[$part]++;
                     }
-                    $v['left_total']++;
+                    $v[in_array($part, self::NEW_ROWS, true) ? 'new_total' : 'left_total']++;
                 }
             }
             unset($v);

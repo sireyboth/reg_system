@@ -311,6 +311,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/reports/monthly-statistics', [MonthlyStatisticsController::class, 'show'])->middleware('permission:monthly-report.view');
     Route::get('/reports/monthly-statistics/export', [MonthlyStatisticsController::class, 'export'])->middleware('permission:monthly-report.export');
     Route::get('/reports/student-report', [StudentReportController::class, 'show'])->middleware('permission:monthly-report.view');
+    Route::get('/reports/student-report/dashboard', [StudentReportController::class, 'dashboard'])->middleware('permission:monthly-report.view');
     Route::get('/reports/student-report/export', [StudentReportController::class, 'export'])->middleware('permission:monthly-report.export');
     Route::get('/reports/students-by-class', [StudentsByClassController::class, 'show'])->middleware('permission:monthly-report.view');
     Route::put('/reports/students-by-class/rooms', [StudentsByClassController::class, 'saveRoom'])->middleware('permission:monthly-report.update');
