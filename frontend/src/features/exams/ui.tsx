@@ -131,7 +131,7 @@ export function StatCard({
   );
 }
 
-/** Gradient page banner: eyebrow, big title, metadata chips, actions and an optional side slot. */
+/** Page heading, matching PageHeader, with room for an eyebrow, facts, actions and a side slot. */
 export function ExamHero({
   eyebrow,
   title,
@@ -146,13 +146,13 @@ export function ExamHero({
   aside?: ReactNode;
 }) {
   return (
-    <header className="exam-hero exam-rise mb-5 p-5 sm:p-7">
+    <header className="exam-rise mb-5 sm:mb-6">
       <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
         <div className="min-w-0">
-          {eyebrow && <div className="mb-3 flex flex-wrap items-center gap-2">{eyebrow}</div>}
-          <h1 className="exam-gradient-text text-[28px] font-bold leading-tight tracking-tight sm:text-[32px]">{title}</h1>
-          {chips && <div className="mt-3 flex flex-wrap gap-2">{chips}</div>}
-          {actions && <div className="mt-5 flex flex-wrap items-center gap-2">{actions}</div>}
+          {eyebrow && <div className="mb-2 flex flex-wrap items-center gap-2">{eyebrow}</div>}
+          <h1 className="text-[22px] font-semibold leading-tight tracking-tight sm:text-[26px]">{title}</h1>
+          {chips && <div className="mt-2 flex flex-wrap gap-2">{chips}</div>}
+          {actions && <div className="mt-4 flex flex-wrap items-center gap-2">{actions}</div>}
         </div>
         {aside && <div className="shrink-0">{aside}</div>}
       </div>

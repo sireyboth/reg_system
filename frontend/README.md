@@ -7,10 +7,15 @@ The application shell and design system for Reg System. It is built so business 
 `lucide-react` (icons) · shadcn/ui (`components.json`, Radix via `radix-ui`) · Sonner (toasts).
 There is no state or animation library.
 
-**Visual style:** formal and clean. Light by default (dark available), white cards on a soft grey
-canvas, one navy accent (`--primary`), thin borders, small corners, no gradients, glows or
-decorative animation. Keep new screens in that style: hierarchy comes from typography, spacing and
-borders, not from color effects.
+**Visual style:** modern and calm. Light by default (dark available), white cards on a cool
+off-white canvas, one indigo accent (`--primary`) for actions, selection and the current page,
+hairline borders, 10–14px corners and a very soft shadow. No gradient washes or glows on admin
+pages; other colours carry meaning (status, charts, categories). The public student pages keep
+their own navy and gold palette (see below). Hierarchy comes from typography and spacing.
+
+**On phones:** `DataTable` rows turn into cards (mark the column that names a row with
+`cardTitle`), filters fold behind one button (`FilterPanel`), and a card's header buttons drop
+under its title. Check every new screen at about 390px wide.
 
 ### Adding shadcn/ui components
 

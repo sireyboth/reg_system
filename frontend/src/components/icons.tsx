@@ -115,6 +115,7 @@ export {
   RotateCcw,
   ScrollText,
   Search,
+  SlidersHorizontal,
   SearchX,
   Server,
   Settings,

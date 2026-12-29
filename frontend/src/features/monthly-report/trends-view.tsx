@@ -311,7 +311,7 @@ function Headline({ a, b }: { a: { label: string; values: MetricValues }; b: { l
   const change = after - before;
   const p = percentChange(before, after);
   return (
-    <div className="flex flex-col gap-3 rounded-xl bg-gradient-to-r from-[#1e3a5f] via-[#2563eb] to-[#7c3aed] p-5 text-white sm:flex-row sm:items-center">
+    <div className="flex flex-col gap-3 rounded-xl bg-primary p-5 text-primary-fg sm:flex-row sm:items-center">
       <IconTile icon={TrendingUp} tone="blue" size="lg" className="bg-white/15 text-white" />
       <div className="min-w-0 flex-1">
         <p className="text-sm text-white/80">

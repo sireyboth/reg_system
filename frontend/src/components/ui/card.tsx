@@ -27,10 +27,13 @@ export function Card({ title, description, actions, footer, flush = false, class
     // min-w-0 (in the base Card) lets cards shrink inside grid/flex layouts so wide content scrolls.
     <ShadCard className={cn("gap-0 py-0", className)} {...props}>
       {hasHeader && (
-        <CardHeader className={cn("pt-4", flush ? "border-b border-border pb-4" : "pb-0")}>
+        <CardHeader className={cn("pt-4", actions ? "max-sm:flex max-sm:flex-col max-sm:items-start" : "", flush ? "border-b border-border pb-4" : "pb-0")}>
           {title && <CardTitle>{title}</CardTitle>}
           {description && <CardDescription>{description}</CardDescription>}
-          {actions && <CardAction className="flex items-center gap-2">{actions}</CardAction>}
+          {actions && (
+          // On a phone the buttons go under the title, so the title and its text keep the full width.
+          <CardAction className="flex flex-wrap items-center gap-2 max-sm:col-span-full max-sm:col-start-1 max-sm:row-span-1 max-sm:row-start-auto max-sm:mt-2 max-sm:justify-self-start">{actions}</CardAction>
+          )}
         </CardHeader>
       )}
       <CardContent className={cn("flex-1", flush ? "px-0" : "py-4")}>{children}</CardContent>

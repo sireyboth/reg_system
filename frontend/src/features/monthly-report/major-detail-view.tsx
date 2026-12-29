@@ -155,7 +155,7 @@ export function MajorDetailView() {
           </Card>
         ) : (
           <div className={cn("flex flex-col gap-5 transition-opacity", loading && "opacity-60")}>
-            <div className="rounded-xl bg-gradient-to-r from-[#5c0f0f] via-[#8b1a1a] to-[#1e3a5f] px-5 py-4 text-white shadow-sm">
+            <div className="rounded-xl bg-primary px-5 py-4 text-primary-fg shadow-sm">
               <p className="text-xs font-medium uppercase tracking-wide text-white/75">Showing</p>
               <p className="text-xl font-bold">
                 {campusLabel} · {batchLabel} · {termLabel} · {data.month_label}

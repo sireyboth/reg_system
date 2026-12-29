@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, Download, FileSpreadsheet, Printer, RefreshCw } from "@/components/icons";
-import { Button, Card, Dropdown, ErrorState, IconButton, Input, PageContainer, PageHeader, Skeleton, useToast, type DropdownItem } from "@/components/ui";
+import { Button, Card, Dropdown, ErrorState, IconButton, Input, PageContainer, PageHeader, Skeleton, useToast, type DropdownItem, FilterPanel } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api";
@@ -94,12 +94,14 @@ export function StatisticsView() {
       />
       <div className="flex flex-col gap-5">
         <Card>
-          <div className="grid grid-cols-2 items-end gap-3 sm:grid-cols-3 lg:grid-cols-5">
-            <Filters data={data} filters={filters} onChange={setFilters} />
-            <div>
-              <IconButton icon={RefreshCw} label="Refresh" variant="outline" onClick={refetch} disabled={loading} />
+          <FilterPanel active={Object.values(filters).filter(Boolean).length}>
+            <div className="grid grid-cols-2 items-end gap-3 sm:grid-cols-3 lg:grid-cols-5">
+              <Filters data={data} filters={filters} onChange={setFilters} />
+              <div>
+                <IconButton icon={RefreshCw} label="Refresh" variant="outline" onClick={refetch} disabled={loading} />
+              </div>
             </div>
-          </div>
+          </FilterPanel>
         </Card>
         {error && !data ? (
           <Card>

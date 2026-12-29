@@ -112,7 +112,7 @@ export function StudentMovesView() {
   const columns: DataTableColumn<MoveCandidate>[] = [
     {
       key: "student",
-      header: "Student",
+      header: "Student", cardTitle: true,
       cell: (r) => (
         <div className="min-w-0">
           <p className="truncate font-medium">

@@ -35,12 +35,12 @@ export function AwpReportView() {
       ) : (
         // Without this the browser drops every background colour when printing.
         <div className="space-y-4 [-webkit-print-color-adjust:exact] [print-color-adjust:exact]">
-          <section aria-label="Whole plan" className="flex flex-col items-center gap-5 rounded-2xl bg-linear-to-r from-[#1e1b4b] via-[#1d4ed8] to-[#0f766e] p-5 text-white sm:flex-row">
+          <section aria-label="Whole plan" className="flex flex-col items-center gap-5 rounded-xl bg-primary p-5 text-primary-fg sm:flex-row">
             <div
               className="grid size-28 shrink-0 place-items-center rounded-full"
               style={{ background: `conic-gradient(#34d399 ${data.all.percent}%, rgb(255 255 255 / 0.2) 0)` }}
             >
-              <div className="grid size-20 place-items-center rounded-full bg-[#1e1b4b] text-2xl font-bold tabular-nums">{data.all.percent}%</div>
+              <div className="grid size-20 place-items-center rounded-full bg-primary text-2xl font-bold tabular-nums">{data.all.percent}%</div>
             </div>
             <div className="min-w-0 flex-1 text-center sm:text-left">
               <p className="text-xl font-bold">Registrar&apos;s Office work plan {year}</p>

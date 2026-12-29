@@ -14,8 +14,8 @@ import { SidebarNav } from "./sidebar-nav";
 import { SidebarSearch } from "./sidebar-search";
 
 /**
- * Sidebar on the page canvas (no divider). The sidebar toggle, theme switch and account menu
- * (with Log out) live in the floating top bar.
+ * White sidebar with a hairline on the right. The sidebar toggle, theme switch and account menu
+ * (with Log out) live in the top bar.
  */
 export function Sidebar() {
   const { user } = useAuth();
@@ -35,9 +35,9 @@ export function Sidebar() {
       <div className="app-sidebar-scrim" data-open={mobileOpen || undefined} onClick={() => setMobileOpen(false)} aria-hidden="true" />
       {/* The off-canvas drawer is inert while closed so keyboard focus cannot land in it. */}
       <aside className="app-sidebar" data-open={mobileOpen || undefined} aria-label="Primary" inert={isMobile && !mobileOpen}>
-        <div className="flex h-[calc(var(--topbar-height)+0.75rem)] shrink-0 items-end gap-3 px-[15px] pb-1">
+        <div className="flex h-[var(--topbar-height)] shrink-0 items-center gap-3 border-b border-border px-[15px]">
           <Link href="/" className="flex min-w-0 items-center gap-2.5 rounded-md" aria-label={`${appConfig.name} home`}>
-            <span className="inline-flex size-[34px] shrink-0 items-center justify-center rounded-full bg-primary text-primary-fg">
+            <span className="inline-flex size-[34px] shrink-0 items-center justify-center rounded-lg bg-primary text-primary-fg">
               <Icon icon={GraduationCap} size={18} />
             </span>
             <span className="sidebar-fade min-w-0">
@@ -66,7 +66,7 @@ export function Sidebar() {
           </div>
         )}
 
-        <nav className="flex-1 overflow-y-auto overflow-x-hidden px-2.5 pb-6 pt-4">
+        <nav className="flex-1 overflow-y-auto overflow-x-hidden px-2.5 pb-6 pt-3">
           <SidebarNav sections={shownSections} searching={query !== ""} />
           {shownSections.length === 0 && query !== "" && (
             <p role="status" className="px-3 py-6 text-center text-sm break-words text-fg-muted">

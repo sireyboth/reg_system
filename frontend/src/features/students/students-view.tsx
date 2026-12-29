@@ -11,6 +11,7 @@ import {
   DataTable,
   Dropdown,
   EmptyState,
+  FilterPanel,
   PageContainer,
   PageHeader,
   Pagination,
@@ -143,7 +144,7 @@ export function StudentsView() {
     },
     {
       key: "name_en",
-      header: "Student",
+      header: "Student", cardTitle: true,
       sortable: true,
       cell: (row) => (
         <div className="flex min-w-0 items-center gap-3">
@@ -287,6 +288,7 @@ export function StudentsView() {
             </div>
           </div>
 
+          <FilterPanel active={activeFilters}>
           <div className="grid grid-cols-2 items-end gap-3 md:grid-cols-3 xl:grid-cols-6">
             <ChoiceSelect label="Faculty" emptyLabel="All faculties" value={filters.faculty_id ?? ""} onChange={(v) => setFilter("faculty_id", v)} options={toOptions(L?.faculties)} />
             <ChoiceSelect label="Major" emptyLabel="All majors" value={filters.major_id ?? ""} onChange={(v) => setFilter("major_id", v)} options={toOptions(majors)} />
@@ -332,6 +334,7 @@ export function StudentsView() {
             />
             <ChoiceSelect label="Intake" emptyLabel="All intakes" value={filters.intake_id ?? ""} onChange={(v) => setFilter("intake_id", v)} options={toOptions(L?.intakes)} />
           </div>
+          </FilterPanel>
         </div>
 
         <DataTable

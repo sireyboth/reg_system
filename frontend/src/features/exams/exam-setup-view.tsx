@@ -178,12 +178,12 @@ function SetupList({ list }: { list: ListDef }) {
     ...(list.type === "lecturers"
       ? [
           { key: "code", header: "Lecturer ID", className: "w-32", cell: (i: ExamSetupItem) => <span className="font-mono text-[13px]">{(i as Lecturer).code}</span> },
-          { key: "name", header: "Name", cell: (i: ExamSetupItem) => <NameCell en={(i as Lecturer).name_en} kh={(i as Lecturer).name_kh} /> },
+          { key: "name", header: "Name", cardTitle: true, cell: (i: ExamSetupItem) => <NameCell en={(i as Lecturer).name_en} kh={(i as Lecturer).name_kh} /> },
           { key: "phone", header: "Phone", hideBelow: "md" as const, cell: (i: ExamSetupItem) => (i as Lecturer).phone ?? <span className="text-fg-subtle">—</span> },
         ]
       : list.type === "subjects"
         ? [
-            { key: "name", header: "Subject", cell: (i: ExamSetupItem) => <NameCell en={(i as ExamSubject).name_en} kh={(i as ExamSubject).name_kh} /> },
+            { key: "name", header: "Subject", cardTitle: true, cell: (i: ExamSetupItem) => <NameCell en={(i as ExamSubject).name_en} kh={(i as ExamSubject).name_kh} /> },
             { key: "code", header: "Code", hideBelow: "md" as const, cell: (i: ExamSetupItem) => (i as ExamSubject).code ?? <span className="text-fg-subtle">—</span> },
           ]
         : [

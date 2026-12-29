@@ -21,30 +21,30 @@
 [data-theme="light"] {
   color-scheme: light;
 
-  /* Admin theme (shadcn neutral): white cards on an off-white canvas, the "primary" colour is the
-     inverted ink (black on light, white on dark). Colour is reserved for charts, icon tiles and status. */
-  --bg: #fafafa;
+  /* Admin theme: white cards on a cool off-white canvas and one indigo accent ("primary") for
+     actions, selection and the current page. Other colours mean something: status, charts, categories. */
+  --bg: #f6f7f9;
   --surface: #ffffff;
   --surface-raised: #ffffff; /* floating layers: menus, dialogs, toasts */
-  --surface-muted: #f5f5f5;
-  --surface-hover: #f0f0f0;
-  --surface-active: #e9e9e9;
-  --nav-active: #ebebeb;
+  --surface-muted: #f8f9fb;
+  --surface-hover: #f1f2f6;
+  --surface-active: #e9ebf1;
+  --nav-active: #eef0ff;
   --input-bg: #ffffff;
 
-  --border: #e5e5e5;
-  --border-strong: #d4d4d4;
+  --border: #e6e8ee;
+  --border-strong: #d5d9e2;
 
-  --fg: #0a0a0a;
-  --fg-muted: #626262;
-  --fg-subtle: #8a8a8a;
+  --fg: #14161d;
+  --fg-muted: #5a6072;
+  --fg-subtle: #848a9b;
 
-  --primary: #171717;
-  --primary-hover: #2e2e2e;
-  --primary-fg: #fafafa;
-  --primary-soft: #f0f0f0;
-  --primary-soft-fg: #171717;
-  --accent-2: #171717;
+  --primary: #4f46e5;
+  --primary-hover: #4338ca;
+  --primary-fg: #ffffff;
+  --primary-soft: #eef0ff;
+  --primary-soft-fg: #4338ca;
+  --accent-2: #4f46e5;
 
   --success: #059669;
   --success-soft: #e3f6ee;
@@ -77,40 +77,40 @@
   --tile-rose: #fde6eb;
 
   --overlay: rgb(10 10 10 / 0.45);
-  --skeleton: #ededed;
-  --skeleton-shine: #f6f6f6;
+  --skeleton: #eceef3;
+  --skeleton-shine: #f6f7f9;
 
-  --elevation-sm: 0 1px 2px rgb(0 0 0 / 0.04);
-  --elevation-md: 0 4px 12px -2px rgb(0 0 0 / 0.08), 0 1px 3px rgb(0 0 0 / 0.05);
+  --elevation-sm: 0 1px 2px rgb(16 24 40 / 0.04), 0 1px 3px rgb(16 24 40 / 0.03);
+  --elevation-md: 0 6px 16px -4px rgb(16 24 40 / 0.1), 0 1px 3px rgb(16 24 40 / 0.05);
   --elevation-lg: 0 16px 48px -12px rgb(0 0 0 / 0.25), 0 2px 6px rgb(0 0 0 / 0.06);
 }
 
 [data-theme="dark"] {
   color-scheme: dark;
 
-  --bg: #0b0b0b;
-  --surface: #161616;
-  --surface-raised: #181818;
-  --surface-muted: #121212;
-  --surface-hover: #1f1f1f;
-  --surface-active: #262626;
-  --nav-active: #262626;
+  --bg: #0d0f14;
+  --surface: #161920;
+  --surface-raised: #1a1e27;
+  --surface-muted: #12151b;
+  --surface-hover: #1f232d;
+  --surface-active: #282d39;
+  --nav-active: #201f42;
   --input-bg: transparent;
 
-  --border: #262626;
-  --border-strong: #333333;
+  --border: #262b36;
+  --border-strong: #363d4c;
 
-  --fg: #f5f5f5;
+  --fg: #eef0f6;
   /* Muted text needs more lift on dark surfaces than on white: both stay above 4.5:1 on --surface-raised. */
-  --fg-muted: #b8b8b8;
-  --fg-subtle: #909090;
+  --fg-muted: #b4b9c8;
+  --fg-subtle: #8c92a4;
 
-  --primary: #f5f5f5;
-  --primary-hover: #dcdcdc;
-  --primary-fg: #0a0a0a;
-  --primary-soft: #262626;
-  --primary-soft-fg: #f5f5f5;
-  --accent-2: #f5f5f5;
+  --primary: #635ef0;
+  --primary-hover: #7975f4;
+  --primary-fg: #ffffff;
+  --primary-soft: #201f42;
+  --primary-soft-fg: #aab4fd;
+  --accent-2: #818cf8;
 
   --success: #10b981;
   --success-soft: #11291f;
@@ -143,8 +143,8 @@
   --tile-rose: #2e1219;
 
   --overlay: rgb(0 0 0 / 0.7);
-  --skeleton: #1f1f1f;
-  --skeleton-shine: #292929;
+  --skeleton: #222732;
+  --skeleton-shine: #2b313e;
 
   --elevation-sm: 0 1px 2px rgb(0 0 0 / 0.4);
   --elevation-md: 0 6px 16px -4px rgb(0 0 0 / 0.55);
@@ -163,7 +163,7 @@
   /* Layout */
   --sidebar-width: 248px;
   --sidebar-rail: 64px;
-  --topbar-height: 54px;
+  --topbar-height: 60px;
   --shell-gap: 0px; /* full-bleed layout: no margin around the content */
   --focus-ring: 0 0 0 3px color-mix(in srgb, var(--primary) 30%, transparent);
 }
@@ -271,11 +271,11 @@
 
 @theme {
   /* Controls 8px, cards and dialogs 12px. */
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
-  --radius-xl: 12px;
-  --radius-2xl: 12px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+  --radius-2xl: 16px;
 
   /* Khmer script has tall stacked vowels and subscripts, so line heights are more generous than usual. */
   --text-xs: 0.75rem;
@@ -586,8 +586,8 @@
     display: flex;
     flex-direction: column;
     width: var(--sidebar-width);
-    /* Sits on the page canvas with no divider, like the floating top bar beside it. */
-    background: var(--bg);
+    background: var(--surface);
+    border-right: 1px solid var(--border);
     transform: translateX(-100%);
     transition:
       transform var(--duration-slow) var(--ease-out),
@@ -633,29 +633,13 @@
     background: var(--bg);
   }
 
-  /* Floating top bar: a rounded card with a gap above it, sticky while the page scrolls. The
-     ::before strip paints the canvas behind the gap so scrolled content does not show through. */
+  /* Top bar: flush with the edges, sticky, slightly see-through so content reads as passing under it. */
   .app-topbar {
-    top: 0.75rem;
-    margin: 0.75rem 1rem 0;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-xl);
-    background: var(--surface);
+    top: 0;
+    border-bottom: 1px solid var(--border);
+    background: color-mix(in srgb, var(--surface) 88%, transparent);
+    backdrop-filter: blur(12px);
     view-transition-name: app-topbar;
-  }
-  .app-topbar::before {
-    content: "";
-    position: absolute;
-    left: -1px;
-    right: -1px;
-    bottom: 100%;
-    height: calc(0.75rem + 1px);
-    background: var(--bg);
-  }
-  @media (min-width: 640px) {
-    .app-topbar {
-      margin-inline: 1.5rem;
-    }
   }
 
   @media (min-width: 768px) {
@@ -711,12 +695,6 @@
       margin: 0;
       opacity: 0;
     }
-    .app-sidebar:not([data-open]) .nav-section-items {
-      padding-left: 0;
-    }
-    .app-sidebar:not([data-open]) .nav-section-items::before {
-      opacity: 0;
-    }
   }
   @media (min-width: 1280px) {
     html[data-sidebar="collapsed"] .app-sidebar .sidebar-fade {
@@ -731,16 +709,10 @@
       margin: 0;
       opacity: 0;
     }
-    html[data-sidebar="collapsed"] .app-sidebar .nav-section-items {
-      padding-left: 0;
-    }
-    html[data-sidebar="collapsed"] .app-sidebar .nav-section-items::before {
-      opacity: 0;
-    }
   }
 
   .sidebar-section-label {
-    height: 1.625rem;
+    height: 1.75rem;
     transition:
       height var(--duration-slow) var(--ease-out),
       margin var(--duration-slow) var(--ease-out),
@@ -755,57 +727,33 @@
     align-items: center;
     gap: 0.375rem;
     width: 100%;
-    padding: 0 0.625rem;
+    padding: 0 0.75rem;
     border-radius: var(--radius-md);
-    color: var(--fg);
-    font-size: 11.5px;
-    font-weight: 700;
-    letter-spacing: 0.05em;
+    color: var(--fg-subtle);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.07em;
     text-align: left;
     text-transform: uppercase;
   }
   .nav-section-toggle:hover {
-    background: var(--surface-hover);
-  }
-  .nav-section-toggle > svg:first-child {
-    color: var(--fg-muted);
-  }
-  /* Hairline between sections so each group reads as its own block. Kept in the icon
-     rail too, where it is the only thing separating the groups of icons. */
-  [data-nav-section] {
-    border-top: 1px solid var(--border);
-    padding-top: 0.75rem;
-  }
-  /* A section's links sit indented under its heading on a guide line, so the
-     heading reads as their parent rather than as another link. */
-  .nav-section-items {
-    position: relative;
-    padding-left: 0.875rem;
-    transition: padding var(--duration-slow) var(--ease-out);
-  }
-  .nav-section-items::before {
-    transition: opacity var(--duration-base) var(--ease-out);
-  }
-  .nav-section-items::before {
-    content: "";
-    position: absolute;
-    left: 1.0625rem;
-    top: 0.375rem;
-    bottom: 0.25rem;
-    width: 1px;
-    background: var(--border-strong);
-  }
-  .nav-section-items .nav-item {
-    color: var(--fg-muted);
-    font-weight: 400;
-  }
-  .nav-section-items .nav-item:hover,
-  .nav-section-items .nav-item[data-active],
-  .nav-section-items .nav-item[data-child-active] {
     color: var(--fg);
   }
-  .nav-section-items .nav-item[data-active] {
-    font-weight: 600;
+  .nav-section-toggle > .nav-chevron {
+    opacity: 0.7;
+  }
+  /* In the icon rail the headings are hidden, so a hairline separates the groups of icons. */
+  @media (min-width: 768px) and (max-width: 1279.98px) {
+    .app-sidebar:not([data-open]) [data-nav-section] {
+      border-top: 1px solid var(--border);
+      padding-top: 0.5rem;
+    }
+  }
+  @media (min-width: 1280px) {
+    html[data-sidebar="collapsed"] .app-sidebar [data-nav-section] {
+      border-top: 1px solid var(--border);
+      padding-top: 0.5rem;
+    }
   }
   .nav-section-toggle:focus-visible {
     outline-offset: -2px;
@@ -827,14 +775,15 @@
   .nav-item {
     position: relative;
     display: flex;
+    flex-shrink: 0;
     align-items: center;
-    gap: 0.625rem;
+    gap: 0.75rem;
     width: 100%;
-    height: 2rem;
-    padding: 0 0.625rem;
+    height: 2.25rem;
+    padding: 0 0.75rem;
     border-radius: var(--radius-lg);
-    color: var(--fg);
-    font-size: 0.84rem;
+    color: var(--fg-muted);
+    font-size: 0.85rem;
     font-weight: 500;
     text-align: left;
     overflow: hidden;
@@ -850,11 +799,11 @@
   .nav-item:focus-visible {
     outline-offset: -2px;
   }
-  /* Active item: a filled neutral pill, no colour accent. */
+  /* The current page: tinted in the accent colour. */
   .nav-item[data-active],
   .nav-item[data-active]:hover {
     background: var(--nav-active);
-    color: var(--fg);
+    color: var(--primary-soft-fg);
     font-weight: 600;
   }
   .nav-item[data-child-active] {
@@ -912,11 +861,12 @@
     color: var(--primary-fg);
   }
 
-  /* Shared card surface: 12px corners, 1px border, no shadow. */
+  /* Shared card surface: 14px corners, 1px border, a barely-there shadow. */
   .bento-tile {
     border-radius: var(--radius-xl);
     border: 1px solid var(--border);
     background: var(--surface);
+    box-shadow: var(--elevation-sm);
   }
 
   /* Background of the sign-in screens, the student card page and the QR scan page
@@ -1075,84 +1025,122 @@ html[data-theme-transition]::view-transition-new(root) {
 }
 
 /* =================================================================================================
-   5b. EXAM MODULE ACCENT
-   The exam pages set data-accent="exam" on <html> while they are open (features/exams/ui.tsx), so
-   the neutral app theme gains an indigo/violet accent there, including dialogs and drawers that
-   render in portals. Everything else in the app keeps the monochrome theme.
+   DATA TABLES ON PHONES (components/ui/data-table.tsx)
+   Below 640px a row is a card: the first column as its title, then "column name ... value" lines.
+   Unlayered so it wins over the cell utilities; `:not(.hidden)` keeps columns a page hides.
+   ================================================================================================= */
+
+@media screen and (width < 40rem) {
+  .dt-stack,
+  .dt-stack thead,
+  .dt-stack tbody {
+    display: block;
+  }
+  /* The header row stays only for what can be tapped: sorting and "tick all". */
+  .dt-stack thead tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.25rem 0.875rem;
+  }
+  .dt-stack thead th {
+    display: flex;
+    align-items: center;
+    width: auto;
+    height: 2.25rem;
+    padding: 0 0.5rem 0 0;
+  }
+  .dt-stack thead th[data-plain] {
+    display: none;
+  }
+  .dt-stack thead tr:not(:has(th:not([data-plain]))) {
+    display: none;
+  }
+  .dt-stack tbody tr {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    padding: 0.875rem;
+  }
+  .dt-stack tbody td:not(.hidden) {
+    display: block;
+    width: auto;
+    min-width: 0;
+    height: auto;
+    padding: 0;
+    text-align: left;
+    white-space: normal;
+  }
+  .dt-stack tbody td.dt-skip:not(.hidden),
+  .dt-stack tbody td:empty:not(.hidden) {
+    display: none;
+  }
+  .dt-stack tbody td.dt-check:not(.hidden) {
+    position: absolute;
+    top: 0.875rem;
+    right: 0.875rem;
+  }
+  .dt-stack tbody tr:has(.dt-check) td:not(.dt-check):not([data-label]) {
+    padding-right: 2rem;
+  }
+  .dt-stack tbody td[data-label]:not(.hidden) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+  .dt-stack tbody td[data-label]::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    color: var(--fg-muted);
+    font-size: 12px;
+  }
+  .dt-stack tbody td[data-label] > .dt-value {
+    display: block;
+    min-width: 0;
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+  .dt-stack tbody td[data-actions]:not(.hidden) {
+    position: static;
+    display: flex;
+    justify-content: flex-end;
+  }
+}
+
+/* =================================================================================================
+   5b. MODULE PARTS
+   Banner, figure card, chips and tiles shared by exams, attendance, ID cards, AWP and student
+   documents (features/exams/ui.tsx). data-accent="exam" is set on <html> while such a page is open
+   and supplies the extra category colours; the primary colour is the app's own.
    ================================================================================================= */
 
 [data-accent="exam"] {
-  --exam-1: #6366f1; /* indigo */
-  --exam-2: #a855f7; /* violet */
+  --exam-1: var(--primary);
+  --exam-2: #8b5cf6; /* violet */
   --exam-3: #ec4899; /* pink */
-  --exam-4: #06b6d4; /* cyan */
-  --primary: #4f46e5;
-  --primary-hover: #4338ca;
-  --primary-fg: #ffffff;
-  --primary-soft: #eef0ff;
-  --primary-soft-fg: #4338ca;
-  --exam-grad: linear-gradient(135deg, var(--exam-1), var(--exam-2));
-  --exam-glow: 0 8px 24px -8px color-mix(in srgb, var(--exam-1) 55%, transparent);
-}
-
-[data-theme="dark"][data-accent="exam"],
-[data-theme="dark"] [data-accent="exam"] {
-  --exam-1: #818cf8;
-  --exam-2: #c084fc;
-  --exam-3: #f472b6;
-  --exam-4: #22d3ee;
-  --primary: #6d6af5;
-  --primary-hover: #8381f8;
-  --primary-fg: #ffffff;
-  --primary-soft: #1d1c3d;
-  --primary-soft-fg: #a5b4fc;
-  --exam-grad: linear-gradient(135deg, #6366f1, #a855f7);
-  --exam-glow: 0 8px 28px -8px color-mix(in srgb, #6366f1 70%, transparent);
+  --exam-4: #0ea5b7; /* cyan */
+  --exam-grad: linear-gradient(var(--primary), var(--primary));
+  --exam-glow: none;
 }
 
 @layer components {
-  /* Page banner: soft mesh of the accent colours over the card surface, with a fading dot grid. */
-  .exam-hero {
-    position: relative;
-    isolation: isolate;
-    overflow: hidden;
-    border-radius: 18px;
-    border: 1px solid var(--border);
-    background:
-      radial-gradient(55% 140% at 0% 0%, color-mix(in srgb, var(--exam-1) 20%, transparent), transparent 65%),
-      radial-gradient(45% 120% at 100% 0%, color-mix(in srgb, var(--exam-2) 18%, transparent), transparent 65%),
-      radial-gradient(40% 100% at 75% 130%, color-mix(in srgb, var(--exam-4) 14%, transparent), transparent 70%),
-      var(--surface);
-  }
-  .exam-hero::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    background-image: radial-gradient(color-mix(in srgb, var(--fg) 14%, transparent) 1px, transparent 1px);
-    background-size: 18px 18px;
-    mask-image: linear-gradient(110deg, transparent 35%, black 75%);
-    opacity: 0.6;
-  }
-
   .exam-gradient-text {
-    background: linear-gradient(100deg, var(--fg) 20%, var(--exam-1) 70%, var(--exam-2));
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
+    color: var(--fg);
   }
 
-  /* Glassy chip used for metadata in the banner. */
+  /* Chip used for metadata in the banner. */
   .exam-chip {
     display: inline-flex;
     align-items: center;
     gap: 6px;
     min-height: 28px;
     padding: 2px 10px;
-    border-radius: 999px;
-    border: 1px solid color-mix(in srgb, var(--border-strong) 70%, transparent);
-    background: color-mix(in srgb, var(--surface) 70%, transparent);
-    backdrop-filter: blur(8px);
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border);
+    background: var(--surface-muted);
     font-size: 12.5px;
     color: var(--fg-muted);
   }
@@ -1161,29 +1149,17 @@ html[data-theme-transition]::view-transition-new(root) {
   .exam-stat {
     position: relative;
     overflow: hidden;
-    border-radius: 16px;
+    border-radius: var(--radius-xl);
     border: 1px solid var(--border);
     background: var(--surface);
+    box-shadow: var(--elevation-sm);
     transition:
-      transform var(--duration-base) var(--ease-out),
       box-shadow var(--duration-base) var(--ease-out),
       border-color var(--duration-base) var(--ease-out);
   }
-  .exam-stat::after {
-    content: "";
-    position: absolute;
-    top: -60px;
-    right: -60px;
-    width: 160px;
-    height: 160px;
-    border-radius: 50%;
-    background: radial-gradient(closest-side, color-mix(in srgb, var(--tone) 22%, transparent), transparent);
-    pointer-events: none;
-  }
   .exam-stat:hover {
-    transform: translateY(-2px);
     border-color: color-mix(in srgb, var(--tone) 35%, var(--border));
-    box-shadow: 0 12px 28px -14px color-mix(in srgb, var(--tone) 45%, transparent);
+    box-shadow: var(--elevation-md);
   }
 
   .exam-bar {
@@ -1196,15 +1172,14 @@ html[data-theme-transition]::view-transition-new(root) {
     display: block;
     height: 100%;
     border-radius: inherit;
-    background: linear-gradient(90deg, color-mix(in srgb, var(--tone) 70%, white), var(--tone));
+    background: var(--tone);
     transition: width var(--duration-slow) var(--ease-out);
   }
 
   /* The filled state of a step, tab or selected tile. */
   .exam-active {
-    background: var(--exam-grad);
-    color: #fff;
-    box-shadow: var(--exam-glow);
+    background: var(--primary);
+    color: var(--primary-fg);
   }
 
   /* Selectable tiles (print types, rooms, exam days). */
@@ -1228,19 +1203,6 @@ html[data-theme-transition]::view-transition-new(root) {
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 16%, transparent);
   }
 
-  /* Card accent: a thin gradient line across the top edge. */
-  .exam-accent-top {
-    position: relative;
-    overflow: hidden;
-  }
-  .exam-accent-top::before {
-    content: "";
-    position: absolute;
-    inset: 0 0 auto 0;
-    height: 3px;
-    background: var(--exam-grad);
-  }
-
   .exam-rise {
     animation: exam-rise var(--duration-slow) var(--ease-out) both;
   }
@@ -1259,86 +1221,37 @@ html[data-theme-transition]::view-transition-new(root) {
    ================================================================================================= */
 
 @layer components {
-  /* The glow fills the page; its inner layer sticks to the screen, so it stays behind the cards while scrolling. */
+  /* Kept as an empty hook: these pages sit on the same plain canvas as the rest of the app. */
   .idc-backdrop {
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    overflow: clip;
-    pointer-events: none;
-  }
-  .idc-backdrop > div {
-    position: sticky;
-    top: 0;
-    height: 100dvh;
-    max-height: 100%;
-    background:
-      radial-gradient(42% 46% at 8% 4%, color-mix(in srgb, var(--chart-blue) 24%, transparent), transparent 72%),
-      radial-gradient(40% 48% at 94% 14%, color-mix(in srgb, var(--exam-2) 22%, transparent), transparent 72%),
-      radial-gradient(48% 46% at 62% 100%, color-mix(in srgb, var(--exam-4) 20%, transparent), transparent 72%);
+    display: none;
   }
 
   .idc-glass,
   .idc-tile {
-    --glass-edge: rgb(255 255 255 / 0.85);
-    --glass-fill: 62%;
-    border: 1px solid var(--glass-edge);
-    border-radius: 18px;
-    background: color-mix(in srgb, var(--surface) var(--glass-fill), transparent);
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 0.35),
-      0 1px 2px rgb(30 41 99 / 0.06),
-      0 14px 32px -20px rgb(30 41 99 / 0.35);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xl);
+    background: var(--surface);
+    box-shadow: var(--elevation-sm);
   }
-  [data-theme="dark"] .idc-glass,
-  [data-theme="dark"] .idc-tile {
-    --glass-edge: rgb(255 255 255 / 0.12);
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 0.06),
-      0 14px 32px -18px rgb(0 0 0 / 0.8);
-  }
-  .idc-glass {
-    backdrop-filter: blur(20px) saturate(150%);
-  }
-
-  /* No backdrop blur on the tiles: the glow behind them is already soft, and 24 blurred layers make scrolling slow. */
   .idc-tile {
-    border-radius: 20px;
     transition:
-      transform var(--duration-base) var(--ease-out),
       box-shadow var(--duration-base) var(--ease-out),
       border-color var(--duration-base) var(--ease-out);
   }
   .idc-tile:hover {
-    --glass-fill: 82%;
-    transform: translateY(-3px);
-    border-color: color-mix(in srgb, var(--primary) 40%, transparent);
-    box-shadow: 0 22px 40px -22px color-mix(in srgb, var(--primary) 60%, transparent);
+    border-color: color-mix(in srgb, var(--primary) 40%, var(--border));
+    box-shadow: var(--elevation-md);
   }
   .idc-tile--selected {
-    --glass-fill: 82%;
     border-color: var(--primary);
     box-shadow: 0 0 0 1px var(--primary);
   }
 
-  /* The class and session pages: the same frosted look on their hero, totals and cards. */
-  .att-glass :is(.exam-hero, .exam-stat, [data-slot="card"]) {
-    border-color: rgb(255 255 255 / 0.85);
-    border-radius: 20px;
-    background-color: color-mix(in srgb, var(--surface) 68%, transparent) !important; /* over the bg-* class of Card */
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 0.35),
-      0 14px 32px -20px rgb(30 41 99 / 0.35);
-  }
   /* Phones show the work, not the explanations: help text under a card title is for larger screens. */
   @media (width < 40rem) {
     .att-glass [data-slot="card-description"] {
       display: none;
     }
-  }
-  [data-theme="dark"] .att-glass :is(.exam-hero, .exam-stat, [data-slot="card"]) {
-    border-color: rgb(255 255 255 / 0.12);
-    box-shadow: 0 14px 32px -18px rgb(0 0 0 / 0.8);
   }
 
   .idc-stat {
@@ -1361,11 +1274,8 @@ html[data-theme-transition]::view-transition-new(root) {
 
   /* Behind the card in the open dialog. */
   .idc-stage {
-    border-radius: 18px;
-    background:
-      radial-gradient(70% 90% at 0% 0%, color-mix(in srgb, var(--chart-blue) 22%, transparent), transparent 70%),
-      radial-gradient(70% 90% at 100% 100%, color-mix(in srgb, var(--exam-2) 22%, transparent), transparent 70%),
-      var(--surface-muted);
+    border-radius: var(--radius-xl);
+    background: var(--surface-muted);
   }
   .idc-drop {
     border-radius: 14px;
