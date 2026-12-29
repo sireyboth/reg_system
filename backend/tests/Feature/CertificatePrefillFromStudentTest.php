@@ -84,12 +84,11 @@ class CertificatePrefillFromStudentTest extends TestCase
         $this->lookup('0000001')->assertOk()->assertJsonPath('data', null);
     }
 
-    public function test_the_padded_id_is_matched_exactly(): void
+    public function test_an_id_typed_without_its_00_finds_the_student(): void
     {
         $this->student();
 
-        // Leading zeros are part of the ID (CLAUDE.md): 22909 is a different ID from 0022909.
-        $this->lookup('22909')->assertOk()->assertJsonPath('data', null);
+        $this->lookup('22909')->assertOk()->assertJsonPath('data.en_given_name', 'Tujsina');
     }
 
     public function test_it_needs_a_signed_in_user_with_the_create_permission(): void

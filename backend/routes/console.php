@@ -385,14 +385,15 @@ Artisan::command('students:restore
 
 /*
 | Adds the missing 00 to student IDs that lost it in Excel (26712 -> 0026712). A student who is also registered
-| under the full ID is merged into that record. The rules are in StudentIdPadder.
+| under the full ID is merged into that record. Short IDs in exams, sign-ins, phones and certificates are fixed too. The rules are in StudentIdPadder.
 | Safe to run again: fixed students no longer have a short ID.
 */
 Artisan::command('students:pad-ids
     {--dry-run : Only show what would change}
     {--yes : Skip the confirmation (for scripts)}', function (StudentIdPadder $padder) {
     $plan = collect($padder->plan());
-    if ($plan->isEmpty()) {
+    $codes = collect($padder->planCodes());
+    if ($plan->isEmpty() && $codes->isEmpty()) {
         $this->info('Every student ID already has its full 7 digits.');
 
         return 0;
@@ -410,9 +411,20 @@ Artisan::command('students:pad-ids
         ])->values()->all());
     }
 
+    if ($codes->isNotEmpty()) {
+        $this->line('Short IDs saved in other places (exams, sign-ins, phones, certificates, class-only students):');
+        $this->table(['Where', 'ID', 'New ID', 'Name', 'Result'], $codes->map(fn ($r) => [
+            $r['table'] === 'students' ? 'class-only student' : $r['table'], $r['old'], $r['code'], $r['name'] ?? '', $r['reason'] ? "Left alone: {$r['reason']}" : 'Add 00',
+        ])->all());
+    }
+
     $todo = $plan->where('action', '!=', 'leave');
+    $codesTodo = $codes->whereNull('reason');
     $this->info("To fix: {$todo->count()} of {$plan->count()} students");
-    if ($todo->isEmpty()) {
+    if ($codes->isNotEmpty()) {
+        $this->info("To fix: {$codesTodo->count()} of {$codes->count()} IDs in other places");
+    }
+    if ($todo->isEmpty() && $codesTodo->isEmpty()) {
         return 0;
     }
     if ($this->option('dry-run')) {
@@ -433,8 +445,10 @@ Artisan::command('students:pad-ids
         }
     }
 
+    // Before the students: their other work must already carry the full ID when they are renamed or merged.
+    DB::transaction(fn () => $codesTodo->each(fn ($row) => $padder->applyCode($row)));
     $todo->each(fn ($item) => $padder->apply($item));
-    $this->info("Fixed {$todo->count()} students.");
+    $this->info("Fixed {$todo->count()} students and {$codesTodo->count()} IDs in other places.");
 
     return 0;
 })->purpose('Add the missing 00 to short student IDs and merge their duplicate records');

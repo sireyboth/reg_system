@@ -3,6 +3,7 @@
 use App\Http\Middleware\EnsurePermission;
 use App\Http\Middleware\EnsureStudentPortalToken;
 use App\Http\Middleware\EnsureUserIsActive;
+use App\Http\Middleware\PadStudentCode;
 use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -21,6 +22,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->statefulApi();
 
         $middleware->append(SecurityHeaders::class);
+        $middleware->append(PadStudentCode::class);
 
         $middleware->alias([
             'permission' => EnsurePermission::class,

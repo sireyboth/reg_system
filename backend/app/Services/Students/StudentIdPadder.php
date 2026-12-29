@@ -4,8 +4,10 @@ namespace App\Services\Students;
 
 use App\Models\Student;
 use App\Models\StudentRetake;
+use App\Support\StudentCode;
 use App\Support\StudentDuplicates;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Collection as RowList;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -19,12 +21,13 @@ use Illuminate\Support\Facades\DB;
  * - blank contact, birthplace and school details are filled, nothing is overwritten;
  * - the short record goes to Deleted untouched, so a wrong merge can be looked up and undone.
  *
+ * The ID is also saved as text in exams, sign-ins, phone links and certificates, and on class-only students.
+ * Those get their 00 too, otherwise they could no longer be found: every typed ID is filled up to 7 digits.
+ *
  * Anything unclear is left alone and listed for the registrar.
  */
 class StudentIdPadder
 {
-    private const LENGTH = 7;
-
     /** Semester status => type of the Retake & Add Subject line. */
     private const RETAKE_TYPES = ['retake_subject' => 'retake', 'add_subject' => 'add'];
 
@@ -42,10 +45,77 @@ class StudentIdPadder
         'attendance_blocked_scans', 'attendance_scan_blocks', 'parent_sends',
     ];
 
-    /** Work saved under the ID text: it would no longer match once the ID changes. */
+    /** Work saved under the ID text => the column that, with the ID, must stay unique (null: none; '': the ID alone). */
     private const LINKED_BY_CODE = [
-        'exam_candidates', 'student_portal_accounts', 'attendance_devices', 'certificate_records', 'attendance_report_downloads',
+        'exam_candidates' => 'exam_period_id', 'student_portal_accounts' => '', 'attendance_devices' => '',
+        'certificate_records' => '', 'attendance_report_downloads' => null,
     ];
+
+    /**
+     * What would happen to every short ID outside the main student list. Changes nothing.
+     *
+     * @return list<array{table:string, id:int, old:string, code:string, name:?string, reason:?string}> reason: why it is left alone
+     */
+    public function planCodes(): array
+    {
+        $rows = collect();
+        foreach (self::LINKED_BY_CODE as $table => $scope) {
+            $columns = ['id', 'student_code', ...($scope ? [$scope] : []), ...($table === 'exam_candidates' ? ['full_name as name'] : [])];
+            foreach ($this->shortCodes(DB::table($table)->when($table === 'certificate_records', fn ($q) => $q->whereNull('deleted_at')), $columns) as $row) {
+                $rows->push(['table' => $table, 'id' => $row->id, 'old' => $row->student_code, 'code' => StudentCode::normalize($row->student_code),
+                    'name' => $row->name ?? null, 'scope' => $scope ? $row->{$scope} : null]);
+            }
+        }
+        $classOnly = DB::table('students')->where('class_only', true)->whereNull('deleted_at');
+        foreach ($this->shortCodes($classOnly, ['id', 'student_code', 'name_en as name']) as $row) {
+            $rows->push(['table' => 'students', 'id' => $row->id, 'old' => $row->student_code, 'code' => StudentCode::normalize($row->student_code),
+                'name' => $row->name, 'scope' => null]);
+        }
+
+        // Strict: a plain unique() sees 13806 and 0013806 as the same number.
+        $students = Student::withTrashed()->withoutGlobalScopes()
+            ->whereIn('student_code', $rows->pluck('old')->merge($rows->pluck('code'))->uniqueStrict()->values())
+            ->get(['id', 'student_code', 'name_en', 'name_kh', 'class_only', 'deleted_at'])->groupBy('student_code');
+
+        return $rows->map(fn (array $row) => [...$row, 'reason' => $this->whyKeepCode($row, $students)])->all();
+    }
+
+    /** Gives one line of planCodes() its 00. */
+    public function applyCode(array $row): void
+    {
+        DB::table($row['table'])->where('id', $row['id'])->update(['student_code' => $row['code']]);
+    }
+
+    private function whyKeepCode(array $row, RowList $students): ?string
+    {
+        $full = $students->get($row['code']) ?? collect();
+        if ($row['table'] === 'students') {
+            return $full->isNotEmpty() ? "{$row['code']} is already another record" : null;
+        }
+
+        // The short ID may be a typing mistake: the full one must not belong to somebody else.
+        $owner = $full->firstWhere('class_only', false);
+        $short = ($students->get($row['old']) ?? collect())->first(fn ($s) => ! $s->trashed());
+        $other = $owner && (($short && ! $this->samePerson($owner, $short))
+            || ($row['name'] !== null && ! $this->samePerson($owner, new Student(['name_en' => $row['name'], 'name_kh' => $row['name']]))));
+        if ($other) {
+            return "{$row['code']} belongs to another name: {$owner->name_en}";
+        }
+
+        $scope = self::LINKED_BY_CODE[$row['table']];
+        $taken = $scope !== null && DB::table($row['table'])->where('student_code', $row['code'])
+            ->when($scope, fn ($q) => $q->where($scope, $row['scope']))
+            ->when($row['table'] === 'certificate_records', fn ($q) => $q->whereNull('deleted_at'))->exists();
+
+        return $taken ? "{$row['code']} already has one here" : null;
+    }
+
+    /** Filtered here, not in SQL: "digits only" is written differently in SQLite and the production database. */
+    private function shortCodes($query, array $columns)
+    {
+        return $query->whereRaw('length(student_code) < '.StudentCode::LENGTH)->get($columns)
+            ->filter(fn ($row) => StudentCode::normalize($row->student_code) !== $row->student_code);
+    }
 
     /**
      * What would happen to every active student with a short ID. Changes nothing.
@@ -54,9 +124,7 @@ class StudentIdPadder
      */
     public function plan(): array
     {
-        // Filtered here, not in SQL: "digits only" is written differently in SQLite and the production database.
-        $ids = Student::query()->toBase()->get(['id', 'student_code'])
-            ->filter(fn ($s) => ctype_digit($s->student_code) && strlen($s->student_code) < self::LENGTH)->pluck('id');
+        $ids = $this->shortCodes(Student::query()->toBase(), ['id', 'student_code'])->pluck('id');
         $students = Student::with(['termRecords', 'previousEducation', 'major:id,name_en', 'batch:id,code,name_en'])
             ->whereIn('id', $ids)->orderBy('student_code')->get();
 
@@ -183,11 +251,15 @@ class StudentIdPadder
     private function links(Collection $students): array
     {
         $links = ['record' => [], 'code' => []];
-        foreach (['record' => ['student_id', self::LINKED_BY_RECORD, $students->modelKeys()], 'code' => ['student_code', self::LINKED_BY_CODE, $students->pluck('student_code')->unique()->all()]] as $kind => [$column, $tables, $values]) {
-            foreach ($tables as $table) {
-                foreach (DB::table($table)->whereIn($column, $values)->distinct()->pluck($column) as $value) {
-                    $links[$kind][$value][] = $table;
-                }
+        foreach (self::LINKED_BY_RECORD as $table) {
+            foreach (DB::table($table)->whereIn('student_id', $students->modelKeys())->distinct()->pluck('student_id') as $id) {
+                $links['record'][$id][] = $table;
+            }
+        }
+        // Work saved under the ID text gets its 00 before the students do, so only what stays short is in the way.
+        foreach ($this->planCodes() as $row) {
+            if ($row['reason'] !== null && $row['table'] !== 'students') {
+                $links['code'][$row['old']][] = $row['table'];
             }
         }
         foreach ($students->whereNotNull('photo_path') as $student) {
@@ -208,6 +280,6 @@ class StudentIdPadder
 
     private function pad(string $code): string
     {
-        return str_pad($code, self::LENGTH, '0', STR_PAD_LEFT);
+        return (string) StudentCode::normalize($code);
     }
 }

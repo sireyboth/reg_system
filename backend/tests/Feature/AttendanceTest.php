@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Requests\StudentRequest;
 use App\Models\Attendance\AttendanceClass;
 use App\Models\Attendance\AttendanceRecord;
 use App\Models\Attendance\AttendanceSession;
@@ -884,12 +885,12 @@ class AttendanceTest extends TestCase
     public function test_students_are_imported_into_a_class_from_a_file(): void
     {
         $class = $this->createClass(['auto_fill' => false]);
-        $a = $this->student('active', ['student_code' => '30001']);
+        $a = $this->student('active', ['student_code' => '0030001']);
         $old = Batch::create(['code' => 'B20', 'name_en' => 'Batch 20'])->id;
-        $b = $this->student('active', ['student_code' => '30002']);
-        $this->student('active', ['student_code' => '30002', 'batch_id' => $old]); // newer registration, another batch
-        $dropped = $this->student('dropout', ['student_code' => '30003']);
-        $this->student('active', ['student_code' => '0030004']);
+        $b = $this->student('active', ['student_code' => '0030002']);
+        $this->student('active', ['student_code' => '0030002', 'batch_id' => $old]); // newer registration, another batch
+        $dropped = $this->student('dropout', ['student_code' => '0030003']);
+        $this->student('active', ['student_code' => '30004']);
         $this->postJson("/api/attendance/classes/{$class->id}/students", ['student_ids' => [$a->id]])->assertOk();
 
         $url = "/api/attendance/classes/{$class->id}/students/import";
@@ -901,7 +902,7 @@ class AttendanceTest extends TestCase
         $report = $this->post($url, ['file' => $file()], ['Accept' => 'application/json'])->assertOk()->json();
         $this->assertEqualsCanonicalizing([$a->id, $b->id, $dropped->id], $class->students()->pluck('students.id')->all());
         $messages = implode(' ', array_column($report['problems'], 'message'));
-        foreach (['Did you mean 0030004?', '30002 is already in row 4', '99999 was not found', 'not Active'] as $text) {
+        foreach (['Did you mean 30004?', '0030002 is already in row 4', '0099999 was not found', 'not Active'] as $text) {
             $this->assertStringContainsString($text, $messages);
         }
         $this->post($url, ['file' => $file("Name\nSOK\n")], ['Accept' => 'application/json'])->assertStatus(422)->assertJsonPath('added', 0);
@@ -946,7 +947,7 @@ class AttendanceTest extends TestCase
     {
         $student = $this->student('active', ['parent_telegram' => '012 345 678']);
         $lecturer = Lecturer::create(['code' => 'L901', 'name_en' => 'DARA', 'is_active' => true]);
-        app(\App\Services\Attendance\LecturerAccounts::class)->create($lecturer);
+        app(LecturerAccounts::class)->create($lecturer);
         $class = $this->createClass(['lecturer_id' => $lecturer->id]);
         $url = "/api/attendance/classes/{$class->id}";
 
@@ -954,7 +955,7 @@ class AttendanceTest extends TestCase
         $this->actingAs(User::findOrFail($lecturer->refresh()->user_id))->getJson($url)->assertOk()->assertJsonMissingPath('data.students.0.parent_telegram');
 
         foreach (['012 345 678' => true, '+85512345678' => true, '@sok_dara' => true, 'https://t.me/x?y' => false, 'ab' => false] as $value => $valid) {
-            $errors = validator(['parent_telegram' => $value], ['parent_telegram' => (new \App\Http\Requests\StudentRequest)->rules()['parent_telegram']])->errors();
+            $errors = validator(['parent_telegram' => $value], ['parent_telegram' => (new StudentRequest)->rules()['parent_telegram']])->errors();
             $this->assertSame($valid, $errors->isEmpty(), $value);
         }
         $this->assertSame($student->id, $class->students()->first()->id);

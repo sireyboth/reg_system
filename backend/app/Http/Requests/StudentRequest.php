@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Models\Student;
+use App\Support\StudentCode;
 use App\Support\StudentDuplicates;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -112,8 +113,15 @@ class StudentRequest extends FormRequest
                     return;
                 }
 
+                $code = (string) $this->input('student_code');
+                if (StudentCode::isTooShort($code) && $code !== $this->route('student')?->student_code) {
+                    $validator->errors()->add('student_code', StudentCode::TOO_SHORT);
+
+                    return;
+                }
+
                 $existing = StudentDuplicates::find(
-                    trim((string) $this->input('student_code')),
+                    $code,
                     (int) $this->input('major_id'),
                     (int) $this->input('batch_id'),
                     $this->route('student')?->id,
@@ -129,7 +137,7 @@ class StudentRequest extends FormRequest
     protected function prepareForValidation(): void
     {
         if (is_string($this->input('student_code'))) {
-            $this->merge(['student_code' => trim($this->input('student_code'))]);
+            $this->merge(['student_code' => StudentCode::normalize($this->input('student_code'))]);
         }
     }
 

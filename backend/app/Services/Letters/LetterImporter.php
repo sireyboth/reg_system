@@ -3,10 +3,11 @@
 namespace App\Services\Letters;
 
 use App\Models\Campus;
+use App\Models\CertificateRecord;
 use App\Models\Letter;
 use App\Models\LookupOption;
-use App\Models\CertificateRecord;
 use App\Services\Students\CellValue;
+use App\Support\StudentCode;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -20,8 +21,8 @@ use Throwable;
  * Name and no Letter are ignored. The year's counter is then raised to the highest imported number, so the next
  * letter continues after it.
  *
- * Certificate records are matched by Student ID exactly as typed (no zero-padding changes: the same ID can exist
- * unpadded in older data). Every letter gets its snapshot (snap_* columns) from the sheet's text; a matched record only fills blanks.
+ * Certificate records are matched by Student ID as typed, then with its missing 00 (StudentCode). The ID text
+ * printed on the old letter is kept as it was. Every letter gets its snapshot (snap_* columns) from the sheet's text; a matched record only fills blanks.
  */
 class LetterImporter
 {
@@ -169,7 +170,7 @@ class LetterImporter
                     $warn('Campus "'.$v['campus'].'" was not found; left blank.');
                 }
             }
-            
+
             // Old letters belong to the month of their issue date, so the monthly export finds them.
             $createdAt = $issue ? CarbonImmutable::parse($issue->toDateString().' 12:00:00', $tz)->utc()->format('Y-m-d H:i:s') : $nowString;
             if ($record) {
@@ -350,7 +351,8 @@ class LetterImporter
     /** @return Collection<string, CertificateRecord> student_code => record (Student ID is unique among records) */
     private function recordsByCode(array $parsed): Collection
     {
-        $codes = collect($parsed)->pluck('student_code')->filter()->unique()->values();
+        $codes = collect($parsed)->pluck('student_code')->filter()
+            ->flatMap(fn ($code) => [$code, StudentCode::normalize($code)])->uniqueStrict()->values();
         $found = collect();
         foreach ($codes->chunk(500) as $chunk) {
             $found = $found->concat(CertificateRecord::query()->whereIn('student_code', $chunk->all())->get());
@@ -359,14 +361,14 @@ class LetterImporter
         return $found->keyBy('student_code');
     }
 
-    /** By Student ID exactly as typed (no zero-padding changes). No ID, or an ID with no record: the sheet's text is kept. */
+    /** By Student ID as typed, then with its missing 00. No ID, or an ID with no record: the sheet's text is kept. */
     private function matchRecord(array $v, Collection $records, callable $warn): ?CertificateRecord
     {
         $code = $v['student_code'] ?? null;
         if ($code === null) {
             return null;
         }
-        $record = $records->get($code);
+        $record = $records->get($code) ?? $records->get(StudentCode::normalize($code));
         if (! $record) {
             $warn("ID {$code} matches no certificate record; the name is kept as text.");
         }

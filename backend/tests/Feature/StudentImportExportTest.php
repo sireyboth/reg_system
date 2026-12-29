@@ -37,8 +37,8 @@ class StudentImportExportTest extends TestCase
             'Majors / Skills', 'Nationality', 'Campus', 'Personal', 'Father', 'Mother', ...$terms, 'GROUP', 'Intake', 'Status', ...$terms,
             'Date Register', 'Absent', 'PAID From ACC', 'មកពីសាលា', 'ជំនាញចាស់', 'ជំនាញថ្មី', 'ឆ្នាំទី', 'ឆមាសទី', 'មកពីវិទ្យាល័យ',
             'ប្រភេទថ្នាក់', 'លទ្ធផលជាប់/ធ្លាក់', 'ឆ្នាំ', 'លេខសញ្ញាបត្រ', 'និន្ទេស', "លំដាប់ពិន្ទុ\nរួម", 'ទីកន្លែងកំណើត', 'អាសយដ្ឋាន',
-            'មុខរបរនិស្សិត', 'ស្ថានភាពគ្រួសារ', 'ក្រសួង', 'សម្តេច', 'សាលា', null, 'ដែលអោយ', 'Year', 'Semester', "Account Approved
-Dro/Deff/Move/Out/Graduate", null,
+            'មុខរបរនិស្សិត', 'ស្ថានភាពគ្រួសារ', 'ក្រសួង', 'សម្តេច', 'សាលា', null, 'ដែលអោយ', 'Year', 'Semester', 'Account Approved
+Dro/Deff/Move/Out/Graduate', null,
             'All infor. of st. take note in this column.', null,
         ];
     }
@@ -132,7 +132,7 @@ Dro/Deff/Move/Out/Graduate", null,
         $this->import($this->sheet([$this->row([])]))->assertOk()->assertJsonPath('created', 1)->assertJsonPath('failed', 0);
 
         $s = Student::with('previousEducation', 'scholarships', 'termRecords', 'major.faculty', 'intake', 'paidOption', 'absentOption')->sole();
-        $this->assertSame('22909', $s->student_code);
+        $this->assertSame('0022909', $s->student_code);
         $this->assertSame('2007-09-02', $s->date_of_birth->toDateString());
         $this->assertSame('2026-07-06', $s->registered_at->toDateString());
         $this->assertSame('0969825260', $s->father_phone);
@@ -176,7 +176,7 @@ Dro/Deff/Move/Out/Graduate", null,
             ->assertJsonPath('errors.1.messages.0', 'ID is missing.');
 
         $this->assertStringContainsString('row 2', $response->json('errors.0.messages.0'));
-        $this->assertSame(2, Student::where('student_code', '22909')->count());
+        $this->assertSame(2, Student::where('student_code', '0022909')->count());
     }
 
     public function test_reimport_rejects_existing_rows_in_create_mode_and_updates_them_in_update_mode(): void
@@ -207,7 +207,7 @@ Dro/Deff/Move/Out/Graduate", null,
             $this->row(['batch' => 'B22', 'y1s1' => 'Re-enrolled']),
         ]))->assertOk()->assertJsonPath('created', 2)->assertJsonPath('failed', 0);
 
-        $rows = Student::with(['batch', 'termRecords'])->where('student_code', '22909')->get()->keyBy(fn ($s) => $s->batch->code);
+        $rows = Student::with(['batch', 'termRecords'])->where('student_code', '0022909')->get()->keyBy(fn ($s) => $s->batch->code);
         $this->assertSame(['B21', 'B22'], $rows->keys()->sort()->values()->all());
         $this->assertSame('dropout', $rows['B21']->termRecords->sole()->status);
         $this->assertSame('re_enrolled', $rows['B22']->termRecords->sole()->status);
@@ -298,7 +298,7 @@ Dro/Deff/Move/Out/Graduate", null,
 
     public function test_a_row_the_database_refuses_is_reported_and_the_rest_still_import(): void
     {
-        DB::unprepared("CREATE TRIGGER refuse_boom BEFORE INSERT ON students WHEN NEW.student_code = '99999'
+        DB::unprepared("CREATE TRIGGER refuse_boom BEFORE INSERT ON students WHEN NEW.student_code = '0099999'
             BEGIN SELECT RAISE(ABORT, 'refused for test'); END");
 
         $this->import($this->sheet([$this->row([]), $this->row(['id' => 99999]), $this->row(['id' => 22911])]))
@@ -306,9 +306,9 @@ Dro/Deff/Move/Out/Graduate", null,
             ->assertJsonPath('created', 2)
             ->assertJsonPath('failed', 1)
             ->assertJsonPath('errors.0.row', 3)
-            ->assertJsonPath('errors.0.student_code', '99999');
+            ->assertJsonPath('errors.0.student_code', '0099999');
 
-        $this->assertEqualsCanonicalizing(['22909', '22911'], Student::pluck('student_code')->all());
+        $this->assertEqualsCanonicalizing(['0022909', '0022911'], Student::pluck('student_code')->all());
     }
 
     public function test_wrong_file_layout_is_refused(): void

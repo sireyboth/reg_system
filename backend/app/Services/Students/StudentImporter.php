@@ -13,11 +13,12 @@ use App\Models\LookupOption;
 use App\Models\Major;
 use App\Models\Shift;
 use App\Models\Student;
+use App\Support\StudentCode;
 use App\Support\StudentDuplicates;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
-use Illuminate\Database\QueryException;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -280,7 +281,9 @@ class StudentImporter
                 $this->flush(); // the earlier row may still be waiting to be written
             }
             $existingId = $this->registeredId($code, $major->id, $batch->id);
-            if ($existingId && isset($this->trashedIds[$existingId])) {
+            if (! $existingId && StudentCode::isTooShort($code)) {
+                $errors[] = StudentCode::TOO_SHORT;
+            } elseif ($existingId && isset($this->trashedIds[$existingId])) {
                 $errors[] = StudentDuplicates::message(Student::withTrashed()->withoutGlobalScopes()->findOrFail($existingId));
             } elseif ($existingId && $this->mode === 'create') {
                 $existing = Student::withTrashed()->withoutGlobalScopes()->findOrFail($existingId);

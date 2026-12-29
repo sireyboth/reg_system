@@ -338,7 +338,7 @@ function StudentForm({ lookups, student }: { lookups: Lookups; student: StudentD
       )}
 
       <Section title="Student" description="Identity and registration.">
-        <Input id="f-student_code" label={cert("f-student_code", "ID")} required autoFocus={!isEdit} {...input("student_code")} />
+        <Input id="f-student_code" label={cert("f-student_code", "ID")} required autoFocus={!isEdit} hint="Missing zeros are added for you: 26712 is saved as 0026712." {...input("student_code")} />
         <ChoiceSelect id="f-status" label="Status" required options={codeOptions(lookups, "student_status")} {...select("status")} />
         <Input id="f-registered_at" label="Date register" type="date" required {...input("registered_at")} />
         {statusChanged && (

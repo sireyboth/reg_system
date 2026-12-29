@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\StudentCode;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Laravel\Sanctum\HasApiTokens;
@@ -26,10 +27,10 @@ class StudentPortalAccount extends Model
         return ['last_login_at' => 'datetime', 'locked_at' => 'datetime', 'failed_sign_ins' => 'integer'];
     }
 
-    /** IDs are matched without case or surrounding spaces, like the ID card portal. */
+    /** IDs are matched without case, surrounding spaces or a missing 00, like the ID card portal. */
     public static function normalizeCode(string $code): string
     {
-        return mb_strtolower(trim($code));
+        return mb_strtolower((string) StudentCode::normalize($code));
     }
 
     /**

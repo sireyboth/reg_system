@@ -9,6 +9,7 @@ use App\Models\Major;
 use App\Models\Shift;
 use App\Models\Student;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /** php artisan students:pad-ids: IDs that lost their 00 in Excel, and the duplicate records that made. */
@@ -123,5 +124,36 @@ class PadStudentIdsCommandTest extends TestCase
         $this->artisan('students:pad-ids')->expectsQuestion('Type FIX to continue', 'no')->assertFailed();
 
         $this->assertSame('25745', $student->fresh()->student_code);
+    }
+
+    public function test_short_ids_saved_in_other_places_get_their_zeros_first(): void
+    {
+        $period = DB::table('exam_periods')->insertGetId(['title' => 'Retake', 'start_date' => '2026-12-01', 'end_date' => '2026-12-05']);
+        $candidate = fn (string $code, string $name) => DB::table('exam_candidates')->insertGetId(['exam_period_id' => $period, 'student_code' => $code, 'full_name' => $name]);
+        $full = $this->student('0013806', ['Y1S1' => 'active']);
+        $short = $this->student('13806', ['Y2S1' => 'active']);
+        $exam = $candidate('13806', 'SOK DARA');
+        DB::table('student_portal_accounts')->insert(['student_code' => '13806']);
+        $classOnly = $this->student('14999');
+        DB::table('students')->where('id', $classOnly->id)->update(['class_only' => true]);
+
+        // 15093 is a typing mistake: 0015093 is somebody else. 16000 is already in this exam with its 00.
+        $this->student('0015093', [], ['name_en' => 'CHAN BOPHA', 'name_kh' => 'ចាន់ បុប្ផា']);
+        $wrong = $candidate('15093', 'YANN TINA');
+        $candidate('0016000', 'KEO SOK');
+        $twice = $candidate('16000', 'KEO SOK');
+
+        $this->artisan('students:pad-ids', ['--dry-run' => true])->expectsOutputToContain('To fix: 3 of 5 IDs in other places')->assertSuccessful();
+        $this->assertDatabaseHas('exam_candidates', ['id' => $exam, 'student_code' => '13806']);
+
+        $this->fix();
+
+        $this->assertDatabaseHas('exam_candidates', ['id' => $exam, 'student_code' => '0013806']);
+        $this->assertDatabaseHas('student_portal_accounts', ['student_code' => '0013806']);
+        $this->assertDatabaseHas('students', ['id' => $classOnly->id, 'student_code' => '0014999']);
+        $this->assertSoftDeleted($short);
+        $this->assertSame(['Y1S1' => 'active', 'Y2S1' => 'active'], $this->terms($full));
+        $this->assertDatabaseHas('exam_candidates', ['id' => $wrong, 'student_code' => '15093']);
+        $this->assertDatabaseHas('exam_candidates', ['id' => $twice, 'student_code' => '16000']);
     }
 }

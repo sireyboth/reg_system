@@ -4,24 +4,27 @@ namespace Tests\Feature;
 
 use App\Models\ActivityLog;
 use App\Models\Batch;
-use App\Models\CertificateRecord;
 use App\Models\Campus;
+use App\Models\CertificateRecord;
 use App\Models\DegreeType;
 use App\Models\Faculty;
 use App\Models\Letter;
 use App\Models\LetterCounter;
+use App\Models\LetterReissueRequest;
 use App\Models\LookupOption;
 use App\Models\Major;
 use App\Models\Permission;
-use App\Models\Role;
 use App\Models\Province;
+use App\Models\Role;
 use App\Models\Student;
 use App\Models\User;
 use App\Services\Letters\LetterExporter;
 use App\Services\Letters\LetterNumbering;
 use Carbon\Carbon;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Testing\TestResponse;
 use OpenSpout\Reader\XLSX\Reader as XlsxReader;
 use Tests\TestCase;
 
@@ -89,7 +92,7 @@ class OutgoingLettersTest extends TestCase
         return $this->actingAs($this->admin)->putJson("/api/letters/{$letter['id']}/status", ['status' => 'done'])->assertOk()->json('data');
     }
 
-    private function take422(array $overrides): \Illuminate\Testing\TestResponse
+    private function take422(array $overrides): TestResponse
     {
         return $this->actingAs($this->admin)->postJson('/api/letters', [
             'letter_type' => 'transcript', 'certificate_record_id' => $this->record->id, 'campus_id' => $this->tk->id,
@@ -140,7 +143,7 @@ class OutgoingLettersTest extends TestCase
         $this->assertSame(51, $numbering->take(2026));
 
         $this->take();
-        $this->expectException(\Illuminate\Database\UniqueConstraintViolationException::class);
+        $this->expectException(UniqueConstraintViolationException::class);
         Letter::create(['year' => 2026, 'number' => Letter::where('year', 2026)->max('number'), 'status' => 'in_progress']);
     }
 
@@ -459,7 +462,7 @@ class OutgoingLettersTest extends TestCase
 
         $this->assertSame(1, Letter::count());
         $this->assertSame(1, app(LetterNumbering::class)->last(2026));
-        $row = \App\Models\LetterReissueRequest::find($request['id']);
+        $row = LetterReissueRequest::find($request['id']);
         $this->assertSame(['rejected', 'Still valid', $approver->id], [$row->status, $row->rejection_reason, $row->decided_by]);
 
         // The letter can be reissued again later.
@@ -704,6 +707,16 @@ class OutgoingLettersTest extends TestCase
 
         // Old letters sit in the month of their issue date, so the monthly export finds them.
         $this->actingAs($this->admin)->getJson('/api/letters?month=2025-12')->assertJsonCount(1, 'data');
+    }
+
+    public function test_import_finds_the_record_of_an_id_without_its_zeros_and_keeps_the_text(): void
+    {
+        $this->actingAs($this->admin)->postJson('/api/letters/import', ['file' => $this->sheet([
+            ['1', '1712/26', 'Sok Dara', 'M', '22909', 'B20', 'Computer Science', '', 'Science', 'Transcript', '', '2026-01-02', '', 'Done', '100%', 'TK', 'KHMER'],
+        ])])->assertOk()->assertJsonPath('records_matched', 1);
+
+        $letter = Letter::where('number', 1712)->sole();
+        $this->assertSame([$this->record->id, '22909'], [$letter->certificate_record_id, $letter->snap_student_code]);
     }
 
     public function test_import_unknown_letter_types_are_reported_or_created(): void
