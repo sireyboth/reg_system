@@ -113,13 +113,15 @@ export function StudentsView() {
   });
 
   const L = lookups.data;
+  // Staff limited to one campus have nothing to choose, so they do not see the filter.
+  const showCampus = (L?.campuses.length ?? 0) > 1;
 
   /** Opens the ID Cards page with what is on screen: the search for "individually", the filters for "by academic setup". */
   const idCardUrl = (tab: "individual" | "setup") => {
     const params = new URLSearchParams({ tab });
     if (filters.search) params.set("search", filters.search);
     if (tab === "setup") {
-      for (const key of ["faculty_id", "major_id", "batch_id", "shift_id", "year_level", "semester"] as const) {
+      for (const key of ["campus_id", "faculty_id", "major_id", "batch_id", "shift_id", "year_level", "semester"] as const) {
         if (filters[key]) params.set(key, filters[key]);
       }
     }
@@ -289,7 +291,10 @@ export function StudentsView() {
           </div>
 
           <FilterPanel active={activeFilters}>
-          <div className="grid grid-cols-2 items-end gap-3 md:grid-cols-3 xl:grid-cols-6">
+          <div className={`grid grid-cols-2 items-end gap-3 ${showCampus ? "md:grid-cols-4 2xl:grid-cols-7" : "md:grid-cols-3 xl:grid-cols-6"}`}>
+            {showCampus && (
+              <ChoiceSelect label="Campus" emptyLabel="All campuses" value={filters.campus_id ?? ""} onChange={(v) => setFilter("campus_id", v)} options={toOptions(L?.campuses)} />
+            )}
             <ChoiceSelect label="Faculty" emptyLabel="All faculties" value={filters.faculty_id ?? ""} onChange={(v) => setFilter("faculty_id", v)} options={toOptions(L?.faculties)} />
             <ChoiceSelect label="Major" emptyLabel="All majors" value={filters.major_id ?? ""} onChange={(v) => setFilter("major_id", v)} options={toOptions(majors)} />
             <ChoiceSelect label="Batch" emptyLabel="All batches" value={filters.batch_id ?? ""} onChange={(v) => setFilter("batch_id", v)} options={(L?.batches ?? []).map((b) => ({ value: String(b.id), label: b.code ?? b.name_en }))} />
