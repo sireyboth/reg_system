@@ -56,6 +56,7 @@ Defined in `backend/routes/console.php`:
 - `permissions:sync`
 - `telegram:webhook {url}` (connects the bot to this server so parents can receive report cards; `--remove` undoes it)
 - `admin:create`
+- `security:check` (read-only: unsafe settings and default passwords; run on production after a deploy)
 
 Before running destructive commands, understand their consequences and confirm the intended environment.
 
@@ -94,6 +95,7 @@ These rules represent actual registrar business logic. Never change them based o
 - Teaching load (confirmed 2026-12-27): a class meets on one day a week, 2 sessions; make-up and substitute days may be any weekday. A class list holds 30 sessions a semester in total, and no more days can be added after that. A lecturer may teach several classes (other shift or major), each with its own list. Numbers: `attendance.days_per_week`, `periods_per_meeting`, `sessions_per_semester`. Only a full-access Administrator (super role) may give a class more than `periods_per_meeting` sessions a day (confirmed 2026-12-28).
 - Parent's Telegram (`students.parent_telegram`, phone or @username): the office only; lecturers never receive the field. A report card is sent by the office's Telegram bot (`ParentBot`, the staff alerts bot): Confirm sends the PDF, named with the student's name and ID, and it is not stored (confirmed 2026-12-28). Only a parent who contacted the bot first gets it: they press Start and share their own phone number (`telegram_contacts`, filled by `POST /api/telegram/webhook`, connected once with `telegram:webhook`). While the webhook is set, the chat-ID listing command (getUpdates) does not work. One class's attendance record is only downloaded as a PDF (with today's attendance) from the class list; the office sends it to the parent itself (confirmed 2026-12-28). History is in `parent_sends`; a report card is recorded only when Telegram accepted it.
 - A disabled class (office only, confirmed 2026-12-28) keeps its list, marks and report cards, but takes no QR code, scan or new day, and the lecturer does not see it. It can be enabled again.
+- Deleting a class is a soft delete, also when it already has attendance (2026-12-28): the office only, after two warnings. It disappears from every list, report card and QR scan; its list, marks and scores stay in the database with `deleted_by`. Raw queries joining `attendance_classes` must skip `deleted_at`.
 - A day whose QR code was never shown is locked for the lecturer until the office unlocks it with a reason (`attendance_manual_unlocks`).
 
 ### ID card photos, confirmed 2026-12-27

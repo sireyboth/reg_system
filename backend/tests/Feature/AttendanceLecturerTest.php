@@ -680,6 +680,12 @@ class AttendanceLecturerTest extends TestCase
         $this->assertModelExists($lecturer);
 
         $this->deleteJson("/api/attendance/classes/{$class->id}")->assertNoContent();
+        // Attendance taken in the deleted class keeps its lecturer.
+        $class = AttendanceClass::withTrashed()->findOrFail($class->id);
+        $session = $class->sessions()->create(['date' => '2026-12-14', 'code' => 'KEEP01', 'secret' => 'x', 'starts_at' => '2026-12-14 18:00', 'ends_at' => '2026-12-14 20:30']);
+        $this->deleteJson($url)->assertStatus(422);
+        $session->delete();
+
         $this->deleteJson($url)->assertNoContent();
         $this->assertModelMissing($lecturer);
         $this->assertDatabaseMissing('users', ['id' => $lecturer->user_id]);

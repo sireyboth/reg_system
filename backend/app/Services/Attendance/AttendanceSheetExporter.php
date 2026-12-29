@@ -2,11 +2,12 @@
 
 namespace App\Services\Attendance;
 
+use App\Services\Exports\ExcelFormat;
 use App\Models\AcademicYear;
 use App\Models\Attendance\AttendanceClass;
 use App\Models\Attendance\AttendanceRecord;
 use Carbon\Carbon;
-use OpenSpout\Common\Entity\Cell;
+use OpenSpout\Common\Entity\Cell\FormulaCell;
 use OpenSpout\Common\Entity\Row;
 use OpenSpout\Writer\AutoFilter;
 use OpenSpout\Writer\XLSX\Entity\SheetView;
@@ -131,7 +132,7 @@ class AttendanceSheetExporter
             $cells = [];
             for ($c = 0; $c <= $lastCol; $c++) {
                 [$value, $o] = $texts[$c] ?? ['', $fill($c)];
-                $cells[] = Cell::fromValue($value, $this->style($o));
+                $cells[] = $value instanceof FormulaCell ? new FormulaCell($value->getValue(), $this->style($o), null) : ExcelFormat::valueCell($value, $this->style($o));
             }
 
             return $cells;
@@ -289,7 +290,7 @@ class AttendanceSheetExporter
                 $weight = (float) ($weights[$key] ?? 0);
                 // P, L and U show how many periods; E shows its weighted count, like the sheet.
                 $isWeighted = $key === 'excused';
-                $texts[$c] = ['=COUNTIF('.$range.',"'.$letter.'")'.($isWeighted ? '*'.$weight : ''), $plain($c, ['color' => $this->statusColor($letter)])];
+                $texts[$c] = [new FormulaCell('=COUNTIF('.$range.',"'.$letter.'")'.($isWeighted ? '*'.$weight : ''), null, null), $plain($c, ['color' => $this->statusColor($letter)])];
                 $cached[$ref] = ($counts[$key] ?? 0) * ($isWeighted ? $weight : 1);
                 if ($weight != 0) {
                     $points[] = $isWeighted ? $ref : "{$ref}*{$weight}";
@@ -299,7 +300,7 @@ class AttendanceSheetExporter
             $held = '('.implode('+', array_map(fn ($x) => "COUNTIF({$range},\"{$x['letter']}\")", $statuses)).')';
             $lateRef = $this->letter($totalsFrom + (int) array_search('late', $statusKeys, true)).$r;
             $sum = implode('+', $points).'-INT('.$lateRef.'/'.config('attendance.score.late_group').')*'.config('attendance.score.late_group_penalty');
-            $texts[$scoreCol] = ["=IF({$held}=0,0,MAX(0,MIN(1,({$sum})/{$held}))*{$maxScore})", $plain($scoreCol, ['format' => '0.00'])];
+            $texts[$scoreCol] = [new FormulaCell("=IF({$held}=0,0,MAX(0,MIN(1,({$sum})/{$held}))*{$maxScore})", null, null), $plain($scoreCol, ['format' => '0.00'])];
             $cached[$scoreRef] = AbsenceRules::score($counts) ?? 0;
             $alert = AbsenceRules::alert(AbsenceRules::absences($counts));
             $remark = trim(implode(' · ', array_filter([$s->pivot->remark, $s->pivot->admin_note, $alert['en'] ?? null])));
@@ -327,7 +328,7 @@ class AttendanceSheetExporter
             foreach ($slots as $k => $slot) {
                 $c = $firstMark + $k;
                 $col = $this->letter($c);
-                $texts[$c] = ["=COUNTIF({$col}".self::FIRST_STUDENT_ROW.":{$col}{$lastRow},\"{$letter}\")", $bold('center') + ['b' => ['grey', $vRight($c), 'grey', $vLeft($c)]]];
+                $texts[$c] = [new FormulaCell("=COUNTIF({$col}".self::FIRST_STUDENT_ROW.":{$col}{$lastRow},\"{$letter}\")", null, null), $bold('center') + ['b' => ['grey', $vRight($c), 'grey', $vLeft($c)]]];
                 $status = array_search($letter, array_column($statuses, 'letter'), true);
                 $cached[$col.$r] = $slot['session'] ? $students->filter(fn ($s) => ($records[$s->id]["{$slot['session']->id}-{$slot['period']}"] ?? null) === $statusKeys[$status])->count() : 0;
             }

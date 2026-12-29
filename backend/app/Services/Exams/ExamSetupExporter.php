@@ -7,7 +7,6 @@ use App\Models\Exam\ExamSubject;
 use App\Models\Exam\Lecturer;
 use App\Services\Exports\ExcelFormat;
 use App\Services\Exports\ExcelSheet;
-use OpenSpout\Common\Entity\Row;
 use OpenSpout\Writer\CSV\Writer as CsvWriter;
 
 /**
@@ -47,9 +46,9 @@ class ExamSetupExporter
         $writer->openToFile($path);
 
         [$headers, $rows] = $this->table($list);
-        $writer->addRow(Row::fromValues($headers));
+        $writer->addRow(ExcelFormat::valueRow($headers));
         foreach ($rows as $row) {
-            $writer->addRow(Row::fromValues($row));
+            $writer->addRow(ExcelFormat::valueRow($row));
         }
 
         $writer->close();

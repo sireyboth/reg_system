@@ -98,7 +98,7 @@ class AttendanceClassController extends Controller
         $today = AttendanceClass::localToday()->format('Y-m-d');
         $classes = AttendanceClass::query()->visibleTo($request->user())
             ->where(fn ($q) => $q->whereDate('ends_on', '>=', $today)->orWhereDate('makeup_ends_on', '>=', $today))
-            ->with(self::RELATIONS)->withCount('students')
+            ->with(self::RELATIONS)->withCount(['students', 'sessions'])
             ->orderBy('start_time')->orderBy('subject')->get();
         $found = $clashes->among($classes);
 
@@ -203,11 +203,14 @@ class AttendanceClassController extends Controller
         return response()->json(['message' => $disabled ? 'Class disabled.' : 'Class enabled.']);
     }
 
+    /** Soft delete: the class is hidden, and its list, attendance and scores stay in the database. */
     public function destroy(Request $request, AttendanceClass $class): JsonResponse
     {
         $this->authorizeClass($request, $class);
-        abort_if($class->sessions()->exists(), 422, 'This class already has attendance. It cannot be deleted.');
-        $class->delete();
+        DB::transaction(function () use ($request, $class) {
+            $class->forceFill(['deleted_by' => $request->user()->id])->save();
+            $class->delete();
+        });
 
         return response()->json(null, 204);
     }

@@ -23,7 +23,7 @@ class ReportCard
      */
     public function terms(int $studentId): array
     {
-        return DB::table('attendance_class_students as cs')->join('attendance_classes as c', 'c.id', '=', 'cs.attendance_class_id')
+        return DB::table('attendance_class_students as cs')->join('attendance_classes as c', 'c.id', '=', 'cs.attendance_class_id')->whereNull('c.deleted_at')
             ->where('cs.student_id', $studentId)->whereNull('cs.left_on')
             ->distinct()->orderByDesc('c.year_level')->orderByDesc('c.semester')
             ->get(['c.year_level', 'c.semester'])
@@ -36,7 +36,7 @@ class ReportCard
      */
     public function cards(array $studentIds, int $yearLevel, int $semester): array
     {
-        $links = DB::table('attendance_class_students as cs')->join('attendance_classes as c', 'c.id', '=', 'cs.attendance_class_id')
+        $links = DB::table('attendance_class_students as cs')->join('attendance_classes as c', 'c.id', '=', 'cs.attendance_class_id')->whereNull('c.deleted_at')
             ->whereIn('cs.student_id', $studentIds)->whereNull('cs.left_on')
             ->where('c.year_level', $yearLevel)->where('c.semester', $semester)
             ->get(['cs.student_id', 'cs.attendance_class_id', 'cs.remark'])->groupBy('student_id');

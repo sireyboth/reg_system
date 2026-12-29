@@ -3,6 +3,7 @@
 use App\Http\Middleware\EnsurePermission;
 use App\Http\Middleware\EnsureStudentPortalToken;
 use App\Http\Middleware\EnsureUserIsActive;
+use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -18,6 +19,8 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         // Requests from the SPA origins in SANCTUM_STATEFUL_DOMAINS get session cookies + CSRF.
         $middleware->statefulApi();
+
+        $middleware->append(SecurityHeaders::class);
 
         $middleware->alias([
             'permission' => EnsurePermission::class,

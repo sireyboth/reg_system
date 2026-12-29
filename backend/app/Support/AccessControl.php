@@ -53,6 +53,38 @@ class AccessControl
         }
     }
 
+    /**
+     * A new password or email lets the actor sign in as that person, so it is refused when the target can do or
+     * see more than the actor. Otherwise "edit users" alone would be enough to take over a stronger account.
+     */
+    public static function assertCanChangeSignIn(User $actor, User $target): void
+    {
+        if ($actor->isSuperAdmin() || $actor->is($target)) {
+            return;
+        }
+
+        $morePermissions = array_diff($target->permissionKeys(), $actor->permissionKeys()) !== [];
+        if ($morePermissions || ! static::coversCampuses($actor, $target->campusIds() ?? [])) {
+            abort(403, 'This person has more access than you. Ask an administrator to change their email or password.');
+        }
+    }
+
+    /** A user limited to some campuses may only give those campuses, never "every campus" (an empty list). */
+    public static function assertCanAssignCampuses(User $actor, array $campusIds): void
+    {
+        if (! $actor->isSuperAdmin() && ! static::coversCampuses($actor, $campusIds)) {
+            throw ValidationException::withMessages(['campus_ids' => ['Choose only campuses you can access yourself.']]);
+        }
+    }
+
+    /** Whether the actor reaches all of these campuses. An empty list means every campus. */
+    private static function coversCampuses(User $actor, array $campusIds): bool
+    {
+        $own = $actor->campusIds();
+
+        return $own === null || ($campusIds !== [] && array_diff(array_map('intval', $campusIds), $own) === []);
+    }
+
     /** Fails if the change would leave no active super admin. */
     public static function assertNotLastSuperAdmin(User $target, string $field, string $message): void
     {

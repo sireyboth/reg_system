@@ -41,11 +41,12 @@ export function ClassActions({ item: c, canOpen, showOpen, onToggle }: { item: A
       <span className="contents max-md:hidden">
         <span className="contents [&_button]:border-[color-mix(in_srgb,var(--c)_40%,transparent)]! [&_button]:bg-[color-mix(in_srgb,var(--c)_14%,var(--surface))]! [&_button]:text-[color-mix(in_srgb,var(--c)_72%,var(--fg))]!" style={tint("#059669")}>
         <ExportButton classId={c.id} size="sm">
-          Excel
+          {/* Icons only on laptops, so the row fits without scrolling sideways. */}
+          <span className="max-2xl:sr-only">Excel</span>
         </ExportButton>
         </span>
-        <ButtonLink size="sm" variant="outline" href={`/attendance/classes/${c.id}?tab=grades`} leftIcon={GraduationCap} className={TINTED} style={tint("#7c3aed")}>
-          E-Grade
+        <ButtonLink size="sm" variant="outline" href={`/attendance/classes/${c.id}?tab=grades`} leftIcon={GraduationCap} title="E-Grade" className={TINTED} style={tint("#7c3aed")}>
+          <span className="max-2xl:sr-only">E-Grade</span>
         </ButtonLink>
       </span>
       {canOpen && !c.disabled &&

@@ -2,7 +2,6 @@
 
 namespace App\Services\Exports;
 
-use OpenSpout\Common\Entity\Row;
 use OpenSpout\Common\Entity\Style\Style;
 use OpenSpout\Writer\AutoFilter;
 use OpenSpout\Writer\XLSX\Entity\SheetView;
@@ -122,7 +121,7 @@ final class ExcelSheet
                 $this->widths[$col] = max($this->widths[$col] ?? self::MIN_WIDTH, min($width, self::MAX_WIDTH));
             }
         }
-        $this->writer->addRow($style ? Row::fromValues($cells, $style) : Row::fromValues($cells));
+        $this->writer->addRow(ExcelFormat::valueRow($cells, $style));
 
         return $this;
     }

@@ -13,10 +13,13 @@ class DatabaseSeeder extends Seeder
 {
     use WithoutModelEvents;
 
+    /** Written in the source code, so anyone may know them. `security:check` warns while an account uses one. */
+    public const LOCAL_PASSWORDS = ['Admin@12345', 'Staff@12345'];
+
     /**
      * Seeds the permission catalog, two roles and two accounts.
      * The passwords come from SEED_ADMIN_PASSWORD / SEED_STAFF_PASSWORD (defaults are for local
-     * development only: change them immediately on any shared or production database).
+     * development only: in production an account without its own password is not made, see `admin:create`).
      */
     public function run(): void
     {
@@ -38,20 +41,25 @@ class DatabaseSeeder extends Seeder
 
         LecturerAccounts::role();
 
-        $adminUser = User::query()->firstOrCreate(
-            ['email' => 'admin@example.com'],
-            ['name' => 'System Administrator', 'password' => env('SEED_ADMIN_PASSWORD', 'Admin@12345'), 'is_active' => true],
-        );
-        $adminUser->roles()->syncWithoutDetaching([$admin->id]);
-
-        $staffUser = User::query()->firstOrCreate(
-            ['email' => 'staff@example.com'],
-            ['name' => 'Staff Member', 'password' => env('SEED_STAFF_PASSWORD', 'Staff@12345'), 'is_active' => true],
-        );
-        $staffUser->roles()->syncWithoutDetaching([$staff->id]);
+        $this->account('admin@example.com', 'System Administrator', 'SEED_ADMIN_PASSWORD', self::LOCAL_PASSWORDS[0], $admin);
+        $this->account('staff@example.com', 'Staff Member', 'SEED_STAFF_PASSWORD', self::LOCAL_PASSWORDS[1], $staff);
 
         // Fake students are not added automatically (they would mix with real imported data).
         // For a demo database run: php artisan db:seed --class=DemoStudentSeeder
         $this->call(AcademicSetupSeeder::class);
+    }
+
+    private function account(string $email, string $name, string $passwordKey, string $localPassword, Role $role): void
+    {
+        $password = env($passwordKey) ?: (app()->isProduction() ? null : $localPassword);
+        $user = User::query()->where('email', $email)->first();
+        if (! $user && ! $password) {
+            $this->command?->warn("{$email} was not made: set {$passwordKey}, or run php artisan admin:create.");
+
+            return;
+        }
+
+        $user ??= User::query()->create(['email' => $email, 'name' => $name, 'password' => $password, 'is_active' => true]);
+        $user->roles()->syncWithoutDetaching([$role->id]);
     }
 }

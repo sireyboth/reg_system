@@ -23,6 +23,14 @@ class AuthenticatedSessionController extends Controller
 
     private const DECAY_SECONDS = 60;
 
+    /**
+     * Wrong passwords one account may get from all networks together before it waits. The limit above is per
+     * network, so an attacker using many addresses would otherwise get 5 tries a minute from each of them.
+     */
+    private const ACCOUNT_MAX_ATTEMPTS = 20;
+
+    private const ACCOUNT_DECAY_SECONDS = 1800;
+
     public function store(Request $request): JsonResponse
     {
         $credentials = $request->validate([
@@ -33,8 +41,15 @@ class AuthenticatedSessionController extends Controller
 
         $throttleKey = Str::lower($credentials['email']).'|'.$request->ip();
 
-        if (RateLimiter::tooManyAttempts($throttleKey, self::MAX_ATTEMPTS)) {
-            $seconds = RateLimiter::availableIn($throttleKey);
+        $accountKey = 'staff-login:'.Str::lower($credentials['email']);
+
+        $blockedKey = match (true) {
+            RateLimiter::tooManyAttempts($accountKey, self::ACCOUNT_MAX_ATTEMPTS) => $accountKey,
+            RateLimiter::tooManyAttempts($throttleKey, self::MAX_ATTEMPTS) => $throttleKey,
+            default => null,
+        };
+        if ($blockedKey) {
+            $seconds = RateLimiter::availableIn($blockedKey);
 
             return response()->json(
                 ['message' => "Too many sign-in attempts. Please try again in {$seconds} seconds."],
@@ -49,6 +64,7 @@ class AuthenticatedSessionController extends Controller
         $isLecturer = str_ends_with(Str::lower($credentials['email']), '@lecturer.invalid');
         if ($isLecturer || ! Auth::guard('web')->attempt($attempt, $request->boolean('remember'))) {
             RateLimiter::hit($throttleKey, self::DECAY_SECONDS);
+            RateLimiter::hit($accountKey, self::ACCOUNT_DECAY_SECONDS);
             // Logged only for a real account: that is what shows someone guessing a staff password.
             // Unknown emails are not logged (anyone can type anything; the rate limit handles them).
             if ($target = User::where('email', $credentials['email'])->first()) {
@@ -71,6 +87,7 @@ class AuthenticatedSessionController extends Controller
         }
 
         RateLimiter::clear($throttleKey);
+        RateLimiter::clear($accountKey);
 
         // New session id after sign-in prevents session fixation.
         $request->session()->regenerate();

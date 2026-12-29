@@ -2,10 +2,10 @@
 
 namespace App\Services\Attendance;
 
+use App\Services\Exports\ExcelFormat;
 use App\Models\Attendance\AcademicEvent;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
-use OpenSpout\Common\Entity\Row;
 use OpenSpout\Common\Entity\Style\Style;
 use OpenSpout\Writer\XLSX\Writer;
 
@@ -25,18 +25,18 @@ class AcademicCalendarExporter
     {
         $writer = new Writer;
         $writer->openToFile($path);
-        $writer->addRow(Row::fromValues(['Subject', 'Start Date', 'Batch', 'Year', 'Semester', 'Students', 'Intake', 'Day'], (new Style)->setFontBold()->setBackgroundColor('EDEDED')));
+        $writer->addRow(ExcelFormat::valueRow(['Subject', 'Start Date', 'Batch', 'Year', 'Semester', 'Students', 'Intake', 'Day'], (new Style)->setFontBold()->setBackgroundColor('EDEDED')));
         foreach ($events as $event) {
-            $writer->addRow(Row::fromValues([
+            $writer->addRow(ExcelFormat::valueRow([
                 $this->subject($event), $event->date->format('m/d/Y'), $event->batch->code, $event->year_level ?: '', $event->semester ?: '',
                 $event->study, $event->intake ?: '', $event->date->format('l'),
             ]));
         }
         $writer->addNewSheetAndMakeItCurrent()->setName('Holidays');
-        $writer->addRow(Row::fromValues(['Date', 'Day', 'Holiday', 'ឈ្មោះបុណ្យ'], (new Style)->setFontBold()->setBackgroundColor('EDEDED')));
+        $writer->addRow(ExcelFormat::valueRow(['Date', 'Day', 'Holiday', 'ឈ្មោះបុណ្យ'], (new Style)->setFontBold()->setBackgroundColor('EDEDED')));
         foreach ($holidays as $holiday) {
             $date = Carbon::parse($holiday['date']);
-            $writer->addRow(Row::fromValues([$date->format('m/d/Y'), $date->format('l'), $holiday['name_en'], $holiday['name_km']]));
+            $writer->addRow(ExcelFormat::valueRow([$date->format('m/d/Y'), $date->format('l'), $holiday['name_en'], $holiday['name_km']]));
         }
         $writer->close();
     }

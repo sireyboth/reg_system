@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, CalendarDays, ClipboardList, Pencil, Plus, TriangleExclamationPoint, UserCheck, UserPlus, UserX, type IconComponent } from "@/components/icons";
+import { ArrowRight, CalendarDays, ClipboardList, Pencil, Plus, Trash, TriangleExclamationPoint, UserCheck, UserPlus, UserX, type IconComponent } from "@/components/icons";
 import { Badge, Button, ButtonLink, Combobox, EmptyState, ErrorState, Modal, SearchInput, Select, Skeleton, useToast } from "@/components/ui";
 import { SegmentedTabs, ToneIcon, subjectTone, toneStyle, type Tone } from "@/features/exams/ui";
 import { toOptions, useLookups } from "@/features/students/shared";
@@ -11,8 +11,10 @@ import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
+import { useAuth } from "@/providers/auth-provider";
 import { WEEKDAYS, attendanceApi, clashesOf, type AttendanceSettings, type Clash, type TimetableClass } from "./api";
 import { ClashCallout, ClassFormModal, type ClassPreset } from "./class-form";
+import { DeleteClassDialog, canDeleteClass } from "./delete-class-dialog";
 import { AttendanceShell } from "./shell";
 import { StudentPicker } from "./student-picker";
 import { classLine, classPath, timeRange, weekdayText } from "./ui";
@@ -40,6 +42,8 @@ export function ScheduleView() {
   const [openId, setOpenId] = useState<number | null>(null);
   const [editing, setEditing] = useState<TimetableClass | null>(null);
   const [picking, setPicking] = useState<TimetableClass | null>(null);
+  const [deleting, setDeleting] = useState<TimetableClass | null>(null);
+  const { can } = useAuth();
 
   const classes = timetable.data;
   const unassigned = classes?.filter((c) => !c.lecturer).length ?? 0;
@@ -124,7 +128,7 @@ export function ScheduleView() {
         <Week lines={lines} onOpen={(c) => setOpenId(c.id)} onNew={setCreating} />
       )}
 
-      {selected && !editing && !picking && (
+      {selected && !editing && !picking && !deleting && (
         <ClassPanel
           key={selected.id}
           item={selected}
@@ -134,6 +138,17 @@ export function ScheduleView() {
           onChanged={timetable.refetch}
           onEdit={() => setEditing(selected)}
           onPick={() => setPicking(selected)}
+          onDelete={canDeleteClass(can) ? () => setDeleting(selected) : undefined}
+        />
+      )}
+      {deleting && (
+        <DeleteClassDialog
+          item={deleting}
+          onClose={() => setDeleting(null)}
+          onDeleted={() => {
+            setOpenId(null);
+            timetable.refetch();
+          }}
         />
       )}
       {(creating || editing) && (
@@ -289,6 +304,7 @@ function ClassPanel({
   onChanged,
   onEdit,
   onPick,
+  onDelete,
 }: {
   item: TimetableClass;
   classes: TimetableClass[];
@@ -297,6 +313,7 @@ function ClassPanel({
   onChanged: () => void;
   onEdit: () => void;
   onPick: () => void;
+  onDelete?: () => void;
 }) {
   const toast = useToast();
   const [lecturer, setLecturer] = useState(c.lecturer ? String(c.lecturer.id) : "");
@@ -340,6 +357,11 @@ function ClassPanel({
       dismissible={!save.pending}
       footer={
         <>
+          {onDelete && (
+            <Button variant="ghost" leftIcon={Trash} className="mr-auto text-danger" onClick={onDelete} disabled={save.pending}>
+              Delete class
+            </Button>
+          )}
           <Button variant="outline" onClick={onClose} disabled={save.pending}>
             Close
           </Button>

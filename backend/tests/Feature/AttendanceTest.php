@@ -959,4 +959,48 @@ class AttendanceTest extends TestCase
         }
         $this->assertSame($student->id, $class->students()->first()->id);
     }
+
+    public function test_a_deleted_class_is_hidden_everywhere_but_keeps_its_attendance(): void
+    {
+        $student = $this->student();
+        $class = $this->createClass();
+        [$session, $token] = $this->openSession($class);
+        $scan = ['student_code' => $student->student_code, 'session' => $session->code, 'token' => $token];
+        $phone = $this->flushHeaders()->postJson('/api/public/attendance/sign-in', $scan)->assertOk()->json('data.token');
+        $this->scan($phone, $session, $token)->assertOk();
+        $this->flushHeaders();
+
+        $this->actingAs($this->admin)->deleteJson("/api/attendance/classes/{$class->id}")->assertNoContent();
+
+        $this->assertSoftDeleted('attendance_classes', ['id' => $class->id, 'deleted_by' => $this->admin->id]);
+        $this->assertSame(1, AttendanceRecord::query()->where('attendance_session_id', $session->id)->count());
+        $this->assertDatabaseHas('attendance_class_students', ['attendance_class_id' => $class->id, 'student_id' => $student->id]);
+
+        $this->getJson('/api/attendance/classes')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson('/api/attendance/timetable')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson('/api/attendance/summary')->assertOk()->assertJsonPath('data.classes', 0)->assertJsonPath('data.open_today', 0);
+        $this->getJson("/api/attendance/classes/{$class->id}")->assertNotFound();
+        $this->getJson("/api/attendance/sessions/{$session->id}")->assertNotFound();
+        $this->getJson("/api/attendance/report-cards?student_code={$student->student_code}")->assertNotFound();
+        // The QR code still on the lecturer's screen no longer works.
+        $this->scan($phone, $session, $token)->assertJsonPath('reason', 'closed');
+        $this->flushHeaders();
+
+        // The same class can be made again, without a clash with the deleted one.
+        $this->actingAs($this->admin)->postJson('/api/attendance/classes', $this->classPayload())->assertCreated();
+        // The report card shows the new class only.
+        $this->getJson("/api/attendance/report-cards?student_code={$student->student_code}")->assertOk()->assertJsonCount(1, 'data.0.subjects');
+    }
+
+    public function test_a_lecturer_cannot_delete_a_class_even_with_the_delete_permission(): void
+    {
+        $lecturer = Lecturer::create(['code' => 'L902', 'name_en' => 'DARA', 'is_active' => true]);
+        app(LecturerAccounts::class)->create($lecturer);
+        $user = User::findOrFail($lecturer->refresh()->user_id);
+        $user->roles()->first()->permissions()->attach(Permission::where('key', 'attendance.delete')->value('id'));
+        $class = $this->createClass(['lecturer_id' => $lecturer->id]);
+
+        $this->actingAs($user->refresh())->deleteJson("/api/attendance/classes/{$class->id}")->assertForbidden();
+        $this->assertNotSoftDeleted($class);
+    }
 }

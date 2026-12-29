@@ -115,6 +115,10 @@ class LecturerAccounts
         // All campuses, not only the ones this admin sees: deleting would unassign every one of them.
         $classes = AttendanceClass::query()->where('lecturer_id', $lecturer->id)->count();
         abort_if($classes > 0, 422, "This lecturer still has {$classes} ".Str::plural('class', $classes).'. Delete the class or give it to another lecturer first.');
+        // A deleted class is only hidden. Its attendance and scores keep the lecturer's name.
+        $history = AttendanceClass::onlyTrashed()->where('lecturer_id', $lecturer->id)
+            ->where(fn ($q) => $q->whereHas('sessions')->orWhereIn('id', DB::table('attendance_grades')->select('attendance_class_id')))->exists();
+        abort_if($history, 422, 'A deleted class still holds this lecturer\'s attendance records. Turn off "Can sign in" instead (Edit).');
         $inExams = ExamSection::query()->where('lecturer_id', $lecturer->id)->exists()
             || ExamRegistration::query()->where('lecturer_id', $lecturer->id)->exists();
         abort_if($inExams, 422, 'This lecturer is used by an exam and cannot be deleted. Turn off "Can sign in" instead (Edit).');

@@ -58,6 +58,7 @@ export function AttendanceClassesView() {
     setPage(1);
   };
 
+
   const columns: DataTableColumn<AttendanceClass>[] = [
     {
       key: "subject",

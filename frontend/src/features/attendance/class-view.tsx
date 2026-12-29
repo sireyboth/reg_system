@@ -36,6 +36,7 @@ import { Callout, Chip, ExamHero, SegmentedTabs, StatCard } from "@/features/exa
 import { attendanceApi, type ClassDetail, type ClassStudent } from "./api";
 import { ClassDayModal } from "./class-day-modal";
 import { ClassFormModal } from "./class-form";
+import { DeleteClassDialog, canDeleteClass } from "./delete-class-dialog";
 import { EGradePanel } from "./e-grade-panel";
 import { ExportButton } from "./export-button";
 import { saveAttendanceRecord } from "./attendance-record-pdf";
@@ -118,7 +119,7 @@ export function AttendanceClassView({ id, initialTab, initialPicking = false }: 
       { id: "unlock", label: "Allow marking by hand", icon: Lock, onSelect: () => setUnlocking(true) },
     );
   }
-  if (can("attendance.delete") && data.sessions.length === 0) {
+  if (canDeleteClass(can)) {
     more.push({ type: "separator", id: "line" }, { id: "delete", label: "Delete class", icon: Trash, danger: true, onSelect: () => setDeleting(true) });
   }
 
@@ -326,19 +327,13 @@ export function AttendanceClassView({ id, initialTab, initialPicking = false }: 
         />
       )}
 
-      <ConfirmationDialog
-        open={deleting}
-        onClose={() => setDeleting(false)}
-        tone="danger"
-        title="Delete this class?"
-        description="The class and its list are removed. Students stay in the main list."
-        confirmLabel="Delete class"
-        onConfirm={async () => {
-          await attendanceApi.deleteClass(id);
-          toast.success("Class deleted");
-          router.push("/attendance");
-        }}
-      />
+      {deleting && (
+        <DeleteClassDialog
+          item={{ ...data, students_count: data.students.length, sessions_count: data.sessions.length }}
+          onClose={() => setDeleting(false)}
+          onDeleted={() => router.push("/attendance")}
+        />
+      )}
     </AttendancePage>
   );
 }
