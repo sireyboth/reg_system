@@ -13,6 +13,7 @@ use App\Services\Letters\LetterRecordLinker;
 use App\Services\Reports\MonthlySnapshotTaker;
 use App\Services\Setup\AcademicSetupTransfer;
 use App\Services\Students\NameParts;
+use App\Services\Students\StudentIdPadder;
 use App\Services\Students\StudentImporter;
 use App\Services\Students\StudentPhotos;
 use Database\Seeders\DatabaseSeeder;
@@ -381,6 +382,62 @@ Artisan::command('students:restore
 
     return 0;
 })->purpose('Restore the deleted students of one batch (IDs starting with 00 only)');
+
+/*
+| Adds the missing 00 to student IDs that lost it in Excel (26712 -> 0026712). A student who is also registered
+| under the full ID is merged into that record. The rules are in StudentIdPadder.
+| Safe to run again: fixed students no longer have a short ID.
+*/
+Artisan::command('students:pad-ids
+    {--dry-run : Only show what would change}
+    {--yes : Skip the confirmation (for scripts)}', function (StudentIdPadder $padder) {
+    $plan = collect($padder->plan());
+    if ($plan->isEmpty()) {
+        $this->info('Every student ID already has its full 7 digits.');
+
+        return 0;
+    }
+
+    $titles = ['rename' => 'Add 00', 'merge' => 'Merge into the record with 00', 'leave' => 'Left alone, for the registrar'];
+    foreach ($titles as $action => $title) {
+        $rows = $plan->where('action', $action);
+        if ($rows->isEmpty()) {
+            continue;
+        }
+        $this->line("{$title}: {$rows->count()}");
+        $this->table(['ID', 'New ID', 'Name (EN)', 'Major', 'Batch', 'Details'], $rows->map(fn ($r) => [
+            $r['student']->student_code, $r['code'], $r['student']->name_en, $r['student']->major?->name_en, $r['student']->batch?->code, $r['details'],
+        ])->values()->all());
+    }
+
+    $todo = $plan->where('action', '!=', 'leave');
+    $this->info("To fix: {$todo->count()} of {$plan->count()} students");
+    if ($todo->isEmpty()) {
+        return 0;
+    }
+    if ($this->option('dry-run')) {
+        $this->line('Preview only. Nothing was changed.');
+
+        return 0;
+    }
+    if (! $this->option('yes')) {
+        if (! $this->input->isInteractive()) {
+            $this->error('Add --yes to run without a terminal.');
+
+            return 1;
+        }
+        if ($this->ask('Type FIX to continue') !== 'FIX') {
+            $this->line('Cancelled. Nothing was changed.');
+
+            return 1;
+        }
+    }
+
+    $todo->each(fn ($item) => $padder->apply($item));
+    $this->info("Fixed {$todo->count()} students.");
+
+    return 0;
+})->purpose('Add the missing 00 to short student IDs and merge their duplicate records');
 
 /*
 | students:photos-check

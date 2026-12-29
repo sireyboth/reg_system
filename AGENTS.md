@@ -47,6 +47,7 @@ Defined in `backend/routes/console.php`:
 - `students:import`
 - `students:clear [--permanent]`
 - `students:restore {batch} [--from=] [--to=] [--dry-run]` (brings a batch back from Deleted; only IDs starting with 00, never a second copy of an active student)
+- `students:pad-ids [--dry-run]` (adds the missing 00 to short IDs; merges a short record into the one with 00, a retake of a semester already there becomes a Retake & Add Subject line)
 - `students:photos-check [--clear-missing]`
 - `reports:snapshot`
 - `setup:export`
