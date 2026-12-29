@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\ActivityLog;
+use App\Models\Batch;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\Student;
@@ -290,6 +291,96 @@ Artisan::command('students:delete
 
     return 0;
 })->purpose('Delete students by ID (soft by default; --permanent removes them and their records for good)');
+
+/*
+| Brings one batch back from Deleted, e.g. after somebody deleted it by mistake.
+| - Only IDs that start with 00: the same list imported after Excel dropped the zeros (26712 for 0026712) leaves
+|   wrong copies in Deleted, and those must stay there.
+| - A student whose copy without the zeros is active is not restored: the same person would be listed twice.
+| - --from / --to: only students deleted in that period (Cambodia time), so older deletions stay deleted.
+| Safe to run again: students already restored are no longer in Deleted.
+*/
+Artisan::command('students:restore
+    {batch : Batch code, e.g. B24}
+    {--from= : Only students deleted at or after this time, Cambodia time ("2026-12-28 14:00")}
+    {--to= : Only students deleted up to and including this minute, Cambodia time ("2026-12-28 15:30")}
+    {--dry-run : Only show what would be restored}
+    {--yes : Skip the confirmation (for scripts)}', function () {
+    $zone = 'Asia/Phnom_Penh';
+    $batch = Batch::where('code', $this->argument('batch'))->first();
+    if (! $batch) {
+        $this->error("Batch \"{$this->argument('batch')}\" is not in Academic Setup.");
+
+        return 1;
+    }
+
+    try {
+        $from = $this->option('from') ? CarbonImmutable::parse($this->option('from'), $zone)->utc() : null;
+        // Deletions carry seconds: "to 15:30" must include 15:30:42.
+        $to = $this->option('to') ? CarbonImmutable::parse($this->option('to'), $zone)->endOfMinute()->utc() : null;
+    } catch (Throwable) {
+        $this->error('--from and --to must be dates like "2026-12-28 14:00".');
+
+        return 1;
+    }
+
+    $deleted = Student::onlyTrashed()->where('batch_id', $batch->id)
+        ->when($from, fn ($q) => $q->where('deleted_at', '>=', $from))
+        ->when($to, fn ($q) => $q->where('deleted_at', '<=', $to))
+        ->with('campus:id,name_en')->orderBy('student_code')->get();
+    [$padded, $unpadded] = $deleted->partition(fn (Student $s) => str_starts_with($s->student_code, '00'));
+
+    $key = fn (Student $s) => ltrim($s->student_code, '0').'|'.$s->major_id;
+    $active = Student::where('batch_id', $batch->id)->get(['id', 'student_code', 'major_id'])->keyBy($key);
+    [$clashes, $students] = $padded->partition(fn (Student $s) => $active->has($key($s)));
+
+    $this->line("Batch {$batch->code}: {$deleted->count()} students in Deleted".($from || $to ? ' for this period.' : '.'));
+    $this->line("Left in Deleted, ID does not start with 00: {$unpadded->count()}");
+    if ($clashes->isNotEmpty()) {
+        $this->warn("Left in Deleted, already active under another form of the ID: {$clashes->count()}");
+        $this->table(['Deleted ID', 'Name (EN)', 'Active ID'], $clashes->map(fn ($s) => [
+            $s->student_code, $s->name_en, $active[$key($s)]->student_code,
+        ])->all());
+    }
+    if ($students->isEmpty()) {
+        $this->info('Nothing to restore.');
+
+        return 0;
+    }
+
+    // Grouped by when they were deleted: one mistake shows as one block of minutes.
+    $this->table(['Deleted at (Cambodia)', 'Campus', 'Students', 'First ID', 'Last ID'], $students
+        ->groupBy(fn ($s) => $s->deleted_at->setTimezone($zone)->format('Y-m-d H:i').'|'.$s->campus?->name_en)->sortKeys()
+        ->map(fn ($group, $name) => [...explode('|', $name, 2), $group->count(), $group->first()->student_code, $group->last()->student_code])
+        ->values()->all());
+    $this->info("To restore: {$students->count()} students");
+
+    if ($this->option('dry-run')) {
+        $this->line('Preview only. Nothing was changed.');
+
+        return 0;
+    }
+    if (! $this->option('yes')) {
+        if (! $this->input->isInteractive()) {
+            $this->error('Add --yes to run without a terminal.');
+
+            return 1;
+        }
+        if ($this->ask('Type RESTORE to continue') !== 'RESTORE') {
+            $this->line('Cancelled. Nothing was restored.');
+
+            return 1;
+        }
+    }
+
+    // One by one so the Audit Log records each student; in groups so a lost connection keeps the finished ones.
+    foreach ($students->chunk(200) as $chunk) {
+        DB::transaction(fn () => $chunk->each(fn (Student $s) => $s->restore()));
+    }
+    $this->info("Restored {$students->count()} students.");
+
+    return 0;
+})->purpose('Restore the deleted students of one batch (IDs starting with 00 only)');
 
 /*
 | students:photos-check

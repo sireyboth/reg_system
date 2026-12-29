@@ -46,6 +46,7 @@ Defined in `backend/routes/console.php`:
 
 - `students:import`
 - `students:clear [--permanent]`
+- `students:restore {batch} [--from=] [--to=] [--dry-run]` (brings a batch back from Deleted; only IDs starting with 00, never a second copy of an active student)
 - `students:photos-check [--clear-missing]`
 - `students:deploy-check [--limit=30]` (read-only: ID+Major+Batch clashes, what a permanent clear deletes, students changed after import)
 - `students:fill-names [--dry-run] [--include-long] [--review=file.csv]` (blank surname/given name from the full name; names of 3+ words are only listed unless `--include-long`)
