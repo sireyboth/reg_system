@@ -16,7 +16,7 @@ const PASSWORD = "student-password";
 const focus = (id: string) => document.getElementById(id)?.focus();
 
 type Props = {
-  title: string;
+  title: { en: string; km: string };
   description: string;
   code?: string;
   onSignIn: (code: string, password: string) => Promise<void>;
@@ -56,7 +56,7 @@ export function StudentSignIn({ title, description, code: initial = "", onSignIn
 
   return (
     <SignInFrame title={title} description={description}>
-      <form onSubmit={submit} aria-label={title} aria-busy={signIn.pending} className="space-y-3.5" noValidate>
+      <form onSubmit={submit} aria-label={t(title.en, title.km)} aria-busy={signIn.pending} className="space-y-4 short:space-y-3" noValidate>
         <StudentField
           id={CODE}
           label={t("Student ID", "អត្តលេខនិស្សិត")}
@@ -80,6 +80,7 @@ export function StudentSignIn({ title, description, code: initial = "", onSignIn
         <StudentPasswordField
           id={PASSWORD}
           label={t("Password", "ពាក្យសម្ងាត់")}
+          placeholder={t("Password", "ពាក្យសម្ងាត់")}
           hint={t("The first password is 123.", "ពាក្យសម្ងាត់ដំបូងគឺ 123។")}
           value={password}
           error={checked ? passwordError : undefined}
@@ -101,7 +102,7 @@ export function StudentSignIn({ title, description, code: initial = "", onSignIn
             )}
           </Refused>
         )}
-        <Button type="submit" fullWidth loading={signIn.pending} loadingText={t("Signing in…", "កំពុងចូល…")} className={SIGN_IN_BUTTON}>
+        <Button type="submit" size="lg" fullWidth loading={signIn.pending} loadingText={t("Signing in…", "កំពុងចូល…")} className={SIGN_IN_BUTTON}>
           {t("Sign in", "ចូល")}
         </Button>
       </form>

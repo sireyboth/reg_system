@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { usePublicLang } from "@/components/public";
+import { STUDENT_CARD } from "@/components/student";
 import { cn } from "@/lib/cn";
 import { DAY_KINDS } from "./api";
 import { absencesOf, absentText, countedOf, heldOf, nextRuleText, ruleText, timesText, toneOf, type AbsenceRule, type ReportSubject } from "./student-report-text";
@@ -16,8 +17,8 @@ export function SubjectView({ subject: s, rules }: { subject: ReportSubject; rul
   const limit = rules.at(-1)?.from ?? 0;
 
   const marks: [string, string, string, number][] = [
-    ["P", "bg-(--st-present) text-(--st-on-mark)", t("Came on time", "វត្តមាន (មកទាន់ម៉ោង)"), s.totals.present],
-    ["L", "bg-(--st-late) text-[#12182b]", t("Came late", "មកយឺត"), s.totals.late],
+    ["P", "bg-(--st-present) text-(--app-on)", t("Came on time", "វត្តមាន (មកទាន់ម៉ោង)"), s.totals.present],
+    ["L", "bg-(--st-late) text-(--app-on)", t("Came late", "មកយឺត"), s.totals.late],
     ["E", "bg-(--st-excused) text-(--st-on-excused)", t("Absent with permission", "អវត្តមានមានច្បាប់"), s.totals.excused],
     ["U", "bg-(--st-absent) text-(--st-on-mark)", t("Absent without permission", "អវត្តមានឥតច្បាប់"), s.totals.unexcused],
   ];
@@ -30,8 +31,8 @@ export function SubjectView({ subject: s, rules }: { subject: ReportSubject; rul
 
         <section
           className={cn(
-            "mt-3.5 rounded-[20px] px-4 pt-3.5 pb-4",
-            tone === "fine" && "bg-surface-muted",
+            "mt-3.5 rounded-[24px] px-4 pt-3.5 pb-4",
+            tone === "fine" && "bg-(--app-mint) text-(--app-on)",
             tone === "warn" && "bg-(--st-warn) text-(--st-warn-fg)",
             tone === "stop" && "bg-(--st-stop) text-(--st-stop-fg)",
           )}
@@ -50,14 +51,14 @@ export function SubjectView({ subject: s, rules }: { subject: ReportSubject; rul
           )}
           <div aria-hidden="true" className="mt-3 grid gap-[3px]" style={{ gridTemplateColumns: `repeat(${limit}, minmax(0, 1fr))` }}>
             {Array.from({ length: limit }, (_, i) => (
-              <i key={i} className={cn("h-3 rounded-[3px]", i < absences ? "bg-(--st-absent)" : { fine: "bg-(--st-none)", warn: "bg-(--st-warn-none)", stop: "bg-(--st-stop-none)" }[tone])} />
+              <i key={i} className={cn("h-3 rounded-[3px]", i < absences ? "bg-(--st-absent)" : { fine: "bg-white/60", warn: "bg-(--st-warn-none)", stop: "bg-(--st-stop-none)" }[tone])} />
             ))}
           </div>
           <p className="mt-2.5 text-base leading-[1.75] font-semibold">{nextRuleText(absences, rules, t)}</p>
         </section>
 
         <Title>{t("If the student is absent", "បើនិស្សិតអវត្តមាន")}</Title>
-        <ol>
+        <ol className={STUDENT_CARD}>
           {rules.map((r) => {
             const here = r.key === s.alert?.key;
             return (
@@ -77,7 +78,7 @@ export function SubjectView({ subject: s, rules }: { subject: ReportSubject; rul
 
       <div className="lg:[&>h3:first-child]:mt-0">
         <Title>{t("Attendance", "វត្តមាន")}</Title>
-        <ul>
+        <ul className={STUDENT_CARD}>
           {marks.map(([letter, colour, label, n]) => (
             <Row key={letter}>
               <span aria-hidden="true" className={cn("grid size-[30px] shrink-0 place-items-center rounded-[9px] text-[15px] font-bold", colour)}>
@@ -120,7 +121,7 @@ function Scores({ subject: s }: { subject: ReportSubject }) {
   return (
     <>
       <Title>{t("Scores", "ពិន្ទុ")}</Title>
-      <ul>
+      <ul className={STUDENT_CARD}>
         {parts.map(([label, value, max]) => (
           <Row key={label}>
             <span className="flex-1">{label}</span>
@@ -134,15 +135,15 @@ function Scores({ subject: s }: { subject: ReportSubject }) {
           </Row>
         ))}
       </ul>
-      <div className="mt-2 rounded-2xl bg-surface-muted px-4 py-3">
+      <div className="mt-2.5 rounded-[24px] bg-(--app-butter) px-4 py-3 text-(--app-on)">
         <div className="flex items-center justify-between gap-3">
           <span className="text-base leading-[1.7] font-semibold">{finished ? t("Total score", "ពិន្ទុសរុប") : t("Total before the semester exam", "ពិន្ទុសរុប មុនប្រឡងឆមាស")}</span>
           <span className="whitespace-nowrap">
-            <b className="text-[26px] leading-[1.3]">{scoreText(s.total)}</b> <span className="text-fg-muted">/ {finished ? full : full - s.max.final}</span>
+            <b className="text-[26px] leading-[1.3]">{scoreText(s.total)}</b> <span className="text-(--app-on-muted)">/ {finished ? full : full - s.max.final}</span>
           </span>
         </div>
         {finished && (
-          <div className="mt-2 flex items-center justify-between gap-3 border-t border-border pt-2">
+          <div className="mt-2 flex items-center justify-between gap-3 border-t border-(--app-line) pt-2">
             <span className="text-base leading-[1.7] font-semibold">{t(`Grade ${s.letter}`, `និទ្ទេស ${s.letter}`)}</span>
             <span className={cn("rounded-full px-4 py-0.5 text-base leading-[1.7] font-bold text-white", s.passed ? "bg-(--st-done)" : "bg-[#b3141f]")}>{s.passed ? t("Pass", "ជាប់") : t("Fail", "ធ្លាក់")}</span>
           </div>
@@ -158,7 +159,7 @@ function Title({ children }: { children: ReactNode }) {
 
 function Row({ children, current = false }: { children: ReactNode; current?: boolean }) {
   return (
-    <li aria-current={current || undefined} className="flex min-h-[46px] items-center gap-3 border-t border-border py-1.5 text-base leading-[1.6]">
+    <li aria-current={current || undefined} className="flex min-h-[46px] items-center gap-3 border-t border-border py-1.5 text-base first:border-t-0 leading-[1.6]">
       {children}
     </li>
   );

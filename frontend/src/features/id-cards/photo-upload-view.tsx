@@ -1,24 +1,23 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
+  ArrowRight,
   Camera,
-  ChevronRight,
   Check,
   CircleCheck,
   Clock,
   Download,
-  ListChecks,
   Lock,
-  LogOut,
   RotateCcw,
+  Send,
   TriangleExclamationPoint,
-  User,
   X,
   type IconComponent,
 } from "@/components/icons";
-import { firstErrorMessage, GLASS_CARD, GLASS_INPUT, KbachBackdrop, OfficeTelegramLink, PublicBottomBar, usePublicLang, LOGIN_BUTTON, SignedOutCard } from "@/components/public";
-import { Button, Input, LoadingSpinner, PasswordInput, Skeleton } from "@/components/ui";
+import { firstErrorMessage, OFFICE_TELEGRAM, usePublicLang } from "@/components/public";
+import { STUDENT_BUTTON, STUDENT_BUTTON_OUTLINE, STUDENT_CARD, StudentBody, StudentHeader, StudentNote } from "@/components/student";
+import { Button, LoadingSpinner, Skeleton } from "@/components/ui";
 import { ApiError } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
 import { checkPhoto, preloadPhotoCheck, prepareCardPhoto } from "./check-photo";
@@ -26,49 +25,55 @@ import { portalSession, publicPhotoApi, type PortalCredentials, type PublicStude
 import { CardImageRenderer, saveImage } from "./card-image";
 import { CardPreview } from "./card-preview";
 import { formatCardId } from "./id-card";
+import { PortalSignIn } from "./portal-sign-in";
 import { PhotoError } from "./shrink-photo";
-
 
 type Session = { student: PublicStudent; credentials: PortalCredentials };
 
-/** Name of the student portal, in both languages. */
-const SYSTEM_NAME = { km: "ប្រព័ន្ធគ្រប់គ្រងកាតនិស្សិត", en: "Student ID Card System" };
-
 /**
- * Student ID card portal (no accounts), laid out like a phone app on every screen size: the student
- * signs in with their student ID and the shared password, checks their card, uploads a photo and
- * saves the card as an image on their phone. Khmer or English, from the switch in the app bar.
- *
- * Kept short on purpose: nothing that is already printed on the card is repeated, and the site
- * footer is hidden (`public-no-footer`, globals.css) so the page ends with its own action bar.
+ * /id-photo, the student ID card page (no accounts): the student signs in with their student ID and the
+ * shared password, checks their card, uploads a photo and saves the card as an image on their phone.
+ * One of the student pages (src/app/(student)/): same look and bottom bar as the calendar and report, with its own sign-in.
  */
 export function PhotoUploadView() {
   useNoZoom();
+  const { t } = usePublicLang();
   const [session, setSession] = useState<Session | null>(null);
   const [resuming, setResuming] = useState(true);
   // Why the student is back on the sign-in screen (session ended, sign-in limit reached...).
-  const [notice, setNotice] = useState<string | null>(null);
+  // The error itself when there is one, so its words follow a change of language.
+  const [notice, setNotice] = useState<unknown>(null);
   const [left, setLeft] = useState(false);
+  const open = useRef(false);
+
+  const enter = useCallback((signed: Session) => {
+    open.current = true;
+    portalSession.save(signed.credentials); // with the session key: a refresh does not count again
+    setSession(signed);
+  }, []);
 
   // Signed in already (on /login, or before a refresh): open the card straight away. The saved session
   // key continues that sign-in, so this does not use up one of the student's sign-ins.
+  // Next.js runs this again each time the student comes back with the bottom bar: nothing to do then.
   useEffect(() => {
+    if (open.current) return;
     const saved = portalSession.load();
     (saved ? publicPhotoApi.login(saved) : Promise.resolve(null))
       .then((signed) => {
-        if (!signed) return;
-        portalSession.save(signed.credentials);
-        setSession(signed);
+        if (signed) enter(signed);
       })
       .catch((err) => {
-        portalSession.clear();
-        if (saved) setNotice(firstErrorMessage(err)); // messages come in the student's language
+        // Refused: that sign-in is over. No answer or a busy server: it is kept, so a refresh later still
+        // opens the card without using up a sign-in.
+        if (err instanceof ApiError && [401, 403, 422].includes(err.status)) portalSession.clear();
+        setNotice(err);
       })
       .finally(() => setResuming(false));
-  }, []);
+  }, [enter]);
 
   // Stable, so the card image (which depends on the error handler) is not prepared again on every render.
   const signOut = useCallback((reason?: string) => {
+    open.current = false;
     portalSession.clear();
     setSession(null);
     setNotice(reason ?? null);
@@ -77,8 +82,18 @@ export function PhotoUploadView() {
   }, []);
 
   if (resuming) return <PortalSkeleton />;
-  if (left) return <SignedOutCard onSignIn={() => setLeft(false)} />;
-  if (!session) return <SignIn notice={notice} onSignedIn={setSession} />;
+  if (left) return <SignedOut onSignIn={() => setLeft(false)} />;
+  if (!session) {
+    return (
+      <PortalSignIn
+        notice={notice ? (typeof notice === "string" ? notice : firstErrorMessage(notice, t)) : null}
+        onSignIn={async (student_code, password) => {
+          enter(await publicPhotoApi.login({ student_code, password }));
+          window.scrollTo({ top: 0 }); // the keyboard may have pushed the page up
+        }}
+      />
+    );
+  }
   return <CardPortal initial={session.student} credentials={session.credentials} onSignOut={signOut} />;
 }
 
@@ -86,7 +101,7 @@ export function PhotoUploadView() {
  * Keeps the page at its normal size, like an app. iPhones ignore the viewport's "no zoom" setting,
  * and a page zoomed in by a pinch can then be dragged left and right. So two-finger pinches are
  * cancelled here (Safari's gesture events, and multi-touch moves for other browsers). Single-finger
- * scrolling up and down is untouched; double-tap zoom is turned off in CSS (touch-action).
+ * scrolling up and down is untouched; double-tap zoom is turned off with touch-pan-y on the page.
  */
 function useNoZoom() {
   useEffect(() => {
@@ -106,106 +121,11 @@ function useNoZoom() {
   }, []);
 }
 
-/* ───────────────────────────── Sign in ───────────────────────────── */
-
-/** One short screen: what this is, two fields, one big button. */
-function SignIn({ notice, onSignedIn }: { notice: string | null; onSignedIn: (session: Session) => void }) {
-  const { t } = usePublicLang();
-  const [code, setCode] = useState("");
-  const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(notice);
-
-  async function signIn(e: FormEvent) {
-    e.preventDefault();
-    if (busy) return;
-    setBusy(true);
-    setError(null);
-    const attempt = { student_code: code.trim(), password };
-    try {
-      const signed = await publicPhotoApi.login(attempt);
-      portalSession.save(signed.credentials); // with the session key: a refresh does not count again
-      onSignedIn(signed); // this screen closes, so busy is not reset
-    } catch (err) {
-      setError(firstErrorMessage(err, t));
-      setBusy(false);
-    }
-  }
-
-  return (
-    // Centred on the screen, a frosted-glass card over the kbach backdrop (same look as /login).
-    // `short:` (globals.css) tightens everything on short
-    // screens — small phones, phones held sideways, short laptop windows — so it fits without scrolling.
-    <div className="public-no-footer mx-auto flex min-h-[calc(100dvh-7.5rem-3px)] w-full max-w-md flex-col justify-center py-2">
-      <KbachBackdrop />
-
-      <div
-        data-accent="wu"
-        className={cn(GLASS_CARD, "sm:p-8 short:p-4")}
-      >
-        <div className="mb-6 text-center short:mb-3">
-          <SystemLogo className="mx-auto mb-4 short:mb-2 tiny:hidden" />
-          {/* The system name in the chosen language, with the other language underneath. */}
-          <h1 className="text-[clamp(1.25rem,5.5vw,1.5rem)] leading-snug font-bold tracking-tight text-fg short:text-lg">{t(SYSTEM_NAME.en, SYSTEM_NAME.km)}</h1>
-          <p className="mt-0.5 text-sm font-semibold text-(--wu-gold) short:text-xs">{t(SYSTEM_NAME.km, SYSTEM_NAME.en)}</p>
-          <p className="mx-auto mt-3 max-w-xs text-sm text-fg-muted short:hidden">{t("Sign in to add your photo and download your card.", "ចូលដើម្បីបញ្ចូលរូបថត និងទាញយកកាតរបស់អ្នក។")}</p>
-        </div>
-
-        <form onSubmit={signIn} className="space-y-4 short:space-y-2.5">
-          <Input
-            label={t("Student ID", "អត្តលេខនិស្សិត")}
-            placeholder="0022909"
-            leftIcon={User}
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            required
-            autoFocus
-            autoComplete="username"
-            autoCapitalize="characters"
-            spellCheck={false}
-            className={GLASS_INPUT}
-          />
-          <PasswordInput
-            label={t("Password", "ពាក្យសម្ងាត់")}
-            placeholder={t("Password", "ពាក្យសម្ងាត់")}
-            leftIcon={Lock}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-            autoComplete="current-password"
-            className={GLASS_INPUT}
-          />
-          {error && (
-            <Notice tone="danger" role="alert">
-              {error}
-            </Notice>
-          )}
-          <Button
-            type="submit"
-            size="lg"
-            fullWidth
-            className={LOGIN_BUTTON}
-            loading={busy}
-            loadingText={t("Signing in…", "កំពុងចូល…")}
-            disabled={!code.trim() || !password}
-          >
-            {t("Sign in", "ចូល")}
-          </Button>
-        </form>
-
-        <p className="mt-5 text-center text-xs text-fg-muted short:mt-2.5 tiny:hidden">{t("Your student ID is on your registration papers.", "អត្តលេខនិស្សិតមាននៅលើឯកសារចុះឈ្មោះរបស់អ្នក។")}</p>
-        <OfficeContact className="mt-4 short:mt-2.5 short:flex-row short:flex-wrap short:text-xs" />
-      </div>
-    </div>
-  );
-}
-
 /* ───────────────────────────── Signed in ───────────────────────────── */
 
 /**
- * The signed-in screen, on one screen without scrolling.
- * Phone and tablet: name, card, upload, photo rules, contact; Download and Log out in the bottom bar.
- * Laptop: the card on the left; everything else, buttons included, in a column on the right.
+ * The signed-in screen. Phone and tablet: the card with its download button, then the photo, the photo rules and
+ * the office. Computer (lg+): the card on the left, the rest on the right.
  */
 function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStudent; credentials: PortalCredentials; onSignOut: (reason?: string) => void }) {
   const { t, lang } = usePublicLang();
@@ -364,133 +284,98 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
     }
   }
 
-  // Download card · Log out, like a phone app's tab bar. Uploading has its own big button under the
-  // card, so it is not repeated here.
-  const actions = (
-    <div className={cn("grid w-full gap-2.5", hasCard ? "grid-cols-[2fr_1fr]" : "grid-cols-1")}>
-      {hasCard && student.card_downloaded && (
-        <BarButton icon={CircleCheck} label={t("Card downloaded", "បានទាញយកកាតរួច")} onClick={() => undefined} disabled />
-      )}
-      {canDownload && (
-        <BarButton
-          primary
-          icon={saving ? undefined : Download}
-          loading={saving || preparing}
-          label={preparing ? t("Preparing…", "កំពុងរៀបចំ…") : saving ? t("Saving…", "កំពុងរក្សាទុក…") : t("Download card", "ទាញយកកាត")}
-          onClick={() => void download()}
-          disabled={!png || busy || saving}
-        />
-      )}
-      <BarButton icon={LogOut} label={t("Log out", "ចាកចេញ")} onClick={() => onSignOut()} disabled={uploading} />
-    </div>
-  );
-
   return (
-    // One screen, no scrolling, on every device. The column is at least the height left between the
-    // app bar and the bottom bar: 7.5rem + 3px = app bar 3.5rem with its 3px gold line + the page's
-    // top and bottom padding; the extra bottom padding keeps clear of the fixed bottom bar. The card
-    // takes whatever height is left and shrinks to fit; only on a very short phone, where it would
-    // get too small, does the page grow and scroll. Gaps follow the screen height (clamp), so short
-    // phones stay tight and tall screens breathe.
-    // Phone and tablet: one column, like an app, centred on the screen. The card box grows into the
-    // free height but never past the card's own height at full width (100cqw × 54/85.6), so a tall
-    // phone gets balanced space around the whole column instead of empty bands around the card.
-    // Laptop (lg; `public-wide` widens the page): the card on the left; name, upload, rules and
-    // buttons on the right, centred by the two flexible outer grid rows; no bottom bar (9rem + 3px:
-    // the page's top padding is larger there).
-    // Phone held sideways (landscape-phone, globals.css): too short for one screen, so two columns —
-    // the card stays in view on the left while the right column scrolls — and the buttons sit in
-    // the column instead of a bottom bar that would cover a quarter of the screen.
-    <div className="public-no-footer public-wide public-landscape-wide @container flex min-h-[calc(100dvh-7.5rem-3px)] w-full min-w-0 flex-col justify-center gap-[clamp(0.75rem,1.6dvh,1rem)] overflow-x-clip pb-[calc(2.5rem+env(safe-area-inset-bottom))] landscape-phone:grid landscape-phone:min-h-0 landscape-phone:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] landscape-phone:items-start landscape-phone:gap-x-6 landscape-phone:pb-2 landscape-phone:[&_.public-bottombar]:hidden lg:grid lg:min-h-[calc(100dvh-9rem-3px)] lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)_auto_auto_minmax(0,1fr)] lg:gap-x-12 lg:gap-y-4 lg:pb-0">
-      <KbachBackdrop />
-
-      <StudentHeader student={student} photo={photoHidden ? null : shownPhoto} uploading={!!file} className="landscape-phone:col-start-2 landscape-phone:row-start-1 lg:col-start-2 lg:row-start-2" />
-
-      {/* The official card, exactly as printed; the chosen photo shows on it while it uploads.
-          Never smaller than a readable card: on a very short phone the page scrolls a little instead. */}
-      <div className="exam-rise relative max-h-[calc(100cqw*54/85.6)] min-h-[6.25rem] flex-1 drop-shadow-[0_14px_28px_rgb(8_14_35/0.28)] tiny:min-h-20 md:aspect-[85.6/54] md:max-h-none md:flex-none landscape-phone:sticky landscape-phone:top-[4.75rem] landscape-phone:col-start-1 landscape-phone:row-span-2 landscape-phone:row-start-1 landscape-phone:aspect-[85.6/54] landscape-phone:max-h-none landscape-phone:min-h-0 lg:col-start-1 lg:row-span-full lg:aspect-auto lg:min-h-72">
-        {/* Absolute, so the card measures the space the column leaves it rather than its own size. */}
-        <CardPreview key={attempt} card={{ ...student, photo_url: shownPhoto }} onPhotoError={setBrokenPhoto} maxScale={2} fitHeight className="absolute inset-0 h-auto w-auto" invalidLabel={t("Not valid", "មិនមានសុពលភាព")} />
-      </div>
-
-      {/* Everything under the card on a phone; the right-hand column on a laptop. */}
-      <div className="flex min-w-0 shrink-0 flex-col gap-[clamp(0.625rem,1.5dvh,1rem)] landscape-phone:col-start-2 landscape-phone:row-start-2 lg:col-start-2 lg:row-start-3">
-        {/* Problems come first, right under the card, so they are seen without scrolling. Success shows in the
-            upload button, and an invalid card in the header and the contact line. */}
-        {error && (
-          <Notice tone="danger" icon={TriangleExclamationPoint} role="alert" title={error.title}>
-            {error.message}
-          </Notice>
-        )}
-
-        {problem && !error && (
-          <Notice tone="danger" icon={TriangleExclamationPoint} role="alert" title={t("This photo cannot be used on your card", "រូបថតនេះមិនអាចប្រើនៅលើកាតបានទេ")}>
-            {t(problem.message, problem.km)}
-          </Notice>
-        )}
-
-        {!error && !busy && (cardFailed || (photoHidden && !preparing && !problem)) && (
-          <LoadProblem error={cardFailed} retrying={retrying} onRetry={() => void retry()} />
-        )}
-
-        {/* Special case: an admin let this student upload one photo outside the normal rules. */}
-        {student.special_upload && !busy && (
-          <p role="status" className="flex items-center gap-2 rounded-2xl border border-success/30 bg-success-soft/70 px-3.5 py-2 text-xs leading-[1.6] font-semibold text-success-soft-fg">
-            <CircleCheck size={16} aria-hidden="true" className="shrink-0" />
-            {t("You can upload a new photo now.", "អ្នកអាចដាក់បញ្ចូលរូបថតថ្មី")}
-          </p>
-        )}
-
-        {!student.can_upload_photo ? (
-          <UploadNotice tone="warning" icon={Lock} title={t("Photo upload is not available", "មិនអាចបញ្ចូលរូបថតបានទេ")}>
-            {t(
-              "Only students who are studying this semester can upload a photo. Please contact the Registrar's Office.",
-              "មានតែនិស្សិតដែលកំពុងសិក្សាក្នុងឆមាសនេះប៉ុណ្ណោះ ដែលអាចបញ្ចូលរូបថតបាន។ សូមទាក់ទងការិយាល័យសិក្សា។",
+    <>
+      <StudentHeader title={t("ID card photo", "រូបថតកាតនិស្សិត")} />
+      <StudentBody nav>
+        <div className="touch-pan-y space-y-4 lg:grid lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:items-start lg:gap-8 lg:space-y-0">
+          <CardPanel student={student} uploading={!!file}>
+            {/* The official card, exactly as printed; the chosen photo shows on it while it uploads. */}
+            <CardPreview
+              key={attempt}
+              card={{ ...student, photo_url: shownPhoto }}
+              onPhotoError={setBrokenPhoto}
+              maxScale={2}
+              className="drop-shadow-[0_12px_20px_rgb(28_29_25/0.22)]"
+              invalidLabel={t("Not valid", "មិនមានសុពលភាព")}
+            />
+            {canDownload && (
+              <Button
+                type="button"
+                // Not the theme's button colours: this panel is pastel in dark mode too, so the button stays black.
+                className={cn(STUDENT_BUTTON, "mt-3.5 bg-(--app-on) text-white hover:bg-(--app-on-muted)")}
+                leftIcon={cardFailed ? undefined : Download}
+                loading={saving || preparing}
+                loadingText={saving ? t("Saving…", "កំពុងរក្សាទុក…") : t("Preparing your card…", "កំពុងរៀបចំកាត…")}
+                disabled={!png || busy || saving}
+                onClick={() => void download()}
+              >
+                {t("Download card", "ទាញយកកាត")}
+              </Button>
             )}
-          </UploadNotice>
-        ) : !student.uploads_open && done ? (
-          // Just uploaded with a special pass while uploads are closed: confirm it rather than say "closed".
-          <UploadNotice tone="success" icon={CircleCheck} title={t("Photo uploaded", "បានបញ្ចូលរូបថតរួចរាល់")}>
-            {t("Your new photo is on your card.", "រូបថតថ្មីរបស់អ្នកមាននៅលើកាតហើយ។")}
-          </UploadNotice>
-        ) : !student.uploads_open ? (
-          <UploadsClosed opensAt={student.uploads_opens_at} />
-        ) : waitUntil ? (
-          <UploadWait until={waitUntil} justUploaded={done} />
-        ) : (
-          <UploadZone
-            hasPhoto={!!student.photo_url}
-            shrinking={shrinking}
-            uploading={uploading}
-            done={done}
-            onFile={(picked) => void choose(picked)}
-          />
-        )}
+            {hasCard && student.card_downloaded && (
+              <p role="status" className="mt-3.5 flex items-start gap-2.5 rounded-[18px] bg-white/60 px-3.5 py-2.5 text-sm leading-[1.7]">
+                <CircleCheck size={20} className="mt-0.5 shrink-0" aria-hidden="true" />
+                {t("You downloaded your card. Upload a new photo to download it again.", "អ្នកបានទាញយកកាតរបស់អ្នករួចហើយ។ សូមបញ្ចូលរូបថតថ្មី ដើម្បីទាញយកម្តងទៀត។")}
+              </p>
+            )}
+          </CardPanel>
 
-        {hasCard && student.card_downloaded && (
-          <p role="status" className="rounded-2xl border border-success/30 bg-success-soft/60 px-3.5 py-2 text-xs leading-[1.6] text-success-soft-fg">
-            {t("You downloaded your card. Upload a new photo to download it again.", "អ្នកបានទាញយកកាតរបស់អ្នករួចហើយ។ សូមបញ្ចូលរូបថតថ្មី ដើម្បីទាញយកម្តងទៀត។")}
-          </p>
-        )}
+          <div className="min-w-0 space-y-4">
+            {/* Problems come first, right under the card. Success shows in the upload button. */}
+            {error && <Notice title={error.title}>{error.message}</Notice>}
 
-        <PhotoRules />
+            {problem && !error && (
+              <Notice title={t("This photo cannot be used on your card", "រូបថតនេះមិនអាចប្រើនៅលើកាតបានទេ")}>{t(problem.message, problem.km)}</Notice>
+            )}
 
-        {/* Tiny phones: just the Telegram button, unless the card is invalid (then the words matter). */}
-        {/* Sits straight on the backdrop, so its words get a frosted backing to stay readable. */}
-        <OfficeContact
-          compact
-          cardInvalid={!student.card_valid}
-          className={cn("[&>p]:rounded-full [&>p]:bg-surface/75 [&>p]:px-3 [&>p]:py-1 [&>p]:backdrop-blur-md", student.card_valid && "tiny:[&>p]:hidden")}
-        />
+            {!error && !busy && (cardFailed || (photoHidden && !preparing && !problem)) && (
+              <LoadProblem error={cardFailed} retrying={retrying} onRetry={() => void retry()} />
+            )}
 
-        {/* Laptop: the bottom bar's buttons sit here instead. */}
-        <div className="hidden landscape-phone:block lg:block">{actions}</div>
-      </div>
+            {/* An invalid card: the office is the only way on, so it comes before the photo. */}
+            {!student.card_valid && <OfficeLink cardInvalid />}
 
-      {preparing && <CardImagePreparer key={student.photo_url} student={student} credentials={credentials} onPhoto={onPhotoData} onReady={onCardReady} onBadPhoto={onBadPhoto} onError={onPrepareError} />}
+            {/* Special case: an admin let this student upload one photo outside the normal rules. */}
+            {student.special_upload && !busy && (
+              <p role="status" className="flex items-center gap-2.5 px-1 text-[15px] leading-[1.7] font-semibold">
+                <CircleCheck size={20} aria-hidden="true" className="shrink-0 text-(--st-link)" />
+                {t("You can upload a new photo now.", "អ្នកអាចដាក់បញ្ចូលរូបថតថ្មី")}
+              </p>
+            )}
 
-      <PublicBottomBar phoneOnly>{actions}</PublicBottomBar>
-    </div>
+            {!student.can_upload_photo ? (
+              <UploadNotice tone="warning" icon={Lock} title={t("Photo upload is not available", "មិនអាចបញ្ចូលរូបថតបានទេ")}>
+                {t(
+                  "Only students who are studying this semester can upload a photo. Please contact the Registrar's Office.",
+                  "មានតែនិស្សិតដែលកំពុងសិក្សាក្នុងឆមាសនេះប៉ុណ្ណោះ ដែលអាចបញ្ចូលរូបថតបាន។ សូមទាក់ទងការិយាល័យសិក្សា។",
+                )}
+              </UploadNotice>
+            ) : !student.uploads_open && done ? (
+              // Just uploaded with a special pass while uploads are closed: confirm it rather than say "closed".
+              <UploadNotice tone="success" icon={CircleCheck} title={t("Photo uploaded", "បានបញ្ចូលរូបថតរួចរាល់")}>
+                {t("Your new photo is on your card.", "រូបថតថ្មីរបស់អ្នកមាននៅលើកាតហើយ។")}
+              </UploadNotice>
+            ) : !student.uploads_open ? (
+              <UploadsClosed opensAt={student.uploads_opens_at} />
+            ) : waitUntil ? (
+              <UploadWait until={waitUntil} justUploaded={done} />
+            ) : (
+              <UploadZone hasPhoto={!!student.photo_url} shrinking={shrinking} uploading={uploading} done={done} onFile={(picked) => void choose(picked)} />
+            )}
+
+            <PhotoRules />
+            {student.card_valid && <OfficeLink />}
+
+            <Button type="button" variant="outline" className={cn(STUDENT_BUTTON_OUTLINE, "text-base")} onClick={() => onSignOut()} disabled={uploading}>
+              {t("Sign out", "ចាកចេញ")}
+            </Button>
+          </div>
+        </div>
+
+        {preparing && <CardImagePreparer key={student.photo_url} student={student} credentials={credentials} onPhoto={onPhotoData} onReady={onCardReady} onBadPhoto={onBadPhoto} onError={onPrepareError} />}
+      </StudentBody>
+    </>
   );
 }
 
@@ -520,11 +405,11 @@ function LoadProblem({ error, retrying, onRetry }: { error: unknown; retrying: b
       : firstErrorMessage(error, t);
 
   return (
-    <Notice tone="danger" icon={TriangleExclamationPoint} role="alert" title={title}>
+    <Notice title={title}>
       {message}
       {/* A missing file does not come back: the upload button under this message is the way on. */}
       {!missing && (
-        <Button variant="outline" size="sm" leftIcon={RotateCcw} loading={retrying} onClick={onRetry} className="mt-2 flex">
+        <Button variant="outline" size="sm" leftIcon={RotateCcw} loading={retrying} onClick={onRetry} className="mt-2 flex h-11 rounded-full border-current bg-transparent px-4 text-[15px] text-current hover:bg-white/20">
           {t("Try again", "ព្យាយាមម្តងទៀត")}
         </Button>
       )}
@@ -532,81 +417,31 @@ function LoadProblem({ error, retrying, onRetry }: { error: unknown; retrying: b
   );
 }
 
-/**
- * Top of the signed-in screen: the student's name in the midnight-and-gold look of the public pages,
- * with a gold foil line like the printed card, the photo (or initials), the card number and status.
- */
-function StudentHeader({ student, photo, uploading, className }: { student: PublicStudent; photo: string | null; uploading: boolean; className?: string }) {
+/** The green panel around the card: is the card valid, its number, a greeting, then the card. Pink when the card is not valid. */
+function CardPanel({ student, uploading, children }: { student: PublicStudent; uploading: boolean; children: ReactNode }) {
   const { t } = usePublicLang();
-  const initials = student.name_en
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0])
-    .join("");
-
+  const valid = student.card_valid;
+  const chip = "inline-flex min-h-8 items-center gap-2 rounded-full bg-white/60 px-3 text-sm leading-[1.7] font-semibold";
   return (
-    <section
-      aria-labelledby="student-name"
-      className={cn("exam-rise relative shrink-0 overflow-hidden rounded-[22px] bg-(image:--exam-grad) text-white shadow-(--exam-glow) ring-1 ring-(--wu-gold-bright)/25 ring-inset", className)}
-    >
-      <span aria-hidden="true" className="public-gold-line absolute inset-x-0 top-0" />
-      {/* Soft gold light in the corner, for depth. */}
-      <span aria-hidden="true" className="pointer-events-none absolute -top-20 -right-16 size-44 rounded-full bg-(--wu-gold-bright)/15 blur-3xl" />
-
-      <div className="relative flex items-center gap-3 p-[clamp(0.75rem,1.6dvh,1rem)] tiny:p-2.5">
-        <span className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-2xl tiny:size-10 tiny:rounded-xl bg-white/8 text-lg font-bold tracking-wide ring-1 ring-(--wu-gold-bright)/55 ring-offset-2 ring-offset-[#14203f]">
-          {photo ? (
-            // eslint-disable-next-line @next/next/no-img-element -- student photo or local preview
-            <img src={photo} alt="" className="size-full object-cover" />
-          ) : (
-            <span className="public-gold">{initials}</span>
-          )}
+    <section aria-labelledby="student-name" className={cn("exam-rise min-w-0 rounded-[28px] p-3.5 text-(--app-on) lg:p-6", valid ? "app-hero" : "bg-(--app-pink)")}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span role="status" className={chip}>
+          {uploading ? <LoadingSpinner size={14} label={null} /> : <span aria-hidden="true" className={cn("size-2.5 rounded-full", valid ? "bg-(--app-go)" : "bg-(--app-alert)")} />}
+          {uploading ? t("Uploading…", "កំពុងបញ្ចូល…") : valid ? t("Card valid", "កាតមានសុពលភាព") : t("Card not valid", "កាតមិនមានសុពលភាព")}
         </span>
-
-        <div className="min-w-0 flex-1">
-          <p className="public-gold text-[11px] leading-[1.6] font-semibold tracking-[0.08em] tiny:hidden">{t("Hello,", "សួស្តី,")}</p>
-          {/* Khmer name as the headline (bigger), then the English name and the card number together
-              on the line under it. Without a Khmer name the English name is the headline.
-              text-white: headings otherwise take the page's text colour (globals.css). */}
-          <h1 id="student-name" className="truncate text-[clamp(1.05rem,4.6vw,1.3rem)] leading-[1.5] font-bold text-white">
-            {student.name_kh || student.name_en}
-          </h1>
-          <div className="flex min-w-0 items-center gap-2">
-            {student.name_kh && <p className="min-w-0 truncate text-[13px] leading-[1.6] font-semibold tracking-wide text-white/75">{student.name_en}</p>}
-            <span className="inline-flex shrink-0 items-center rounded-md bg-(--wu-gold-bright)/12 px-1.5 py-px text-[11px] leading-[1.6] font-semibold tracking-[0.08em] text-(--wu-gold-bright) tabular-nums ring-1 ring-(--wu-gold-bright)/35 ring-inset">
-              <span className="sr-only">{t("Student ID", "អត្តលេខនិស្សិត")} </span>
-              {formatCardId(student.student_code)}
-            </span>
-          </div>
-        </div>
-
-        <ValidityMark valid={student.card_valid} uploading={uploading} />
+        <span className={cn(chip, "tracking-wide tabular-nums")}>
+          <span className="sr-only">{t("Student ID", "អត្តលេខនិស្សិត")}</span>
+          {formatCardId(student.student_code)}
+        </span>
       </div>
+      <div className="mt-2.5 mb-3 px-1">
+        <p className="text-sm leading-[1.7] text-(--app-on-muted)">{t("Hello,", "សួស្តី,")}</p>
+        <h2 id="student-name" className="truncate text-[21px] leading-[1.6] font-bold text-(--app-on) lg:text-2xl">
+          {t(student.name_en, student.name_kh || student.name_en)}
+        </h2>
+      </div>
+      {children}
     </section>
-  );
-}
-
-/**
- * The card's status as a round badge at the right of the name card: a green tick for a valid card,
- * a red cross for an invalid one, a spinner while a photo uploads. Glossy gradient with a soft halo
- * of the same colour; the words are read out by screen readers and shown on hover.
- */
-function ValidityMark({ valid, uploading }: { valid: boolean; uploading: boolean }) {
-  const { t } = usePublicLang();
-  const label = uploading ? t("Uploading…", "កំពុងបញ្ចូល…") : valid ? t("Card valid", "កាតមានសុពលភាព") : t("Card not valid", "កាតមិនមានសុពលភាព");
-  // The app's own status colours (the theme has no default Tailwind palette).
-  const look = uploading ? "bg-warning ring-warning/25 shadow-warning/40" : valid ? "bg-success ring-success/25 shadow-success/45" : "bg-danger ring-danger/25 shadow-danger/45";
-
-  return (
-    <span role="status" aria-label={label} title={label} className="relative shrink-0 self-center">
-      <span aria-hidden="true" className={cn("relative grid size-10 place-items-center rounded-full text-white shadow-lg ring-4", look)}>
-        {/* Light from the top, so the badge reads as a raised seal. */}
-        <span className="absolute inset-0 rounded-full bg-linear-to-b from-white/35 to-transparent to-55%" />
-        <span className="absolute inset-[3px] rounded-full ring-1 ring-white/40 ring-inset" />
-        {uploading ? <LoadingSpinner size={18} label={null} /> : valid ? <Check size={22} strokeWidth={3.25} className="relative drop-shadow-sm" /> : <X size={20} strokeWidth={3.25} className="relative drop-shadow-sm" />}
-      </span>
-    </span>
   );
 }
 
@@ -669,30 +504,30 @@ function UploadZone({
           if (!busy) onFile(e.dataTransfer.files?.[0]);
         }}
         className={cn(
-          "group relative flex w-full shrink-0 items-center gap-3.5 overflow-hidden rounded-[22px] border px-3.5 py-[clamp(0.5rem,1.2dvh,0.75rem)] text-left",
-          "transition-[transform,box-shadow,background-color,border-color] duration-200 ease-out",
-          "has-[:focus-visible]:ring-4 has-[:focus-visible]:ring-primary/25",
-          !busy && "hover:-translate-y-px hover:border-primary/60 hover:bg-primary-soft/70 hover:shadow-md active:translate-y-0 active:scale-[0.99]",
-          dragging ? "border-dashed border-primary bg-primary-soft shadow-md" : done ? "border-success/40 bg-success-soft/50" : "border-border bg-surface shadow-xs",
+          "group relative flex min-h-[84px] w-full items-center gap-3.5 overflow-hidden rounded-[24px] p-3.5 text-left text-(--app-on) transition-transform duration-200 ease-out",
+          "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-bg",
+          !busy && "active:scale-[0.98]",
+          dragging && "outline-2 outline-offset-[-6px] outline-(--app-on) outline-dashed",
+          done && !busy ? "bg-(--app-mint)" : "bg-(--app-butter)",
         )}
       >
-        <span className={cn("grid size-11 shrink-0 place-items-center rounded-2xl transition-colors tiny:size-9 tiny:rounded-xl", done && !busy ? "bg-success text-white shadow-sm" : "public-icon")}>
-          {busy ? <LoadingSpinner size={20} label={null} /> : done ? <CircleCheck size={22} aria-hidden="true" /> : <Camera size={22} aria-hidden="true" className="transition-transform duration-200 group-hover:scale-110" />}
+        <span className="grid size-[52px] shrink-0 place-items-center rounded-full bg-white/60">
+          {busy ? <LoadingSpinner size={22} label={null} /> : done ? <CircleCheck size={24} aria-hidden="true" /> : <Camera size={24} aria-hidden="true" />}
         </span>
 
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[15px] leading-[1.6] font-bold">{title}</span>
-          <span className={cn("block truncate text-xs leading-[1.6]", done && !busy ? "font-medium text-success-soft-fg" : "text-fg-muted")}>{hint}</span>
+          <span className="block text-[17px] leading-[1.6] font-bold max-[359px]:text-[15px]">{title}</span>
+          <span className="block text-sm leading-[1.6] text-(--app-on-muted)">{hint}</span>
         </span>
 
         {!busy && (
-          <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full border border-border bg-surface text-fg-muted transition-transform duration-200 group-hover:translate-x-0.5">
-            <ChevronRight size={16} />
+          <span aria-hidden="true" className="grid size-11 shrink-0 place-items-center rounded-[14px] bg-(--app-on) text-white transition-transform duration-200 group-hover:translate-x-0.5">
+            <ArrowRight size={20} />
           </span>
         )}
 
         {/* Thin moving line along the bottom while the photo is prepared and uploaded. */}
-        {busy && <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-0.5 animate-pulse bg-primary" />}
+        {busy && <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-1 animate-pulse bg-(--app-on)" />}
 
         <input
           id="photo"
@@ -708,7 +543,7 @@ function UploadZone({
         />
       </div>
       {!busy && isInAppBrowser() && (
-        <p className="px-1 text-center text-xs leading-[1.6] text-fg-muted">
+        <p className="px-1 text-center text-sm leading-[1.7] text-fg-muted">
           {t("Photos do not open? Open this page in Chrome or Safari.", "មិនអាចជ្រើសរើសរូបថតបាន? សូមបើកទំព័រនេះក្នុង Chrome ឬ Safari។")}
         </p>
       )}
@@ -760,19 +595,15 @@ const when = (date: Date) => whenFormat.format(date);
 
 /** A notice in the upload button's place: same size and shape, so the screen does not jump. */
 function UploadNotice({ tone, icon: NoticeIcon, title, children }: { tone: "warning" | "success" | "info"; icon: IconComponent; title: string; children: ReactNode }) {
-  const styles = {
-    warning: { box: "border-warning/40 bg-warning-soft/70", icon: "bg-warning", title: "text-warning-soft-fg" },
-    success: { box: "border-success/40 bg-success-soft/60", icon: "bg-success", title: "text-success-soft-fg" },
-    info: { box: "border-border bg-surface shadow-xs", icon: "bg-primary", title: "text-fg" },
-  }[tone];
+  const look = { warning: "bg-(--app-peach)", success: "bg-(--app-mint)", info: "bg-(--app-butter)" }[tone];
   return (
-    <div role="status" className={cn("flex w-full shrink-0 items-center gap-3.5 rounded-[22px] border px-3.5 py-[clamp(0.5rem,1.2dvh,0.75rem)]", styles.box)}>
-      <span className={cn("grid size-11 shrink-0 place-items-center rounded-2xl text-white shadow-sm tiny:size-9 tiny:rounded-xl", styles.icon)}>
-        <NoticeIcon size={20} aria-hidden="true" />
+    <div role="status" className={cn("flex min-h-[84px] w-full items-center gap-3.5 rounded-[24px] p-3.5 text-(--app-on)", look)}>
+      <span className="grid size-[52px] shrink-0 place-items-center rounded-full bg-white/60">
+        <NoticeIcon size={24} aria-hidden="true" />
       </span>
       <span className="min-w-0 flex-1">
-        <span className={cn("block text-[15px] leading-[1.6] font-bold", styles.title)}>{title}</span>
-        <span className="block text-xs leading-[1.6] text-fg-muted">{children}</span>
+        <span className="block text-[17px] leading-[1.6] font-bold max-[359px]:text-[15px]">{title}</span>
+        <span className="block text-sm leading-[1.7] text-(--app-on-muted)">{children}</span>
       </span>
     </div>
   );
@@ -815,101 +646,60 @@ function UploadWait({ until, justUploaded }: { until: Date; justUploaded: boolea
   );
 }
 
-/**
- * The Registrar's Office's photo rules: it refuses photos that break them. Two columns of short
- * lines; minmax(0,1fr) lets long Khmer words (no spaces to break at) wrap instead of widening the page.
- */
+/** The Registrar's Office's photo rules: it refuses photos that break them. ✓ = what the photo must be, ✕ = what is refused. */
 function PhotoRules() {
   const { t } = usePublicLang();
+  const rules: { ok: boolean; text: string }[] = [
+    { ok: true, text: t("Sharp, clear, high quality", "រូបថតច្បាស់ មិនព្រិល គុណភាពខ្ពស់") },
+    { ok: true, text: t("Coat, white background", "ពាក់អាវធំ ផ្ទៃខាងក្រោយពណ៌ស") },
+    { ok: false, text: t("No glasses, no dyed hair", "មិនពាក់វ៉ែនតា មិនលាបពណ៌សក់") },
+    { ok: false, text: t("No Photoshop or AI", "មិនកែរូបដោយ Photoshop ឬ AI") },
+    { ok: false, text: t("Not re-photographed from a phone screen", "មិនមែនជារូបថតដែលថតចម្លងពីអេក្រង់ទូរស័ព្ទ") },
+  ];
   return (
-    <section className="public-card exam-rise min-w-0 shrink-0 px-3.5 py-[clamp(0.5rem,1.2dvh,0.75rem)]" aria-labelledby="photo-rules-heading">
-      {/* Hidden on short screens (still read by screen readers) to keep the page on one screen. */}
-      <div className="mb-2 flex items-center justify-between gap-2 border-b border-border pb-1.5 [@media(max-height:720px)]:sr-only">
-        <h2 id="photo-rules-heading" className="flex items-center gap-1.5 text-sm leading-[1.6] font-bold">
-          <ListChecks size={15} className="text-primary" aria-hidden="true" />
-          {t("Photo guidelines", "លក្ខខណ្ឌរូបថត")}
-        </h2>
-        <span className="truncate text-[11px] font-medium text-fg-muted">{t("Other photos are refused", "រូបថតផ្សេងពីនេះនឹងត្រូវបដិសេធ")}</span>
-      </div>
-      {/* Green ✓ = what the photo must be; red ✕ = what is refused. */}
-      <ul className="flex flex-wrap gap-1.5 tiny:gap-1">
-        <Tip kind="do">{t("Sharp, clear, high quality", "រូបថតច្បាស់ មិនព្រិល គុណភាពខ្ពស់")}</Tip>
-        <Tip kind="do">{t("Coat, white background", "ពាក់អាវធំ ផ្ទៃខាងក្រោយពណ៌ស")}</Tip>
-        <Tip kind="dont">{t("No glasses, no dyed hair", "មិនពាក់វ៉ែនតា មិនលាបពណ៌សក់")}</Tip>
-        <Tip kind="dont">{t("No Photoshop or AI", "មិនកែរូបដោយ Photoshop ឬ AI")}</Tip>
-        <Tip kind="dont">{t("Not re-photographed from a phone screen", "មិនមែនជារូបថតដែលថតចម្លងពីអេក្រង់ទូរស័ព្ទ")}</Tip>
+    <section className={cn(STUDENT_CARD, "py-3.5")} aria-labelledby="photo-rules-heading">
+      <h2 id="photo-rules-heading" className="text-[17px] leading-[1.7] font-bold">
+        {t("Photo guidelines", "លក្ខខណ្ឌរូបថត")}
+      </h2>
+      <p className="text-sm leading-[1.7] text-fg-muted">{t("Other photos are refused", "រូបថតផ្សេងពីនេះនឹងត្រូវបដិសេធ")}</p>
+      <ul className="mt-2.5 space-y-2">
+        {rules.map(({ ok, text }) => {
+          const Mark = ok ? Check : X;
+          return (
+            <li key={text} className="flex items-start gap-3 text-[15px] leading-[1.7]">
+              <span className={cn("mt-px grid size-6 shrink-0 place-items-center rounded-full text-(--app-on)", ok ? "bg-(--app-mint)" : "bg-(--app-pink)")}>
+                <Mark size={14} strokeWidth={3} aria-hidden="true" />
+              </span>
+              <span className="sr-only">{ok ? t("Required:", "ត្រូវមាន៖") : t("Not allowed:", "មិនអនុញ្ញាត៖")}</span>
+              <span className="min-w-0 break-words">{text}</span>
+            </li>
+          );
+        })}
       </ul>
     </section>
   );
 }
 
-/** Logo of the ID card system: the university crest on a white tile. */
-function SystemLogo({ className }: { className?: string }) {
-  return (
-    // Smaller on short screens (`short:`, globals.css) so the sign-in form fits without scrolling.
-    <span className={cn("grid size-24 place-items-center rounded-[28px] bg-white shadow-lg ring-1 ring-border short:size-16 short:rounded-[20px]", className)}>
-      {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
-      <img src="/logo_wu.webp" alt="Western University" className="h-16 w-auto short:h-11" />
-    </span>
-  );
-}
-
-/**
- * Footer of the portal: who to contact for help.
- * `compact`: one line, for the one-screen signed-in view; `cardInvalid` turns its text into the
- * "card not valid, contact the office" message (a dropped-out, deferred... student, decided by the server).
- */
-function OfficeContact({ compact = false, cardInvalid = false, className }: { compact?: boolean; cardInvalid?: boolean; className?: string }) {
+/** Opens the office's Telegram. `cardInvalid`: a dropped-out, deferred... student (decided by the server) has to ask the office first. */
+function OfficeLink({ cardInvalid = false }: { cardInvalid?: boolean }) {
   const { t } = usePublicLang();
   return (
-    <footer className={cn("flex items-center justify-center gap-x-2.5 gap-y-1.5 text-center text-sm text-fg-muted", compact ? "shrink-0 flex-wrap" : "mt-6 flex-col", className)}>
-      <p className={cn("leading-[1.6]", compact && "text-xs", cardInvalid && "font-semibold text-danger")} role={cardInvalid ? "status" : undefined}>
-        {cardInvalid
-          ? t("Card not valid? Contact the Registrar's Office", "កាតមិនមានសុពលភាព? សូមទំនាក់ទំនងការិយាល័យសិក្សា")
-          : compact
-            ? t("Contact the Registrar's Office", "ទំនាក់ទំនងការិយាល័យសិក្សា")
-            : t("For more information, contact the Registrar's Office", "សម្រាប់ព័ត៌មានបន្ថែម សូមទំនាក់ទំនងការិយាល័យសិក្សា")}
-      </p>
-      <OfficeTelegramLink compact={compact} />
-    </footer>
-  );
-}
-
-/**
- * Icon-over-label button of the bottom bar; `primary` is the filled main action. `loading` swaps the
- * icon for a spinner (the card image is still being prepared, or being saved).
- */
-function BarButton({
-  icon: BarIcon,
-  label,
-  onClick,
-  disabled,
-  loading = false,
-  primary = false,
-}: {
-  icon?: IconComponent;
-  label: string;
-  onClick: () => void;
-  disabled?: boolean;
-  loading?: boolean;
-  primary?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      aria-busy={loading || undefined}
-      className={cn(
-        "flex h-14 min-w-0 flex-col items-center justify-center gap-0.5 rounded-2xl px-1 text-xs leading-[1.5] font-semibold",
-        "transition-[transform,background-color,box-shadow,opacity] duration-150 ease-out enabled:active:scale-[0.97]",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-bg disabled:opacity-55",
-        primary ? "exam-active border-0 text-white enabled:hover:brightness-110" : "border border-border bg-surface text-fg shadow-xs enabled:hover:bg-surface-hover",
-      )}
+    <a
+      href={OFFICE_TELEGRAM.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={cn("flex min-h-[76px] items-center gap-3.5 rounded-[24px] p-3.5 transition-transform duration-200 active:scale-[0.98]", cardInvalid ? "bg-(--app-peach) text-(--app-on)" : "border border-border bg-surface")}
     >
-      {loading ? <LoadingSpinner size={18} label={null} /> : BarIcon && <BarIcon size={20} aria-hidden="true" />}
-      <span className="max-w-full truncate">{label}</span>
-    </button>
+      <span className={cn("grid size-12 shrink-0 place-items-center rounded-full text-(--app-on)", cardInvalid ? "bg-white/60" : "bg-(--app-peach)")}>
+        <Send size={21} aria-hidden="true" />
+      </span>
+      <span className="min-w-0">
+        <span className="block text-base leading-[1.6] font-bold">
+          {cardInvalid ? t("Card not valid? Contact the Registrar's Office", "កាតមិនមានសុពលភាព? សូមទំនាក់ទំនងការិយាល័យសិក្សា") : t("Contact the Registrar's Office", "ទំនាក់ទំនងការិយាល័យសិក្សា")}
+        </span>
+        <span className={cn("block text-sm leading-[1.7] tabular-nums", cardInvalid ? "text-(--app-on-muted)" : "text-fg-muted")}>Telegram {OFFICE_TELEGRAM.display}</span>
+      </span>
+    </a>
   );
 }
 
@@ -967,44 +757,50 @@ function CardImagePreparer({
 function PortalSkeleton() {
   const { t } = usePublicLang();
   return (
-    <div className="public-no-footer space-y-4" aria-busy="true" aria-label={t("Loading your card…", "កំពុងផ្ទុកកាតរបស់អ្នក…")}>
-      <Skeleton className="h-8 w-40 rounded-xl" />
-      <Skeleton className="aspect-[85.6/54] w-full rounded-3xl" />
-    </div>
+    <>
+      <StudentHeader title={t("ID card photo", "រូបថតកាតនិស្សិត")} />
+      <StudentBody nav>
+        <div className="space-y-4" role="status" aria-label={t("Loading your card…", "កំពុងផ្ទុកកាតរបស់អ្នក…")}>
+          <Skeleton className="h-[360px] rounded-[28px]" />
+          <Skeleton className="h-[84px] rounded-[24px]" />
+        </div>
+      </StudentBody>
+    </>
   );
 }
 
-function Notice({ tone, icon: NoticeIcon, role, title, className, children }: { tone: "danger" | "success"; icon?: IconComponent; role: "alert" | "status"; title?: string; className?: string; children: ReactNode }) {
+/** The student chose to leave: they are done, instead of the sign-in form again. */
+function SignedOut({ onSignIn }: { onSignIn: () => void }) {
+  const { t } = usePublicLang();
   return (
-    <div
-      role={role}
-      className={cn("flex items-start gap-2.5 rounded-2xl px-4 py-3 text-sm", tone === "danger" ? "bg-danger-soft text-danger-soft-fg" : "bg-success-soft font-medium text-success-soft-fg", className)}
-    >
-      {NoticeIcon && <NoticeIcon size={18} className="mt-0.5 shrink-0" aria-hidden="true" />}
+    <>
+      <StudentHeader title={t("ID card photo", "រូបថតកាតនិស្សិត")} />
+      <StudentBody nav>
+        <StudentNote
+          icon={CircleCheck}
+          title={t("You are signed out", "អ្នកបានចាកចេញរួចហើយ")}
+          action={
+            <Button type="button" className={STUDENT_BUTTON} onClick={onSignIn}>
+              {t("Sign in again", "ចូលម្តងទៀត")}
+            </Button>
+          }
+        >
+          {t("You can close this page now.", "អ្នកអាចបិទទំព័រនេះបាន។")}
+        </StudentNote>
+      </StudentBody>
+    </>
+  );
+}
+
+/** What went wrong, and what the student can do. */
+function Notice({ title, children }: { title?: string; children: ReactNode }) {
+  return (
+    <div role="alert" className="flex items-start gap-3 rounded-[20px] bg-(--st-stop) px-4 py-3 text-[15px] leading-[1.7] text-(--st-stop-fg)">
+      <TriangleExclamationPoint size={20} className="mt-0.5 shrink-0" aria-hidden="true" />
       <div className="min-w-0">
         {title && <p className="font-bold">{title}</p>}
         {children}
       </div>
     </div>
-  );
-}
-
-/** One photo rule as a pill: green with ✓ for what the photo must be, red with ✕ for what is refused. */
-function Tip({ kind, children }: { kind: "do" | "dont"; children: ReactNode }) {
-  const ok = kind === "do";
-  const Mark = ok ? Check : X;
-  return (
-    <li
-      className={cn(
-        "inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border py-1 pr-3 pl-1 text-xs leading-[1.5] font-semibold shadow-xs",
-        ok ? "border-success/30 bg-success-soft/70 text-success-soft-fg" : "border-danger/25 bg-danger-soft/70 text-danger-soft-fg",
-      )}
-    >
-      <span className={cn("grid size-5 shrink-0 place-items-center rounded-full text-white shadow-sm", ok ? "bg-success" : "bg-danger")}>
-        <Mark size={12} strokeWidth={3} aria-hidden="true" />
-      </span>
-      <span className="sr-only">{ok ? "Required:" : "Not allowed:"}</span>
-      <span className="min-w-0 break-words">{children}</span>
-    </li>
   );
 }

@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { CalendarDays, CircleX } from "@/components/icons";
 import { usePublicLang } from "@/components/public";
-import { Segments, STUDENT_BUTTON, STUDENT_BUTTON_OUTLINE, StudentBody, StudentHeader, StudentNote, StudentSheet } from "@/components/student";
+import { Segments, STUDENT_BUTTON, STUDENT_BUTTON_OUTLINE, STUDENT_CARD, StudentBody, StudentHeader, StudentNote, StudentSheet } from "@/components/student";
 import { Button, Skeleton } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import type { MyCalendar } from "./api";
@@ -21,22 +21,39 @@ export function StudentCalendarView() {
   const { t } = usePublicLang();
   const params = useSearchParams();
   const linkCode = params.get("id") ?? "";
-  // ?password=1: the "change it" link of the report's sign-in.
-  const [changing, setChanging] = useState(params.has("password"));
+  // Changing the password is ?password=1, not a state: the report's sign-in links to it, the phone's back button
+  // closes it, and the Calendar button never opens on it (Next.js keeps the state of a page that was left).
+  const changing = params.has("password");
+  const openedHere = useRef(false);
+  const openPassword = () => {
+    openedHere.current = true;
+    window.history.pushState(null, "", `?${new URLSearchParams({ ...Object.fromEntries(params), password: "1" })}`);
+    window.scrollTo(0, 0);
+  };
+  const closePassword = () => {
+    if (openedHere.current) {
+      openedHere.current = false;
+      window.history.back();
+      return;
+    }
+    const rest = new URLSearchParams(params);
+    rest.delete("password");
+    window.history.replaceState(null, "", rest.toString() ? `?${rest}` : window.location.pathname);
+  };
   const { saved, state, signIn, signOut, renew, chooseIntake, retry } = useStudentCalendar();
   // The link of the check-in page names a student: on a shared phone, never show them another one's dates.
   const otherStudent = !!linkCode && !!saved && saved.code !== linkCode;
 
   // These two fill the whole screen, without the title bar.
-  if (changing) return <StudentChangePassword code={saved?.code ?? linkCode} onChanged={renew} onClose={() => setChanging(false)} />;
+  if (changing) return <StudentChangePassword code={saved?.code ?? linkCode} onChanged={renew} onClose={closePassword} />;
   if (state.status === "signed-out" || (state.status === "ready" && otherStudent)) {
     return (
       <StudentSignIn
-        title={t("Sign in to see your dates", "ចូលប្រើ ដើម្បីមើលកាលបរិច្ឆេទ")}
+        title={{ en: "Sign in to see your dates", km: "ចូលប្រើ ដើម្បីមើលកាលបរិច្ឆេទ" }}
         description={t("Class dates, supplementary exam registration and results.", "ថ្ងៃសិក្សា ថ្ងៃចុះឈ្មោះប្រឡងសង និងថ្ងៃប្រកាសលទ្ធផល។")}
         code={linkCode}
         onSignIn={signIn}
-        onChangePassword={() => setChanging(true)}
+        onChangePassword={openPassword}
       />
     );
   }
@@ -45,8 +62,8 @@ export function StudentCalendarView() {
     if (state.status === "loading") {
       return (
         <div className="space-y-4" role="status" aria-label={t("Loading", "កំពុងផ្ទុក")}>
-          <Skeleton className="h-40 rounded-[22px]" />
-          <Skeleton className="h-80 rounded-[22px]" />
+          <Skeleton className="h-40 rounded-[28px]" />
+          <Skeleton className="h-80 rounded-[24px]" />
         </div>
       );
     }
@@ -61,7 +78,7 @@ export function StudentCalendarView() {
     return (
       <>
         {data.default_password && (
-          <button type="button" onClick={() => setChanging(true)} className="mb-4 w-full rounded-[18px] bg-(--st-warn) px-4 py-3 text-left text-[15px] leading-[1.7] font-semibold text-(--st-warn-fg)">
+          <button type="button" onClick={openPassword} className="mb-4 w-full rounded-[22px] bg-(--st-warn) px-4 py-3 text-left text-[15px] leading-[1.7] font-semibold text-(--st-warn-fg)">
             {t("You still use the first password. Tap here to change it.", "អ្នកកំពុងប្រើពាក្យសម្ងាត់ដើម។ ចុចទីនេះដើម្បីប្តូរ។")}
           </button>
         )}
@@ -73,7 +90,7 @@ export function StudentCalendarView() {
           <Dates calendar={data} intake={saved?.intake} onIntake={chooseIntake} />
         )}
         <div className="mt-8 grid grid-cols-2 gap-3 lg:max-w-[400px]">
-          <Button variant="outline" className={cn(STUDENT_BUTTON_OUTLINE, "text-base")} onClick={() => setChanging(true)}>
+          <Button variant="outline" className={cn(STUDENT_BUTTON_OUTLINE, "text-base")} onClick={openPassword}>
             {t("Password", "ពាក្យសម្ងាត់")}
           </Button>
           <Button variant="outline" className={cn(STUDENT_BUTTON_OUTLINE, "text-base")} onClick={signOut}>
@@ -87,7 +104,7 @@ export function StudentCalendarView() {
   return (
     <>
       <StudentHeader title={t("My calendar", "ប្រតិទិនសិក្សា")} />
-      <StudentBody>{body()}</StudentBody>
+      <StudentBody nav>{body()}</StudentBody>
     </>
   );
 }
@@ -138,10 +155,10 @@ function Dates({ calendar, intake, onIntake }: { calendar: MyCalendar; intake?: 
             ]}
           />
         </div>
-        <div className={cn("lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:block", view !== "month" && "hidden")}>
+        <div className={cn("lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:block lg:self-start lg:p-6", STUDENT_CARD, "py-4", view !== "month" && "hidden")}>
           <MonthView list={list} today={today} />
         </div>
-        <div className={cn("lg:col-start-1 lg:row-start-2 lg:mt-6 lg:block", view !== "plan" && "hidden")}>
+        <div className={cn("lg:col-start-1 lg:row-start-2 lg:mt-6 lg:block", STUDENT_CARD, view !== "plan" && "hidden")}>
           <PlanView events={mine} placement={calendar} today={today} onOpen={setOpened} />
         </div>
       </div>
@@ -150,16 +167,16 @@ function Dates({ calendar, intake, onIntake }: { calendar: MyCalendar; intake?: 
   );
 }
 
-/** The blue card on top: what is going on now, and the next date with the days left. */
+/** The green card on top: what is going on now, and the next date with the days left. */
 function NowCard({ list, today, onOpen }: { list: Step[]; today: string; onOpen: (step: Step) => void }) {
   const { t, lang } = usePublicLang();
   const { now, coming } = nowAndNext(list, today);
   const next = coming[0];
   return (
-    <section className="self-start rounded-[22px] bg-[#2347c5] px-[18px] py-4 text-white">
+    <section className="self-start app-hero rounded-[28px] p-5 text-(--app-on)">
       {now && (
-        <div className={cn(next && "mb-3 border-b border-[#6d88e6] pb-3")}>
-          <p className="text-sm leading-[1.7] text-[#d5defc]">{t("Now", "ឥឡូវនេះ")}</p>
+        <div className={cn(next && "mb-3 border-b border-(--app-line) pb-3")}>
+          <p className="text-sm leading-[1.7] text-(--app-on-muted)">{t("Now", "ឥឡូវនេះ")}</p>
           <p className="text-[21px] leading-[1.6] font-bold">{stepName(now, t)}</p>
           {now.to > now.from && <p className="text-[15px] leading-[1.7]">{t(`Until ${dayMonth(now.to, "en", "long")}`, `ដល់ថ្ងៃទី ${dayMonth(now.to, lang)}`)}</p>}
         </div>
@@ -167,11 +184,11 @@ function NowCard({ list, today, onOpen }: { list: Step[]; today: string; onOpen:
       {next && (
         <button type="button" onClick={() => onOpen(next)} className="flex w-full items-center gap-3 text-left">
           <span className="min-w-0 flex-1">
-            <span className="block text-sm leading-[1.7] text-[#d5defc]">{t("Next", "បន្ទាប់")}</span>
+            <span className="block text-sm leading-[1.7] text-(--app-on-muted)">{t("Next", "បន្ទាប់")}</span>
             <span className={cn("block leading-[1.7] font-semibold", now ? "text-base" : "text-xl")}>{comingName(next, t)}</span>
             <span className="block text-[15px] leading-[1.7]">{dayMonth(next.from, lang, "long")}</span>
           </span>
-          <span className="text-base font-bold whitespace-nowrap text-[#ffd84d]">{daysLeftText(daysBetween(today, next.from), t)}</span>
+          <span className="rounded-full bg-white/65 px-3 py-1 text-sm leading-[1.7] font-bold whitespace-nowrap">{daysLeftText(daysBetween(today, next.from), t)}</span>
         </button>
       )}
       {!now && !next && <p className="text-lg leading-[1.7] font-semibold">{t("No more dates for now", "មិនទាន់មានកាលបរិច្ឆេទបន្ទាប់ទេ")}</p>}

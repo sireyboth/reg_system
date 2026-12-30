@@ -4,12 +4,10 @@
 
 /* `dark:` utilities follow the app theme attribute, not the OS setting. */
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
-/* Screen-height variants of the student ID card portal, which stays on one screen where it can:
-   short = small phones, short laptop windows (1024×768, 1280×720); tiny = the smallest phones
-   (iPhone SE 1st gen, 320×568); landscape-phone = a phone held sideways (two columns there). */
+/* Screen-height variants, for pages that stay on one screen where they can: short = small phones, short
+   laptop windows (1024×768, 1280×720); tiny = the smallest phones (iPhone SE 1st gen, 320×568). */
 @custom-variant short (@media (max-height: 800px));
 @custom-variant tiny (@media (max-height: 600px));
-@custom-variant landscape-phone (@media (orientation: landscape) and (max-height: 500px));
 
 /* =================================================================================================
    1. DESIGN TOKENS
@@ -1006,7 +1004,8 @@
    ================================================================================================= */
 
 html[data-theme-transition] .app-sidebar,
-html[data-theme-transition] .app-topbar {
+html[data-theme-transition] .app-topbar,
+html[data-theme-transition] .student-nav {
   view-transition-name: none;
 }
 html[data-theme-transition]::view-transition-old(root) {
@@ -1478,12 +1477,12 @@ html[data-theme-transition]::view-transition-new(root) {
     height: 1px;
     background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--wu-gold) 55%, transparent), transparent);
   }
-  /* A page marked .public-no-footer (the ID card portal) ends with its own bottom bar: no site footer. */
+  /* A page marked .public-no-footer (scan page, scanned card) is a screen of its own: no site footer. */
   body:has(.public-no-footer) .public-footer {
     display: none;
   }
   /* ...and the whole screen only scrolls up and down: no sideways sliding, overscroll bounce, pinch
-     or double-tap zoom (pinches are also cancelled in photo-upload-view.tsx, for iPhones). */
+     or double-tap zoom. */
   html:has(.public-no-footer),
   body:has(.public-no-footer),
   body:has(.public-no-footer) * {
@@ -1544,42 +1543,56 @@ html[data-theme-transition]::view-transition-new(root) {
 
 /* =================================================================================================
    5d. STUDENT PAGES  (src/app/(student)/, components in src/components/student/)
-   /home, /my-calendar and /attendance-report: the Registrar's Office look, white with one strong blue.
-   StudentShell sets data-accent="office"; the other public pages keep "wu" above.
+   /home, /my-calendar, /attendance-report, /id-photo: a school app in pastel cards and black,
+   without blue (registrar, 2026-12-31). StudentShell sets data-accent="office"; the other public pages
+   keep "wu" above. The pastel cards (--app-*) keep dark text in both themes.
    ================================================================================================= */
 [data-accent="office"] {
   --font-student: var(--font-noto), var(--font-noto-khmer), sans-serif;
-  --bg: #ffffff;
+  --bg: #f8f7f4;
   --surface: #ffffff;
-  --surface-muted: #eff1f5;
-  --surface-hover: #e6e9f0;
-  --surface-active: #dde1ea;
-  --border: #dde1ea;
-  --border-strong: #7d8596;
-  --fg: #12182b;
-  --fg-muted: #505869;
-  --fg-subtle: #646c7d;
-  --primary: #2347c5;
-  --primary-hover: #1c3aa6;
+  --surface-muted: #efede8;
+  --surface-hover: #e9e6df;
+  --surface-active: #dfdbd2;
+  --border: #e5e2da;
+  --border-strong: #8a857a;
+  --fg: #1c1d19;
+  --fg-muted: #5f5c54;
+  --fg-subtle: #6f6b62;
+  --primary: #1c1d19;
+  --primary-hover: #35362f;
   --primary-fg: #ffffff;
   --danger: #b3141f;
-  --ring: #5f86ff;
+  --ring: #1c1d19;
+  --skeleton: #e8e5de;
+  --skeleton-shine: #f4f2ed;
 
-  --st-title: #14285a;
-  --st-icon: #14285a;
-  --st-ring: #b8923a; /* gold circle around an icon */
+  /* Pastel cards and what is written on them. */
+  --app-on: #1c1d19;
+  --app-on-muted: #4c4b43;
+  --app-line: rgb(28 29 25 / 0.16);
+  --app-alert: #9c2a12;
+  --app-mint: #bfe3cd;
+  --app-mint-2: #dcdca6;
+  --app-pink: #fbd0de;
+  --app-butter: #fbe2a0;
+  --app-peach: #ffcfb5;
+  --app-go: #23884f;
+  --app-mark: #e8623f;
+  --app-bar: rgb(226 222 213 / 0.88);
+  --app-glow: #ffe0c9;
+
   --st-gold: #8a6414;
-  --st-deep: #0e1738; /* the dark band at the end of /home */
-  --st-deep-line: #26346a;
 
-  /* Attendance: present, late, absent, absent with permission, no mark. */
-  --st-present: #2f5be0;
-  --st-late: #d99a00;
-  --st-absent: #c62f3a;
-  --st-excused: #e8939a;
-  --st-none: #d3d8e3;
+  /* Attendance: present, late, absent, absent with permission, no mark. The green is light and the red
+     dark, so they stay different for someone who cannot tell green from red. */
+  --st-present: #67bd8f;
+  --st-late: #e9ab1c;
+  --st-absent: #c22f33;
+  --st-excused: #eea3a8;
+  --st-none: #e3dfd6;
   --st-on-mark: #ffffff;
-  --st-on-excused: #12182b;
+  --st-on-excused: #1c1d19;
   --st-warn: #ffefcf;
   --st-warn-fg: #4d2f00;
   --st-warn-text: #8f4a00;
@@ -1589,44 +1602,55 @@ html[data-theme-transition]::view-transition-new(root) {
   --st-stop-none: #efb9bc;
 
   /* Calendar periods. */
-  --st-term: #e0e8fd;
-  --st-makeup: #ffe6bf;
-  --st-admission: #e8dffc;
+  --st-term: #d3ecdc;
+  --st-makeup: #fbe6b0;
+  --st-admission: #fbd5e1;
+  --st-result: #f58f6b;
   --st-done: #147a55;
 
-  /* Sign-in (features/student-sign-in). */
-  --st-link: #2347c5;
-  --st-field: #f3f5fa;
-  --st-field-line: #8b93a6;
+  /* Green text and icons. */
+  --st-link: #1d6b43;
+
+  --app-page: radial-gradient(420px 380px at 100% 0%, var(--app-glow), transparent 100%), var(--bg);
+  background: var(--app-page);
+  color: var(--fg);
 }
 [data-theme="dark"] [data-accent="office"] {
-  --bg: #0e1738;
-  --surface: #16214a;
-  --surface-muted: #1e2a55;
-  --surface-hover: #263465;
-  --surface-active: #2a3766;
-  --border: #2a3766;
-  --border-strong: #7484b8;
-  --fg: #f1f4fb;
-  --fg-muted: #b3bdd9;
-  --fg-subtle: #a3aed0;
-  --primary: #2347c5;
-  --primary-hover: #2f57dc;
+  --bg: #141412;
+  --surface: #211f1d;
+  --surface-muted: #2a2825;
+  --surface-hover: #35322e;
+  --surface-active: #403c37;
+  --border: #37342f;
+  --border-strong: #8f897d;
+  --fg: #f5f3ee;
+  --fg-muted: #bdb8ad;
+  --fg-subtle: #a39e93;
+  --primary: #f5f3ee;
+  --primary-hover: #ffffff;
+  --primary-fg: #1c1d19;
   --danger: #ff9aa2;
+  --ring: #f5f3ee;
+  --skeleton: #2a2825;
+  --skeleton-shine: #35322e;
 
-  --st-title: #ffffff;
-  --st-icon: #f3d27a;
-  --st-ring: #a88a45;
+  --app-mint: #a5d2b7;
+  --app-mint-2: #cccb8e;
+  --app-pink: #efb7c9;
+  --app-butter: #efd07f;
+  --app-peach: #f3b797;
+  --app-mark: #ff8a63;
+  --app-bar: rgb(58 54 49 / 0.88);
+  --app-glow: #3a2418;
+
   --st-gold: #f3c52b;
-  --st-deep: #080e24;
-  --st-deep-line: #2a3766;
 
-  --st-present: #6d92ff;
+  --st-present: #7fd0a6;
   --st-late: #f0b93a;
-  --st-absent: #ff6b76;
+  --st-absent: #f2575c;
   --st-excused: #a8505a;
-  --st-none: #33427a;
-  --st-on-mark: #12182b;
+  --st-none: #45413b;
+  --st-on-mark: #1c1d19;
   --st-on-excused: #ffffff;
   --st-warn: #523a0c;
   --st-warn-fg: #ffeec9;
@@ -1636,70 +1660,167 @@ html[data-theme-transition]::view-transition-new(root) {
   --st-stop-fg: #ffe0e2;
   --st-stop-none: #8a4550;
 
-  --st-term: #22357c;
-  --st-makeup: #67430f;
-  --st-admission: #4a3488;
+  --st-term: #2c4a3a;
+  --st-makeup: #5c4715;
+  --st-admission: #5d3142;
 
-  --st-link: #a9bcff;
-  --st-field: #16214a;
-  --st-field-line: #6474ab;
+  --st-link: #9fd8b6;
 }
 [data-accent="office"],
 [data-accent="office"] :is(button, input, h1, h2, h3) {
   font-family: var(--font-student);
 }
-/* SIGN-IN (features/student-sign-in): the blue calendar behind the sheet. Light comes from the top left; it settles into the navy of the seal. */
-.student-stage {
-  background:
-    radial-gradient(120% 90% at 0% 0%, #3560ea 0%, transparent 55%),
-    linear-gradient(168deg, #2a51d6 0%, #2347c5 38%, #182f86 100%);
+/* The green card with the student's next date (/home, /my-calendar). */
+.app-hero {
+  background: linear-gradient(115deg, var(--app-mint) 30%, var(--app-mint-2) 100%);
 }
-[data-theme="dark"] .student-stage {
-  background:
-    radial-gradient(120% 90% at 0% 0%, #2a50d3 0%, transparent 55%),
-    linear-gradient(168deg, #2347c5 0%, #1c3aa6 38%, #13225c 100%);
+/* The title bar belongs to the page: the same glow, so no band or line shows under it. */
+[data-accent="office"] .public-appbar {
+  background: var(--app-page);
+  border-bottom: 0;
 }
-.student-rise {
-  box-shadow: 0 -10px 40px -12px rgb(8 14 36 / 0.45);
+
+/* BOTTOM BAR (components/student/student-nav.tsx). The black pill slides while the names fold and unfold; all
+   of them take the same time, so the bar moves as one piece. */
+.student-nav {
+  --size: 52px;
+  --step: calc(var(--size) + 0.375rem); /* one closed button and the gap after it */
+  --glide: 380ms var(--ease-out);
+  view-transition-name: student-nav;
+  transition:
+    translate var(--glide),
+    opacity 200ms,
+    visibility 380ms;
 }
+html[data-student-nav="off"] .student-nav {
+  translate: 0 calc(100% + 2rem);
+  opacity: 0;
+  visibility: hidden;
+}
+.student-nav-pill {
+  position: absolute;
+  inset-block: 0.375rem;
+  border-radius: 999px;
+  background: var(--primary);
+  transition:
+    left var(--glide),
+    right var(--glide);
+}
+.student-nav-link {
+  position: relative; /* above the pill */
+  display: flex;
+  align-items: center;
+  height: var(--size);
+  padding-inline: calc((var(--size) - 21px) / 2); /* the icon is 21px */
+  border-radius: 999px;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    color 200ms,
+    padding var(--glide);
+}
+.student-nav-link svg {
+  flex-shrink: 0;
+  transition: scale 160ms var(--ease-out);
+}
+.student-nav-link:active svg {
+  scale: 0.86;
+}
+.student-nav-name {
+  display: grid;
+  grid-template-columns: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-columns var(--glide),
+    opacity 200ms;
+}
+.student-nav-name > span {
+  overflow: hidden;
+  padding-block: 0.5rem; /* Khmer letters reach far above and below the line */
+}
+.student-nav-name > span::before {
+  content: "";
+  display: inline-block;
+  width: 0.5rem;
+}
+.student-nav-link[aria-current] {
+  padding-inline: 1.25rem;
+}
+.student-nav-link[aria-current] .student-nav-name {
+  grid-template-columns: 1fr;
+  opacity: 1;
+}
+@media (width < 360px) {
+  .student-nav {
+    --size: 44px;
+  }
+  .student-nav-link {
+    font-size: 14px;
+  }
+  .student-nav-link[aria-current] {
+    padding-inline: 0.875rem;
+  }
+}
+
+/* PAGE CHANGE (components/student/student-page.tsx): the page slides in from the side of the button that was
+   tapped. The bar keeps its place above it and is shown live, so its own movement is seen. */
+::view-transition-group(student-nav) {
+  animation: none;
+  z-index: 50;
+}
+::view-transition-old(student-nav) {
+  display: none;
+}
+::view-transition-new(student-nav) {
+  animation: none;
+}
+/* Leaving to a page outside (student)/, which has no bar. */
+::view-transition-old(student-nav):only-child {
+  display: block;
+  animation: fade-out 160ms var(--ease-in) both;
+}
+::view-transition-old(.student-forward),
+::view-transition-new(.student-back) {
+  --from-side: -56px;
+}
+::view-transition-new(.student-forward),
+::view-transition-old(.student-back) {
+  --from-side: 56px;
+}
+::view-transition-old(.student-forward),
+::view-transition-old(.student-back) {
+  animation:
+    fade-out 140ms var(--ease-in) both,
+    student-slide-out 180ms var(--ease-in) both;
+}
+::view-transition-new(.student-forward),
+::view-transition-new(.student-back) {
+  animation:
+    fade-in 240ms var(--ease-out) 100ms both,
+    student-slide-in 360ms var(--ease-out) both;
+}
+@keyframes student-slide-in {
+  from {
+    transform: translateX(var(--from-side));
+  }
+}
+@keyframes student-slide-out {
+  to {
+    transform: translateX(var(--from-side));
+  }
+}
+
+/* SIGN-IN (features/student-sign-in): colours are "wu" (5c). */
 /* A browser paints its own pale blue behind a filled-in field; keep ours, in light and dark. */
 .student-input:-webkit-autofill {
   -webkit-text-fill-color: var(--fg);
   caret-color: var(--fg);
   transition: background-color 99999s;
 }
-.student-press {
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.22),
-    0 10px 20px -12px #2347c5;
-  transition:
-    transform 140ms var(--ease-out),
-    background-color 200ms;
-}
-.student-press:active {
-  transform: scale(0.98);
-}
 @media (prefers-reduced-motion: no-preference) {
-  .student-rise {
-    animation: student-rise 480ms var(--ease-out) both;
-  }
-  .student-today {
-    animation: student-today 420ms 260ms var(--ease-out) both;
-  }
   .student-shake {
     animation: student-shake 360ms ease-in-out;
-  }
-}
-@keyframes student-rise {
-  from {
-    opacity: 0;
-    transform: translateY(48px);
-  }
-}
-@keyframes student-today {
-  from {
-    opacity: 0;
-    transform: scale(0.7);
   }
 }
 @keyframes student-shake {

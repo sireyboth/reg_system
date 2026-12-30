@@ -25,17 +25,19 @@ export function PlanView({ events, placement, today, onOpen }: { events: Academi
   return (
     <>
       {everySemester && (
-        <Segments
-          label={t("Semester", "ឆមាស")}
-          value={chosen}
-          onChange={setChosen}
-          options={semesters.map((s) => {
-            const [year, semester] = s.split("-");
-            return { value: s, label: t(`Year ${year} · Sem ${semester}`, `ឆ្នាំទី${year} · ឆមាសទី${semester}`) };
-          })}
-        />
+        <div className="pt-4">
+          <Segments
+            label={t("Semester", "ឆមាស")}
+            value={chosen}
+            onChange={setChosen}
+            options={semesters.map((s) => {
+              const [year, semester] = s.split("-");
+              return { value: s, label: t(`Year ${year} · Sem ${semester}`, `ឆ្នាំទី${year} · ឆមាសទី${semester}`) };
+            })}
+          />
+        </div>
       )}
-      <ol className="mt-5">
+      <ol className="pt-5">
         {list.map((step, i) => {
           const done = step.to < today;
           const now = isNow(step, today);
@@ -47,7 +49,7 @@ export function PlanView({ events, placement, today, onOpen }: { events: Academi
                     className={cn(
                       "grid size-[26px] shrink-0 place-items-center rounded-full border-[2.5px] border-border-strong",
                       done && "border-(--st-done) bg-(--st-done) text-white",
-                      now && "border-8 border-(--st-present)",
+                      now && "border-8 border-primary",
                     )}
                   >
                     {done && <Check size={15} aria-hidden="true" />}

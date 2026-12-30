@@ -19,7 +19,7 @@ export const WEEKDAYS = [
 ];
 /** Background of a day inside a period. Full class names on purpose: Tailwind only builds what it can read. */
 const PERIOD: Partial<Record<Step["kind"], string>> = { term: "bg-(--st-term)", makeup: "bg-(--st-makeup)", admission: "bg-(--st-admission)" };
-const RESULT = "bg-[#f3c52b] font-bold text-[#1a2c66]";
+const RESULT = "bg-(--st-result) font-bold text-(--app-on)";
 
 const monthOf = (iso: string) => Number(iso.slice(0, 4)) * 12 + Number(iso.slice(5, 7)) - 1;
 const isoOf = (month: number, day: number) => new Date(Date.UTC(Math.floor(month / 12), month % 12, day)).toISOString().slice(0, 10);

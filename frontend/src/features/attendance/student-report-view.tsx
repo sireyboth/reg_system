@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useSearchParams } from "next/navigation";
 import { ChevronRight, CircleX, QrCode } from "@/components/icons";
 import { firstErrorMessage, usePublicLang } from "@/components/public";
-import { STUDENT_BUTTON, StudentBody, StudentHeader, StudentNote } from "@/components/student";
+import { STUDENT_BUTTON, STUDENT_CARD, StudentBody, StudentHeader, StudentNote } from "@/components/student";
 import { Button, ButtonLink, Skeleton } from "@/components/ui";
 import { ApiError } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
@@ -102,7 +102,7 @@ export function StudentReportView() {
     return (
       <>
         <StudentHeader title={t("Attendance report", "របាយការណ៍វត្តមាន")} />
-        <StudentBody>
+        <StudentBody nav>
           <SubjectList report={report} onOpen={openSubject}>
             {(report.downloads_left > 0 || file) && (
               <Button type="button" className={cn(STUDENT_BUTTON, "mt-5")} onClick={() => setSaving(true)}>
@@ -124,7 +124,7 @@ export function StudentReportView() {
   if (state.kind === "sign-in") {
     return (
       <StudentSignIn
-        title={t("Sign in to see the report", "ចូលប្រើ ដើម្បីមើលរបាយការណ៍")}
+        title={{ en: "Sign in to see the report", km: "ចូលប្រើ ដើម្បីមើលរបាយការណ៍" }}
         description={t("Use the phone the student checks in to class with.", "សូមប្រើទូរស័ព្ទដែលនិស្សិតប្រើសម្រាប់ស្រង់វត្តមានក្នុងថ្នាក់។")}
         onSignIn={async (code, password) => {
           const answer = await publicAttendanceApi.signIn(code, password);
@@ -140,12 +140,12 @@ export function StudentReportView() {
   return (
     <>
       <StudentHeader title={t("Attendance report", "របាយការណ៍វត្តមាន")} />
-      <StudentBody>
+      <StudentBody nav>
         {state.kind === "loading" && (
           <div className="space-y-4" role="status" aria-label={t("Loading", "កំពុងផ្ទុក")}>
-            <Skeleton className="h-44 rounded-[22px]" />
-            <Skeleton className="h-24 rounded-[18px]" />
-            <Skeleton className="h-24 rounded-[18px]" />
+            <Skeleton className="h-44 rounded-[28px]" />
+            <Skeleton className="h-24 rounded-[24px]" />
+            <Skeleton className="h-24 rounded-[24px]" />
           </div>
         )}
         {state.kind === "problem" && (
@@ -180,7 +180,7 @@ export function StudentReportView() {
 
 /**
  * Who the report is for, the subjects that need care, then every subject with one box per session. `children`
- * (saving the report) comes last on a phone and under the blue card on a computer.
+ * (saving the report) comes last on a phone and under the pink card on a computer.
  */
 function SubjectList({ report, onOpen, children }: { report: StudentReport; onOpen: (s: ReportSubject) => void; children: ReactNode }) {
   const { t } = usePublicLang();
@@ -192,15 +192,15 @@ function SubjectList({ report, onOpen, children }: { report: StudentReport; onOp
 
   return (
     <div className="lg:grid lg:grid-cols-[380px_minmax(0,1fr)] lg:grid-rows-[auto_1fr] lg:gap-x-14">
-      <section className="self-start rounded-[22px] bg-[#2347c5] px-[18px] py-4 text-white">
-        <p className="text-sm leading-[1.7] text-[#d5defc]">{t(`Year ${year_level} · Semester ${semester}`, `ឆ្នាំទី${year_level} · ឆមាសទី${semester}`)}</p>
+      <section className="self-start rounded-[28px] bg-(--app-pink) p-5 text-(--app-on)">
+        <p className="text-sm leading-[1.7] text-(--app-on-muted)">{t(`Year ${year_level} · Semester ${semester}`, `ឆ្នាំទី${year_level} · ឆមាសទី${semester}`)}</p>
         <p className="text-[21px] leading-[1.6] font-bold">{name || student.student_code}</p>
         <p className="text-[15px] leading-[1.7]">{t(`Student ID: ${student.student_code}`, `អត្តលេខនិស្សិត៖ ${student.student_code}`)}</p>
         {student.major && <p className="text-[15px] leading-[1.7]">{t(`Major: ${student.major}`, `ជំនាញ៖ ${student.major}`)}</p>}
         {warned.map((s) => (
-          <button key={s.class_id} type="button" onClick={() => onOpen(s)} className="mt-3 flex w-full items-center gap-2.5 border-t border-[#6d88e6] pt-3 text-left">
+          <button key={s.class_id} type="button" onClick={() => onOpen(s)} className="mt-3 flex w-full items-center gap-2.5 rounded-[18px] bg-white/60 px-3.5 py-2.5 text-left">
             <span className="min-w-0 flex-1">
-              <span className="block text-sm leading-[1.7] font-bold text-[#ffd84d]">{alertText(s.alert, t)}</span>
+              <span className="block text-sm leading-[1.7] font-bold text-(--app-alert)">{alertText(s.alert, t)}</span>
               <span className="block text-base leading-[1.7] font-semibold">{t(`${absentText(countedOf(s), (en) => en)} in ${s.subject}`, `អវត្តមាន ${countedOf(s)} ដង ក្នុងមុខវិជ្ជា ${s.subject}`)}</span>
             </span>
             <ChevronRight size={20} aria-hidden="true" className="shrink-0" />
@@ -216,10 +216,10 @@ function SubjectList({ report, onOpen, children }: { report: StudentReport; onOp
             `មុខវិជ្ជានីមួយៗមាន ${report.sessions_total} វគ្គ។ ប្រអប់មួយ គឺវគ្គមួយ។ សូមចុចលើមុខវិជ្ជា ដើម្បីមើលបន្ថែម។`,
           )}
         </p>
-        <ul>
+        <ul className="space-y-2.5">
           {subjects.map((s) => (
-            <li key={s.class_id} className="border-t border-border">
-              <button type="button" onClick={() => onOpen(s)} className="block w-full pt-3 pb-3.5 text-left lg:pt-4 lg:pb-5">
+            <li key={s.class_id}>
+              <button type="button" onClick={() => onOpen(s)} className={cn(STUDENT_CARD, "block w-full pt-3 pb-4 text-left transition-transform active:scale-[0.99] lg:px-5 lg:pt-4 lg:pb-5")}>
                 <span className="flex items-center gap-2.5">
                   <span className="min-w-0 flex-1">
                     <span className="block text-[16.5px] leading-[1.6] font-semibold">{s.subject}</span>
@@ -233,7 +233,7 @@ function SubjectList({ report, onOpen, children }: { report: StudentReport; onOp
             </li>
           ))}
         </ul>
-        <ul className="flex flex-wrap gap-x-4 gap-y-1 border-t border-border pt-3 text-sm leading-[1.7] text-fg-muted">
+        <ul className="flex flex-wrap gap-x-4 gap-y-1 px-1 pt-3 text-sm leading-[1.7] text-fg-muted">
           {[
             ["bg-(--st-present)", t("Present", "វត្តមាន")],
             ["bg-(--st-late)", t("Late", "យឺត")],
@@ -263,9 +263,9 @@ function BeforeTransfer({ classes }: { classes: ReportCardData["before_transfer"
       <p className="mb-2.5 text-[15px] leading-[1.75] text-fg-muted">
         {t("This is the attendance at the old campus. Absences in the same subject are already counted above.", "នេះជាវត្តមាននៅសាខាចាស់។ អវត្តមានក្នុងមុខវិជ្ជាដដែល ត្រូវបានរាប់បញ្ចូលខាងលើរួចហើយ។")}
       </p>
-      <ul>
+      <ul className={STUDENT_CARD}>
         {classes.map((c) => (
-          <li key={c.class_id} className="flex items-center gap-2.5 border-t border-border py-3">
+          <li key={c.class_id} className="flex items-center gap-2.5 border-t border-border py-3 first:border-t-0">
             <span className="min-w-0 flex-1">
               <span className="block text-[16.5px] leading-[1.6] font-semibold">{c.subject}</span>
               <span className="block text-sm leading-[1.7] text-fg-muted">

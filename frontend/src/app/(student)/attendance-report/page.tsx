@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
+import { StudentPage } from "@/components/student";
 import { StudentReportView } from "@/features/attendance/student-report-view";
 
 export const metadata: Metadata = { title: "របាយការណ៍វត្តមាន · Attendance report", robots: { index: false, follow: false } };
@@ -8,8 +9,10 @@ export const metadata: Metadata = { title: "របាយការណ៍វត្
 export default function StudentReportPage() {
   // useSearchParams (?subject=) needs a Suspense boundary for the static shell.
   return (
-    <Suspense>
-      <StudentReportView />
-    </Suspense>
+    <StudentPage>
+      <Suspense>
+        <StudentReportView />
+      </Suspense>
+    </StudentPage>
   );
 }
