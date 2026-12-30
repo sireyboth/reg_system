@@ -347,6 +347,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/courses/search', [CourseController::class, 'search'])->middleware('permission:certificates.create|certificates.update');
 
     // Academic Setup > Foundation courses: the courses of each major's Foundation Certificate.
+    Route::get('/foundation-courses/lists', [FoundationCourseController::class, 'lists'])->middleware('permission:academic-setup.view');
     Route::get('/foundation-courses', [FoundationCourseController::class, 'index'])->middleware('permission:academic-setup.view');
     Route::put('/foundation-courses', [FoundationCourseController::class, 'update'])->middleware('permission:academic-setup.update');
 

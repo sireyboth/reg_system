@@ -205,6 +205,8 @@ export type CourseImportReport = {
 };
 /** A course on the foundation list of a batch and major, in printed order. */
 export type FoundationCourse = { course_id: number; semester_no: 1 | 2; is_oriented: boolean; code: string; title: string; title_kh: string | null; credits: number };
+/** A batch and major that already has foundation courses. */
+export type FoundationList = { batch_id: number; batch: string; major_id: number; major: string; major_kh: string | null; semester_1: number; semester_2: number; credits: number };
 export type FoundationItem = Pick<FoundationCourse, "course_id" | "is_oriented"> & { semester_no: number };
 export type CoursePage = { data: Course[]; meta: { current_page: number; last_page: number; per_page: number; total: number } };
 
@@ -371,6 +373,7 @@ export const studentsApi = {
   retakeScore: (studentId: number, input: Omit<ScoreRowInput, "credits"> & { credits?: number | null }) =>
     api.post<{ data: SemesterScores }>(`/students/${studentId}/scores/retake`, input).then((r) => r.data),
 
+  foundationLists: (signal?: AbortSignal) => api.get<{ data: FoundationList[] }>("/foundation-courses/lists", { signal }).then((r) => r.data),
   foundationCourses: (batchId: number | string, majorId: number | string, signal?: AbortSignal) =>
     api.get<{ data: FoundationCourse[] }>("/foundation-courses", { query: { batch_id: batchId, major_id: majorId }, signal }).then((r) => r.data),
   /** Replaces the whole list of that batch and major. */

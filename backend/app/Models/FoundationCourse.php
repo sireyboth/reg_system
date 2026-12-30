@@ -15,6 +15,16 @@ class FoundationCourse extends Model
         return ['semester_no' => 'integer', 'is_oriented' => 'boolean', 'sort_order' => 'integer'];
     }
 
+    public function batch(): BelongsTo
+    {
+        return $this->belongsTo(Batch::class);
+    }
+
+    public function major(): BelongsTo
+    {
+        return $this->belongsTo(Major::class);
+    }
+
     public function course(): BelongsTo
     {
         return $this->belongsTo(Course::class);
