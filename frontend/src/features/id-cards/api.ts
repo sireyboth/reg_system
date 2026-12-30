@@ -53,6 +53,10 @@ export type IdCardFilters = {
   has_photo?: string;
   /** "1" valid cards only, "0" invalid only. */
   card_valid?: string;
+  /** "1" downloaded from the portal, "0" not yet. */
+  card_downloaded?: string;
+  /** "1" used up their portal sign-ins, "0" can still sign in. */
+  sign_in_blocked?: string;
   program?: CardDesign;
   /** "none" (not printed or exported yet), "printed" or "exported". */
   output?: string;

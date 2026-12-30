@@ -8,10 +8,10 @@ import { cn } from "@/lib/cn";
 import { idCardsApi, type CardDesign, type IdCardFilters } from "./api";
 import { ProgramLabel, PROGRAMS } from "./card-program";
 
-type StatFilter = Pick<IdCardFilters, "has_photo" | "card_valid" | "output" | "program">;
+type StatFilter = Pick<IdCardFilters, "has_photo" | "card_valid" | "output" | "card_downloaded" | "sign_in_blocked" | "program">;
 
 /**
- * Totals at the top of the ID cards page. Photo, validity, printed and exported totals are also filters: a click shows
+ * Totals at the top of the ID cards page. Every total except "Total cards" is also a filter: a click shows
  * those students in the list, a second click shows everyone again. The program tabs (Bachelor, Master,
  * PhD) narrow the totals and the list together. `version` changes to reload them.
  */
@@ -53,8 +53,8 @@ export function CardStats({ filters, onFilter, version }: { filters: StatFilter;
             <Stat icon={CircleX} tone="rose" label="Expired cards" value={stats.expired} total={stats.total} {...toggle("card_valid", "0")} />
             <Stat icon={Printer} tone="blue" label="Printed" value={stats.printed} total={stats.total} {...toggle("output", "printed")} />
             <Stat icon={FileText} tone="cyan" label="Exported PDF" value={stats.exported} total={stats.total} {...toggle("output", "exported")} />
-            <Stat icon={QrCode} tone="purple" label="Downloaded" value={stats.card_downloaded} total={stats.total} />
-            <Stat icon={Lock} tone="rose" label="Sign-in blocked" value={stats.sign_in_blocked} total={stats.total} />
+            <Stat icon={QrCode} tone="purple" label="Downloaded" value={stats.card_downloaded} total={stats.total} {...toggle("card_downloaded", "1")} />
+            <Stat icon={Lock} tone="rose" label="Sign-in blocked" value={stats.sign_in_blocked} total={stats.total} {...toggle("sign_in_blocked", "1")} />
           </>
         ) : (
           Array.from({ length: 9 }, (_, i) => <Skeleton key={i} className={cn("h-[86px] min-w-36 shrink-0 rounded-[18px] lg:min-w-0", i === 0 && "lg:col-span-2")} />)

@@ -134,6 +134,13 @@ class IdCardTest extends TestCase
             'sign_in_blocked' => 1, 'card_downloaded' => 1, 'printed' => 0, 'exported' => 0,
         ]]);
 
+        // A click on a total lists exactly the students it counted.
+        $codes = fn (string $filter) => array_column($this->getJson('/api/id-cards?'.$filter)->assertOk()->json('data'), 'student_code');
+        $this->assertSame(['ST0001'], $codes('card_downloaded=1'));
+        $this->assertSame(['ST0002', 'ST0003'], $codes('card_downloaded=0'));
+        $this->assertSame(['ST0002'], $codes('sign_in_blocked=1'));
+        $this->assertSame(['ST0001', 'ST0003'], $codes('sign_in_blocked=0'));
+
         $staff = User::where('email', 'staff@example.com')->firstOrFail();
         $this->actingAs($staff)->getJson('/api/id-cards/stats')->assertForbidden();
     }

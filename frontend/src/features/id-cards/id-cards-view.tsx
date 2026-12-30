@@ -48,7 +48,7 @@ type View = "cards" | "table";
 /** Fills complete rows of 2, 3 or 4 cards. */
 const PAGE_SIZE = 24;
 
-const FILTER_KEYS = ["campus_id", "faculty_id", "major_id", "batch_id", "shift_id", "year_level", "semester", "has_photo", "card_valid", "output", "program"] as const;
+const FILTER_KEYS = ["campus_id", "faculty_id", "major_id", "batch_id", "shift_id", "year_level", "semester", "has_photo", "card_valid", "output", "card_downloaded", "sign_in_blocked", "program"] as const;
 
 /** Sort choices above the cards; the table sorts by its column headers. */
 const SORTS = [
@@ -695,6 +695,26 @@ function CardBrowser({
                 { value: "none", label: "Not printed or exported yet" },
                 { value: "printed", label: "Printed" },
                 { value: "exported", label: "Exported" },
+              ]}
+            />
+            <ChoiceSelect
+              label="Card download"
+              emptyLabel="Any"
+              value={filters.card_downloaded ?? ""}
+              onChange={(v) => setFilter("card_downloaded", v)}
+              options={[
+                { value: "1", label: "Downloaded" },
+                { value: "0", label: "Not downloaded" },
+              ]}
+            />
+            <ChoiceSelect
+              label="Portal sign-in"
+              emptyLabel="Any"
+              value={filters.sign_in_blocked ?? ""}
+              onChange={(v) => setFilter("sign_in_blocked", v)}
+              options={[
+                { value: "1", label: "Blocked" },
+                { value: "0", label: "Not blocked" },
               ]}
             />
             {/* Photo submission date: e.g. print only the photos sent since the last print run. */}
