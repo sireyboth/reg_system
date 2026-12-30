@@ -155,6 +155,9 @@ export const idCardsApi = {
   /** Lets a student who used up their portal sign-ins sign in again. */
   resetSignIns: (studentId: number) => api.post<{ data: IdCardData }>(`/id-cards/${studentId}/portal-sign-ins/reset`).then((r) => r.data),
 
+  /** The same for every blocked student among these. */
+  resetManySignIns: (ids: number[]) => api.post<{ data: { count: number } }>("/id-cards/portal-sign-ins/reset", { ids }).then((r) => r.data),
+
   /** These cards as they are now: rows ticked a while ago may have been printed by someone else since. */
   byIds: async (ids: number[]): Promise<IdCardData[]> => {
     const cards = new Map<number, IdCardData>();

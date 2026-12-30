@@ -41,7 +41,7 @@ import { PrintSheet } from "./id-card";
 import { findBadPhotos } from "./bad-photos";
 import { PdfExport } from "./pdf-export";
 import { StudentUploadSwitch } from "./upload-settings";
-import { defaultPassDay, signInBlocked, UploadPassBadge, useResetSignIns, useUploadPass } from "./upload-pass";
+import { defaultPassDay, signInBlocked, UploadPassBadge, useResetManySignIns, useResetSignIns, useUploadPass } from "./upload-pass";
 
 /** How the list is shown: ID cards (default), or a table for ticking many students. */
 type View = "cards" | "table";
@@ -311,6 +311,12 @@ function CardBrowser({
     refetch();
   };
   const allowAgain = useAllowAgain(allowed);
+  const resetManySignIns = useResetManySignIns(() => {
+    setSelected(new Map());
+    setPage(1); // with the Blocked filter on, they leave the list
+    setVersion((n) => n + 1);
+    refetch();
+  });
   /** Print or export from the open card: close it first, as the print window takes over the screen. */
   const fromCard = (action: (cards: IdCardData[]) => void) => (card: IdCardData) => {
     setOpened(null);
@@ -329,6 +335,7 @@ function CardBrowser({
   // Only valid cards with a photo, not made before, are printed; Excel lists everyone ticked.
   const selectedPrintable = selectedCards.filter(canOutput).length;
   const selectedDone = selectedCards.filter(isDone).map((c) => c.id);
+  const selectedBlocked = selectedCards.filter(signInBlocked).map((c) => c.id);
   const hasSelection = selected.size > 0;
 
   const setFilter = (key: keyof IdCardFilters, value: string) => {
@@ -636,6 +643,18 @@ function CardBrowser({
                   className="bg-success text-white hover:bg-success/90"
                 >
                   Allow {selectedDone.length} again
+                </Button>
+              )}
+              {canGrantUpload && selectedBlocked.length > 0 && (
+                <Button
+                  size="sm"
+                  leftIcon={Check}
+                  loading={resetManySignIns.pending}
+                  disabled={selectedBlocked.length > MAX_PRINT_CARDS}
+                  onClick={() => void resetManySignIns.run(selectedBlocked)}
+                  className="bg-success text-white hover:bg-success/90"
+                >
+                  Allow {selectedBlocked.length} to sign in again
                 </Button>
               )}
               <Button size="sm" variant="ghost" leftIcon={X} onClick={() => setSelected(new Map())}>

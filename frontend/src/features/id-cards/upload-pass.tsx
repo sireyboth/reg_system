@@ -133,6 +133,18 @@ export function useResetSignIns(onSaved: (card: IdCardData) => void) {
   });
 }
 
+/** The same for many ticked students at once. */
+export function useResetManySignIns(onSaved: () => void) {
+  const toast = useToast();
+  return useAsyncAction((ids: number[]) => idCardsApi.resetManySignIns(ids), {
+    onSuccess: ({ count }) => {
+      toast.success("Sign-in allowed again", { description: `${count} student${count === 1 ? "" : "s"} can sign in to the ID card page again.` });
+      onSaved();
+    },
+    onError: (err) => toast.error("Could not allow sign-in", { description: getErrorMessage(err) }),
+  });
+}
+
 /**
  * On the student's card: how many of their portal sign-ins are used. Each student ID may sign in a few
  * times (3); then the portal shows a warning and refuses, until an admin allows it again here.

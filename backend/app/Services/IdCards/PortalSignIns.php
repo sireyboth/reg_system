@@ -2,7 +2,9 @@
 
 namespace App\Services\IdCards;
 
+use App\Models\ActivityLog;
 use App\Models\Student;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
@@ -58,6 +60,32 @@ class PortalSignIns
     public static function reset(Student $student): void
     {
         self::rows($student)->update(['portal_sign_ins' => 0]);
+    }
+
+    /**
+     * reset() for many students at once. Only the blocked ones among `ids` change. A fixed number of
+     * queries for up to 500 students, with one log line each. Returns how many were allowed again.
+     */
+    public static function resetBlocked(array $ids): int
+    {
+        return DB::transaction(function () use ($ids) {
+            $students = Student::query()->whereIn('id', $ids)->where('portal_sign_ins', '>=', self::limit())
+                ->lockForUpdate()->get(['id', 'student_code', 'portal_sign_ins']);
+            Student::withTrashed()->whereIn('student_code', $students->pluck('student_code'))->update(['portal_sign_ins' => 0]);
+
+            $shared = [
+                'subject_type' => (new Student)->getMorphClass(), 'record_type' => 'StudentPortalSignIn', 'event' => 'updated',
+                'causer_id' => auth()->id(), 'ip_address' => request()->ip(), 'created_at' => now(),
+            ];
+            ActivityLog::insert($students->map(fn (Student $s) => [
+                ...$shared,
+                'subject_id' => $s->id,
+                'record_id' => $s->id,
+                'properties' => json_encode(['old' => ['sign_ins' => self::used($s)], 'new' => ['sign_ins' => 0]]),
+            ])->all());
+
+            return $students->count();
+        });
     }
 
     private static function rows(Student $student)

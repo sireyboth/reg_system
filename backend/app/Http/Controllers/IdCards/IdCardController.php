@@ -270,6 +270,12 @@ class IdCardController extends Controller
         return new IdCardResource($student->refresh()->load(Student::ID_CARD_RELATIONS));
     }
 
+    /** The same for every blocked student among the ticked ones. */
+    public function resetManySignIns(Request $request): JsonResponse
+    {
+        return response()->json(['data' => ['count' => PortalSignIns::resetBlocked($request->validate($this->idRules())['ids'])]]);
+    }
+
     public function deletePhoto(Student $student, StudentPhotos $photos): JsonResponse
     {
         $photos->remove($student);
