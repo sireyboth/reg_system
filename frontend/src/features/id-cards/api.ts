@@ -27,8 +27,8 @@ export type IdCardData = {
   design: CardDesign;
   /** Staff screens only (left out on public pages): until when an admin's special upload pass runs (ISO), or null. */
   upload_pass_until?: string | null;
-  /** Staff screens only: ID card portal sign-ins used out of the limit (3); at the limit the student cannot sign in. */
-  portal_sign_ins?: { used: number; limit: number };
+  /** Staff screens only: ID card portal sign-ins used out of the limit (3); at the limit the student cannot sign in until `resets_at` (ISO, 12 hours after the last sign-in). */
+  portal_sign_ins?: { used: number; limit: number; resets_at: string | null };
   /** Staff screens only: when the card was printed / exported as PDF (ISO); either one locks it until allowed again. */
   printed_at?: string | null;
   exported_at?: string | null;
@@ -91,7 +91,7 @@ export type IdCardStats = {
   /** Studying this semester / every other card, which scans as expired. */
   valid: number;
   expired: number;
-  /** Used up their portal sign-ins: cannot sign in until staff allow it again. */
+  /** Used up their portal sign-ins: cannot sign in until 12 hours after the last sign-in, or until staff allow it. */
   sign_in_blocked: number;
   /** Downloaded their card with the QR code from the portal (a new photo clears it). */
   card_downloaded: number;

@@ -339,7 +339,12 @@ export function PdfExport({
       const ready: IdCardData[] = [];
       for (let i = 0; i < sorted.length; i += 6) {
         const batch = await Promise.all(
-          sorted.slice(i, i + 6).map(async (card) => ({ ...card, photo_url: await idCardsApi.photoDataUrl(card.id) })),
+          sorted.slice(i, i + 6).map(async (card) => {
+            const photo = await idCardsApi.photoDataUrl(card.id);
+            // Never a card without its photo in the print house's file.
+            if (!photo) throw new Error(`The photo of ${card.name_en} (${card.student_code}) could not be loaded. Try again.`);
+            return { ...card, photo_url: photo };
+          }),
         );
         if (cancelled) return;
         ready.push(...batch);

@@ -36,11 +36,21 @@ class PublicPhotoController extends Controller
      */
     public const PHOTO_RULES = ['required', 'file', 'mimes:jpg,jpeg,png', 'max:2048', 'dimensions:min_width=600,min_height=800,max_width=5000,max_height=5000'];
 
+    /** What each failed rule says, [English, Khmer]. The staff upload shows the English one. */
+    public const PHOTO_MESSAGES = [
+        'photo.required' => ['Please choose a photo.', 'សូមជ្រើសរើសរូបថត។'],
+        'photo.file' => ['Please choose a photo.', 'សូមជ្រើសរើសរូបថត។'],
+        'photo.uploaded' => ['The photo did not finish uploading. Please try again.', 'រូបថតបញ្ចូលមិនបានចប់ទេ។ សូមព្យាយាមម្តងទៀត។'],
+        'photo.mimes' => ['Please choose a JPG or PNG image.', 'សូមជ្រើសរើសរូបភាព JPG ឬ PNG។'],
+        'photo.max' => ['The image is larger than 2 MB. Choose a smaller one.', 'រូបភាពធំជាង 2 MB។ សូមជ្រើសរើសរូបភាពតូចជាងនេះ។'],
+        'photo.dimensions' => ['Photo quality is too low or too large. It must be at least 600 x 800 pixels and at most 5000 pixels a side.', 'រូបថតត្រូវមានយ៉ាងតិច 600 x 800 ភីកសែល ហើយមិនលើសពី 5000 ភីកសែល។ សូមជ្រើសរើសរូបថតផ្សេង។'],
+    ];
+
     /**
      * Sign in: returns the card so the student can check it, and a session key for the next requests.
      * With the current session key (a page refresh, or /login handing over to /id-photo) it continues
      * that session; otherwise it counts as a sign-in, at most students.portal_sign_in_limit times
-     * (PortalSignIns) until an admin allows more.
+     * (PortalSignIns) until the count resets by itself or an admin allows more.
      */
     public function login(Request $request): JsonResponse
     {
@@ -50,10 +60,12 @@ class PublicPhotoController extends Controller
         if (! PortalSignIns::isCurrent($student, is_string($session) ? $session : null)) {
             if (PortalSignIns::limitReached($student)) {
                 $limit = PortalSignIns::limit();
+                // The same form as the other times on the page ("30 Dec 2026, 21:05").
+                $again = PortalSignIns::resetsAt($student)->timezone('Asia/Phnom_Penh')->format('j M Y, H:i');
                 throw ValidationException::withMessages(['student_code' => $this->say(
                     $request,
-                    "This student ID has already signed in {$limit} times. Please contact the Registrar's Office to sign in again.",
-                    "អត្តលេខនិស្សិតនេះបានចូលប្រើ {$limit} ដងរួចហើយ។ សូមទាក់ទងការិយាល័យសិក្សា ដើម្បីអាចចូលម្តងទៀត។",
+                    "This student ID has already signed in {$limit} times. You can sign in again after {$again}. If you need it sooner, contact the Registrar's Office.",
+                    "អត្តលេខនិស្សិតនេះបានចូលប្រើ {$limit} ដងរួចហើយ។ អ្នកអាចចូលម្តងទៀតបន្ទាប់ពី {$again}។ បើត្រូវការមុននេះ សូមទាក់ទងការិយាល័យសិក្សា។",
                 )]);
             }
             $session = PortalSignIns::start($student);
@@ -88,14 +100,7 @@ class PublicPhotoController extends Controller
                 "អ្នកបានបញ្ចូលរូបថតរួចហើយ។ អ្នកអាចប្តូររូបថតបាន {$hours} ម៉ោង បន្ទាប់ពីការបញ្ចូលចុងក្រោយ។",
             ), ['Retry-After' => max(1, (int) ceil(now()->diffInSeconds($next)))]);
         }
-        $request->validate(['photo' => self::PHOTO_RULES], [
-            'photo.required' => $this->say($request, 'Please choose a photo.', 'សូមជ្រើសរើសរូបថត។'),
-            'photo.file' => $this->say($request, 'Please choose a photo.', 'សូមជ្រើសរើសរូបថត។'),
-            'photo.uploaded' => $this->say($request, 'The photo did not finish uploading. Please try again.', 'រូបថតបញ្ចូលមិនបានចប់ទេ។ សូមព្យាយាមម្តងទៀត។'),
-            'photo.mimes' => $this->say($request, 'Please choose a JPG or PNG image.', 'សូមជ្រើសរើសរូបភាព JPG ឬ PNG។'),
-            'photo.max' => $this->say($request, 'The image is larger than 2 MB. Choose a smaller one.', 'រូបភាពធំជាង 2 MB។ សូមជ្រើសរើសរូបភាពតូចជាងនេះ។'),
-            'photo.dimensions' => $this->say($request, 'Photo quality is too low or too large. It must be at least 600 x 800 pixels and at most 5000 pixels a side.', 'រូបថតត្រូវមានយ៉ាងតិច 600 x 800 ភីកសែល ហើយមិនលើសពី 5000 ភីកសែល។ សូមជ្រើសរើសរូបថតផ្សេង។'),
-        ]);
+        $request->validate(['photo' => self::PHOTO_RULES], array_map(fn (array $say) => $this->say($request, ...$say), self::PHOTO_MESSAGES));
 
         abort_unless($photos->store($student, $request->file('photo')), 503, $this->say(
             $request,
@@ -128,9 +133,16 @@ class PublicPhotoController extends Controller
             'រកមិនឃើញរូបថតរបស់អ្នកទេ។ សូមបញ្ចូលរូបថតម្តងទៀត។',
         ));
 
+        // The disks do not throw ('throw' => false): a failed read returns null, which would be sent as an empty picture.
+        $photo = $disk->get($student->photo_path);
+        abort_unless($photo, 503, $this->say(
+            $request,
+            'Your photo is saved, but it could not be loaded. Please try again in a moment.',
+            'រូបថតរបស់អ្នកបានរក្សាទុកហើយ ប៉ុន្តែមិនអាចផ្ទុកបានទេ។ សូមព្យាយាមម្តងទៀតបន្តិចទៀត។',
+        ));
         $mime = str_ends_with($student->photo_path, '.png') ? 'image/png' : 'image/jpeg';
 
-        return response()->json(['data' => 'data:'.$mime.';base64,'.base64_encode($disk->get($student->photo_path))]);
+        return response()->json(['data' => 'data:'.$mime.';base64,'.base64_encode($photo)]);
     }
 
     /**

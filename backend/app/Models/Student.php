@@ -77,6 +77,7 @@ class Student extends Model
             'card_exported_at' => 'datetime',
             'photo_upload_pass_until' => 'datetime',
             'portal_sign_ins' => 'integer',
+            'portal_last_sign_in_at' => 'datetime',
             'current_year_level' => 'integer',
             'current_semester' => 'integer',
         ];

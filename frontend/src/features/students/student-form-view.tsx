@@ -10,8 +10,8 @@ import { useRequest } from "@/hooks/use-request";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
 import { useAuth } from "@/providers/auth-provider";
 import { idCardsApi } from "@/features/id-cards/api";
-import { checkPhoto } from "@/features/id-cards/check-photo";
-import { PhotoError, shrinkPhoto } from "@/features/id-cards/shrink-photo";
+import { prepareCardPhoto } from "@/features/id-cards/check-photo";
+import { PhotoError } from "@/features/id-cards/shrink-photo";
 import { studentsApi, type Lookups, type StudentDetail } from "./api";
 import { SECTION_ID, type CertificateSection } from "./certificate-fields";
 import { ChoiceSelect, codeOptions, fixedOptions, Textarea, toOptions, useLookups } from "./shared";
@@ -324,9 +324,7 @@ function StudentForm({ lookups, student }: { lookups: Lookups; student: StudentD
             setPhotoError(null);
             if (!picked) return;
             try {
-              const ready = await shrinkPhoto(picked);
-              await checkPhoto(ready);
-              setPhoto(ready);
+              setPhoto(await prepareCardPhoto(picked));
             } catch (err) {
               setPhoto(null);
               setPhotoError(err instanceof PhotoError ? err.message : "This photo could not be opened. Please choose a JPG or PNG image.");

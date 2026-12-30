@@ -7,13 +7,13 @@ import { useAsyncAction } from "@/hooks/use-async-action";
 import { getErrorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
 import { idCardsApi, type IdCardData } from "./api";
-import { checkPhoto } from "./check-photo";
+import { prepareCardPhoto } from "./check-photo";
 import { canOutput, OutputPanel } from "./card-output";
 import { CardPreview, FullScreenCard, InvalidCardNotice, MissingPhotoNotice } from "./card-preview";
 import { CardStatusBadge } from "./card-tile";
 import { ProgramLabel } from "./card-program";
 import { formatCardId } from "./id-card";
-import { PhotoError, shrinkPhoto } from "./shrink-photo";
+import { PhotoError } from "./shrink-photo";
 import { SignInLimitPanel, UploadPassSwitch } from "./upload-pass";
 
 type Props = {
@@ -52,11 +52,10 @@ function CardManager({ card, onClose, canManage, canEditStudent, canPrint, pdfBu
     if (picked) return () => URL.revokeObjectURL(picked.url);
   }, [picked]);
 
-  const prepare = useAsyncAction(async (file: File) => {
-    const ready = await shrinkPhoto(file);
-    await checkPhoto(ready);
-    return ready;
-  }, {
+  // The saved photo whose link did not load (file missing from storage, or no connection).
+  const [brokenPhoto, setBrokenPhoto] = useState<string | null>(null);
+
+  const prepare = useAsyncAction(prepareCardPhoto, {
     onSuccess: (file) => setPicked({ file, url: URL.createObjectURL(file) }),
     onError: (err) => setPhotoError(err instanceof PhotoError ? err.message : "This photo could not be opened. Please choose a JPG or PNG image."),
   });
@@ -124,7 +123,7 @@ function CardManager({ card, onClose, canManage, canEditStudent, canPrint, pdfBu
               pick(e.dataTransfer.files[0]);
             }}
           >
-            <CardPreview card={shown} />
+            <CardPreview card={shown} onPhotoError={setBrokenPhoto} />
             <IconButton icon={Maximize2} label="View full screen" size="sm" onClick={() => setFullScreen(true)} className="absolute right-2 top-2 bg-surface/90 shadow-sm" />
           </div>
 
@@ -163,12 +162,17 @@ function CardManager({ card, onClose, canManage, canEditStudent, canPrint, pdfBu
               )}
               {photoError && (
                 <p role="alert" className="text-sm text-danger">
-                  {photoError}
+                  <span className="font-semibold">Photo not saved.</span> {photoError}
                 </p>
               )}
             </div>
           )}
 
+          {brokenPhoto && brokenPhoto === shown.photo_url && (
+            <p role="alert" className="rounded-xl bg-danger-soft px-3.5 py-3 text-sm text-danger-soft-fg">
+              <span className="font-semibold">The saved photo did not load.</span> Check your connection and reload the page. If it still does not show, its file is missing{canManage ? ": upload the photo again." : "."}
+            </p>
+          )}
           {!card.card_valid && <InvalidCardNotice statusName={status} />}
           {card.card_valid && !shown.photo_url && <MissingPhotoNotice canUpload={canManage} />}
         </div>

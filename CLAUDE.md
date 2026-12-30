@@ -118,6 +118,10 @@ These rules represent actual registrar business logic. Never change them based o
 - A photo must be at least 600x800 px, sharp, and show exactly one front-facing human face. Students and staff alike; there is no override.
 - Checked in the browser (`features/id-cards/check-photo.ts`) before upload, print, PDF export and card download. The server enforces only the file type and size (`PublicPhotoController::PHOTO_RULES`).
 
+### ID card page sign-ins, confirmed 2026-12-30
+- One student ID signs in at most 3 times; the count starts again by itself 12 hours after the last sign-in (`students.portal_sign_in_limit`, `portal_sign_in_reset_hours`; one place: `PortalSignIns`). Staff can allow it sooner. A refused try does not make the wait longer.
+- Changing the photo is a separate rule: once every 24 hours, except when the photo's file is missing from storage.
+
 ### Student IDs
 - Newer Excel batches pad Student IDs to 7 digits (example: `0022909`).
 - Older records may be unpadded.

@@ -11,6 +11,7 @@ import {
   ListChecks,
   Lock,
   LogOut,
+  RotateCcw,
   TriangleExclamationPoint,
   User,
   X,
@@ -20,12 +21,12 @@ import { firstErrorMessage, GLASS_CARD, GLASS_INPUT, KbachBackdrop, OfficeTelegr
 import { Button, Input, LoadingSpinner, PasswordInput, Skeleton } from "@/components/ui";
 import { ApiError } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
-import { checkPhoto } from "./check-photo";
+import { checkPhoto, preloadPhotoCheck, prepareCardPhoto } from "./check-photo";
 import { portalSession, publicPhotoApi, type PortalCredentials, type PublicStudent } from "./api";
 import { CardImageRenderer, saveImage } from "./card-image";
 import { CardPreview } from "./card-preview";
 import { formatCardId } from "./id-card";
-import { PhotoError, shrinkPhoto } from "./shrink-photo";
+import { PhotoError } from "./shrink-photo";
 
 
 type Session = { student: PublicStudent; credentials: PortalCredentials };
@@ -214,7 +215,7 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ title?: string; message: string } | null>(null);
   // The card image for download, remembered with the photo it was made from (stale after an upload).
   const [cardImage, setCardImage] = useState<{ photo: string; png: Blob } | null>(null);
 
@@ -232,13 +233,33 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
       const message = firstErrorMessage(err, (en, km) => (lang === "km" ? km : en));
       // 401: the session ended (signed in again on another phone): back to sign-in, saying why.
       if (err instanceof ApiError && err.status === 401) return onSignOut(message);
-      setError(message);
+      setError({ message });
     },
     [lang, onSignOut],
   );
   // A photo uploaded before the check existed may fail it: then no card image is made, and the student is told why.
   const [badPhoto, setBadPhoto] = useState<{ photo: string; problem: PhotoError } | null>(null);
   const onBadPhoto = useCallback((photo: string, problem: PhotoError) => setBadPhoto({ photo, problem }), []);
+  /*
+   * The photo is saved, but this phone cannot show it or make the card from it: each is remembered with the
+   * photo's address, so a new photo starts clean. The student gets the reason and a "Try again" button.
+   */
+  const [brokenPhoto, setBrokenPhoto] = useState<string | null>(null);
+  const [prepareError, setPrepareError] = useState<{ photo: string; error: unknown } | null>(null);
+  // The same photo fetched through the API (for the card image): shown when its own link does not load.
+  const [apiPhoto, setApiPhoto] = useState<{ photo: string; data: string } | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const onPhotoData = useCallback((photo: string, data: string) => setApiPhoto({ photo, data }), []);
+  const onPrepareError = useCallback(
+    (photo: string, err: unknown) => {
+      if (err instanceof ApiError && err.status === 401) return fail(err);
+      setPrepareError({ photo, error: err });
+      // The file is gone: no 24-hour wait, the student sends the photo again (the server allows it too).
+      if (err instanceof ApiError && err.status === 404) setStudent((s) => ({ ...s, next_upload_at: null }));
+    },
+    [fail],
+  );
   const onCardReady = useCallback((photo: string, png: Blob) => setCardImage({ photo, png }), []);
 
   // One photo per 24 hours: until then the upload button is replaced by a notice. Re-render when the
@@ -254,15 +275,18 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
     if (!picked || busy || !student.can_upload_photo || !student.uploads_open || waitUntil) return;
     setError(null);
     setDone(false);
-    if (picked.type && !picked.type.startsWith("image/")) return setError(t("Please choose a photo (JPG or PNG).", "សូមជ្រើសរើសរូបថត (JPG ឬ PNG)។"));
+    const notUploaded = t("Your photo was not uploaded", "រូបថតរបស់អ្នកមិនត្រូវបានបញ្ចូលទេ");
+    if (picked.type && !picked.type.startsWith("image/")) return setError({ title: notUploaded, message: t("Please choose a photo (JPG or PNG).", "សូមជ្រើសរើសរូបថត (JPG ឬ PNG)។") });
 
     let ready: File;
     setShrinking(true);
     try {
-      ready = await shrinkPhoto(picked);
-      await checkPhoto(ready); // blurred, small or not one human face: never uploaded
+      ready = await prepareCardPhoto(picked); // blurred, small or not one human face: never uploaded
     } catch (err) {
-      setError(err instanceof PhotoError ? t(err.message, err.km) : t("This photo could not be opened. Please choose a JPG or PNG image.", "មិនអាចបើករូបថតនេះបានទេ។ សូមជ្រើសរើសរូបភាព JPG ឬ PNG។"));
+      setError({
+        title: notUploaded,
+        message: err instanceof PhotoError ? t(err.message, err.km) : t("This photo could not be opened. Please choose a JPG or PNG image.", "មិនអាចបើករូបថតនេះបានទេ។ សូមជ្រើសរើសរូបភាព JPG ឬ PNG។"),
+      });
       return;
     } finally {
       setShrinking(false);
@@ -271,12 +295,17 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
     setFile(ready);
     setUploading(true);
     try {
-      setStudent(await publicPhotoApi.upload(credentials, ready));
+      const saved = await publicPhotoApi.upload(credentials, ready);
+      // The picked photo stays on the card until the saved one is here, so the box is not empty in between.
+      if (saved.photo_url) await imageSettled(saved.photo_url);
+      setStudent(saved);
       setDone(true);
     } catch (err) {
       // 403: the registrar closed uploads after this page was opened; show the closed notice.
       if (err instanceof ApiError && err.status === 403) setStudent((s) => ({ ...s, uploads_open: false }));
       fail(err);
+      // Status 0 = no answer: the photo may have arrived, so only the message is shown, not "not uploaded".
+      if (err instanceof ApiError && err.status > 0) setError((e) => e && { ...e, title: notUploaded });
     } finally {
       setFile(null);
       setUploading(false);
@@ -291,6 +320,32 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
   const problem = badPhoto && badPhoto.photo === student.photo_url ? badPhoto.problem : null;
   const canDownload = hasCard && !student.card_downloaded && !problem;
   const png = canDownload && cardImage?.photo === student.photo_url ? cardImage.png : null;
+  const cardFailed = canDownload && !png && prepareError?.photo === student.photo_url ? prepareError.error : null;
+  const preparing = canDownload && !png && !cardFailed;
+
+  // What the card shows: the picked photo while it uploads, else the saved one, by its link or through the API.
+  const linkBroken = !!student.photo_url && brokenPhoto === student.photo_url;
+  const viaApi = linkBroken && apiPhoto?.photo === student.photo_url ? apiPhoto.data : null;
+  const shownPhoto = preview ?? viaApi ?? student.photo_url;
+  const photoHidden = linkBroken && shownPhoto === student.photo_url;
+
+  /** Signs in again with the same session (does not count as a sign-in): fresh photo link, then everything is tried again. */
+  async function retry() {
+    if (retrying || busy) return;
+    setRetrying(true);
+    setError(null);
+    try {
+      const { student: fresh } = await publicPhotoApi.login(credentials);
+      setStudent(fresh);
+      setBrokenPhoto(null);
+      setPrepareError(null);
+      setAttempt((n) => n + 1);
+    } catch (err) {
+      fail(err);
+    } finally {
+      setRetrying(false);
+    }
+  }
 
   async function download() {
     if (!png || saving) return;
@@ -320,8 +375,8 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
         <BarButton
           primary
           icon={saving ? undefined : Download}
-          loading={saving || !png}
-          label={!png ? t("Preparing…", "កំពុងរៀបចំ…") : saving ? t("Saving…", "កំពុងរក្សាទុក…") : t("Download card", "ទាញយកកាត")}
+          loading={saving || preparing}
+          label={preparing ? t("Preparing…", "កំពុងរៀបចំ…") : saving ? t("Saving…", "កំពុងរក្សាទុក…") : t("Download card", "ទាញយកកាត")}
           onClick={() => void download()}
           disabled={!png || busy || saving}
         />
@@ -349,17 +404,35 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
     <div className="public-no-footer public-wide public-landscape-wide @container flex min-h-[calc(100dvh-7.5rem-3px)] w-full min-w-0 flex-col justify-center gap-[clamp(0.75rem,1.6dvh,1rem)] overflow-x-clip pb-[calc(2.5rem+env(safe-area-inset-bottom))] landscape-phone:grid landscape-phone:min-h-0 landscape-phone:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] landscape-phone:items-start landscape-phone:gap-x-6 landscape-phone:pb-2 landscape-phone:[&_.public-bottombar]:hidden lg:grid lg:min-h-[calc(100dvh-9rem-3px)] lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)_auto_auto_minmax(0,1fr)] lg:gap-x-12 lg:gap-y-4 lg:pb-0">
       <KbachBackdrop />
 
-      <StudentHeader student={student} photo={preview ?? student.photo_url} uploading={!!file} className="landscape-phone:col-start-2 landscape-phone:row-start-1 lg:col-start-2 lg:row-start-2" />
+      <StudentHeader student={student} photo={photoHidden ? null : shownPhoto} uploading={!!file} className="landscape-phone:col-start-2 landscape-phone:row-start-1 lg:col-start-2 lg:row-start-2" />
 
       {/* The official card, exactly as printed; the chosen photo shows on it while it uploads.
           Never smaller than a readable card: on a very short phone the page scrolls a little instead. */}
       <div className="exam-rise relative max-h-[calc(100cqw*54/85.6)] min-h-[6.25rem] flex-1 drop-shadow-[0_14px_28px_rgb(8_14_35/0.28)] tiny:min-h-20 md:aspect-[85.6/54] md:max-h-none md:flex-none landscape-phone:sticky landscape-phone:top-[4.75rem] landscape-phone:col-start-1 landscape-phone:row-span-2 landscape-phone:row-start-1 landscape-phone:aspect-[85.6/54] landscape-phone:max-h-none landscape-phone:min-h-0 lg:col-start-1 lg:row-span-full lg:aspect-auto lg:min-h-72">
         {/* Absolute, so the card measures the space the column leaves it rather than its own size. */}
-        <CardPreview card={{ ...student, photo_url: preview ?? student.photo_url }} maxScale={2} fitHeight className="absolute inset-0 h-auto w-auto" invalidLabel={t("Not valid", "មិនមានសុពលភាព")} />
+        <CardPreview key={attempt} card={{ ...student, photo_url: shownPhoto }} onPhotoError={setBrokenPhoto} maxScale={2} fitHeight className="absolute inset-0 h-auto w-auto" invalidLabel={t("Not valid", "មិនមានសុពលភាព")} />
       </div>
 
       {/* Everything under the card on a phone; the right-hand column on a laptop. */}
       <div className="flex min-w-0 shrink-0 flex-col gap-[clamp(0.625rem,1.5dvh,1rem)] landscape-phone:col-start-2 landscape-phone:row-start-2 lg:col-start-2 lg:row-start-3">
+        {/* Problems come first, right under the card, so they are seen without scrolling. Success shows in the
+            upload button, and an invalid card in the header and the contact line. */}
+        {error && (
+          <Notice tone="danger" icon={TriangleExclamationPoint} role="alert" title={error.title}>
+            {error.message}
+          </Notice>
+        )}
+
+        {problem && !error && (
+          <Notice tone="danger" icon={TriangleExclamationPoint} role="alert" title={t("This photo cannot be used on your card", "រូបថតនេះមិនអាចប្រើនៅលើកាតបានទេ")}>
+            {t(problem.message, problem.km)}
+          </Notice>
+        )}
+
+        {!error && !busy && (cardFailed || (photoHidden && !preparing && !problem)) && (
+          <LoadProblem error={cardFailed} retrying={retrying} onRetry={() => void retry()} />
+        )}
+
         {/* Special case: an admin let this student upload one photo outside the normal rules. */}
         {student.special_upload && !busy && (
           <p role="status" className="flex items-center gap-2 rounded-2xl border border-success/30 bg-success-soft/70 px-3.5 py-2 text-xs leading-[1.6] font-semibold text-success-soft-fg">
@@ -394,20 +467,6 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
           />
         )}
 
-        {/* Only errors need a message of their own: success shows in the upload button, and an
-            invalid card in the header and the contact line. */}
-        {problem && !error && (
-          <Notice tone="danger" icon={TriangleExclamationPoint} role="alert">
-            {t(problem.message, problem.km)}
-          </Notice>
-        )}
-
-        {error && (
-          <Notice tone="danger" icon={TriangleExclamationPoint} role="alert">
-            {error}
-          </Notice>
-        )}
-
         {hasCard && student.card_downloaded && (
           <p role="status" className="rounded-2xl border border-success/30 bg-success-soft/60 px-3.5 py-2 text-xs leading-[1.6] text-success-soft-fg">
             {t("You downloaded your card. Upload a new photo to download it again.", "អ្នកបានទាញយកកាតរបស់អ្នករួចហើយ។ សូមបញ្ចូលរូបថតថ្មី ដើម្បីទាញយកម្តងទៀត។")}
@@ -428,10 +487,48 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
         <div className="hidden landscape-phone:block lg:block">{actions}</div>
       </div>
 
-      {canDownload && !png && <CardImagePreparer key={student.photo_url} student={student} credentials={credentials} onReady={onCardReady} onBadPhoto={onBadPhoto} onError={fail} />}
+      {preparing && <CardImagePreparer key={student.photo_url} student={student} credentials={credentials} onPhoto={onPhotoData} onReady={onCardReady} onBadPhoto={onBadPhoto} onError={onPrepareError} />}
 
       <PublicBottomBar phoneOnly>{actions}</PublicBottomBar>
     </div>
+  );
+}
+
+/** Waits until a picture is in the browser's cache, has failed, or 8 s have passed (a slow phone moves on). */
+function imageSettled(url: string): Promise<void> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = img.onerror = () => resolve();
+    img.src = url;
+    setTimeout(resolve, 8_000);
+  });
+}
+
+/** The photo is saved, but it cannot be shown (no `error`) or the card cannot be made from it: why, and "Try again". */
+function LoadProblem({ error, retrying, onRetry }: { error: unknown; retrying: boolean; onRetry: () => void }) {
+  const { t } = usePublicLang();
+  const missing = error instanceof ApiError && error.status === 404;
+  const title = missing
+    ? t("Your photo is missing", "រកមិនឃើញរូបថតរបស់អ្នក")
+    : error
+      ? t("Your photo is saved, but your card is not ready", "រូបថតរបស់អ្នកបានរក្សាទុកហើយ ប៉ុន្តែកាតមិនទាន់រួចរាល់ទេ")
+      : t("Your photo is saved, but it did not load", "រូបថតរបស់អ្នកបានរក្សាទុកហើយ ប៉ុន្តែមិនអាចបង្ហាញបានទេ");
+  const message = !error
+    ? t("Check your internet connection and try again.", "សូមពិនិត្យអ៊ីនធឺណិត ហើយព្យាយាមម្តងទៀត។")
+    : error instanceof PhotoError
+      ? t(error.message, error.km)
+      : firstErrorMessage(error, t);
+
+  return (
+    <Notice tone="danger" icon={TriangleExclamationPoint} role="alert" title={title}>
+      {message}
+      {/* A missing file does not come back: the upload button under this message is the way on. */}
+      {!missing && (
+        <Button variant="outline" size="sm" leftIcon={RotateCcw} loading={retrying} onClick={onRetry} className="mt-2 flex">
+          {t("Try again", "ព្យាយាមម្តងទៀត")}
+        </Button>
+      )}
+    </Notice>
   );
 }
 
@@ -536,6 +633,9 @@ function UploadZone({
   const { t } = usePublicLang();
   const [dragging, setDragging] = useState(false);
   const busy = shrinking || uploading;
+  const slow = useSlow(busy);
+  // The face check is a download of its own: started now, it is usually ready when the photo is chosen.
+  useEffect(preloadPhotoCheck, []);
 
   const title = shrinking
     ? t("Preparing your photo…", "កំពុងរៀបចំរូបថត…")
@@ -546,7 +646,9 @@ function UploadZone({
         : hasPhoto
           ? t("Upload new photo", "បញ្ចូលរូបថតថ្មី")
           : t("Upload your photo", "បញ្ចូលរូបថតរបស់អ្នក");
-  const hint = busy
+  const hint = slow
+    ? t("Slow internet. Please keep this page open.", "អ៊ីនធឺណិតយឺត។ សូមកុំបិទទំព័រនេះ។")
+    : busy
     ? t("Please wait a moment", "សូមរង់ចាំបន្តិច")
     : done
       ? t("Photo uploaded · tap to change it", "បានបញ្ចូលរូបថត · ចុចដើម្បីប្តូរ")
@@ -617,6 +719,20 @@ function UploadZone({
 /** Opened inside another app (a link tapped in Messenger, Telegram...): some of these browsers cannot open the photo gallery. */
 function isInAppBrowser(): boolean {
   return /FBAN|FBAV|FB_IAB|Instagram|Telegram|TikTok|musical_ly|Line\/|; wv\)/i.test(navigator.userAgent);
+}
+
+/** True once `busy` has lasted 6 seconds, so a long wait gets an explanation. */
+function useSlow(busy: boolean): boolean {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!busy) return;
+    const timer = setTimeout(() => setSlow(true), 6_000);
+    return () => {
+      clearTimeout(timer);
+      setSlow(false);
+    };
+  }, [busy]);
+  return slow;
 }
 
 /** The wait end as a Date while it is still ahead, else null; updates itself when the time comes. */
@@ -805,16 +921,20 @@ function BarButton({
 function CardImagePreparer({
   student,
   credentials,
+  onPhoto,
   onReady,
   onBadPhoto,
   onError,
 }: {
   student: PublicStudent;
   credentials: PortalCredentials;
+  /** The photo itself, as soon as it is here. */
+  onPhoto: (photo: string, data: string) => void;
   onReady: (photo: string, png: Blob) => void;
   onBadPhoto: (photo: string, problem: PhotoError) => void;
-  onError: (error: unknown) => void;
+  onError: (photo: string, error: unknown) => void;
 }) {
+  const url = student.photo_url ?? "";
   const [card, setCard] = useState<PublicStudent | null>(null);
 
   useEffect(() => {
@@ -822,23 +942,24 @@ function CardImagePreparer({
     publicPhotoApi
       .photoDataUrl(credentials)
       .then(async (photo) => {
+        if (!cancelled) onPhoto(url, photo);
         await checkPhoto(photo);
         if (!cancelled) setCard({ ...student, photo_url: photo });
       })
       .catch((err) => {
         if (cancelled) return;
-        if (err instanceof PhotoError) onBadPhoto(student.photo_url!, err);
-        else onError(err);
+        if (err instanceof PhotoError && err.aboutPhoto) onBadPhoto(url, err);
+        else onError(url, err);
       });
     return () => {
       cancelled = true;
     };
-  }, [student, credentials, onBadPhoto, onError]);
+  }, [student, url, credentials, onPhoto, onBadPhoto, onError]);
 
-  const photo = student.photo_url ?? "";
-  const ready = useCallback((png: Blob) => onReady(photo, png), [onReady, photo]);
+  const ready = useCallback((png: Blob) => onReady(url, png), [onReady, url]);
+  const failed = useCallback((err: unknown) => onError(url, err), [onError, url]);
 
-  return card ? <CardImageRenderer card={card} onReady={ready} onError={onError} /> : null;
+  return card ? <CardImageRenderer card={card} onReady={ready} onError={failed} /> : null;
 }
 
 /* ───────────────────────────── Small pieces ───────────────────────────── */
@@ -853,15 +974,18 @@ function PortalSkeleton() {
   );
 }
 
-function Notice({ tone, icon: NoticeIcon, role, className, children }: { tone: "danger" | "success"; icon?: IconComponent; role: "alert" | "status"; className?: string; children: ReactNode }) {
+function Notice({ tone, icon: NoticeIcon, role, title, className, children }: { tone: "danger" | "success"; icon?: IconComponent; role: "alert" | "status"; title?: string; className?: string; children: ReactNode }) {
   return (
-    <p
+    <div
       role={role}
       className={cn("flex items-start gap-2.5 rounded-2xl px-4 py-3 text-sm", tone === "danger" ? "bg-danger-soft text-danger-soft-fg" : "bg-success-soft font-medium text-success-soft-fg", className)}
     >
       {NoticeIcon && <NoticeIcon size={18} className="mt-0.5 shrink-0" aria-hidden="true" />}
-      <span>{children}</span>
-    </p>
+      <div className="min-w-0">
+        {title && <p className="font-bold">{title}</p>}
+        {children}
+      </div>
+    </div>
   );
 }
 
