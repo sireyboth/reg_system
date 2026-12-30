@@ -128,7 +128,7 @@ class LetterIssuer
     /**
      * The Certificates rules (degree, payment from accounting, គល់បញ្ជី, scores) decide which documents a student may
      * get: the same answer the form shows as locked tabs, enforced here because the browser is never trusted.
-     * A Copy follows the document it copies. Types the rules do not cover (Original Certificate) are not restricted.
+     * A Copy follows the document it copies. Types the rules do not cover (added in Academic Setup) are not restricted.
      */
     private function assertEligible(CertificateRecord $record, string $type, ?string $copyOf): void
     {

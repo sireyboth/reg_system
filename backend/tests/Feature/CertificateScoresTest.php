@@ -198,10 +198,32 @@ class CertificateScoresTest extends TestCase
         $this->assertTrue($this->doc($r, 'pro_certificate_ba')['allowed']);
     }
 
+    public function test_an_original_certificate_is_bachelor_only_and_needs_the_register_and_every_semester(): void
+    {
+        $details = [...$this->details(), 'paid_semesters' => range(1, 8), 'semesters' => $this->passing(range(1, 8))];
+        $r = $this->save($details)->assertCreated()->json();
+        $this->assertContains('Tick គល់បញ្ជីចូល', $this->doc($r, 'original_certificate')['reasons']);
+        $this->assertContains('Tick គល់បញ្ជីចេញ', $this->doc($r, 'original_certificate')['reasons']);
+
+        // The out register alone is not enough.
+        $r = $this->save([...$details, 'semesters' => [], 'in_register_out' => true], $r['data']['id'])->assertOk()->json();
+        $this->assertFalse($this->doc($r, 'original_certificate')['allowed']);
+        $details['in_register_in'] = true;
+
+        $r = $this->save([...$details, 'semesters' => [], 'in_register_out' => true, 'paid_semesters' => range(1, 7)], $r['data']['id'])->assertOk()->json();
+        $this->assertContains('Y1S1 to Y4S2 must all be paid', $this->doc($r, 'original_certificate')['reasons']);
+
+        $r = $this->save([...$details, 'semesters' => [], 'in_register_out' => true], $r['data']['id'])->assertOk()->json();
+        $this->assertTrue($this->doc($r, 'original_certificate')['allowed']);
+
+        $r = $this->save([...$this->details(['student_code' => '2', 'degree' => 'Associate']), 'in_register_out' => true])->assertCreated()->json();
+        $this->assertContains('Only for Bachelor records', $this->doc($r, 'original_certificate')['reasons']);
+    }
+
     public function test_an_empty_degree_shows_set_the_degree_on_every_document_and_is_listed_by_the_filter(): void
     {
         $r = $this->save([...$this->details(['degree' => null]), 'in_register_in' => true, 'in_register_out' => true, 'paid_semesters' => range(1, 8), 'semesters' => $this->passing(range(1, 8))])->assertCreated()->json();
-        foreach (['transcript', 'foundation', 'pro_certificate_aa', 'pro_certificate_ba'] as $key) {
+        foreach (['transcript', 'foundation', 'pro_certificate_aa', 'pro_certificate_ba', 'original_certificate'] as $key) {
             $this->assertFalse($this->doc($r, $key)['allowed'], $key);
             $this->assertContains('Set the degree', $this->doc($r, $key)['reasons'], $key);
         }

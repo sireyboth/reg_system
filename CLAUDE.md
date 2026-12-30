@@ -100,6 +100,10 @@ These rules represent actual registrar business logic. Never change them based o
 - Deleting a class is a soft delete, also when it already has attendance (2026-12-28): the office only, after two warnings. It disappears from every list, report card and QR scan; its list, marks and scores stay in the database with `deleted_by`. Raw queries joining `attendance_classes` must skip `deleted_at`.
 - A day whose QR code was never shown is locked for the lecturer until the office unlocks it with a reason (`attendance_manual_unlocks`).
 
+### Original Certificate, confirmed 2026-12-30
+- Bachelor only; a number needs all 14 details, both គល់បញ្ជីចូល and គល់បញ្ជីចេញ ticked, and Y1S1–Y4S2 paid and passed (`CertificateEligibility`). Every batch is blocked, and each letter takes a new number.
+- B18 and below were already printed: check the record and record it in Outgoing Letters only. A print format is to be built for B19 onwards.
+
 ### ID card photos, confirmed 2026-12-27
 - A photo must be at least 600x800 px, sharp, and show exactly one front-facing human face. Students and staff alike; there is no override.
 - Checked in the browser (`features/id-cards/check-photo.ts`) before upload, print, PDF export and card download. The server enforces only the file type and size (`PublicPhotoController::PHOTO_RULES`).
