@@ -15,11 +15,14 @@ import { downloadFile, studentsApi, type SetupImportReport } from "./api";
  */
 export function SetupImportModal({
   list,
+  columns,
   onClose,
   onImported,
 }: {
   /** The list open on screen: where a CSV file goes. */
   list: { id: string; label: string };
+  /** Set when opened from one list's own page: its columns. The title and template are then for that list. */
+  columns?: string;
   onClose: () => void;
   onImported: () => void;
 }) {
@@ -58,7 +61,11 @@ export function SetupImportModal({
     },
   });
 
-  const template = useAsyncAction(() => downloadFile("/setup-export", { format: "xlsx", template: "1" }, "academic-setup-template.xlsx"));
+  const template = useAsyncAction(() =>
+    columns
+      ? downloadFile("/setup-export", { format: "csv", list: list.id, template: "1" }, `${list.id}-template.csv`)
+      : downloadFile("/setup-export", { format: "xlsx", template: "1" }, "academic-setup-template.xlsx"),
+  );
 
   const reset = () => {
     setPreview(null);
@@ -76,8 +83,8 @@ export function SetupImportModal({
       size="xl"
       onClose={onClose}
       dismissible={!busy}
-      title="Import Academic Setup"
-      description="Add faculties, majors, batches and the other lists from a file. Nothing is saved until you confirm."
+      title={columns ? `Import ${list.label.toLowerCase()}` : "Import Academic Setup"}
+      description={columns ? "Excel, CSV or JSON. Nothing is saved until you confirm." : "Add faculties, majors, batches and the other lists from a file. Nothing is saved until you confirm."}
       footer={
         result ? (
           <Button onClick={onClose}>Done</Button>
@@ -135,17 +142,28 @@ export function SetupImportModal({
                   <span className="font-medium text-fg">JSON:</span> a file from Export → JSON.
                 </li>
               </ul>
+              {columns && (
+                <p className="text-xs text-fg-muted">
+                  <span className="font-medium text-fg">Columns:</span> {columns}. Batch and major are written as their code or English name; the courses must already be on the Courses page.
+                </p>
+              )}
               <p className="text-xs text-fg-muted">
                 <button type="button" className="inline-flex items-center gap-1 font-medium text-primary hover:underline" onClick={() => void template.run()}>
-                  <Download className="size-3.5" /> Download Excel template
+                  <Download className="size-3.5" /> Download {columns ? "CSV" : "Excel"} template
                 </button>
               </p>
             </div>
 
             <div className="flex flex-col gap-3">
               <p className="text-[13px] text-fg-muted">
-                Rows are matched by <span className="font-medium text-fg">Code</span>, or by English name when there is no code. Majors and groups
-                point to their faculty, major, shift and campus by code or English name.
+                {columns ? (
+                  "Rows are matched by batch, major and course code. Courses already on a list are not added twice."
+                ) : (
+                  <>
+                    Rows are matched by <span className="font-medium text-fg">Code</span>, or by English name when there is no code. Majors and groups
+                    point to their faculty, major, shift and campus by code or English name.
+                  </>
+                )}
               </p>
               <Checkbox
                 label="Update rows that already exist"

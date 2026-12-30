@@ -121,7 +121,7 @@ class CourseImporter
      *
      * @return array{0: ?float, 1: ?string} credits, problem
      */
-    private function credits(?string $text, string $code): array
+    public function credits(?string $text, string $code): array
     {
         if ($text === null) {
             return [(float) config('students.grading.default_credits'), null];

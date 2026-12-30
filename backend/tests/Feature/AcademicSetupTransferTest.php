@@ -3,8 +3,11 @@
 namespace Tests\Feature;
 
 use App\Models\AcademicYear;
+use App\Models\Batch;
 use App\Models\ClassGroup;
+use App\Models\Course;
 use App\Models\Faculty;
+use App\Models\FoundationCourse;
 use App\Models\Major;
 use App\Models\Shift;
 use App\Models\User;
@@ -126,6 +129,64 @@ class AcademicSetupTransferTest extends TestCase
 
         $this->assertSame($before, $this->strip((new AcademicSetupTransfer)->export()));
         $this->assertSame('មហាវិទ្យាល័យ', Faculty::where('name_en', 'Test Faculty')->value('name_kh'));
+    }
+
+    public function test_courses_and_foundation_lists_survive_a_round_trip_in_json_and_excel(): void
+    {
+        $faculty = Faculty::create(['name_en' => 'Test Faculty']);
+        $major = Major::create(['name_en' => 'Test Major', 'faculty_id' => $faculty->id]);
+        $batch = Batch::create(['code' => 'B99', 'name_en' => 'Batch 99']);
+        $first = Course::create(['code' => 'ENG101', 'title' => 'English I', 'title_kh' => 'ភាសាអង់គ្លេស', 'credits' => 3]);
+        $second = Course::create(['code' => 'MTH101', 'title' => 'Mathematics', 'credits' => 1.5]);
+        FoundationCourse::create(['batch_id' => $batch->id, 'major_id' => $major->id, 'course_id' => $second->id, 'semester_no' => 1, 'sort_order' => 0]);
+        FoundationCourse::create(['batch_id' => $batch->id, 'major_id' => $major->id, 'course_id' => $first->id, 'semester_no' => 2, 'is_oriented' => true, 'sort_order' => 1]);
+        $before = $this->strip((new AcademicSetupTransfer)->export());
+        $empty = function () {
+            foreach (['foundation_courses', 'courses', 'majors', 'faculties', 'batches'] as $table) {
+                DB::table($table)->delete();
+            }
+        };
+
+        $json = (new AcademicSetupTransfer)->exportJson();
+        $xlsx = $this->actingAs($this->admin())->get('/api/setup-export?format=xlsx')->assertOk();
+        $workbook = file_get_contents($xlsx->baseResponse->getFile()->getPathname());
+
+        foreach (['setup.json' => $json, 'setup.xlsx' => $workbook] as $name => $contents) {
+            $empty();
+            $this->post('/api/setup-import', ['file' => $this->upload($contents, $name), 'dry_run' => 0])->assertOk()->assertJsonPath('problems', []);
+            $this->assertEquals($before, $this->strip((new AcademicSetupTransfer)->export()), $name);
+        }
+    }
+
+    public function test_course_import_keeps_local_edits_and_reports_rows_it_cannot_link(): void
+    {
+        Course::create(['code' => 'ENG101', 'title' => 'Local title', 'credits' => 3]);
+        $data = ['format' => 1, 'courses' => [['code' => 'eng 101', 'title' => 'File title', 'credits' => 3]],
+            'foundation_courses' => [['batch' => 'Nowhere', 'major' => 'X', 'course' => 'ENG101', 'semester_no' => 1]]];
+
+        $transfer = new AcademicSetupTransfer;
+        $transfer->import($data);
+        $this->assertSame(['Local title'], Course::pluck('title')->all());
+        $this->assertStringContainsString('Batch "Nowhere" not found', $transfer->problems[0][2]);
+        $this->assertSame(0, FoundationCourse::count());
+
+        $transfer->import($data, overwrite: true);
+        $this->assertSame(['File title'], Course::pluck('title')->all());
+    }
+
+    public function test_a_foundation_list_imports_from_csv(): void
+    {
+        $faculty = Faculty::create(['name_en' => 'Test Faculty']);
+        Major::create(['name_en' => 'Test Major', 'faculty_id' => $faculty->id]);
+        Batch::create(['code' => 'B99', 'name_en' => 'Batch 99']);
+        Course::create(['code' => 'ENG101', 'title' => 'English I', 'credits' => 3]);
+        $csv = "Batch,Major,Faculty,Course code,Semester,Oriented,Sort order\nB99,Test Major,,eng 101,2,Yes,\n";
+
+        $this->actingAs($this->admin())->post('/api/setup-import', ['file' => $this->upload($csv, 'list.csv'), 'dry_run' => 0, 'list' => 'foundation-courses'])
+            ->assertOk()->assertJsonPath('problems', []);
+
+        $row = FoundationCourse::sole();
+        $this->assertSame([2, true], [$row->semester_no, $row->is_oriented]);
     }
 
     public function test_csv_import_loads_one_list_and_reports_problems(): void

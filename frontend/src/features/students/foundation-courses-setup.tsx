@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowDown, ArrowRight, ArrowUp, BookOpen, Pencil, Plus, Trash } from "@/components/icons";
+import { ArrowDown, ArrowRight, ArrowUp, BookOpen, Pencil, Plus, Trash, Upload } from "@/components/icons";
 import { Badge, Button, Card, Checkbox, ConfirmationDialog, EmptyState, ErrorState, RowActions, SearchInput, Skeleton, useToast } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
@@ -9,6 +9,7 @@ import { getErrorMessage } from "@/lib/api/errors";
 import { useAuth } from "@/providers/auth-provider";
 import { studentsApi, type Course, type FoundationCourse, type FoundationItem } from "./api";
 import { CourseModal } from "./courses-setup";
+import { SetupImportModal } from "./setup-import-modal";
 import { ChoiceSelect, toOptions, useLookups } from "./shared";
 
 const SEMESTERS = [1, 2] as const;
@@ -19,22 +20,45 @@ const semesterName = (s: Semester) => (s === 1 ? "Semester I" : "Semester II");
 
 /** Academic Setup > Foundation courses: Foundation Certificate courses. They change between batches, so a list is per batch and major. Every change is saved at once. */
 export function FoundationCoursesSetup() {
+  const { can } = useAuth();
   const lookups = useLookups();
+  const [importing, setImporting] = useState(false);
+  // Bumped after an import, so the open list is read again.
+  const [version, setVersion] = useState(0);
   const [batchId, setBatchId] = useState("");
   const [majorId, setMajorId] = useState("");
   const batches = toOptions(lookups.data?.batches);
   const majors = toOptions(lookups.data?.majors, true);
 
   return (
-    <Card flush title="Foundation courses" description="The courses printed on the Foundation Certificate, in Khmer and English.">
+    <Card
+      flush
+      title="Foundation courses"
+      description="The courses printed on the Foundation Certificate, in Khmer and English."
+      actions={
+        can("academic-setup.create") && (
+          <Button size="sm" variant="outline" leftIcon={Upload} onClick={() => setImporting(true)}>
+            Import
+          </Button>
+        )
+      }
+    >
       <div className="grid gap-3 border-b border-border p-4 sm:grid-cols-2">
         <ChoiceSelect label="Batch" value={batchId} onChange={setBatchId} options={batches} emptyLabel="Choose a batch…" />
         <ChoiceSelect label="Major" value={majorId} onChange={setMajorId} options={majors} disabled={!batchId} emptyLabel={batchId ? "Choose a major…" : "Choose a batch first"} />
       </div>
       {batchId && majorId ? (
-        <CourseList key={`${batchId}-${majorId}`} batchId={Number(batchId)} majorId={Number(majorId)} batches={batches} majors={majors} />
+        <CourseList key={`${batchId}-${majorId}-${version}`} batchId={Number(batchId)} majorId={Number(majorId)} batches={batches} majors={majors} />
       ) : (
         <EmptyState compact icon={BookOpen} title={batchId ? "Choose a major" : "Choose a batch first"} description="Each batch and major has its own list." />
+      )}
+      {importing && (
+        <SetupImportModal
+          list={{ id: "foundation-courses", label: "Foundation courses" }}
+          columns="Batch, Major, Faculty (only if two faculties share the major name), Course code, Semester (1 or 2), Oriented (Yes / No), Sort order"
+          onClose={() => setImporting(false)}
+          onImported={() => setVersion((v) => v + 1)}
+        />
       )}
     </Card>
   );

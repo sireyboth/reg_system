@@ -103,8 +103,8 @@ export function SetupView() {
   const [importing, setImporting] = useState(false);
   const [version, setVersion] = useState(0);
   const list = LISTS.find((l) => l.id === active) ?? LISTS[0];
-  // Course pages have their own component: no generic list import / CSV export.
-  const isCourses = list.id === "courses" || list.id === "foundation-courses";
+  // The course pages have their Import button on their own card, so no second one up here.
+  const ownImport = list.id === "courses" || list.id === "foundation-courses";
   const lookups = useLookups();
   const toast = useToast();
   const exporting = useAsyncAction(
@@ -120,7 +120,7 @@ export function SetupView() {
         description="The values offered in the student form and the Excel import."
         actions={
           <>
-            {can("academic-setup.create") && !isCourses && (
+            {can("academic-setup.create") && !ownImport && (
               <Button variant="outline" leftIcon={Upload} onClick={() => setImporting(true)}>
                 Import
               </Button>
@@ -129,7 +129,7 @@ export function SetupView() {
               align="end"
               items={[
                 { id: "xlsx", label: "Excel (.xlsx)", icon: FileSpreadsheet, description: "Every list, one sheet each", onSelect: () => void exporting.run("xlsx") },
-                { id: "csv", label: "CSV", icon: FileSpreadsheet, description: `${list.label} only`, disabled: isCourses, onSelect: () => void exporting.run("csv") },
+                { id: "csv", label: "CSV", icon: FileSpreadsheet, description: `${list.label} only`, onSelect: () => void exporting.run("csv") },
                 { id: "json", label: "JSON", icon: Download, description: "Every list, for another system", onSelect: () => void exporting.run("json") },
               ]}
               trigger={(props) => (
@@ -167,7 +167,7 @@ export function SetupView() {
         )}
       </div>
 
-      {importing && !isCourses && (
+      {importing && !ownImport && (
         <SetupImportModal
           list={{ id: list.id, label: list.label }}
           onClose={() => setImporting(false)}
