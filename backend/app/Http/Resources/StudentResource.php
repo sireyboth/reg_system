@@ -78,6 +78,7 @@ class StudentResource extends JsonResource
                 'nationality' => $this->nationality,
                 'father_phone' => $this->father_phone,
                 'mother_phone' => $this->mother_phone,
+                'parent_telegram' => $this->parent_telegram,
                 'place_of_birth' => $this->place_of_birth,
                 'place_of_birth_en' => $this->place_of_birth_en,
                 'place_of_birth_kh' => $this->place_of_birth_kh,

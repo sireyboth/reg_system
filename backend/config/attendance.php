@@ -6,8 +6,8 @@
 |--------------------------------------------------------------------------
 |
 | The lecturer shows a QR code that changes every `qr_seconds`; the student scans it with the phone's
-| camera, signed in with their student ID and the ID card portal password (students.portal_password)
-| on the one phone their ID is linked to (and that phone works for no other ID). No location is asked: the short life of the code and the one
+| camera and, the first time, types only their student ID. It is linked
+| to the one phone their ID is linked to (and that phone works for no other ID). No location is asked: the short life of the code and the one
 | phone per student are what stop a student from checking in for a friend.
 |
 */
@@ -30,6 +30,12 @@ return [
 
     // A class day has this many sessions (each marked on its own): 3 hours = 2 sessions of 90 minutes.
     'periods_per_meeting' => 2,
+
+    // The registrar's teaching load (confirmed 2026-12-27): a class meets on one day a week, 2 sessions, and its
+    // attendance list holds 30 sessions in a semester, make-up and substitute days included. A lecturer may teach
+    // several classes; each has its own list.
+    'days_per_week' => 1,
+    'sessions_per_semester' => 30,
 
     // Late: scanned more than this many minutes after the QR code of that session was first shown.
     'late_after_minutes' => 15,

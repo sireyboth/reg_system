@@ -46,6 +46,8 @@ Defined in `backend/routes/console.php`:
 
 - `students:import`
 - `students:clear [--permanent]`
+- `students:restore {batch} [--from=] [--to=] [--dry-run]` (brings a batch back from Deleted; only IDs starting with 00, never a second copy of an active student)
+- `students:pad-ids [--dry-run]` (adds the missing 00 to short IDs; also fixes short IDs in exams, sign-ins, phone links, certificates and class-only students; merges a short record into the one with 00, a retake of a semester already there becomes a Retake & Add Subject line)
 - `students:photos-check [--clear-missing]`
 - `students:deploy-check [--limit=30]` (read-only: ID+Major+Batch clashes, what a permanent clear deletes, students changed after import)
 - `students:fill-names [--dry-run] [--include-long] [--review=file.csv]` (blank surname/given name from the full name; names of 3+ words are only listed unless `--include-long`)
@@ -54,7 +56,9 @@ Defined in `backend/routes/console.php`:
 - `setup:export`
 - `setup:import`
 - `permissions:sync`
+- `telegram:webhook {url}` (connects the bot to this server so parents can receive report cards; `--remove` undoes it)
 - `admin:create`
+- `security:check` (read-only: unsafe settings and default passwords; run on production after a deploy)
 
 Before running destructive commands, understand their consequences and confirm the intended environment.
 
@@ -86,6 +90,14 @@ These rules represent actual registrar business logic. Never change them based o
 - Only the office (`attendance.create`) sets up or changes classes and lecturer details. Lecturers take attendance and type marks and scores.
 - Added to a class list automatically: `attendance.auto_statuses` (active, re-enrolled, campus move-in, unpaid). Retake Subject, Add Subject and Transferred students are added by hand by the office.
 - Unpaid students stay on the list but cannot scan, and the lecturer cannot change anything for them. A refused scan is kept in `attendance_blocked_scans`, shown to the office only as a red P, and counts in no score.
+- Check-in needs only the student ID plus the current QR code (no password); the report page still asks the password. One ID, one phone. A new phone or browser, or a phone linked to another ID, needs the lecturer ("Enable scan", session list) or the office. Scans are not limited. Nothing is offered for Unpaid students, and a lecturer reads "Visit Registrar's Office" and is never told the student is Unpaid (the API field is `see_office`). Confirmed 2026-12-27.
+- The office can type a student who is not in the main list into a class (`students.class_only`, confirmed 2026-12-27). Such a record is hidden everywhere outside attendance by a global scope on `Student`, is part of the unique key (so the real record can still be imported), and is refused if the ID is already in the main list. The "Not in list" and "Import Excel" tabs were removed from Add students on 2026-12-27: the office picks from the main list only. The API and `class_only` records remain.
+- Lecturers see only their own batches and semesters in the Academic Calendar: term and make-up start/end, public holidays and result announcements (`AcademicEventController::visibleEvents`), confirmed 2026-12-27.
+- A lecturer's profile picture is not an ID card photo: JPG/PNG under 2 MB, no face or size check (confirmed 2026-12-27).
+- Teaching load (confirmed 2026-12-27): a class meets on one day a week, 2 sessions; make-up and substitute days may be any weekday. A class list holds 30 sessions a semester in total, and no more days can be added after that. A lecturer may teach several classes (other shift or major), each with its own list. Numbers: `attendance.days_per_week`, `periods_per_meeting`, `sessions_per_semester`. Only a full-access Administrator (super role) may give a class more than `periods_per_meeting` sessions a day (confirmed 2026-12-28).
+- Parent's Telegram (`students.parent_telegram`, phone or @username): the office only; lecturers never receive the field. A report card is sent by the office's Telegram bot (`ParentBot`, the staff alerts bot): Confirm sends the PDF, named with the student's name and ID, and it is not stored (confirmed 2026-12-28). Only a parent who contacted the bot first gets it: they press Start and share their own phone number (`telegram_contacts`, filled by `POST /api/telegram/webhook`, connected once with `telegram:webhook`). While the webhook is set, the chat-ID listing command (getUpdates) does not work. One class's attendance record is only downloaded as a PDF (with today's attendance) from the class list; the office sends it to the parent itself (confirmed 2026-12-28). History is in `parent_sends`; a report card is recorded only when Telegram accepted it.
+- A disabled class (office only, confirmed 2026-12-28) keeps its list, marks and report cards, but takes no QR code, scan or new day, and the lecturer does not see it. It can be enabled again.
+- Deleting a class is a soft delete, also when it already has attendance (2026-12-28): the office only, after two warnings. It disappears from every list, report card and QR scan; its list, marks and scores stay in the database with `deleted_by`. Raw queries joining `attendance_classes` must skip `deleted_at`.
 - A day whose QR code was never shown is locked for the lecturer until the office unlocks it with a reason (`attendance_manual_unlocks`).
 
 ### ID card photos, confirmed 2026-12-27
@@ -95,7 +107,7 @@ These rules represent actual registrar business logic. Never change them based o
 ### Student IDs
 - Newer Excel batches pad Student IDs to 7 digits (example: `0022909`).
 - Older records may be unpadded.
-- The importer currently does not normalize leading zeros.
+- Missing zeros are added automatically (confirmed 2026-12-29): an ID of only 5 or 6 digits becomes 7 (`26712` → `0026712`). One rule: `StudentCode`, used by the `PadStudentCode` middleware (every `student_code` field) and `CellValue::code` (Excel). IDs with letters are kept; a new student with fewer than 5 digits is refused.
 - Be careful when modifying ID matching, imports, duplicate detection, or lookup behavior.
 - Never normalize Student IDs without understanding the impact on existing records and historical data.
 

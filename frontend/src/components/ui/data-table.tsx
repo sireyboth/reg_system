@@ -22,6 +22,8 @@ export type DataTableColumn<T> = {
   align?: "left" | "right" | "center";
   /** e.g. "w-40" or "min-w-56". */
   className?: string;
+  /** On a phone the row card shows this column as its title, without a label. The first column always is. */
+  cardTitle?: boolean;
   /** Hide on small screens to keep tables readable on mobile. */
   hideBelow?: "sm" | "md" | "lg";
 };
@@ -75,6 +77,9 @@ const accentBar =
  *  - refetch (rows present)     → rows stay visible, dimmed, with a thin progress bar
  *  - error                      → ErrorState with retry
  *  - empty                      → EmptyState (customisable via `empty`)
+ *
+ * On phones each row becomes a small card, with the column name beside each value, so nothing is
+ * cut off at the side (".dt-stack" in globals.css).
  */
 export function DataTable<T>({
   columns,
@@ -137,7 +142,7 @@ export function DataTable<T>({
   return (
     <div className={cn("relative overflow-hidden", className)}>
       <div className="absolute inset-x-0 top-0 z-[2] h-0.5">{refetching && <ProgressBar label="Refreshing" className="rounded-none" />}</div>
-      <Table aria-busy={loading || undefined}>
+      <Table className="dt-stack" aria-busy={loading || undefined}>
         {caption && <TableCaption className="sr-only">{caption}</TableCaption>}
         <TableHeader>
           <TableRow>
@@ -153,7 +158,7 @@ export function DataTable<T>({
               </TableHead>
             )}
             {numbered && (
-              <TableHead scope="col" className={numberClass}>
+              <TableHead scope="col" data-plain className={numberClass}>
                 No.
               </TableHead>
             )}
@@ -163,6 +168,7 @@ export function DataTable<T>({
                 <TableHead
                   key={column.key}
                   scope="col"
+                  data-plain={column.sortable && onSortChange ? undefined : true}
                   aria-sort={sorted ? (sorted === "asc" ? "ascending" : "descending") : undefined}
                   className={cn(alignClass[column.align ?? "left"], column.hideBelow && hideClass[column.hideBelow], column.className)}
                 >
@@ -190,16 +196,16 @@ export function DataTable<T>({
                 </TableHead>
               );
             })}
-            {clickable && <TableHead aria-hidden="true" className="w-10 px-2" />}
+            {clickable && <TableHead aria-hidden="true" data-plain className="w-10 px-2" />}
           </TableRow>
         </TableHeader>
         <TableBody className={cn("transition-opacity duration-[var(--duration-base)]", refetching && "opacity-60")}>
           {firstLoad &&
             Array.from({ length: skeletonRows }, (_, i) => (
               <TableRow key={`s${i}`} className="hover:bg-transparent">
-                {selectable && <TableCell className="w-10 pr-0" />}
+                {selectable && <TableCell className="dt-skip w-10 pr-0" />}
                 {numbered && (
-                  <TableCell className={numberClass}>
+                  <TableCell className={cn("dt-skip", numberClass)}>
                     <Skeleton className="ml-auto h-3.5 w-5 rounded-full" />
                   </TableCell>
                 )}
@@ -208,7 +214,7 @@ export function DataTable<T>({
                     <Skeleton className={cn("h-3.5 rounded-full", skeletonWidths[(i + c) % skeletonWidths.length])} />
                   </TableCell>
                 ))}
-                {clickable && <TableCell className="w-10 px-2" />}
+                {clickable && <TableCell className="dt-skip w-10 px-2" />}
               </TableRow>
             ))}
           {!loading && !!error && (
@@ -244,7 +250,7 @@ export function DataTable<T>({
               >
                 {selectable && (
                   // The cell swallows the click so ticking a box does not open the row.
-                  <TableCell className={cn("w-10 pr-0", clickable && accentBar, ticked && "before:scale-y-100")} onClick={(e) => e.stopPropagation()}>
+                  <TableCell className={cn("dt-check w-10 pr-0", clickable && accentBar, ticked && "before:scale-y-100")} onClick={(e) => e.stopPropagation()}>
                     <Checkbox
                       aria-label={`Tick ${selection.rowLabel?.(row) ?? `row ${id}`}`}
                       checked={ticked}
@@ -254,13 +260,16 @@ export function DataTable<T>({
                   </TableCell>
                 )}
                 {numbered && (
-                  <TableCell className={cn(numberClass, "text-fg-subtle", clickable && !selectable && accentBar)}>
+                  <TableCell className={cn("dt-skip", numberClass, "text-fg-subtle", clickable && !selectable && accentBar)}>
                     {rowNumberOffset + r + 1}
                   </TableCell>
                 )}
                 {columns.map((column, c) => (
                   <TableCell
                     key={column.key}
+                    // The first column names the row, so on a phone it needs no label.
+                    data-label={c > 0 && !column.cardTitle && typeof column.header === "string" && column.header ? column.header : undefined}
+                    data-actions={column.key === "actions" || undefined}
                     className={cn(
                       alignClass[column.align ?? "left"],
                       column.hideBelow && hideClass[column.hideBelow],
@@ -269,11 +278,11 @@ export function DataTable<T>({
                       column.className,
                     )}
                   >
-                    {column.cell ? column.cell(row) : String((row as Record<string, unknown>)[column.key] ?? "")}
+                    <div className="dt-value contents">{column.cell ? column.cell(row) : String((row as Record<string, unknown>)[column.key] ?? "")}</div>
                   </TableCell>
                 ))}
                 {clickable && (
-                  <TableCell className="w-10 px-2 text-right">
+                  <TableCell className="dt-skip w-10 px-2 text-right">
                     <ChevronRight
                       aria-hidden="true"
                       className="inline size-4 -translate-x-1 text-fg-subtle opacity-0 transition-all duration-[var(--duration-base)] group-hover/row:translate-x-0 group-hover/row:text-fg group-hover/row:opacity-100"

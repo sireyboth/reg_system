@@ -16,14 +16,14 @@ const buttonVariants = cva(
   ],
   {
     variants: {
-      // Flat, no shadows. default = inverted ink; secondary = filled grey pill; outline = bordered.
+      // default = accent; secondary = filled grey; outline = bordered white.
       variant: {
-        default: "bg-primary text-primary-foreground hover:bg-primary-hover",
+        default: "bg-primary text-primary-foreground shadow-sm hover:bg-primary-hover",
         destructive:
           "bg-destructive text-destructive-foreground hover:bg-danger-hover focus-visible:ring-destructive/30",
         "destructive-soft":
           "bg-danger-soft text-danger-soft-fg hover:bg-destructive hover:text-destructive-foreground focus-visible:ring-destructive/30",
-        outline: "border border-border bg-transparent text-fg hover:bg-surface-hover",
+        outline: "border border-border-strong bg-surface text-fg shadow-sm hover:bg-surface-hover",
         secondary: "bg-surface-active text-fg hover:bg-border-strong",
         ghost: "text-fg hover:bg-surface-hover",
         link: "text-fg underline underline-offset-4 decoration-border-strong hover:decoration-fg",

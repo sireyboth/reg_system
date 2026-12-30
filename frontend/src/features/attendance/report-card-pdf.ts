@@ -30,69 +30,97 @@ const ALERTS: Record<NonNullable<AbsenceAlert>["key"], { fill: RGB; ink: RGB }> 
   retake_course: { fill: [127, 29, 29], ink: WHITE },
 };
 
-type CellStyle = { align?: "left" | "center" | "right"; size?: number; bold?: boolean; italic?: boolean; fill?: RGB; ink?: RGB; border?: boolean; lines?: number };
+type CellStyle = { align?: "left" | "center" | "right"; size?: number; bold?: boolean; italic?: boolean; fill?: RGB; ink?: RGB; border?: boolean; lines?: number; font?: string };
 
-const isKhmer = (text: string) => /[\u1780-\u17ff]/.test(text);
+/**
+ * Every text is drawn by the browser on a canvas and placed as a picture, in the site's own fonts (Poppins for
+ * English, Google Sans for Khmer): jsPDF's built-in fonts have neither.
+ */
+const DOTS = 9; // canvas pixels per millimetre, about 230 dpi: sharp in print, and a report card stays under the 2 MB the server accepts
+const MM_PER_POINT = 0.3528;
 
-/** jsPDF's fonts have no Khmer, so Khmer text is drawn on a canvas by the browser and placed as a picture. */
-function khmerImage(text: string, size: number, bold: boolean, ink: RGB) {
-  const scale = 6;
-  const px = size * 0.3528 * scale * 2; // point -> mm -> canvas pixels
+const appFont = () => getComputedStyle(document.body).fontFamily;
+/** The stamp's lettering, like the office's other stamps: Moul for Khmer (loaded in app/layout.tsx), a serif for English. */
+const stampFont = () => `${getComputedStyle(document.documentElement).getPropertyValue("--font-moul") || "Moul"}, serif`;
+const SERIF = "Georgia, 'Times New Roman', serif";
+
+/** A canvas draws only with fonts that are already loaded, so ask for both scripts before drawing. */
+export async function loadFonts() {
+  const app = ["400", "700"].map((weight) => document.fonts.load(`${weight} 16px ${appFont()}`, "Aa0 កខគ"));
+  await Promise.all([...app, document.fonts.load(`400 16px ${stampFont()}`, "កខគ")]).catch(() => undefined);
+}
+
+type TextStyle = { size: number; bold?: boolean; italic?: boolean; ink?: RGB; font?: string };
+
+function textImage(text: string, { size, bold = false, italic = false, ink = INK, font: family = appFont() }: TextStyle) {
+  const px = size * MM_PER_POINT * DOTS;
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d")!;
-  const font = `${bold ? "700" : "400"} ${px}px ${getComputedStyle(document.body).fontFamily}`;
+  const font = `${italic ? "italic " : ""}${bold ? "700" : "400"} ${px}px ${family}`;
   ctx.font = font;
   canvas.width = Math.ceil(ctx.measureText(text).width) + 4;
-  canvas.height = Math.ceil(px * 1.7);
+  canvas.height = Math.ceil(px * 1.6);
   ctx.font = font;
   ctx.fillStyle = `rgb(${ink.join(",")})`;
   ctx.textBaseline = "middle";
   ctx.fillText(text, 2, canvas.height / 2);
-  return { data: canvas.toDataURL("image/png"), width: canvas.width / scale / 2, height: canvas.height / scale / 2 };
+  return { data: canvas.toDataURL("image/png"), width: canvas.width / DOTS, height: canvas.height / DOTS };
+}
+
+/** Words split over at most `lines` rows that each fit `room` millimetres; the last row takes what is left. */
+function wrap(text: string, style: TextStyle, room: number, lines: number): string[] {
+  if (lines < 2) return [text];
+  const rows: string[] = [];
+  for (const word of text.split(/\s+/)) {
+    const joined = rows.length ? `${rows[rows.length - 1]} ${word}` : word;
+    if (rows.length && (textImage(joined, style).width <= room || rows.length === lines)) rows[rows.length - 1] = joined;
+    else rows.push(word);
+  }
+  return rows;
 }
 
 /** One box with its text, shrunk or wrapped to stay inside. */
-function cell(pdf: jsPDF, text: string, x: number, y: number, w: number, h: number, style: CellStyle = {}) {
-  const { align = "center", bold = false, italic = false, fill, ink = INK, border = true, lines = 1 } = style;
-  let size = style.size ?? 9;
+export function cell(pdf: jsPDF, text: string, x: number, y: number, w: number, h: number, style: CellStyle = {}) {
+  const { align = "center", fill, border = true, lines = 1 } = style;
   if (fill) pdf.setFillColor(...fill);
   pdf.setDrawColor(60, 60, 60).setLineWidth(0.2);
   if (fill || border) pdf.rect(x, y, w, h, fill && border ? "FD" : fill ? "F" : "S");
   if (!text) return;
   const pad = 1.2;
   const room = w - 2 * pad;
-  const at = align === "left" ? x + pad : align === "right" ? x + w - pad : x + w / 2;
-
-  if (isKhmer(text)) {
-    const image = khmerImage(text, size, bold, ink);
-    const k = Math.min(1, room / image.width, h / image.height);
+  const textStyle = { size: style.size ?? 9, bold: style.bold, italic: style.italic, ink: style.ink, font: style.font };
+  const images = wrap(text, textStyle, room, lines).map((row) => textImage(row, textStyle));
+  const k = Math.min(1, ...images.map((i) => room / i.width), h / images.reduce((sum, i) => sum + i.height * 0.85, 0));
+  const step = images[0].height * k * 0.85;
+  images.forEach((image, i) => {
     const iw = image.width * k;
-    pdf.addImage(image.data, "PNG", align === "left" ? at : align === "right" ? at - iw : at - iw / 2, y + (h - image.height * k) / 2, iw, image.height * k);
-    return;
-  }
-
-  pdf.setFont("helvetica", bold ? (italic ? "bolditalic" : "bold") : italic ? "italic" : "normal").setTextColor(...ink);
-  let rows: string[] = [text];
-  for (; ; size -= 0.25) {
-    pdf.setFontSize(size);
-    rows = lines > 1 ? (pdf.splitTextToSize(text, room) as string[]) : [text];
-    const fits = rows.length <= lines && rows.every((r) => pdf.getTextWidth(r) <= room);
-    if (fits || size <= 5.5) break;
-  }
-  rows = rows.slice(0, lines);
-  const lineHeight = size * 0.3528 * 1.15;
-  rows.forEach((r, i) => pdf.text(r, at, y + h / 2 + (i - (rows.length - 1) / 2) * lineHeight, { align, baseline: "middle" }));
+    const ih = image.height * k;
+    const left = align === "left" ? x + pad : align === "right" ? x + w - pad - iw : x + (w - iw) / 2;
+    pdf.addImage(image.data, "PNG", left, y + h / 2 + (i - (images.length - 1) / 2) * step - ih / 2, iw, ih, undefined, "FAST");
+  });
 }
 
-async function loadLogo(): Promise<{ data: string; ratio: number } | null> {
+/** The Registrar's Office stamp: the design of the exam office's stamp (public/stamp-exam.png) with this office's name. */
+export function stamp(pdf: jsPDF, centerX: number, y: number, w = 46, h = 17) {
+  const red: RGB = [185, 28, 28];
+  const x = centerX - w / 2;
+  pdf.setDrawColor(...red).setLineWidth(0.5).rect(x, y, w, h);
+  pdf.setLineWidth(0.2).rect(x + 1.2, y + 1.2, w - 2.4, h - 2.4);
+  const plain = { border: false, ink: red } as const;
+  cell(pdf, "ការិយាល័យសិក្សា", x + 1, y + 1.5, w - 2, h * 0.52, { ...plain, size: 12, font: stampFont() });
+  cell(pdf, "REGISTRAR OFFICE", x + 1, y + h * 0.6, w - 2, h * 0.3, { ...plain, bold: true, size: 9, font: SERIF });
+}
+
+export async function loadLogo(): Promise<{ data: string; ratio: number } | null> {
   try {
     const img = new Image();
     img.src = "/logo_wu.webp";
     await img.decode();
     const canvas = document.createElement("canvas");
-    canvas.width = img.naturalWidth;
-    canvas.height = img.naturalHeight;
-    canvas.getContext("2d")!.drawImage(img, 0, 0);
+    // Printed about 24 mm high: the file's full size would only make the PDF heavy.
+    canvas.height = Math.min(320, img.naturalHeight);
+    canvas.width = Math.round((canvas.height * img.naturalWidth) / img.naturalHeight);
+    canvas.getContext("2d")!.drawImage(img, 0, 0, canvas.width, canvas.height);
     return { data: canvas.toDataURL("image/png"), ratio: img.naturalWidth / img.naturalHeight };
   } catch {
     return null; // a missing logo must not stop the report
@@ -106,6 +134,21 @@ const dateText = (date: string) => {
 };
 const num = (v: number | null) => (v === null ? "" : scoreText(v));
 const fixed = (v: number | null) => (v === null ? "-" : v.toFixed(2));
+
+/**
+ * The guide printed on the report card and the attendance record, in the registrar's wording. The counts match `absence_rules` in config/attendance.php;
+ * each limit is highlighted in a stronger colour, so a parent notices it.
+ */
+export const GUIDE: { mark: string; meaning: string; count: number; action: string; fill: [number, number, number]; ink?: [number, number, number] }[] = [
+  { mark: "P", meaning: "វត្តមាន", count: 6, action: "ព្រមានលើកទី១", fill: [253, 224, 71] },
+  { mark: "U", meaning: "អវត្តមានឥតច្បាប់", count: 10, action: "ព្រមានលើកទី២", fill: [251, 146, 60] },
+  { mark: "E", meaning: "អវត្តមានមានច្បាប់", count: 13, action: "ប្រឡងសងលើកទី២", fill: [220, 38, 38], ink: [255, 255, 255] },
+  { mark: "L", meaning: "យឺត", count: 16, action: "រៀនសងមុខវិជ្ជា", fill: [127, 29, 29], ink: [255, 255, 255] },
+];
+
+const GUIDE_HEIGHT = 17;
+const SIGNATURES_TOP = PAGE.height - 36;
+const MIN_ROWS = 5;
 
 function page(pdf: jsPDF, card: ReportCardData, logo: Awaited<ReturnType<typeof loadLogo>>) {
   const { margin } = PAGE;
@@ -142,9 +185,15 @@ function page(pdf: jsPDF, card: ReportCardData, logo: Awaited<ReturnType<typeof 
     y += 8;
   }
 
-  // Many subjects: lower rows, so everything stays on one page with the signatures.
-  const n = Math.max(1, card.subjects.length);
-  const rowHeight = Math.min(8, (PAGE.height - 32 - y - 9 - 9 - 11) / (2 * n));
+  // The two tables fill the page: empty rows when there are few subjects, lower rows when there are many.
+  const rows = Math.max(MIN_ROWS, card.subjects.length);
+  const rowHeight = (SIGNATURES_TOP - y - 9 - 9 - 11 - GUIDE_HEIGHT) / (2 * rows);
+  const blankRows = (columns: [number, number][]) => {
+    for (let i = card.subjects.length; i < rows; i++) {
+      columns.forEach(([a, b]) => put("", a, b, y, rowHeight));
+      y += rowHeight;
+    }
+  };
 
   const title: CellStyle = { fill: GREY, bold: true, size: 8.5, lines: 2 };
   (
@@ -174,6 +223,7 @@ function page(pdf: jsPDF, card: ReportCardData, logo: Awaited<ReturnType<typeof 
     at(s.remark ?? "", 15, { align: "left", size: 7.5, lines: 2 });
     y += rowHeight;
   });
+  blankRows(WIDTHS.map((_, i) => [i, i]));
 
   cell(pdf, "", margin, y, full, 9, { fill: BROWN });
   put("ATTENDANCE REPORT", 0, 7, y, 9, { ...plain, bold: true, size: 11, ink: WHITE });
@@ -203,14 +253,26 @@ function page(pdf: jsPDF, card: ReportCardData, logo: Awaited<ReturnType<typeof 
     at(text, 9, 15, { align: "left", lines: 2, ...(alert ? { fill: alert.fill, ink: alert.ink } : { bold: false }) });
     y += rowHeight;
   });
+  blankRows([[0, 0], [1, 1], [2, 2], [3, 3], [4, 4], [5, 5], [6, 6], [7, 7], [8, 8], [9, 15]]);
 
-  y += 3;
+  // The guide for parents: a highlighted note, the letters in one row and the absence limits under them.
+  y += 2;
+  const small = { size: 8 } as const;
+  cell(pdf, "សូមមាតាបិតាកត់សម្គាល់ / Parents, please note", margin, y, full, 5, { ...small, bold: true, fill: [253, 224, 71] });
+  y += 5;
+  const quarter = full / GUIDE.length;
+  GUIDE.forEach((g, i) => {
+    cell(pdf, `${g.mark} = ${g.meaning}`, margin + i * quarter, y, quarter, 5, { ...small, bold: true });
+    cell(pdf, `U + E = ${g.count}  ${g.action}`, margin + i * quarter, y + 5, quarter, 5, { ...small, bold: true, fill: g.fill, ink: g.ink });
+  });
+  y = SIGNATURES_TOP + 2;
   const signatures: [string, string, number][] = [["Approved by", "Dean / Associate Dean", 12], ["Checked by", "Registrar's Office", 116], ["Prepared by", "Lecturer", 218]];
   for (const [a, b, x] of signatures) {
     cell(pdf, a, x, y, 60, 4.5, { ...plain, bold: true, size: 9 });
     cell(pdf, b, x, y + 4.5, 60, 4.5, { ...plain, bold: true, size: 8.5 });
-    pdf.setDrawColor(60, 60, 60).line(x + 15, PAGE.height - 9, x + 45, PAGE.height - 9);
+    pdf.setDrawColor(60, 60, 60).setLineWidth(0.2).line(x + 12, PAGE.height - 7, x + 48, PAGE.height - 7);
   }
+  stamp(pdf, 146, y + 9.5, 44, 15);
 }
 
 /** Load the PDF library before anything is counted, so a bad connection does not cost a student one download. */
@@ -221,12 +283,16 @@ export async function reportCardFile(cards: ReportCardData[], fileName: string):
   const { jsPDF } = await preparePdf();
   const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4", compress: true });
   const logo = await loadLogo();
+  await loadFonts();
   cards.forEach((card, i) => {
     if (i) pdf.addPage();
     page(pdf, card, logo);
   });
-  return new File([pdf.output("blob")], fileName.replace(/[^\w.-]+/g, "-"), { type: "application/pdf" });
+  return new File([pdf.output("blob")], fileName.replace(/[\\/:*?"<>|]+/g, "-"), { type: "application/pdf" });
 }
+
+/** "SOK DARA 0022909.pdf": the student's name and ID, so the office picks the right file to send. */
+export const reportFileName = ({ student }: ReportCardData) => `${student.name_en || student.name_kh || ""} ${student.student_code}`.trim() + ".pdf";
 
 export async function saveReportCards(cards: ReportCardData[], fileName: string) {
   downloadToDevice(await reportCardFile(cards, fileName));

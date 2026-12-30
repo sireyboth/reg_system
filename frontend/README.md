@@ -7,10 +7,15 @@ The application shell and design system for Reg System. It is built so business 
 `lucide-react` (icons) · shadcn/ui (`components.json`, Radix via `radix-ui`) · Sonner (toasts).
 There is no state or animation library.
 
-**Visual style:** formal and clean. Light by default (dark available), white cards on a soft grey
-canvas, one navy accent (`--primary`), thin borders, small corners, no gradients, glows or
-decorative animation. Keep new screens in that style: hierarchy comes from typography, spacing and
-borders, not from color effects.
+**Visual style:** modern and calm. Light by default (dark available), white cards on a cool
+off-white canvas, one indigo accent (`--primary`) for actions, selection and the current page,
+hairline borders, 10–14px corners and a very soft shadow. No gradient washes or glows on admin
+pages; other colours carry meaning (status, charts, categories). The public student pages keep
+their own navy and gold palette (see below). Hierarchy comes from typography and spacing.
+
+**On phones:** `DataTable` rows turn into cards (mark the column that names a row with
+`cardTitle`), filters fold behind one button (`FilterPanel`), and a card's header buttons drop
+under its title. Check every new screen at about 390px wide.
 
 ### Adding shadcn/ui components
 
@@ -123,7 +128,7 @@ group in `backend/routes/api.php`, under `/api/public/...`, and **always rate li
 | `/my-calendar`    | Signs in with student ID + password (changes it here too) and sees only: class and make-up start and end, result announcement, supplementary exam 1 and 2 admission and results, and the next semester's start (no name) | `PublicAcademicCalendarController` | "Copy student link" on the Academic Calendar page |
 | `/docs`           | Digital Docs: signs in (student ID + the student's password: `123` until changed, locked after 3 wrong tries), sends a Drop Out / Long Leave request (phone, date, Long Leave also a return date at least 2 days later, reason, attachment, tick box), gets a receipt with QR, sees their request history | `StudentPortalController` (token sign-in, `student.portal` middleware) | Digital Docs screens (Drop Out / Long Leave) |
 | `/docs/check/{token}` | Opened by a request's QR code: reference, student, status and who approved. No reason, phone or attachment | `PublicRequestCheckController` | Shown on every request receipt |
-| `/attend/{code}?t=…` | Opened by scanning the lecturer's rotating QR (changes every 30 s): signs in once with student ID + the student's password (that phone is then the only one for the ID, and works for no other ID), gets P or L for the session running now (2 sessions per class day; session 2 starts only when the lecturer taps it; until then a second scan only answers "Already checked in"), and sees a coloured warning at 6 / 10 / 13 / 16 absences. No location is asked. Each session needs its own scan: the code of session 1 does not count for session 2. Refused with an old QR or from another phone. The first scan from a browser an ID never used before is marked "New browser" on the session screen, for the lecturer and the office. When something went wrong (no internet, lost browser, other phone), the lecturer or the office taps "Scan again" next to the student: one more scan, from any phone not linked to another ID | `PublicAttendanceController` → `AttendanceScanner` service, `throttle:attendance` | Session screen in Attendance (QR on screen, never printed) |
+| `/attend/{code}?t=…` | Opened by scanning the lecturer's rotating QR (changes every 30 s). The first time, the student types only their student ID (no password); that phone is then the only one for the ID, and works for no other ID. Shows a large P or L for the session running now and both sessions of the day (session 2 starts only when the lecturer taps it), and may be scanned as often as wished: it counts once. Warns at 6 / 10 / 13 / 16 absences. No location is asked. A new phone or browser, or a phone linked to another ID, is refused until the lecturer or the office taps "Enable scan" next to the student (another ID's phone: that session only, the phone stays with its owner), or the office removes the link | `PublicAttendanceController` → `AttendanceScanner` service, `throttle:attendance` | Session screen in Attendance (QR on screen, never printed) |
 | `/attendance-report` | The student's own report card: scores and attendance of every subject this semester, on screen any time, as PDF 3 times a semester (phone share sheet). Opens only on a phone that has checked in to a class, because the portal password is shared | `PublicAttendanceController` (`report`, `report/download`) → `ReportCard` service | Button at the bottom of the scan result |
 
 Each exam period has a random `public_code` (made automatically), so its link is

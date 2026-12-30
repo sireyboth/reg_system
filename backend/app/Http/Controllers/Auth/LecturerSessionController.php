@@ -34,10 +34,10 @@ class LecturerSessionController extends Controller
     /** Any signed-in user changes their own password; for a lecturer it is optional, so theirs may be shorter. */
     public function changePassword(Request $request): JsonResponse
     {
-        $min = LecturerAccounts::isLecturerAccount($request->user()) ? 6 : 8;
+        $rule = LecturerAccounts::isLecturerAccount($request->user()) ? Password::min(6) : Password::defaults();
         $data = $request->validate([
             'current_password' => ['required', 'string', 'max:255'],
-            'password' => ['required', 'string', 'confirmed', 'different:current_password', Password::min($min)],
+            'password' => ['required', 'string', 'confirmed', 'different:current_password', $rule],
         ]);
         $user = $request->user();
         if (! Hash::check($data['current_password'], $user->password)) {

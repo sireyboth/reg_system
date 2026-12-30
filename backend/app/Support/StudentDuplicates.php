@@ -26,6 +26,7 @@ class StudentDuplicates
             ->where('student_code', $studentCode)
             ->where('major_id', $majorId)
             ->where('batch_id', $batchId)
+            ->where('class_only', false)
             ->when($ignoreId, fn ($q) => $q->whereKeyNot($ignoreId))
             ->first();
     }

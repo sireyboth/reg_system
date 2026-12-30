@@ -18,10 +18,15 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 /** One subject taught to one class for a term: who, where, which days and when it starts. */
 class AttendanceClass extends Model
 {
+    // A deleted class is hidden everywhere but keeps its list, attendance and scores.
+    // Raw queries that join attendance_classes must skip deleted_at themselves (ReportCard).
+    use SoftDeletes;
+
     protected $guarded = ['id', 'created_at', 'updated_at'];
 
     protected function casts(): array
@@ -50,7 +55,8 @@ class AttendanceClass extends Model
     {
         $lecturerId = Lecturer::query()->where('user_id', $user->id)->value('id');
         if ($lecturerId !== null) {
-            return $query->where('lecturer_id', $lecturerId);
+            // A disabled class is the office's business only.
+            return $query->where('lecturer_id', $lecturerId)->whereNull('disabled_at');
         }
         // A lecturer's own account whose lecturer was deleted: nothing, never the whole office list.
         if (LecturerAccounts::isLecturerAccount($user)) {
@@ -75,7 +81,7 @@ class AttendanceClass extends Model
         $today = self::localToday();
         $date = $today->format('Y-m-d');
 
-        return $query->where(fn ($q) => $q
+        return $query->whereNull('disabled_at')->where(fn ($q) => $q
             ->where(fn ($w) => $w
                 ->whereJsonContains('weekdays', $today->dayOfWeekIso)
                 ->where(fn ($d) => $d
@@ -191,7 +197,7 @@ class AttendanceClass extends Model
     /** Students in the class now or before (see ClassRoster). */
     public function everyStudent(): BelongsToMany
     {
-        return $this->belongsToMany(Student::class, 'attendance_class_students')
+        return $this->belongsToMany(Student::class, 'attendance_class_students')->withoutGlobalScope(Student::CLASS_ONLY_SCOPE)
             ->withPivot('added_by_hand', 'remark', 'admin_note', 'joined_on', 'left_on')->withTimestamps();
     }
 

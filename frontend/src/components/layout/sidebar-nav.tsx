@@ -95,7 +95,6 @@ function NavSectionFold({ section, open, onToggle }: { section: NavSection; open
         tabIndex={isRail ? -1 : undefined}
         className="sidebar-section-label sidebar-fade nav-section-toggle"
       >
-        {section.icon && <Icon icon={section.icon} size={14} />}
         <span className="truncate">{section.label}</span>
         <Icon icon={ChevronRight} size={13} className="nav-chevron" />
       </button>
@@ -123,7 +122,7 @@ function NavLink({ item, nested = false }: { item: NavLinkItem; nested?: boolean
       onNavigate={() => setMobileOpen(false)}
       className={cn("nav-item motion-host", nested && "nav-subitem")}
     >
-      {item.icon && <Icon icon={item.icon} size={16} />}
+      {item.icon && <Icon icon={item.icon} size={18} />}
       <span className="sidebar-fade truncate">{item.label}</span>
       {item.badge && (
         <span className="sidebar-fade ml-auto rounded-md bg-surface-active px-2 text-[11.5px] font-semibold leading-5">
@@ -178,7 +177,7 @@ function NavGroup({ group }: { group: NavGroupItem }) {
           data-active={(isRail && childActive) || undefined}
           className="nav-item motion-host"
         >
-          <Icon icon={group.icon} size={16} />
+          <Icon icon={group.icon} size={18} />
           <span className="sidebar-fade truncate">{group.label}</span>
           <Icon icon={ChevronRight} size={15} className="nav-chevron sidebar-fade text-fg-muted" />
         </button>

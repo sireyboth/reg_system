@@ -46,6 +46,8 @@ Defined in `backend/routes/console.php`:
 
 - `students:import`
 - `students:clear [--permanent]`
+- `students:restore {batch} [--from=] [--to=] [--dry-run]` (brings a batch back from Deleted; only IDs starting with 00, never a second copy of an active student)
+- `students:pad-ids [--dry-run]` (adds the missing 00 to short IDs; also fixes short IDs in exams, sign-ins, phone links, certificates and class-only students; merges a short record into the one with 00, a retake of a semester already there becomes a Retake & Add Subject line)
 - `students:photos-check [--clear-missing]`
 - `reports:snapshot`
 - `setup:export`
@@ -81,7 +83,7 @@ These rules represent actual registrar business logic. Never change them based o
 ### Student IDs
 - Newer Excel batches pad Student IDs to 7 digits (example: `0022909`).
 - Older records may be unpadded.
-- The importer currently does not normalize leading zeros.
+- Missing zeros are added automatically (confirmed 2026-12-29): an ID of only 5 or 6 digits becomes 7 (`26712` → `0026712`). One rule: `StudentCode`, used by the `PadStudentCode` middleware (every `student_code` field) and `CellValue::code` (Excel). IDs with letters are kept; a new student with fewer than 5 digits is refused.
 - Be careful when modifying ID matching, imports, duplicate detection, or lookup behavior.
 - Never normalize Student IDs without understanding the impact on existing records and historical data.
 

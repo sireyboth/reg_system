@@ -11,14 +11,14 @@ import { useShell } from "./shell-context";
 import { ThemeToggle } from "./theme-toggle";
 import { UserMenu } from "./user-menu";
 
-/** Floating top bar (a rounded card above the page, see .app-topbar in globals.css). */
+/** Top bar above every page (see .app-topbar in globals.css). */
 export function Topbar() {
   const pathname = usePathname();
   const { user } = useAuth();
   const { toggleSidebar, isRail, mobileOpen, requestLogout } = useShell();
 
   return (
-    <header className="app-topbar sticky z-30 flex h-[var(--topbar-height)] shrink-0 items-center gap-2 px-2.5">
+    <header className="app-topbar sticky z-30 flex h-[var(--topbar-height)] shrink-0 items-center gap-2 px-3 sm:px-5">
       <IconButton
         icon={PanelLeft}
         label={isRail || !mobileOpen ? "Toggle sidebar" : "Close sidebar"}

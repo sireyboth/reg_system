@@ -137,6 +137,7 @@ export type StudentDetail = StudentListItem & {
   nationality: string | null;
   father_phone: string | null;
   mother_phone: string | null;
+  parent_telegram: string | null;
   place_of_birth: string | null;
   address: string | null;
   occupation: string | null;

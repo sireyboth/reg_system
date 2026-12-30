@@ -14,7 +14,7 @@ function dot(x: number, y: number) {
 }
 
 /**
- * QR code with rounded navy dots and the university logo in the middle. The logo hides about 4% of the code;
+ * QR code with rounded navy dots and the Registrar's Office logo in the middle. The logo hides about 4% of the code;
  * level Q can lose 25% and still be read. Keep it dark on white, and the logo no larger, or phones stop reading it.
  */
 export function StyledQr({ value, label, className }: { value: string; label: string; className?: string }) {
@@ -42,7 +42,7 @@ export function StyledQr({ value, label, className }: { value: string; label: st
           <rect x={x + 2} y={y + 2} width={3} height={3} rx={1} />
         </g>
       ))}
-      <image href="/logo_wu.webp" x={logo.at} y={logo.at} width={logo.side} height={logo.side} />
+      <image href="/Logo-registrar.png" x={logo.at} y={logo.at} width={logo.side} height={logo.side} />
     </svg>
   );
 }

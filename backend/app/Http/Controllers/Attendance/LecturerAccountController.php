@@ -67,6 +67,14 @@ class LecturerAccountController extends Controller
         return response()->json(['message' => 'Lecturer saved.']);
     }
 
+    /** Only for a lecturer added by mistake: see LecturerAccounts::delete for what is refused. */
+    public function destroy(Lecturer $lecturer, LecturerAccounts $accounts): JsonResponse
+    {
+        $accounts->delete($lecturer);
+
+        return response()->json(null, 204);
+    }
+
     private function personalRules(): array
     {
         return [

@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { FileSpreadsheet } from "@/components/icons";
 import { Button, useToast } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
@@ -8,7 +9,7 @@ import { useAuth } from "@/providers/auth-provider";
 import { attendanceApi } from "./api";
 
 /** One click, one Excel file with two sheets: the attendance list and the E-Grade. */
-export function ExportButton({ classId, size, children = "Export Excel" }: { classId: number; size?: "sm"; children?: string }) {
+export function ExportButton({ classId, size, children = "Export Excel" }: { classId: number; size?: "sm"; children?: ReactNode }) {
   const { can } = useAuth();
   const toast = useToast();
   const run = useAsyncAction(() => attendanceApi.export(classId), {

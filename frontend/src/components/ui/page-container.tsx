@@ -23,7 +23,7 @@ export type PageContainerProps = {
 export function PageContainer({ width = "default", className, children }: PageContainerProps) {
   return (
     <ViewTransition enter="page-enter" exit="page-exit" default="none">
-      <div className={cn("mx-auto w-full px-4 py-5 sm:px-6 lg:py-6", widths[width], className)}>{children}</div>
+      <div className={cn("mx-auto w-full px-3 py-4 sm:px-6 sm:py-6 lg:px-8", widths[width], className)}>{children}</div>
     </ViewTransition>
   );
 }

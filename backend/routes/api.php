@@ -11,9 +11,12 @@ use App\Http\Controllers\Attendance\AttendanceTermController;
 use App\Http\Controllers\Attendance\GradeController;
 use App\Http\Controllers\Attendance\HolidayController;
 use App\Http\Controllers\Attendance\LecturerAccountController;
+use App\Http\Controllers\Attendance\LecturerPhotoController;
 use App\Http\Controllers\Attendance\PublicAcademicCalendarController;
 use App\Http\Controllers\Attendance\PublicAttendanceController;
+use App\Http\Controllers\Attendance\TelegramWebhookController;
 use App\Http\Controllers\Auth\LecturerSessionController;
+use App\Http\Controllers\Awp\WorkPlanController;
 use App\Http\Controllers\Certificates\CertificateRecordController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DigitalDocs\PublicRequestCheckController;
@@ -58,7 +61,6 @@ Route::get('/health', function () {
     return response()->json([
         'status' => 'ok',
         'app' => config('app.name'),
-        'database' => config('database.default'),
     ]);
 });
 
@@ -118,6 +120,9 @@ Route::prefix('public/attendance')->middleware('throttle:attendance')->group(fun
     Route::post('/report/download', [PublicAttendanceController::class, 'downloadReport']);
 });
 
+// Telegram calls this itself; the secret header set by `telegram:webhook` is what lets it in.
+Route::post('/telegram/webhook', TelegramWebhookController::class)->middleware('throttle:300,1');
+
 /*
 | Every route below requires a signed-in, active user. Each menu's endpoints additionally require
 | that menu's permission (config/permissions.php). The frontend hides menus the user cannot open,
@@ -127,6 +132,22 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/user', fn (Request $request) => new CurrentUserResource($request->user()));
 
     Route::put('/user/password', [LecturerSessionController::class, 'changePassword'])->middleware('throttle:10,1');
+
+    // REG-AWP annual work plan. Who may change a row is checked again by unit in the controller.
+    Route::get('/awp/activities', [WorkPlanController::class, 'index'])->middleware('permission:awp.view');
+    Route::get('/awp/people', [WorkPlanController::class, 'people'])->middleware('permission:awp.update');
+    Route::get('/awp/alerts', [WorkPlanController::class, 'alerts'])->middleware('permission:awp.view');
+    Route::get('/awp/summary', [WorkPlanController::class, 'summary'])->middleware('permission:awp.view');
+    Route::post('/awp/activities', [WorkPlanController::class, 'store'])->middleware('permission:awp.update');
+    Route::put('/awp/activities/{activity}', [WorkPlanController::class, 'update'])->middleware('permission:awp.update');
+    Route::patch('/awp/activities/{activity}', [WorkPlanController::class, 'quick'])->middleware('permission:awp.update');
+    Route::delete('/awp/activities/{activity}', [WorkPlanController::class, 'destroy'])->middleware('permission:awp.update');
+    Route::get('/awp/export', [WorkPlanController::class, 'export'])->middleware('permission:awp.view');
+    Route::post('/awp/import', [WorkPlanController::class, 'import'])->middleware('permission:awp.update');
+    Route::get('/awp/focals', [WorkPlanController::class, 'focals'])->middleware('permission:awp.view');
+    Route::put('/awp/focals/{unit}', [WorkPlanController::class, 'setFocal'])->whereNumber('unit')->middleware('permission:awp.view');
+    Route::get('/awp/members', [WorkPlanController::class, 'members'])->middleware('permission:awp.view');
+    Route::put('/awp/members/{user}', [WorkPlanController::class, 'assign'])->middleware('permission:awp.view');
 
     Route::get('/dashboard/summary', [DashboardController::class, 'summary'])->middleware('permission:dashboard.view');
     Route::get('/dashboard/students', [DashboardController::class, 'students'])->middleware('permission:dashboard.view');
@@ -215,17 +236,19 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     // ---- Attendance -----------------------------------------------------------------------------
     // view: see classes and sessions; update: open / close sessions, show the QR code, correct marks, fill
     // the class list; create: set up classes, campus locations, lecturer accounts and phone links;
-    // delete: remove a class with no attendance yet. Lecturers (users linked to a lecturer) only reach
+    // delete: hide a class (soft delete), the office only, or remove a lecturer with no classes or exams. Lecturers (users linked to a lecturer) only reach
     // their own classes (AttendanceClass::visibleTo).
     Route::get('/attendance/summary', [AttendanceClassController::class, 'summary'])->middleware('permission:attendance.view');
     Route::get('/attendance/classes', [AttendanceClassController::class, 'index'])->middleware('permission:attendance.view');
     Route::post('/attendance/classes', [AttendanceClassController::class, 'store'])->middleware('permission:attendance.create');
     Route::get('/attendance/classes/{class}', [AttendanceClassController::class, 'show'])->middleware('permission:attendance.view');
     Route::put('/attendance/classes/{class}', [AttendanceClassController::class, 'update'])->middleware('permission:attendance.create');
-    Route::delete('/attendance/classes/{class}', [AttendanceClassController::class, 'destroy'])->middleware('permission:attendance.delete');
+    Route::put('/attendance/classes/{class}/disabled', [AttendanceClassController::class, 'setDisabled'])->middleware('permission:attendance.create');
+    Route::delete('/attendance/classes/{class}', [AttendanceClassController::class, 'destroy'])->middleware(['permission:attendance.create', 'permission:attendance.delete']);
     Route::get('/attendance/classes/{class}/export', [AttendanceClassController::class, 'export'])->middleware('permission:attendance.export');
     Route::post('/attendance/classes/{class}/fill', [AttendanceClassController::class, 'fill'])->middleware('permission:attendance.update');
     Route::post('/attendance/classes/{class}/students', [AttendanceClassController::class, 'addStudents'])->middleware('permission:attendance.create');
+    Route::post('/attendance/classes/{class}/students/unlisted', [AttendanceClassController::class, 'addUnlisted'])->middleware('permission:attendance.create');
     Route::post('/attendance/classes/{class}/students/import', [AttendanceClassController::class, 'importStudents'])->middleware('permission:attendance.create');
     Route::get('/attendance/classes/{class}/candidates', [AttendanceClassController::class, 'candidates'])->middleware('permission:attendance.create');
     Route::put('/attendance/classes/{class}/lecturer', [AttendanceClassController::class, 'assignLecturer'])->middleware('permission:attendance.create');
@@ -251,12 +274,15 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::put('/attendance/classes/{class}/grade-max', [GradeController::class, 'updateMax'])->middleware('permission:attendance.update');
     Route::put('/attendance/classes/{class}/grades/{student}', [GradeController::class, 'update'])->whereNumber('student')->middleware('permission:attendance.update');
     Route::get('/attendance/report-cards', [GradeController::class, 'reportCards'])->middleware('permission:attendance.create');
+    Route::post('/attendance/report-cards/{student}/sends', [GradeController::class, 'sendToParent'])->whereNumber('student')->middleware('permission:attendance.create');
     Route::get('/attendance/lecturers', [LecturerAccountController::class, 'index'])->middleware('permission:attendance.create');
     Route::post('/attendance/lecturers', [LecturerAccountController::class, 'store'])->middleware('permission:attendance.create');
     Route::put('/attendance/lecturers/{lecturer}', [LecturerAccountController::class, 'update'])->middleware('permission:attendance.create');
+    Route::delete('/attendance/lecturers/{lecturer}', [LecturerAccountController::class, 'destroy'])->middleware('permission:attendance.delete');
     Route::get('/attendance/lecturers/template', [LecturerAccountController::class, 'template'])->middleware('permission:attendance.create');
     Route::post('/attendance/lecturers/import', [LecturerAccountController::class, 'import'])->middleware('permission:attendance.create');
     Route::post('/attendance/lecturers/{lecturer}/reset-password', [LecturerAccountController::class, 'resetPassword'])->middleware('permission:attendance.create');
+    Route::post('/lecturer/photo', [LecturerPhotoController::class, 'store'])->middleware(['permission:attendance.view', 'throttle:10,1']);
     // Academic Calendar: whoever sees attendance (lecturers too) reads it; the office changes it.
     Route::get('/academic-calendar', [AcademicEventController::class, 'index'])->middleware('permission:attendance.view');
     Route::get('/academic-calendar/export', [AcademicEventController::class, 'export'])->middleware('permission:attendance.view');
@@ -288,6 +314,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/reports/monthly-statistics', [MonthlyStatisticsController::class, 'show'])->middleware('permission:monthly-report.view');
     Route::get('/reports/monthly-statistics/export', [MonthlyStatisticsController::class, 'export'])->middleware('permission:monthly-report.export');
     Route::get('/reports/student-report', [StudentReportController::class, 'show'])->middleware('permission:monthly-report.view');
+    Route::get('/reports/student-report/dashboard', [StudentReportController::class, 'dashboard'])->middleware('permission:monthly-report.view');
     Route::get('/reports/student-report/export', [StudentReportController::class, 'export'])->middleware('permission:monthly-report.export');
     Route::get('/reports/students-by-class', [StudentsByClassController::class, 'show'])->middleware('permission:monthly-report.view');
     Route::put('/reports/students-by-class/rooms', [StudentsByClassController::class, 'saveRoom'])->middleware('permission:monthly-report.update');

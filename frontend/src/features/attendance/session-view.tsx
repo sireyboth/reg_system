@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, Clock, Lock, Maximize2, Pencil, QrCode, Smartphone, Users } from "@/components/icons";
+import { ChevronLeft, Clock, Lock, LockOpen, Maximize2, Pencil, QrCode, Smartphone, Users } from "@/components/icons";
 import { Badge, Button, ButtonLink, Card, ConfirmationDialog, ErrorState, Modal, PageSkeleton, SearchInput, useToast } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
@@ -67,9 +67,10 @@ export function AttendanceSessionView({ id }: { id: number }) {
   const today = localToday();
   const split = data.periods > 1;
   // What closing does: U for the students without a mark in each session that was held.
-  const missing = data.started.map((p) => ({ period: p, count: data.students.filter((s) => !s.unpaid && s.marks[p - 1] === null).length }));
+  const missing = data.started.map((p) => ({ period: p, count: data.students.filter((s) => !s.see_office && s.marks[p - 1] === null).length }));
   const notHeld = Array.from({ length: data.periods }, (_, i) => i + 1).filter((p) => !data.started.includes(p));
   const canHideList = data.is_open && canUpdate;
+  const blockedCount = data.students.filter(isBlocked).length;
 
   return (
     <AttendancePage>
@@ -158,7 +159,7 @@ export function AttendanceSessionView({ id }: { id: number }) {
         <>
           <div className="h-20 lg:hidden" />
           <Button size="lg" leftIcon={Users} className="fixed inset-x-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-20 shadow-lg lg:hidden" onClick={() => setListOpen(true)}>
-            {`${t.students - t.not_scanned} of ${t.students} marked · See list`}
+            {`${t.students - t.not_scanned} of ${t.students} marked${blockedCount ? ` · ${blockedCount} blocked` : ""} · See list`}
           </Button>
           <Modal open={listOpen} onClose={() => setListOpen(false)} title="Students" description={`${t.present} present, ${t.late} late, ${t.not_scanned} not scanned yet`}>
             <div className="-mx-4">
@@ -200,6 +201,9 @@ export function AttendanceSessionView({ id }: { id: number }) {
     </AttendancePage>
   );
 }
+
+/** Refused in the running session and not yet enabled. */
+const isBlocked = (s: SessionStudent) => !!s.block && !s.can_rescan;
 
 /** The rotating QR, large enough to scan from the back of the room; full screen for a projector. */
 function QrPanel({ data, onChanged }: { data: SessionDetail; onChanged: (d: SessionDetail) => void }) {
@@ -316,6 +320,10 @@ function StudentList({ data, canUpdate, onChanged }: { data: SessionDetail; canU
     onSuccess: onChanged,
     onError: (e) => toast.error("Could not change the mark", { description: getErrorMessage(e) }),
   });
+  const rescan = useAsyncAction((student: SessionStudent, allow: boolean) => attendanceApi.rescan(data.id, student.student_id, allow), {
+    onSuccess: onChanged,
+    onError: (e) => toast.error("Could not change it", { description: getErrorMessage(e) }),
+  });
   const [search, setSearch] = useState("");
   const [newOnly, setNewOnly] = useState(false);
   const newCount = data.students.filter((s) => s.new_browser.length).length;
@@ -339,7 +347,7 @@ function StudentList({ data, canUpdate, onChanged }: { data: SessionDetail; canU
       {!rows.length && <NoMatch />}
       <ul className="divide-y divide-border">
         {rows.map((s) => (
-          <li key={s.student_id} className={cn("flex flex-col gap-2 px-4 py-2.5 sm:flex-row sm:items-center", rowTint(s.status, s.unpaid))}>
+          <li key={s.student_id} className={cn("flex flex-col gap-2 px-4 py-2.5 sm:flex-row sm:items-center", rowTint(s.status, office && s.see_office))}>
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                 <p className="min-w-0 text-sm font-medium">
@@ -348,7 +356,10 @@ function StudentList({ data, canUpdate, onChanged }: { data: SessionDetail; canU
                   {s.name_en}
                 </p>
                 {s.new_browser.length > 0 && <Badge tone="warning">New browser{data.periods > 1 ? ` · Session ${s.new_browser.join(", ")}` : ""}</Badge>}
-                {s.unpaid && <UnpaidBadge />}
+                {s.see_office && <UnpaidBadge />}
+                {isBlocked(s) && <Badge tone="danger">Blocked: {s.block === "other_id" ? "another ID's phone" : "new phone"}</Badge>}
+                {s.can_rescan && <Badge tone="info">Can scan now</Badge>}
+                {s.other_phone_periods.length > 0 && <Badge tone="warning">Used another student&apos;s phone{data.periods > 1 ? ` · Session ${s.other_phone_periods.join(", ")}` : ""}</Badge>}
               </div>
               <p className="text-xs text-fg-muted">
                 {[s.gender?.charAt(0).toUpperCase(), s.student_code, s.major].filter(Boolean).join(" · ")}
@@ -358,19 +369,31 @@ function StudentList({ data, canUpdate, onChanged }: { data: SessionDetail; canU
               </p>
               {s.admin_note && <p className="text-xs text-info">Office: {s.admin_note}</p>}
             </div>
-            <div className="flex flex-wrap gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              {canUpdate && data.is_open && (office || !s.see_office) && (
+                <Button
+                  size="sm"
+                  variant={isBlocked(s) ? "primary" : "outline"}
+                  leftIcon={s.can_rescan ? Lock : LockOpen}
+                  disabled={rescan.pending}
+                  onClick={() => void rescan.run(s, !s.can_rescan)}
+                  aria-label={`${s.can_rescan ? "Cancel" : "Enable scan"}: ${s.name_en || s.name_kh}`}
+                >
+                  {s.can_rescan ? "Cancel" : "Enable scan"}
+                </Button>
+              )}
               {data.periods > 1 ? (
                 s.marks.map((m, p) => (
                   // A line between the sessions; while the QR code is up, a lecturer edits the chosen one only.
                   <div key={p} className={cn("flex items-center gap-1.5", p > 0 && "border-l-2 border-border-strong pl-3", data.is_open && !office && p + 1 !== data.period && "opacity-40")}>
                     <span className="text-xs font-semibold tabular-nums text-fg-muted" title={`Session ${p + 1}`}>{p + 1}</span>
-                    <StatusPicker size="sm" value={m} disabled={!canUpdate || mark.pending || (!office && (s.unpaid || (data.is_open && p + 1 !== data.period)))} onPick={(status) => mark.run(s, status, p + 1)} />
+                    <StatusPicker size="sm" value={m} disabled={!canUpdate || mark.pending || (!office && (s.see_office || (data.is_open && p + 1 !== data.period)))} onPick={(status) => mark.run(s, status, p + 1)} />
                     {s.blocked?.includes(p + 1) && <BlockedScan />}
                   </div>
                 ))
               ) : (
                 <div className="flex items-center gap-1.5">
-                  <StatusPicker size="sm" value={s.status} disabled={!canUpdate || mark.pending || (s.unpaid && !office)} onPick={(status) => mark.run(s, status, null)} />
+                  <StatusPicker size="sm" value={s.status} disabled={!canUpdate || mark.pending || (s.see_office && !office)} onPick={(status) => mark.run(s, status, null)} />
                   {!!s.blocked?.length && <BlockedScan />}
                 </div>
               )}
@@ -389,7 +412,7 @@ function MarkRest({ data, onChanged }: { data: SessionDetail; onChanged: (d: Ses
     onSuccess: onChanged,
     onError: (e) => toast.error("Could not save the marks", { description: getErrorMessage(e) }),
   });
-  const empty = Array.from({ length: data.periods }, (_, p) => ({ period: p + 1, count: data.students.filter((s) => !s.unpaid && s.marks[p] === null).length })).filter((x) => x.count > 0);
+  const empty = Array.from({ length: data.periods }, (_, p) => ({ period: p + 1, count: data.students.filter((s) => !s.see_office && s.marks[p] === null).length })).filter((x) => x.count > 0);
   if (!empty.length) return null;
   return (
     <Callout tone="warning" title="Some marks are still empty">

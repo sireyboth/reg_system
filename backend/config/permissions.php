@@ -19,6 +19,12 @@
 return [
 
     'menus' => [
+        // view: the whole plan and its report; update: change the activities of one's own unit.
+        'awp' => [
+            'label' => 'REG-AWP',
+            'group' => 'REG-AWP',
+            'actions' => ['view', 'update'],
+        ],
         'dashboard' => [
             'label' => 'Dashboard',
             'group' => 'Main',
@@ -71,7 +77,8 @@ return [
             'group' => 'Student Management',
             // view: classes and sessions; update: open / close a session, show the QR code, correct marks,
             // fill the class list (what a lecturer needs); create: set up classes, campus locations,
-            // lecturer accounts, students' phone links; delete: remove a class with no attendance;
+            // lecturer accounts, students' phone links; delete: hide a class (soft delete, needs create too), or remove
+            // a lecturer with no classes or exams;
             // export: attendance sheets. A user linked to a lecturer only reaches that lecturer's classes.
             'actions' => ['view', 'create', 'update', 'delete', 'export'],
         ],

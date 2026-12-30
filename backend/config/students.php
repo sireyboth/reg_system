@@ -62,6 +62,10 @@ return [
     // Staff enter only the years; the monthly report uses this to tell which academic year a month is in.
     'academic_year_start_month' => 10,
 
+    // Student Report dashboard, semester view: the academic year is split into two halves of this many
+    // months (Semester 1 = October to March, Semester 2 = April to September).
+    'report_semester_months' => 6,
+
     // Highest year level / semester a term record may have (Y1S1 ... Y6S2).
     'max_year_level' => 6,
     'semesters_per_year' => 2,

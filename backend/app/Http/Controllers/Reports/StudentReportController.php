@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Reports;
 
 use App\Http\Controllers\Controller;
+use App\Services\Reports\StudentDashboard;
 use App\Services\Reports\StudentReport;
 use App\Services\Reports\StudentReportExporter;
 use Illuminate\Http\JsonResponse;
@@ -15,6 +16,21 @@ class StudentReportController extends Controller
     public function show(Request $request): JsonResponse
     {
         return response()->json($this->report($request));
+    }
+
+    /** The same saved months as figures for the on-screen dashboard. */
+    public function dashboard(Request $request): JsonResponse
+    {
+        $filters = $request->validate([
+            'month' => ['nullable', 'date_format:Y-m'],
+            'period' => ['nullable', 'in:'.implode(',', StudentDashboard::PERIODS)],
+            'campus_id' => ['nullable', 'integer'],
+            'batch_id' => ['nullable', 'integer'],
+            'major_id' => ['nullable', 'integer'],
+            'shift_id' => ['nullable', 'integer'],
+        ]);
+
+        return response()->json((new StudentDashboard($filters, $request->user()->campusIds()))->toArray());
     }
 
     public function export(Request $request, StudentReportExporter $exporter): BinaryFileResponse

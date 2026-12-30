@@ -65,7 +65,7 @@ export function RetakesView() {
   ];
 
   const columns: DataTableColumn<RetakeStudent>[] = [
-    { key: "student", header: "Student", cell: (row) => <StudentLine student={row} /> },
+    { key: "student", header: "Student", cardTitle: true, cell: (row) => <StudentLine student={row} /> },
     {
       key: "retake_count",
       header: "Retake",

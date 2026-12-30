@@ -2,10 +2,11 @@
 
 namespace App\Services\Attendance;
 
+use App\Services\Exports\ExcelFormat;
 use App\Models\AcademicYear;
 use App\Models\Attendance\AttendanceClass;
 use App\Services\Grading\GradingService;
-use OpenSpout\Common\Entity\Cell;
+use OpenSpout\Common\Entity\Cell\FormulaCell;
 use OpenSpout\Common\Entity\Row;
 use OpenSpout\Writer\AutoFilter;
 use OpenSpout\Writer\XLSX\Entity\SheetView;
@@ -60,7 +61,7 @@ class EGradeExporter
             $cells = [];
             for ($c = 0; $c <= self::LAST; $c++) {
                 [$value, $style] = $texts[$c] ?? ['', $fill];
-                $cells[] = Cell::fromValue($value, $this->style($style));
+                $cells[] = $value instanceof FormulaCell ? new FormulaCell($value->getValue(), $this->style($style), null) : ExcelFormat::valueCell($value, $this->style($style));
             }
             $writer->addRow((new Row($cells))->setHeight($height));
             $row++;
@@ -151,12 +152,12 @@ class EGradeExporter
                 3 => [(string) $s['student_code'], $cell], 4 => [(string) $s['major'], $cell], 5 => [$s['degree'], $cell],
                 6 => [$s['attendance'] ?? '', $grey],
                 7 => $number($s['homework_1']), 8 => $number($s['homework_2']), 9 => $number($s['homework_3']),
-                10 => ["=IF(COUNT(H{$r}:J{$r})=0,0,ROUND(AVERAGE(H{$r}:J{$r}),2))", $grey],
+                10 => [new FormulaCell("=IF(COUNT(H{$r}:J{$r})=0,0,ROUND(AVERAGE(H{$r}:J{$r}),2))", null, null), $grey],
                 11 => $number($s['assignment']), 12 => $number($s['midterm']), 13 => $number($s['final']),
-                14 => ["=ROUND(SUM(G{$r},K{$r}:N{$r}),2)", ['bold' => true] + $grey],
-                15 => ['='.$lookup("O{$r}", 'letter'), ['bold' => true, 'fill' => 'FFF2CC', 'color' => $good ? '000000' : self::RED] + $cell],
-                16 => ['='.$lookup("O{$r}", 'grade_point'), $score],
-                17 => ["=IF(O{$r}>={$pass},\"Pass\",\"Fail\")", ['italic' => true, 'color' => $good ? self::GREEN : self::RED, 'fill' => $good ? 'E2F0D9' : self::RED_FILL] + $cell],
+                14 => [new FormulaCell("=ROUND(SUM(G{$r},K{$r}:N{$r}),2)", null, null), ['bold' => true] + $grey],
+                15 => [new FormulaCell('='.$lookup("O{$r}", 'letter'), null, null), ['bold' => true, 'fill' => 'FFF2CC', 'color' => $good ? '000000' : self::RED] + $cell],
+                16 => [new FormulaCell('='.$lookup("O{$r}", 'grade_point'), null, null), $score],
+                17 => [new FormulaCell("=IF(O{$r}>={$pass},\"Pass\",\"Fail\")", null, null), ['italic' => true, 'color' => $good ? self::GREEN : self::RED, 'fill' => $good ? 'E2F0D9' : self::RED_FILL] + $cell],
                 18 => [implode(' · ', array_filter([$s['remark'], $s['alert']['en'] ?? null])), $this->alertStyle($s['alert']) + ['align' => 'left', 'wrap' => true] + $cell],
             ], $cell, 25);
             $cached += ["K{$r}" => $s['homework'] ?? 0, "O{$r}" => $s['total'], "P{$r}" => $s['letter'], "Q{$r}" => $s['grade_point'], "R{$r}" => $good ? 'Pass' : 'Fail'];

@@ -2,6 +2,9 @@
 
 namespace App\Services\Exports;
 
+use OpenSpout\Common\Entity\Cell;
+use OpenSpout\Common\Entity\Cell\StringCell;
+use OpenSpout\Common\Entity\Row;
 use OpenSpout\Common\Entity\Style\Border;
 use OpenSpout\Common\Entity\Style\BorderPart;
 use OpenSpout\Common\Entity\Style\CellAlignment;
@@ -40,6 +43,21 @@ final class ExcelFormat
     public static function writer(?Options $options = null): Writer
     {
         return new Writer($options ?? self::options());
+    }
+
+    /**
+     * Use these two instead of Cell::fromValue / Row::fromValues, which turn any text starting with "=" into
+     * a live formula. Students type some of this text on public pages, so a formula in it would run on the
+     * computer of the staff member who opens the export. Our own formulas are written as FormulaCell.
+     */
+    public static function valueCell(mixed $value, ?Style $style = null): Cell
+    {
+        return is_string($value) && str_starts_with($value, '=') ? new StringCell($value, $style) : Cell::fromValue($value, $style);
+    }
+
+    public static function valueRow(array $values, ?Style $style = null): Row
+    {
+        return new Row(array_map(fn ($value) => self::valueCell($value), $values), $style);
     }
 
     /** Plain text: the house font, vertically centred (Khmer text sits low otherwise). */

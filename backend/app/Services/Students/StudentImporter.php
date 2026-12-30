@@ -13,11 +13,12 @@ use App\Models\LookupOption;
 use App\Models\Major;
 use App\Models\Shift;
 use App\Models\Student;
+use App\Support\StudentCode;
 use App\Support\StudentDuplicates;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
-use Illuminate\Database\QueryException;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -280,7 +281,9 @@ class StudentImporter
                 $this->flush(); // the earlier row may still be waiting to be written
             }
             $existingId = $this->registeredId($code, $major->id, $batch->id);
-            if ($existingId && isset($this->trashedIds[$existingId])) {
+            if (! $existingId && StudentCode::isTooShort($code)) {
+                $errors[] = StudentCode::TOO_SHORT;
+            } elseif ($existingId && isset($this->trashedIds[$existingId])) {
                 $errors[] = StudentDuplicates::message(Student::withTrashed()->withoutGlobalScopes()->findOrFail($existingId));
             } elseif ($existingId && $this->mode === 'create') {
                 $existing = Student::withTrashed()->withoutGlobalScopes()->findOrFail($existingId);
@@ -425,7 +428,7 @@ class StudentImporter
     {
         if ($this->registered === null) {
             $this->registered = [];
-            $rows = Student::withTrashed()->withoutGlobalScopes()->toBase()->get(['id', 'student_code', 'major_id', 'batch_id', 'deleted_at']);
+            $rows = Student::withTrashed()->withoutGlobalScopes()->where('class_only', false)->toBase()->get(['id', 'student_code', 'major_id', 'batch_id', 'deleted_at']);
             foreach ($rows as $row) {
                 $this->registered[$this->registrationKey($row->student_code, $row->major_id, $row->batch_id)] = $row->id;
                 if ($row->deleted_at !== null) {
@@ -509,7 +512,7 @@ class StudentImporter
 
         // The new ids, matched back by the registration key (unique, checked above).
         $ids = [];
-        $rows = DB::table('students')->whereIn('student_code', array_unique(array_column($items, 'code')))
+        $rows = DB::table('students')->where('class_only', false)->whereIn('student_code', array_unique(array_column($items, 'code')))
             ->get(['id', 'student_code', 'major_id', 'batch_id']);
         foreach ($rows as $row) {
             $ids[$this->registrationKey($row->student_code, $row->major_id, $row->batch_id)] = $row->id;

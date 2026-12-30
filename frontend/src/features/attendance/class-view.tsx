@@ -18,11 +18,13 @@ import {
   Pencil,
   QrCode,
   RefreshCw,
+  Smartphone,
   Trash,
   TriangleExclamationPoint,
   User,
   UserPlus,
   Users,
+  Download,
 } from "@/components/icons";
 import { Badge, Button, ButtonLink, Card, ConfirmationDialog, Dropdown, EmptyState, ErrorState, Input, Modal, PageSkeleton, SearchInput, useToast, type DropdownItem } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
@@ -34,8 +36,10 @@ import { Callout, Chip, ExamHero, SegmentedTabs, StatCard } from "@/features/exa
 import { attendanceApi, type ClassDetail, type ClassStudent } from "./api";
 import { ClassDayModal } from "./class-day-modal";
 import { ClassFormModal } from "./class-form";
+import { DeleteClassDialog, canDeleteClass } from "./delete-class-dialog";
 import { EGradePanel } from "./e-grade-panel";
 import { ExportButton } from "./export-button";
+import { saveAttendanceRecord } from "./attendance-record-pdf";
 import { saveReportCards } from "./report-card-pdf";
 import { AttendancePage } from "./shell";
 import { StudentPicker } from "./student-picker";
@@ -115,7 +119,7 @@ export function AttendanceClassView({ id, initialTab, initialPicking = false }: 
       { id: "unlock", label: "Allow marking by hand", icon: Lock, onSelect: () => setUnlocking(true) },
     );
   }
-  if (can("attendance.delete") && data.sessions.length === 0) {
+  if (canDeleteClass(can)) {
     more.push({ type: "separator", id: "line" }, { id: "delete", label: "Delete class", icon: Trash, danger: true, onSelect: () => setDeleting(true) });
   }
 
@@ -192,7 +196,7 @@ export function AttendanceClassView({ id, initialTab, initialPicking = false }: 
       {/* Not on a phone: the list is what is needed there, and the Alerts button carries its count. */}
       <div className="mb-5 grid grid-cols-2 gap-3 max-sm:hidden lg:grid-cols-4">
         <StatCard icon={Users} tone="indigo" label="Students" value={data.students.length} />
-        <StatCard icon={CalendarDays} tone="blue" label="Class days held" value={data.sessions.length} hint={`${data.periods_held} session${data.periods_held === 1 ? "" : "s"}`} />
+        <StatCard icon={CalendarDays} tone="blue" label="Class days held" value={data.sessions.length} hint={`${data.periods_held} of ${data.sessions_max} sessions`} />
         <StatCard icon={TriangleExclamationPoint} tone="orange" label="With an absence alert" value={withAlert.length} hint="6 or more E + U" />
         <StatCard icon={BookOpen} tone="rose" label="Exam or course at risk" value={atRisk} hint="13+ supplementary exam, 16+ retake" />
       </div>
@@ -304,15 +308,14 @@ export function AttendanceClassView({ id, initialTab, initialPicking = false }: 
           onClose={closePicker}
           onAdded={(saved) => {
             closePicker();
-            setFresh(saved ?? null);
-            if (!saved) request.refetch();
+            setFresh(saved);
           }}
         />
       )}
 
       {student && (
         <StudentModal
-          classId={id}
+          item={data}
           student={student}
           canUpdate={canUpdate}
           isOffice={isOffice}
@@ -324,25 +327,20 @@ export function AttendanceClassView({ id, initialTab, initialPicking = false }: 
         />
       )}
 
-      <ConfirmationDialog
-        open={deleting}
-        onClose={() => setDeleting(false)}
-        tone="danger"
-        title="Delete this class?"
-        description="The class and its list are removed. Students stay in the main list."
-        confirmLabel="Delete class"
-        onConfirm={async () => {
-          await attendanceApi.deleteClass(id);
-          toast.success("Class deleted");
-          router.push("/attendance");
-        }}
-      />
+      {deleting && (
+        <DeleteClassDialog
+          item={{ ...data, students_count: data.students.length, sessions_count: data.sessions.length }}
+          onClose={() => setDeleting(false)}
+          onDeleted={() => router.push("/attendance")}
+        />
+      )}
     </AttendancePage>
   );
 }
 
 /** Names on the left stay put while the weeks scroll, like freezing panes in Excel. */
 function RecordGrid({ data, shown, onStudent }: { data: ClassDetail; shown: (s: ListedStudent) => boolean; onStudent: (s: ClassStudent) => void }) {
+  const office = useAuth().can("attendance.create");
   const periods = Math.max(1, data.periods_per_meeting);
   const sticky = "sticky z-10 bg-surface";
   const th = "border-b border-border px-2 py-2 text-xs font-semibold text-fg-muted whitespace-nowrap";
@@ -387,7 +385,7 @@ function RecordGrid({ data, shown, onStudent }: { data: ClassDetail; shown: (s: 
         </thead>
         <tbody>
           {rows.map(({ st, i }) => (
-            <tr key={st.id} onClick={() => onStudent(st)} className={cn("group cursor-pointer", st.removed_from_list && "opacity-50", st.unpaid && ["[&>td]:!bg-[#ede9fe] dark:[&>td]:!bg-[#2e1065]"])}>
+            <tr key={st.id} onClick={() => onStudent(st)} className={cn("group cursor-pointer", st.removed_from_list && "opacity-50", office && st.see_office && ["[&>td]:!bg-[#ede9fe] dark:[&>td]:!bg-[#2e1065]"])}>
               <td className={cn(sticky, "left-0 border-b border-border px-2 py-1.5 text-right text-xs tabular-nums text-fg-muted group-hover:bg-surface-muted")}>{i + 1}</td>
               <td className={cn(sticky, "left-10 border-b border-r border-border px-2 py-1.5 group-hover:bg-surface-muted")}>
                 <p className="font-medium leading-tight">{st.name_en || st.name_kh}</p>
@@ -412,7 +410,7 @@ function RecordGrid({ data, shown, onStudent }: { data: ClassDetail; shown: (s: 
               <td className="border-b border-border px-2 py-1.5 group-hover:bg-surface-muted">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <AlertBadge alert={st.alert} />
-                  {st.unpaid && <UnpaidBadge />}
+                  {st.see_office && <UnpaidBadge />}
                   {st.admin_note && <span className="text-xs text-info">Office: {st.admin_note}</span>}
                   {st.remark && <span className="text-xs font-medium">{st.remark}</span>}
                   {st.removed_from_list && <Badge tone="neutral">Removed from main list</Badge>}
@@ -427,14 +425,14 @@ function RecordGrid({ data, shown, onStudent }: { data: ClassDetail; shown: (s: 
 }
 
 function StudentModal({
-  classId,
+  item,
   student,
   canUpdate,
   isOffice,
   onClose,
   onSaved,
 }: {
-  classId: number;
+  item: ClassDetail;
   student: ClassStudent;
   canUpdate: boolean;
   isOffice: boolean;
@@ -445,6 +443,16 @@ function StudentModal({
   const [remark, setRemark] = useState(student.remark ?? "");
   const [note, setNote] = useState(student.admin_note ?? "");
   const [removing, setRemoving] = useState(false);
+  const [enabling, setEnabling] = useState(false);
+  // Read again first: a scan made after this page loaded must be in the record.
+  const download = useAsyncAction(
+    async () => {
+      const fresh = await attendanceApi.class(item.id);
+      await saveAttendanceRecord(fresh, fresh.students.find((x) => x.id === student.id) ?? student);
+    },
+    { onError: (e) => toast.error("Could not make the PDF", { description: getErrorMessage(e) }) },
+  );
+  const classId = item.id;
   const save = useAsyncAction(async () => {
     // The office writes the note, the lecturer the remark; only what changed is sent.
     const noteChanged = isOffice && note.trim() !== (student.admin_note ?? "");
@@ -459,7 +467,7 @@ function StudentModal({
   });
   const t = student.totals;
   // The lecturer can change nothing for an Unpaid student.
-  const editable = canUpdate && (isOffice || !student.unpaid);
+  const editable = canUpdate && (isOffice || !student.see_office);
 
   return (
     <Modal
@@ -521,7 +529,21 @@ function StudentModal({
           onChange={(e) => setRemark(e.target.value)}
           disabled={!editable}
         />
-        {student.unpaid && <UnpaidBadge />}
+        {student.see_office && <UnpaidBadge />}
+        {/* The office can do this at any time; a lecturer uses "Enable scan" on the open session. */}
+        {isOffice && (
+          <Button variant="outline" leftIcon={Smartphone} onClick={() => setEnabling(true)}>
+            Enable a new phone
+          </Button>
+        )}
+        {isOffice && (
+          <div>
+            <Button variant="outline" leftIcon={Download} loading={download.pending} onClick={() => void download.run()}>
+              Download attendance record
+            </Button>
+            {student.parent_telegram && <p className="mt-1 text-xs text-fg-muted">Parent&apos;s Telegram: {student.parent_telegram}</p>}
+          </div>
+        )}
         {isOffice ? (
           <Input id="att-admin-note" label="Note from the office" hint="The lecturer sees it on the class list." maxLength={255} value={note} onChange={(e) => setNote(e.target.value)} />
         ) : (
@@ -535,6 +557,18 @@ function StudentModal({
           To change a mark, click the date in the record <ArrowRight className="size-3" /> pick P, L, E or U.
         </p>
       </div>
+
+      <ConfirmationDialog
+        open={enabling}
+        onClose={() => setEnabling(false)}
+        title="Enable a new phone?"
+        description="The phone now linked to this student ID stops working for it. The next phone that checks in with this ID becomes theirs."
+        confirmLabel="Enable"
+        onConfirm={async () => {
+          await attendanceApi.unlinkDevice(student.student_code);
+          toast.success("The student can now scan from a new phone");
+        }}
+      />
 
       <ConfirmationDialog
         open={removing}

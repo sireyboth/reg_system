@@ -68,7 +68,7 @@ export function LetterTable({
       ? [
           {
             key: "name",
-            header: "Name",
+            header: "Name", cardTitle: true,
             cell: (l: Letter) => (
               <div>
                 <p className="font-medium">{l.person.name ?? <span className="text-fg-subtle">—</span>}</p>

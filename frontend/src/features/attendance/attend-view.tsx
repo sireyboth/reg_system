@@ -1,15 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { CircleCheck, CircleX, Clock, QrCode, RefreshCw, Smartphone, type IconComponent } from "@/components/icons";
+import { CircleX, Clock, QrCode, RefreshCw, Smartphone, type IconComponent } from "@/components/icons";
 import { firstErrorMessage, PublicCard, PublicStatus, usePublicLang } from "@/components/public";
 import { Button } from "@/components/ui";
 import { ApiError } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
-import { phoneToken, publicAttendanceApi, type ScanResult } from "./api";
+import { phoneToken, publicAttendanceApi, statusInfo, type ScanResult } from "./api";
 import { PhoneSignIn } from "./phone-sign-in";
 import { MarkCounts, StudentApp, type Phone } from "./student-app";
 import { AlertNotice } from "./student-report-view";
+import { MarkLetter } from "./ui";
 
 /** Why a scan was refused (backend AttendanceRefused::reason). */
 type Problem = { reason: string; message: string };
@@ -19,6 +20,7 @@ type State =
   | { kind: "sign-in" }
   | { kind: "sending" }
   | { kind: "done"; result: ScanResult }
+  | { kind: "guest"; result: ScanResult }
   | { kind: "problem"; problem: Problem };
 
 const time = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "");
@@ -27,7 +29,7 @@ const time = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString([],
  * What the lecturer's QR code opens on the student's phone: /attend/{session}?t={token}.
  *
  * Signed in already on this phone → the page sends the scan straight away.
- * First time → student ID + portal password; that links this phone to the ID (one phone per ID).
+ * First time → student ID only; that links this phone to the ID (one phone per ID).
  * The server checks everything (code still current, on the class list, the right phone); this page
  * only shows the answer, in Khmer or English.
  */
@@ -87,9 +89,12 @@ export function AttendView({ session, token }: { session: string; token: string 
           setPhone(p);
           void scan(p);
         }}
+        onCheckedIn={(result) => setState({ kind: "guest", result })}
       />
     );
   }
+  // Checked in from another student's phone: nothing of this student is kept on it.
+  if (state.kind === "guest") return <Result result={state.result} />;
   if (!phone) return <Checking />;
 
   return (
@@ -126,31 +131,27 @@ function toProblem(err: unknown): Problem {
 
 function Result({ result }: { result: ScanResult }) {
   const { t } = usePublicLang();
-  const late = result.status === "late";
-  const mark: { icon: IconComponent; title: string; tone: string } =
-    result.status === "present"
-      ? { icon: CircleCheck, title: t("Present", "វត្តមាន"), tone: "bg-success text-white" }
-      : late
-        ? { icon: Clock, title: t("Late", "យឺត"), tone: "bg-warning text-white" }
-        : { icon: CircleX, title: result.status === "excused" ? t("Excused", "អវត្តមានមានច្បាប់") : t("Unexcused", "អវត្តមានឥតច្បាប់"), tone: "bg-danger text-white" };
-
+  const info = statusInfo(result.status)!;
+  const word = t(info.en, info.kh);
+  const tone = { present: "bg-success", late: "bg-warning", excused: "bg-danger", unexcused: "bg-danger" }[result.status];
   const lecturer = result.class.lecturer && t(result.class.lecturer, result.class.lecturer_kh || result.class.lecturer);
   const room = result.class.room && t(`Room ${result.class.room}`, `បន្ទប់ ${result.class.room}`);
   // A second scan in the same session counts for nothing, so it must not look like a new check-in.
-  const look = result.already ? { icon: mark.icon, title: t("Already checked in", "បានស្រង់វត្តមានរួចហើយ"), tone: "bg-[#14264f] text-white" } : mark;
-  const said = result.already ? mark.title : t("Attendance recorded", "បានកត់ត្រាវត្តមាន");
+  const said = result.already
+    ? t(`Your attendance is already recorded as ${info.en}`, `វត្តមានរបស់អ្នកបានកត់ត្រារួចហើយថា ${info.kh}`)
+    : t(`Your attendance has been recorded as ${info.en}`, `វត្តមានរបស់អ្នកបានកត់ត្រាថា ${info.kh}`);
 
   // One card that fills the phone's screen (StudentApp): the status takes whatever height the class details
   // leave. On the smallest phones (tiny) the status is one row, so nothing needs scrolling there either.
   return (
     <>
       <section className="public-card exam-rise flex flex-col overflow-hidden">
-        <div className={cn("flex flex-1 flex-col items-center justify-center gap-4 px-5 py-4 text-center short:gap-2 short:py-2.5 tiny:flex-row tiny:gap-4 tiny:text-left", look.tone)}>
-          <span className="grid size-28 shrink-0 place-items-center rounded-full bg-white/20 short:size-16 tiny:size-14">
-            <look.icon className="size-16 short:size-10 tiny:size-8" />
+        <div className={cn("flex flex-1 flex-col items-center justify-center gap-4 px-5 py-4 text-center text-white short:gap-2 short:py-2.5 tiny:flex-row tiny:gap-4 tiny:text-left", result.already ? "bg-[#14264f]" : tone)}>
+          <span aria-hidden="true" className="grid size-40 shrink-0 place-items-center rounded-full bg-white/20 text-8xl font-black leading-none short:size-24 short:text-6xl tiny:size-16 tiny:text-4xl">
+            {info.letter}
           </span>
           <div className="min-w-0 tiny:flex-1">
-            <p className={cn("font-bold leading-snug tiny:text-2xl", result.already ? "text-3xl short:text-2xl" : "text-5xl short:text-3xl")}>{look.title}</p>
+            <p className="text-4xl font-bold leading-snug short:text-2xl tiny:text-xl">{word}</p>
             <p className="text-base short:text-sm">{[said, time(result.scanned_at)].filter(Boolean).join(" · ")}</p>
           </div>
           {result.periods > 1 && (
@@ -160,6 +161,16 @@ function Result({ result }: { result: ScanResult }) {
         <div className="p-4">
           <h2 className="text-base font-bold leading-snug">{result.class.subject}</h2>
           <p className="mb-3 text-sm text-fg-muted">{[lecturer, room].filter(Boolean).join(" · ")}</p>
+          {result.periods > 1 && (
+            <ul aria-label={t("Today", "ថ្ងៃនេះ")} className="mb-2 grid grid-cols-2 gap-2">
+              {result.today.map((day) => (
+                <li key={day.period} className="flex items-center justify-between gap-2 rounded-2xl border border-border px-3 py-2">
+                  <span className="text-sm font-semibold">{t(`Session ${day.period}`, `វគ្គទី${day.period}`)}</span>
+                  {day.status ? <MarkLetter status={day.status} /> : <span className="text-sm text-fg-muted">—</span>}
+                </li>
+              ))}
+            </ul>
+          )}
           <MarkCounts totals={result.totals} />
           {result.period < result.periods && (
             <p className="mt-3 flex items-center gap-2 text-sm font-medium text-info">

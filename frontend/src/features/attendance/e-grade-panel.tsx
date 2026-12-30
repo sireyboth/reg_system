@@ -211,7 +211,7 @@ function GradeRow({ classId, index, initial, max, canUpdate, hidden }: { classId
         inputMode={wide ? undefined : "decimal"}
         maxLength={wide ? 255 : 6}
         data-col={field}
-        disabled={!canUpdate || (!!initial.unpaid && !can("attendance.create"))}
+        disabled={!canUpdate || (!!initial.see_office && !can("attendance.create"))}
         placeholder={field === "attendance" && row.attendance_counted !== null ? scoreText(row.attendance_counted) : ""}
         value={draft[field] ?? saved(field)}
         onChange={(e) => setDraft((d) => ({ ...d, [field]: e.target.value }))}
@@ -233,7 +233,7 @@ function GradeRow({ classId, index, initial, max, canUpdate, hidden }: { classId
       <td className="sticky left-0 z-10 border-b border-r border-border bg-surface px-2 py-1.5">
         <p className="font-medium leading-tight">{row.name_en || row.name_kh}</p>
         <p className="text-xs text-fg-muted">{[row.major, row.degree].filter(Boolean).join(" · ")}</p>
-        {initial.unpaid && (
+        {initial.see_office && (
           <div className="mt-1">
             <UnpaidBadge />
           </div>

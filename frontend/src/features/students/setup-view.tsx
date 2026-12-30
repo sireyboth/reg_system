@@ -221,6 +221,7 @@ function SetupList({ list, lookups, onChanged }: { list: ListDef; lookups: Looku
     {
       key: "name",
       header: "Name",
+      cardTitle: true,
       cell: (i) => (
         <div>
           <p className="font-medium">{i.name_en}</p>

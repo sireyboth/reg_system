@@ -8,4 +8,6 @@ use App\Models\LookupModel;
 class Lecturer extends LookupModel
 {
     protected $table = 'lecturers';
+
+    protected $hidden = ['photo_path'];
 }

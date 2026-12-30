@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import {
   Camera,
   ChevronRight,
@@ -217,7 +217,6 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
   const [error, setError] = useState<string | null>(null);
   // The card image for download, remembered with the photo it was made from (stale after an upload).
   const [cardImage, setCardImage] = useState<{ photo: string; png: Blob } | null>(null);
-  const picker = useRef<HTMLInputElement>(null);
 
   const preview = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
   useEffect(
@@ -391,25 +390,9 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
             shrinking={shrinking}
             uploading={uploading}
             done={done}
-            onPick={() => !busy && picker.current?.click()}
-            onDropFile={(dropped) => void choose(dropped)}
+            onFile={(picked) => void choose(picked)}
           />
         )}
-
-        <input
-          ref={picker}
-          id="photo"
-          type="file"
-          accept="image/*"
-          className="sr-only"
-          tabIndex={-1}
-          aria-hidden="true"
-          disabled={busy || !student.can_upload_photo || !student.uploads_open || !!waitUntil}
-          onChange={(e) => {
-            void choose(e.target.files?.[0]);
-            e.target.value = ""; // choosing the same file again still triggers onChange
-          }}
-        />
 
         {/* Only errors need a message of their own: success shows in the upload button, and an
             invalid card in the header and the contact line. */}
@@ -533,21 +516,22 @@ function ValidityMark({ valid, uploading }: { valid: boolean; uploading: boolean
 /**
  * The big upload button under the card: one tap to take or choose a photo (or, on a computer, drop
  * one on it), uploaded at once. It also shows progress and "uploaded", so no extra message is needed.
+ *
+ * The file field itself lies invisibly over the whole box, so the student taps the real field. Do not go back
+ * to a button that opens a hidden field with click(): browsers inside apps (Messenger...) may ignore that.
  */
 function UploadZone({
   hasPhoto,
   shrinking,
   uploading,
   done,
-  onPick,
-  onDropFile,
+  onFile,
 }: {
   hasPhoto: boolean;
   shrinking: boolean;
   uploading: boolean;
   done: boolean;
-  onPick: () => void;
-  onDropFile: (file: File | undefined) => void;
+  onFile: (file: File | undefined) => void;
 }) {
   const { t } = usePublicLang();
   const [dragging, setDragging] = useState(false);
@@ -569,49 +553,70 @@ function UploadZone({
       : t("Tap to take or choose a photo", "ចុចដើម្បីថត ឬជ្រើសរើសរូបថត");
 
   return (
-    <button
-      type="button"
-      onClick={onPick}
-      disabled={busy}
-      aria-busy={busy}
-      onDragOver={(e) => {
-        e.preventDefault();
-        if (!busy) setDragging(true);
-      }}
-      onDragLeave={() => setDragging(false)}
-      onDrop={(e) => {
-        e.preventDefault();
-        setDragging(false);
-        if (!busy) onDropFile(e.dataTransfer.files?.[0]);
-      }}
-      className={cn(
-        "group relative flex w-full shrink-0 items-center gap-3.5 overflow-hidden rounded-[22px] border px-3.5 py-[clamp(0.5rem,1.2dvh,0.75rem)] text-left",
-        "transition-[transform,box-shadow,background-color,border-color] duration-200 ease-out",
-        "focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/25",
-        "enabled:hover:-translate-y-px enabled:hover:border-primary/60 enabled:hover:bg-primary-soft/70 enabled:hover:shadow-md enabled:active:translate-y-0 enabled:active:scale-[0.99]",
-        "disabled:cursor-wait",
-        dragging ? "border-dashed border-primary bg-primary-soft shadow-md" : done ? "border-success/40 bg-success-soft/50" : "border-border bg-surface shadow-xs",
-      )}
-    >
-      <span className={cn("grid size-11 shrink-0 place-items-center rounded-2xl transition-colors tiny:size-9 tiny:rounded-xl", done && !busy ? "bg-success text-white shadow-sm" : "public-icon")}>
-        {busy ? <LoadingSpinner size={20} label={null} /> : done ? <CircleCheck size={22} aria-hidden="true" /> : <Camera size={22} aria-hidden="true" className="transition-transform duration-200 group-hover:scale-110" />}
-      </span>
-
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-[15px] leading-[1.6] font-bold">{title}</span>
-        <span className={cn("block truncate text-xs leading-[1.6]", done && !busy ? "font-medium text-success-soft-fg" : "text-fg-muted")}>{hint}</span>
-      </span>
-
-      {!busy && (
-        <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full border border-border bg-surface text-fg-muted transition-transform duration-200 group-hover:translate-x-0.5">
-          <ChevronRight size={16} />
+    <>
+      <div
+        aria-busy={busy}
+        onDragOver={(e) => {
+          e.preventDefault();
+          if (!busy) setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragging(false);
+          if (!busy) onFile(e.dataTransfer.files?.[0]);
+        }}
+        className={cn(
+          "group relative flex w-full shrink-0 items-center gap-3.5 overflow-hidden rounded-[22px] border px-3.5 py-[clamp(0.5rem,1.2dvh,0.75rem)] text-left",
+          "transition-[transform,box-shadow,background-color,border-color] duration-200 ease-out",
+          "has-[:focus-visible]:ring-4 has-[:focus-visible]:ring-primary/25",
+          !busy && "hover:-translate-y-px hover:border-primary/60 hover:bg-primary-soft/70 hover:shadow-md active:translate-y-0 active:scale-[0.99]",
+          dragging ? "border-dashed border-primary bg-primary-soft shadow-md" : done ? "border-success/40 bg-success-soft/50" : "border-border bg-surface shadow-xs",
+        )}
+      >
+        <span className={cn("grid size-11 shrink-0 place-items-center rounded-2xl transition-colors tiny:size-9 tiny:rounded-xl", done && !busy ? "bg-success text-white shadow-sm" : "public-icon")}>
+          {busy ? <LoadingSpinner size={20} label={null} /> : done ? <CircleCheck size={22} aria-hidden="true" /> : <Camera size={22} aria-hidden="true" className="transition-transform duration-200 group-hover:scale-110" />}
         </span>
-      )}
 
-      {/* Thin moving line along the bottom while the photo is prepared and uploaded. */}
-      {busy && <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-0.5 animate-pulse bg-primary" />}
-    </button>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[15px] leading-[1.6] font-bold">{title}</span>
+          <span className={cn("block truncate text-xs leading-[1.6]", done && !busy ? "font-medium text-success-soft-fg" : "text-fg-muted")}>{hint}</span>
+        </span>
+
+        {!busy && (
+          <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full border border-border bg-surface text-fg-muted transition-transform duration-200 group-hover:translate-x-0.5">
+            <ChevronRight size={16} />
+          </span>
+        )}
+
+        {/* Thin moving line along the bottom while the photo is prepared and uploaded. */}
+        {busy && <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-0.5 animate-pulse bg-primary" />}
+
+        <input
+          id="photo"
+          type="file"
+          accept="image/*"
+          aria-label={`${title}. ${hint}`}
+          disabled={busy}
+          className={cn("absolute inset-0 z-10 size-full opacity-0 file:cursor-pointer", busy ? "cursor-wait" : "cursor-pointer")}
+          onChange={(e) => {
+            onFile(e.target.files?.[0]);
+            e.target.value = ""; // choosing the same file again still triggers onChange
+          }}
+        />
+      </div>
+      {!busy && isInAppBrowser() && (
+        <p className="px-1 text-center text-xs leading-[1.6] text-fg-muted">
+          {t("Photos do not open? Open this page in Chrome or Safari.", "មិនអាចជ្រើសរើសរូបថតបាន? សូមបើកទំព័រនេះក្នុង Chrome ឬ Safari។")}
+        </p>
+      )}
+    </>
   );
+}
+
+/** Opened inside another app (a link tapped in Messenger, Telegram...): some of these browsers cannot open the photo gallery. */
+function isInAppBrowser(): boolean {
+  return /FBAN|FBAV|FB_IAB|Instagram|Telegram|TikTok|musical_ly|Line\/|; wv\)/i.test(navigator.userAgent);
 }
 
 /** The wait end as a Date while it is still ahead, else null; updates itself when the time comes. */

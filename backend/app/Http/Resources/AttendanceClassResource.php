@@ -16,6 +16,7 @@ class AttendanceClassResource extends JsonResource
         return [
             'id' => $this->id,
             'subject' => $this->subject,
+            'disabled' => $this->disabled_at !== null,
             'campus' => $name($this->campus),
             'batch' => $name($this->batch),
             'shift' => $name($this->shift),

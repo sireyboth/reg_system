@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CalendarDays, ClipboardCheck, ClipboardList, Plus, QrCode, TriangleExclamationPoint, Users, type IconComponent } from "@/components/icons";
-import { Badge, Button, Card, DataTable, EmptyState, ErrorState, Pagination, SearchInput, Select, Skeleton, type DataTableColumn } from "@/components/ui";
+import { Badge, Button, Card, ConfirmationDialog, DataTable, EmptyState, ErrorState, Pagination, SearchInput, Select, Skeleton, useToast, type DataTableColumn } from "@/components/ui";
 import { SegmentedTabs, ToneIcon, subjectTone, toneStyle, type Tone } from "@/features/exams/ui";
 import { toOptions, useLookups } from "@/features/students/shared";
 import { useRequest } from "@/hooks/use-request";
@@ -24,6 +24,7 @@ const longDate = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numer
 
 export function AttendanceClassesView() {
   const router = useRouter();
+  const toast = useToast();
   const { can, user } = useAuth();
   const canAdd = can("attendance.create");
   const lookups = useLookups();
@@ -38,6 +39,7 @@ export function AttendanceClassesView() {
   const [shift, setShift] = useState("");
   const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
+  const [toggling, setToggling] = useState<AttendanceClass | null>(null);
 
   // Start on today's classes; on a day without classes (or if the totals fail) start on the full list.
   const tab: Tab = picked ?? (summary.data?.today ? "today" : "all");
@@ -56,6 +58,7 @@ export function AttendanceClassesView() {
     setPage(1);
   };
 
+
   const columns: DataTableColumn<AttendanceClass>[] = [
     {
       key: "subject",
@@ -69,6 +72,7 @@ export function AttendanceClassesView() {
             <Link href={`/attendance/classes/${c.id}`} onClick={(e) => e.stopPropagation()} className="font-semibold break-words hover:underline">
               {c.subject}
             </Link>
+            {c.disabled && <Badge tone="warning">Disabled</Badge>}
             {c.today_session && (
               <Badge tone={c.today_session.is_open ? "success" : "neutral"} dot>
                 {c.today_session.is_open ? "Open now" : "Closed"}
@@ -103,7 +107,14 @@ export function AttendanceClassesView() {
       key: "actions",
       header: <span className="sr-only">Actions</span>,
       align: "right",
-      cell: (c) => <ClassActions item={c} canOpen={can("attendance.update")} showOpen={tab === "today"} />,
+      cell: (c) => (
+        <ClassActions
+          item={c}
+          canOpen={can("attendance.update")}
+          showOpen={tab === "today"}
+          onToggle={canAdd ? () => setToggling(c) : undefined}
+        />
+      ),
     },
   ];
 
@@ -206,6 +217,26 @@ export function AttendanceClassesView() {
           <Pagination page={page} pageCount={data.meta.last_page} total={data.meta.total} pageSize={PAGE_SIZE} onPageChange={setPage} disabled={loading} />
         </div>
       )}
+
+      <ConfirmationDialog
+        open={!!toggling}
+        onClose={() => setToggling(null)}
+        title={toggling?.disabled ? "Enable this class?" : "Disable this class?"}
+        description={
+          toggling &&
+          (toggling.disabled
+            ? `${toggling.subject} (${classLine(toggling)}) takes attendance again and returns to the lecturer's list.`
+            : `${toggling.subject} (${classLine(toggling)}) stops taking attendance and leaves the lecturer's list. Nothing is deleted.`)
+        }
+        confirmLabel={toggling?.disabled ? "Enable" : "Disable"}
+        onConfirm={async () => {
+          if (!toggling) return;
+          await attendanceApi.setClassDisabled(toggling.id, !toggling.disabled);
+          toast.success(toggling.disabled ? "Class enabled" : "Class disabled");
+          summary.refetch();
+          refetch();
+        }}
+      />
 
       {creating && (
         <ClassFormModal

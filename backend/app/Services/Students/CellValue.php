@@ -2,6 +2,7 @@
 
 namespace App\Services\Students;
 
+use App\Support\StudentCode;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
 
@@ -47,10 +48,10 @@ class CellValue
         return self::text($value);
     }
 
-    /** Student ID as text ("27844"). */
+    /** Student ID as text, with the leading 00 Excel removed put back (27844 -> "0027844"). */
     public static function code(mixed $value): ?string
     {
-        return self::text($value);
+        return StudentCode::normalize(self::text($value));
     }
 
     public static function date(mixed $value): ?CarbonImmutable

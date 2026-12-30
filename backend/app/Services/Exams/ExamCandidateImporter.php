@@ -77,7 +77,11 @@ class ExamCandidateImporter
         foreach (array_slice($rows, $headerIndex + 1, null, true) as $i => $row) {
             $values = [];
             foreach ($map as $col => $field) {
-                $values[$field] = $field === 'phone' ? $this->phone($row[$col] ?? null) : CellValue::text($row[$col] ?? null);
+                $values[$field] = match ($field) {
+                    'phone' => $this->phone($row[$col] ?? null),
+                    'student_code' => CellValue::code($row[$col] ?? null),
+                    default => CellValue::text($row[$col] ?? null),
+                };
             }
             if (array_filter($values) === []) {
                 continue;

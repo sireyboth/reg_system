@@ -1,30 +1,71 @@
 <?php
 
 use App\Models\ActivityLog;
+use App\Models\Batch;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\Student;
 use App\Models\User;
 use App\Services\Attendance\CalendarReminder;
+use App\Services\Attendance\ParentBot;
 use App\Services\Courses\CourseBackfill;
 use App\Services\Letters\LetterRecordLinker;
 use App\Services\Reports\MonthlySnapshotTaker;
 use App\Services\Setup\AcademicSetupTransfer;
 use App\Services\Students\NameParts;
+use App\Services\Students\StudentIdPadder;
 use App\Services\Students\StudentImporter;
 use App\Services\Students\StudentPhotos;
+use Database\Seeders\DatabaseSeeder;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schedule;
+use Carbon\CarbonImmutable;
+use App\Services\Awp\WorkPlanReminder;
+use App\Services\Awp\WorkPlanArranger;
+use App\Services\Awp\WorkPlanImporter;
 use Illuminate\Support\Str;
 
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
+
+/*
+| security:check
+| READ-ONLY. Run it on the live server after a deploy: it lists settings and accounts that would make a break-in
+| easy. It never prints a password or key. Exit code 1 when something must be fixed.
+*/
+Artisan::command('security:check', function () {
+    $problems = 0;
+    $check = function (bool $ok, string $good, string $bad) use (&$problems) {
+        $problems += $ok ? 0 : 1;
+        $ok ? $this->info("  OK   {$good}") : $this->error("  FIX  {$bad}");
+    };
+    $isCommon = fn (string $password) => strlen($password) < 6 || in_array($password, ['123456', 'password', 'WU@123456'], true);
+
+    $this->line('Settings');
+    $check(app()->isProduction(), 'APP_ENV is production', 'APP_ENV is not production (normal on a development computer)');
+    $check(! config('app.debug'), 'APP_DEBUG is off', 'APP_DEBUG is on: errors show code and settings to visitors');
+    $check((bool) config('session.secure'), 'Sign-in cookies need https', 'Sign-in cookies may travel over http: set SESSION_SECURE_COOKIE=true');
+    $check(! in_array('*', config('cors.allowed_origins'), true), 'Only listed websites may call the API', 'FRONTEND_URLS contains *');
+
+    $this->line('Default passwords');
+    $check(! $isCommon((string) config('students.portal_password')), 'ID photo page', 'The ID photo page uses a short, well-known password: set STUDENT_PORTAL_PASSWORD');
+    $check(! $isCommon((string) config('students.student_default_password')), 'Students', 'Students start with a short, well-known password: set STUDENT_DEFAULT_PASSWORD');
+    $check(! $isCommon((string) config('attendance.lecturer_default_password')), 'Lecturers', 'Lecturers start with a short, well-known password: set LECTURER_DEFAULT_PASSWORD');
+
+    $this->line('Staff accounts');
+    $weak = User::query()->where('is_active', true)->where('email', 'not like', '%@lecturer.invalid')->get()
+        ->filter(fn (User $u) => collect(DatabaseSeeder::LOCAL_PASSWORDS)->contains(fn ($p) => Hash::check($p, $u->password)));
+    $check($weak->isEmpty(), 'No account uses a password from the source code', 'Change the password or disable: '.$weak->pluck('email')->implode(', '));
+
+    return $problems ? 1 : 0;
+})->purpose('List unsafe settings and default passwords (read-only)');
 
 Artisan::command('permissions:sync', function () {
     Permission::syncCatalog();
@@ -251,6 +292,166 @@ Artisan::command('students:delete
 
     return 0;
 })->purpose('Delete students by ID (soft by default; --permanent removes them and their records for good)');
+
+/*
+| Brings one batch back from Deleted, e.g. after somebody deleted it by mistake.
+| - Only IDs that start with 00: the same list imported after Excel dropped the zeros (26712 for 0026712) leaves
+|   wrong copies in Deleted, and those must stay there.
+| - A student whose copy without the zeros is active is not restored: the same person would be listed twice.
+| - --from / --to: only students deleted in that period (Cambodia time), so older deletions stay deleted.
+| Safe to run again: students already restored are no longer in Deleted.
+*/
+Artisan::command('students:restore
+    {batch : Batch code, e.g. B24}
+    {--from= : Only students deleted at or after this time, Cambodia time ("2026-12-28 14:00")}
+    {--to= : Only students deleted up to and including this minute, Cambodia time ("2026-12-28 15:30")}
+    {--dry-run : Only show what would be restored}
+    {--yes : Skip the confirmation (for scripts)}', function () {
+    $zone = 'Asia/Phnom_Penh';
+    $batch = Batch::where('code', $this->argument('batch'))->first();
+    if (! $batch) {
+        $this->error("Batch \"{$this->argument('batch')}\" is not in Academic Setup.");
+
+        return 1;
+    }
+
+    try {
+        $from = $this->option('from') ? CarbonImmutable::parse($this->option('from'), $zone)->utc() : null;
+        // Deletions carry seconds: "to 15:30" must include 15:30:42.
+        $to = $this->option('to') ? CarbonImmutable::parse($this->option('to'), $zone)->endOfMinute()->utc() : null;
+    } catch (Throwable) {
+        $this->error('--from and --to must be dates like "2026-12-28 14:00".');
+
+        return 1;
+    }
+
+    $deleted = Student::onlyTrashed()->where('batch_id', $batch->id)
+        ->when($from, fn ($q) => $q->where('deleted_at', '>=', $from))
+        ->when($to, fn ($q) => $q->where('deleted_at', '<=', $to))
+        ->with('campus:id,name_en')->orderBy('student_code')->get();
+    [$padded, $unpadded] = $deleted->partition(fn (Student $s) => str_starts_with($s->student_code, '00'));
+
+    $key = fn (Student $s) => ltrim($s->student_code, '0').'|'.$s->major_id;
+    $active = Student::where('batch_id', $batch->id)->get(['id', 'student_code', 'major_id'])->keyBy($key);
+    [$clashes, $students] = $padded->partition(fn (Student $s) => $active->has($key($s)));
+
+    $this->line("Batch {$batch->code}: {$deleted->count()} students in Deleted".($from || $to ? ' for this period.' : '.'));
+    $this->line("Left in Deleted, ID does not start with 00: {$unpadded->count()}");
+    if ($clashes->isNotEmpty()) {
+        $this->warn("Left in Deleted, already active under another form of the ID: {$clashes->count()}");
+        $this->table(['Deleted ID', 'Name (EN)', 'Active ID'], $clashes->map(fn ($s) => [
+            $s->student_code, $s->name_en, $active[$key($s)]->student_code,
+        ])->all());
+    }
+    if ($students->isEmpty()) {
+        $this->info('Nothing to restore.');
+
+        return 0;
+    }
+
+    // Grouped by when they were deleted: one mistake shows as one block of minutes.
+    $this->table(['Deleted at (Cambodia)', 'Campus', 'Students', 'First ID', 'Last ID'], $students
+        ->groupBy(fn ($s) => $s->deleted_at->setTimezone($zone)->format('Y-m-d H:i').'|'.$s->campus?->name_en)->sortKeys()
+        ->map(fn ($group, $name) => [...explode('|', $name, 2), $group->count(), $group->first()->student_code, $group->last()->student_code])
+        ->values()->all());
+    $this->info("To restore: {$students->count()} students");
+
+    if ($this->option('dry-run')) {
+        $this->line('Preview only. Nothing was changed.');
+
+        return 0;
+    }
+    if (! $this->option('yes')) {
+        if (! $this->input->isInteractive()) {
+            $this->error('Add --yes to run without a terminal.');
+
+            return 1;
+        }
+        if ($this->ask('Type RESTORE to continue') !== 'RESTORE') {
+            $this->line('Cancelled. Nothing was restored.');
+
+            return 1;
+        }
+    }
+
+    // One by one so the Audit Log records each student; in groups so a lost connection keeps the finished ones.
+    foreach ($students->chunk(200) as $chunk) {
+        DB::transaction(fn () => $chunk->each(fn (Student $s) => $s->restore()));
+    }
+    $this->info("Restored {$students->count()} students.");
+
+    return 0;
+})->purpose('Restore the deleted students of one batch (IDs starting with 00 only)');
+
+/*
+| Adds the missing 00 to student IDs that lost it in Excel (26712 -> 0026712). A student who is also registered
+| under the full ID is merged into that record. Short IDs in exams, sign-ins, phones and certificates are fixed too. The rules are in StudentIdPadder.
+| Safe to run again: fixed students no longer have a short ID.
+*/
+Artisan::command('students:pad-ids
+    {--dry-run : Only show what would change}
+    {--yes : Skip the confirmation (for scripts)}', function (StudentIdPadder $padder) {
+    $plan = collect($padder->plan());
+    $codes = collect($padder->planCodes());
+    if ($plan->isEmpty() && $codes->isEmpty()) {
+        $this->info('Every student ID already has its full 7 digits.');
+
+        return 0;
+    }
+
+    $titles = ['rename' => 'Add 00', 'merge' => 'Merge into the record with 00', 'leave' => 'Left alone, for the registrar'];
+    foreach ($titles as $action => $title) {
+        $rows = $plan->where('action', $action);
+        if ($rows->isEmpty()) {
+            continue;
+        }
+        $this->line("{$title}: {$rows->count()}");
+        $this->table(['ID', 'New ID', 'Name (EN)', 'Major', 'Batch', 'Details'], $rows->map(fn ($r) => [
+            $r['student']->student_code, $r['code'], $r['student']->name_en, $r['student']->major?->name_en, $r['student']->batch?->code, $r['details'],
+        ])->values()->all());
+    }
+
+    if ($codes->isNotEmpty()) {
+        $this->line('Short IDs saved in other places (exams, sign-ins, phones, certificates, class-only students):');
+        $this->table(['Where', 'ID', 'New ID', 'Name', 'Result'], $codes->map(fn ($r) => [
+            $r['table'] === 'students' ? 'class-only student' : $r['table'], $r['old'], $r['code'], $r['name'] ?? '', $r['reason'] ? "Left alone: {$r['reason']}" : 'Add 00',
+        ])->all());
+    }
+
+    $todo = $plan->where('action', '!=', 'leave');
+    $codesTodo = $codes->whereNull('reason');
+    $this->info("To fix: {$todo->count()} of {$plan->count()} students");
+    if ($codes->isNotEmpty()) {
+        $this->info("To fix: {$codesTodo->count()} of {$codes->count()} IDs in other places");
+    }
+    if ($todo->isEmpty() && $codesTodo->isEmpty()) {
+        return 0;
+    }
+    if ($this->option('dry-run')) {
+        $this->line('Preview only. Nothing was changed.');
+
+        return 0;
+    }
+    if (! $this->option('yes')) {
+        if (! $this->input->isInteractive()) {
+            $this->error('Add --yes to run without a terminal.');
+
+            return 1;
+        }
+        if ($this->ask('Type FIX to continue') !== 'FIX') {
+            $this->line('Cancelled. Nothing was changed.');
+
+            return 1;
+        }
+    }
+
+    // Before the students: their other work must already carry the full ID when they are renamed or merged.
+    DB::transaction(fn () => $codesTodo->each(fn ($row) => $padder->applyCode($row)));
+    $todo->each(fn ($item) => $padder->apply($item));
+    $this->info("Fixed {$todo->count()} students and {$codesTodo->count()} IDs in other places.");
+
+    return 0;
+})->purpose('Add the missing 00 to short student IDs and merge their duplicate records');
 
 /*
 | students:photos-check
@@ -673,5 +874,73 @@ Artisan::command('telegram:chats', function () {
 
     return 0;
 })->purpose('List the Telegram groups the bot can see, with their chat IDs');
+
+Artisan::command('telegram:webhook {url? : https://your-site/backend/api/telegram/webhook} {--remove}', function (ParentBot $bot) {
+    $token = config('services.telegram.bot_token');
+    if (! $token) {
+        $this->error('TELEGRAM_BOT_TOKEN is not set.');
+
+        return 1;
+    }
+    $url = (string) $this->argument('url');
+    if (! $this->option('remove') && ! str_starts_with($url, 'https://')) {
+        $this->error('Give the public https:// address of /api/telegram/webhook.');
+
+        return 1;
+    }
+    $response = rescue(fn () => Http::timeout(10)->post(
+        "https://api.telegram.org/bot{$token}/".($this->option('remove') ? 'deleteWebhook' : 'setWebhook'),
+        $this->option('remove') ? [] : ['url' => $url, 'secret_token' => $bot->webhookSecret(), 'allowed_updates' => ['message']],
+    ), null, false);
+    if (! $response?->successful()) {
+        $this->error($response?->json('description') ?? 'Telegram could not be reached.');
+
+        return 1;
+    }
+    $this->info($this->option('remove') ? 'Webhook removed.' : 'Parents who write to the bot are now remembered.');
+
+    return 0;
+})->purpose('Connect the Telegram bot to this server, so parents who start it can receive report cards');
+
+Artisan::command('awp:arrange {--year=2027}', function (WorkPlanArranger $arranger) {
+    $this->info('Renumbered '.$arranger->arrange((int) $this->option('year')).' activities.');
+})->purpose('Put related work plan activities together (order in config/awp.php); changes numbers only');
+
+Artisan::command('awp:import {file : The work plan workbook (.xlsx)} {--year=2027}', function (WorkPlanImporter $importer) {
+    try {
+        $result = $importer->import($this->argument('file'), (int) $this->option('year'));
+    } catch (\Throwable $e) {
+        $this->error($e->getMessage());
+
+        return 1;
+    }
+    $this->info("Added {$result['added']}, already there {$result['kept']}, skipped ".count($result['skipped']).'.');
+    foreach ($result['skipped'] as $line) {
+        $this->warn($line);
+    }
+
+    return 0;
+})->purpose('Import the unit tabs of the REG-AWP work plan; activities already in the system are not changed');
+
+Artisan::command('awp:remind {--show : Print the message instead of sending it}', function (WorkPlanReminder $reminder) {
+    $today = CarbonImmutable::now('Asia/Phnom_Penh');
+    if ($this->option('show')) {
+        $this->line($reminder->message($today) ?? 'Nothing to report today.');
+
+        return 0;
+    }
+    try {
+        $this->info($reminder->send($today));
+    } catch (\Throwable $e) {
+        report($e);
+        $this->error($e->getMessage());
+
+        return 1;
+    }
+
+    return 0;
+})->purpose('Send the daily REG-AWP alert to the Telegram group');
+
+Schedule::command('awp:remind')->dailyAt('08:00')->timezone('Asia/Phnom_Penh');
 
 Schedule::command('calendar:remind')->dailyAt('08:00')->timezone('Asia/Phnom_Penh');

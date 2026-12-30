@@ -2,7 +2,7 @@
 
 import { Fragment, useMemo, useState, type CSSProperties } from "react";
 import { Building, Check, Pencil, RefreshCw } from "@/components/icons";
-import { Button, Card, EmptyState, ErrorState, IconButton, PageContainer, PageHeader, Skeleton, useToast } from "@/components/ui";
+import { Button, Card, EmptyState, ErrorState, IconButton, PageContainer, PageHeader, Skeleton, useToast, FilterPanel } from "@/components/ui";
 import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -52,29 +52,31 @@ export function StudentsByClassView() {
 
       <div className="flex flex-col gap-5">
         <Card>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-            <ChoiceSelect id="sbc-campus" label="Campus" emptyLabel="All campuses" value={filters.campus_id ?? ""} onChange={set("campus_id")} options={(data?.filters.campuses ?? []).map((c) => ({ value: String(c.id), label: c.label }))} />
-            <ChoiceSelect id="sbc-batch" label="Batch" emptyLabel="All batches" value={filters.batch_id ?? ""} onChange={set("batch_id")} options={(data?.filters.batches ?? []).map((b) => ({ value: String(b.id), label: b.label }))} />
-            <ChoiceSelect
-              id="sbc-year"
-              label="Year"
-              emptyLabel="Year I–V (all)"
-              value={filters.year_level ?? ""}
-              onChange={set("year_level")}
-              options={Array.from({ length: data?.filters.year_levels ?? 5 }, (_, i) => ({ value: String(i + 1), label: `Year ${i + 1}` }))}
-            />
-            <ChoiceSelect
-              id="sbc-semester"
-              label="Semester"
-              emptyLabel="Any semester"
-              value={filters.semester ?? ""}
-              onChange={set("semester")}
-              options={Array.from({ length: data?.filters.semesters_per_year ?? 2 }, (_, i) => ({ value: String(i + 1), label: `Semester ${i + 1}` }))}
-            />
-            <div className="flex items-end">
-              <IconButton icon={RefreshCw} label="Refresh" variant="outline" onClick={refetch} disabled={loading} />
+          <FilterPanel active={Object.values(filters).filter(Boolean).length}>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+              <ChoiceSelect id="sbc-campus" label="Campus" emptyLabel="All campuses" value={filters.campus_id ?? ""} onChange={set("campus_id")} options={(data?.filters.campuses ?? []).map((c) => ({ value: String(c.id), label: c.label }))} />
+              <ChoiceSelect id="sbc-batch" label="Batch" emptyLabel="All batches" value={filters.batch_id ?? ""} onChange={set("batch_id")} options={(data?.filters.batches ?? []).map((b) => ({ value: String(b.id), label: b.label }))} />
+              <ChoiceSelect
+                id="sbc-year"
+                label="Year"
+                emptyLabel="Year I–V (all)"
+                value={filters.year_level ?? ""}
+                onChange={set("year_level")}
+                options={Array.from({ length: data?.filters.year_levels ?? 5 }, (_, i) => ({ value: String(i + 1), label: `Year ${i + 1}` }))}
+              />
+              <ChoiceSelect
+                id="sbc-semester"
+                label="Semester"
+                emptyLabel="Any semester"
+                value={filters.semester ?? ""}
+                onChange={set("semester")}
+                options={Array.from({ length: data?.filters.semesters_per_year ?? 2 }, (_, i) => ({ value: String(i + 1), label: `Semester ${i + 1}` }))}
+              />
+              <div className="flex items-end">
+                <IconButton icon={RefreshCw} label="Refresh" variant="outline" onClick={refetch} disabled={loading} />
+              </div>
             </div>
-          </div>
+          </FilterPanel>
         </Card>
 
         {editing && (

@@ -412,7 +412,7 @@ function CardBrowser({
     },
     {
       key: "name_en",
-      header: "Student",
+      header: "Student", cardTitle: true,
       sortable: true,
       cell: (row) => (
         <div className="flex min-w-0 max-w-56 items-center gap-3">

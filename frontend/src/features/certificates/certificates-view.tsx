@@ -32,7 +32,7 @@ export function CertificatesView() {
     { key: "student_code", header: "ID", cell: (r) => <span className="font-mono">{r.student_code || "—"}</span> },
     {
       key: "name",
-      header: "Name",
+      header: "Name", cardTitle: true,
       cell: (r) => (
         <div className="min-w-0">
           <p className="font-medium">{[r.en_surname, r.en_given_name].filter(Boolean).join(" ") || "—"}</p>

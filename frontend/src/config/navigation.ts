@@ -95,6 +95,22 @@ export const navigation: NavSection[] = [
     ],
   },
   {
+    // The Registrar's Office annual work plan: everyone reads all of it, each unit edits its own page.
+    id: "awp",
+    label: "REG-AWP",
+    icon: ClipboardCheck,
+    items: [
+      { type: "link", id: "awp-dashboard", label: "AWP Dashboard", href: "/awp", icon: LayoutDashboard, match: "exact", permission: "awp.view" },
+      { type: "link", id: "awp-plan", label: "REG AWP", href: "/awp/plan", icon: ClipboardList, permission: "awp.view" },
+      { type: "link", id: "awp-report", label: "AWP Report", href: "/awp/report", icon: ChartColumn, permission: "awp.view" },
+      { type: "link", id: "awp-unit-5", label: "Certificate & ID Card", href: "/awp/unit/5", icon: Users, permission: "awp.view" },
+      { type: "link", id: "awp-unit-1", label: "Enrollment & Statistics", href: "/awp/unit/1", icon: Users, permission: "awp.view" },
+      { type: "link", id: "awp-unit-4", label: "Exam Affairs", href: "/awp/unit/4", icon: Users, permission: "awp.view" },
+      { type: "link", id: "awp-unit-3", label: "Grading", href: "/awp/unit/3", icon: Users, permission: "awp.view" },
+      { type: "link", id: "awp-unit-6", label: "Office Management", href: "/awp/unit/6", icon: Users, permission: "awp.view" },
+    ],
+  },
+  {
     id: "reports",
     label: "Reports",
     icon: Activity,

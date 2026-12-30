@@ -7,6 +7,7 @@ use App\Http\Resources\AttendanceClassResource;
 use App\Models\Attendance\AttendanceClass;
 use App\Models\Attendance\AttendanceRecord;
 use App\Models\Attendance\AttendanceRescan;
+use App\Models\Attendance\AttendanceScanBlock;
 use App\Models\Attendance\AttendanceSession;
 use App\Services\Attendance\AttendanceQr;
 use App\Services\Attendance\AttendanceSessions;
@@ -31,6 +32,7 @@ class AttendanceSessionController extends Controller
     public function open(Request $request, AttendanceClass $class, AttendanceSessions $sessions, ClassRoster $roster): JsonResponse
     {
         $this->authorizeClass($request, $class);
+        $this->requireEnabled($class);
         $day = $this->day($request, $class, AttendanceClass::localToday()->format('Y-m-d'), qr: true);
         $roster->sync($class);
 
@@ -41,6 +43,7 @@ class AttendanceSessionController extends Controller
     public function addByHand(Request $request, AttendanceClass $class, AttendanceSessions $sessions): JsonResponse
     {
         $this->authorizeClass($request, $class);
+        $this->requireEnabled($class);
         $date = $this->date($request, $class);
         $this->requireUnlocked($request, $class, $class->sessions()->where('date', $date)->first(), $date);
 
@@ -129,6 +132,7 @@ class AttendanceSessionController extends Controller
     public function qr(Request $request, AttendanceSession $session, AttendanceQr $qr): JsonResponse
     {
         $this->authorizeSession($request, $session);
+        $this->requireEnabled($session->attendanceClass);
         abort_unless($session->isOpen(), 422, 'This session is closed. Open it again to show the QR code.');
 
         // Showing the code is what starts a session of the day: Late counts from here.
@@ -224,7 +228,9 @@ class AttendanceSessionController extends Controller
         // Unpaid students who scanned: for the office only.
         $blocked = $office ? DB::table('attendance_blocked_scans')->where('attendance_session_id', $session->id)->get(['student_id', 'period'])->groupBy('student_id') : collect();
 
-        $rows = $students->map(function ($s) use ($records, $periods, $current, $rescans, $unpaid, $office, $blocked) {
+        $blocks = AttendanceScanBlock::query()->where('attendance_session_id', $session->id)->get()->groupBy('student_id');
+
+        $rows = $students->map(function ($s) use ($session, $records, $periods, $current, $rescans, $unpaid, $office, $blocked, $blocks) {
             $mine = ($records[$s->id] ?? collect())->keyBy('period');
             $r = $mine->get($current);
 
@@ -236,12 +242,17 @@ class AttendanceSessionController extends Controller
                 'gender' => $s->gender,
                 'major' => $s->major?->code ?: $s->major?->name_en,
                 'status' => $r?->status,
-                'unpaid' => isset($unpaid[$s->id]),
+                // Unpaid. Named for what to do: a lecturer is never told why.
+                'see_office' => isset($unpaid[$s->id]),
                 ...($office ? ['blocked' => ($blocked[$s->id] ?? collect())->pluck('period')->map(fn ($p) => (int) $p)->sort()->values()->all()] : []),
                 // One mark per period (null = none yet).
                 'marks' => array_map(fn ($p) => $mine->get($p)?->status, $periods),
                 // Sessions scanned from a browser this student ID never used before.
                 'new_browser' => array_values(array_filter($periods, fn ($p) => (bool) $mine->get($p)?->new_browser)),
+                // Why the running session refused them: other_phone or other_id.
+                'block' => $session->isOpen() && ($office || ! isset($unpaid[$s->id])) ? ($blocks[$s->id] ?? collect())->firstWhere('period', $current)?->reason : null,
+                // Sessions checked in from another student's phone, after an unlock.
+                'other_phone_periods' => ($blocks[$s->id] ?? collect())->whereNotNull('guest_at')->pluck('period')->map(fn ($p) => (int) $p)->sort()->values()->all(),
                 // Allowed to scan once more, and has not done it yet.
                 'can_rescan' => $rescans->has($s->id),
                 'source' => $r?->source,
@@ -273,7 +284,7 @@ class AttendanceSessionController extends Controller
             'totals' => [
                 // Students by their mark in that period.
                 ...collect(array_keys(config('attendance.statuses')))->mapWithKeys(fn ($s) => [$s => $rows->where('status', $s)->count()])->all(),
-                'not_scanned' => $rows->whereNull('status')->where('unpaid', false)->count(),
+                'not_scanned' => $rows->whereNull('status')->where('see_office', false)->count(),
                 'students' => $rows->count(),
             ],
             'students' => $rows->all(),
@@ -301,6 +312,11 @@ class AttendanceSessionController extends Controller
     private function isOffice(Request $request): bool
     {
         return $request->user()->hasPermission('attendance.create');
+    }
+
+    private function requireEnabled(AttendanceClass $class): void
+    {
+        abort_if($class->disabled_at !== null, 422, 'This class is disabled. Enable it in the class list first.');
     }
 
     private function authorizeClass(Request $request, AttendanceClass $class): void

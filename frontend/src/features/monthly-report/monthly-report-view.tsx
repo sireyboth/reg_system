@@ -41,7 +41,7 @@ import {
   Skeleton,
   Tabs,
   useToast,
-  type IconTileTone,
+  type IconTileTone, FilterPanel
 } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
@@ -260,45 +260,47 @@ function FilterBar({
 
   return (
     <Card>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {(f?.campuses.length ?? 0) > 1 && (
-          <ChoiceSelect id="mr-campus" label="Campus" emptyLabel="All campuses" value={filters.campus_id ?? ""} onChange={set("campus_id")} options={options(f?.campuses)} />
-        )}
-        <ChoiceSelect id="mr-faculty" label="Faculty" emptyLabel="All faculties" value={filters.faculty_id ?? ""} onChange={set("faculty_id")} options={options(f?.faculties)} />
-        <ChoiceSelect id="mr-major" label="Major" emptyLabel="All majors" value={filters.major_id ?? ""} onChange={set("major_id")} options={options(majors)} />
-        <ChoiceSelect id="mr-shift" label="Shift" emptyLabel="All shifts" value={filters.shift_id ?? ""} onChange={set("shift_id")} options={options(f?.shifts)} />
-        <ChoiceSelect id="mr-batch" label="Batch" emptyLabel="All batches" value={filters.batch_id ?? ""} onChange={set("batch_id")} options={options(f?.batches)} />
-        <ChoiceSelect id="mr-degree" label="Degree" emptyLabel="All degrees" value={filters.degree_type_id ?? ""} onChange={set("degree_type_id")} options={options(f?.degree_types)} />
-        <ChoiceSelect
-          id="mr-year"
-          label="Year"
-          emptyLabel="All years"
-          value={filters.year_level ?? ""}
-          onChange={set("year_level")}
-          options={(f?.year_levels ?? []).map((y) => ({ value: String(y), label: `Year ${y}` }))}
-        />
-        <ChoiceSelect
-          id="mr-semester"
-          label="Semester"
-          emptyLabel="Both semesters"
-          value={filters.semester ?? ""}
-          onChange={set("semester")}
-          options={[
-            { value: "1", label: "Semester 1" },
-            { value: "2", label: "Semester 2" },
-          ]}
-        />
-        <ChoiceSelect id="mr-from" label="Table from" emptyLabel="Latest 12" value={filters.from ?? ""} onChange={set("from")} options={months} />
-        <ChoiceSelect id="mr-to" label="Table to" emptyLabel="Latest" value={filters.to ?? ""} onChange={set("to")} options={months} />
-        <div className="flex items-end gap-2">
-          {active > 0 && (
-            <Button variant="ghost" onClick={() => onChange({ base: filters.base, target: filters.target })}>
-              Clear {active}
-            </Button>
+      <FilterPanel active={Object.values(filters).filter(Boolean).length}>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          {(f?.campuses.length ?? 0) > 1 && (
+            <ChoiceSelect id="mr-campus" label="Campus" emptyLabel="All campuses" value={filters.campus_id ?? ""} onChange={set("campus_id")} options={options(f?.campuses)} />
           )}
-          <IconButton icon={RefreshCw} label="Refresh figures" variant="outline" onClick={onRefresh} disabled={loading} />
+          <ChoiceSelect id="mr-faculty" label="Faculty" emptyLabel="All faculties" value={filters.faculty_id ?? ""} onChange={set("faculty_id")} options={options(f?.faculties)} />
+          <ChoiceSelect id="mr-major" label="Major" emptyLabel="All majors" value={filters.major_id ?? ""} onChange={set("major_id")} options={options(majors)} />
+          <ChoiceSelect id="mr-shift" label="Shift" emptyLabel="All shifts" value={filters.shift_id ?? ""} onChange={set("shift_id")} options={options(f?.shifts)} />
+          <ChoiceSelect id="mr-batch" label="Batch" emptyLabel="All batches" value={filters.batch_id ?? ""} onChange={set("batch_id")} options={options(f?.batches)} />
+          <ChoiceSelect id="mr-degree" label="Degree" emptyLabel="All degrees" value={filters.degree_type_id ?? ""} onChange={set("degree_type_id")} options={options(f?.degree_types)} />
+          <ChoiceSelect
+            id="mr-year"
+            label="Year"
+            emptyLabel="All years"
+            value={filters.year_level ?? ""}
+            onChange={set("year_level")}
+            options={(f?.year_levels ?? []).map((y) => ({ value: String(y), label: `Year ${y}` }))}
+          />
+          <ChoiceSelect
+            id="mr-semester"
+            label="Semester"
+            emptyLabel="Both semesters"
+            value={filters.semester ?? ""}
+            onChange={set("semester")}
+            options={[
+              { value: "1", label: "Semester 1" },
+              { value: "2", label: "Semester 2" },
+            ]}
+          />
+          <ChoiceSelect id="mr-from" label="Table from" emptyLabel="Latest 12" value={filters.from ?? ""} onChange={set("from")} options={months} />
+          <ChoiceSelect id="mr-to" label="Table to" emptyLabel="Latest" value={filters.to ?? ""} onChange={set("to")} options={months} />
+          <div className="flex items-end gap-2">
+            {active > 0 && (
+              <Button variant="ghost" onClick={() => onChange({ base: filters.base, target: filters.target })}>
+                Clear {active}
+              </Button>
+            )}
+            <IconButton icon={RefreshCw} label="Refresh figures" variant="outline" onClick={onRefresh} disabled={loading} />
+          </div>
         </div>
-      </div>
+      </FilterPanel>
     </Card>
   );
 }
@@ -410,7 +412,7 @@ function CompareSection({ data, filters, onChange }: { data: MonthlyReport; filt
 
 function Hero({ title, subtitle, total, change, pickers }: { title: string; subtitle: string; total: number; change?: ReactNode; pickers: ReactNode }) {
   return (
-    <section className="overflow-hidden rounded-xl bg-gradient-to-br from-[#2563eb] via-[#7c3aed] to-[#db2777] p-5 text-white shadow-sm sm:p-6">
+    <section className="overflow-hidden rounded-xl bg-primary p-5 text-primary-fg shadow-sm sm:p-6">
       <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
         <div className="min-w-0">
           <p className="text-[13px] font-medium uppercase tracking-wide text-white/75">Students this month</p>

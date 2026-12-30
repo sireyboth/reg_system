@@ -21,11 +21,25 @@ class Student extends Model
     /** @use HasFactory<StudentFactory> */
     use HasFactory, RecordsActivity, SoftDeletes;
 
+    /** The parent's Telegram: a phone number or a @username, which is what a t.me link can open. */
+    public const TELEGRAM_RULE = 'regex:/^(@?[A-Za-z][A-Za-z0-9_]{3,31}|\+?[0-9][0-9 ]{7,19})$/';
+
+    /**
+     * Global scope that hides class-only records everywhere: the main list, reports, ID cards, exams, letters.
+     * Attendance lifts it, because a class list may hold them.
+     */
+    public const CLASS_ONLY_SCOPE = 'classOnly';
+
+    protected static function booted(): void
+    {
+        static::addGlobalScope(self::CLASS_ONLY_SCOPE, fn (Builder $query) => $query->where($query->getModel()->qualifyColumn('class_only'), false));
+    }
+
     /** Fields the form writes directly. Placement and audit columns are set by the system. */
     public const FORM_FIELDS = [
         'student_code', 'batch_id', 'name_kh', 'name_en', 'surname', 'given_name', 'gender', 'date_of_birth',
         'degree_type_id', 'shift_id', 'major_id', 'campus_id', 'intake_id', 'status', 'registered_at',
-        'class_group_id', 'nationality', 'phone', 'father_phone', 'mother_phone',
+        'class_group_id', 'nationality', 'phone', 'father_phone', 'mother_phone', 'parent_telegram',
         'place_of_birth', 'address', 'occupation', 'marital_status',
         'en_surname', 'en_given_name', 'kh_surname', 'kh_given_name', 'place_of_birth_en', 'place_of_birth_kh',
         'current_address_en', 'current_address_kh', 'academic_year',

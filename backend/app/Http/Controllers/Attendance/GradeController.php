@@ -5,12 +5,15 @@ namespace App\Http\Controllers\Attendance;
 use App\Http\Controllers\Controller;
 use App\Models\Attendance\AttendanceClass;
 use App\Models\Attendance\AttendanceGrade;
+use App\Models\Attendance\ParentSend;
 use App\Models\Student;
+use App\Services\Attendance\ParentBot;
 use App\Services\Attendance\EGrade;
 use App\Services\Attendance\ReportCard;
 use App\Services\Attendance\UnpaidStudents;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 /** The E-Grade of a class (lecturers: their own classes) and the report cards (office only). */
@@ -84,7 +87,7 @@ class GradeController extends Controller
     }
 
     /** Report cards of one student, or of every student in a class. They show other lecturers' scores: office only. */
-    public function reportCards(Request $request, ReportCard $cards): JsonResponse
+    public function reportCards(Request $request, ReportCard $cards, ParentBot $bot): JsonResponse
     {
         $data = $request->validate([
             'student_code' => ['required_without:class_id', 'nullable', 'string', 'max:30'],
@@ -100,16 +103,56 @@ class GradeController extends Controller
         }
 
         // Newest registration first; the one that has classes wins (an ID may have several registrations).
-        $students = Student::query()->whereRaw('lower(student_code) = ?', [mb_strtolower(trim($data['student_code']))])->orderByDesc('id')->pluck('id');
+        $students = Student::query()->withoutGlobalScope(Student::CLASS_ONLY_SCOPE)->whereRaw('lower(student_code) = ?', [mb_strtolower(trim($data['student_code']))])->orderByDesc('id')->pluck('id');
         abort_if($students->isEmpty(), 404, 'No student with this ID.');
         foreach ($students as $id) {
             if ($terms = $cards->terms($id)) {
                 $term = isset($data['year_level'], $data['semester']) ? $data : $terms[0];
 
-                return response()->json(['data' => $cards->cards([$id], (int) $term['year_level'], (int) $term['semester']), 'terms' => $terms]);
+                return response()->json([
+                    'data' => $cards->cards([$id], (int) $term['year_level'], (int) $term['semester']),
+                    'terms' => $terms,
+                    // Beside the card, not in it: the card is also what the student downloads.
+                    'parent_telegram' => Student::query()->withoutGlobalScope(Student::CLASS_ONLY_SCOPE)->whereKey($id)->value('parent_telegram'),
+                    'sends' => ParentSend::historyOf(Student::query()->withoutGlobalScope(Student::CLASS_ONLY_SCOPE)->whereKey($id)->value('student_code')),
+                    'parent_bot' => $bot->link(),
+                ]);
             }
         }
         abort(404, 'This student is not in any class yet.');
+    }
+
+    /**
+     * Send a report card to a parent through the office bot, or record that the office sent one class's
+     * attendance itself. The Telegram is kept on the student record; history holds who sent what, and when.
+     */
+    public function sendToParent(Request $request, int $student, ParentBot $bot): JsonResponse
+    {
+        $data = $request->validate([
+            'parent_telegram' => ['required', 'string', 'max:40', Student::TELEGRAM_RULE],
+            'year_level' => ['required', 'integer', 'between:1,'.config('students.max_year_level')],
+            'semester' => ['required', 'integer', 'between:1,'.config('students.semesters_per_year')],
+            'attendance_class_id' => ['nullable', 'integer', Rule::exists('attendance_classes', 'id')->withoutTrashed()],
+            'file' => ['required_without:attendance_class_id', 'file', 'mimes:pdf', 'max:2048'],
+        ], ['parent_telegram.regex' => 'Type a phone number (012 345 678) or a Telegram @username.']);
+        // The campus limit of the signed-in user still applies (CampusScope).
+        $record = Student::query()->withoutGlobalScope(Student::CLASS_ONLY_SCOPE)->findOrFail($student);
+        $record->update(['parent_telegram' => $data['parent_telegram']]);
+
+        // Sent before it is recorded: a send that failed must not appear in the history.
+        if (! isset($data['attendance_class_id'])) {
+            $name = trim(($record->name_en ?: $record->name_kh).' '.$record->student_code);
+            $bot->sendDocument($data['parent_telegram'], $request->file('file'), preg_replace('#[\\\\/:*?"<>|]+#', '-', $name).'.pdf');
+        }
+
+        ParentSend::create([
+            'student_id' => $record->id, 'attendance_class_id' => $data['attendance_class_id'] ?? null,
+            'kind' => isset($data['attendance_class_id']) ? 'attendance' : 'report',
+            'year_level' => $data['year_level'], 'semester' => $data['semester'],
+            'sent_to' => $data['parent_telegram'], 'sent_by' => $request->user()->id,
+        ]);
+
+        return response()->json(['data' => ParentSend::historyOf($record->student_code)]);
     }
 
     private function sheet(AttendanceClass $class, EGrade $grades): array

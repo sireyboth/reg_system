@@ -152,7 +152,7 @@ class ExamPaymentController extends Controller
      * POST /exam-periods/{period}/registrations: add one student x subject by hand, for a student who
      * missed the import file. A Student ID already in this period gets the subject added (their details
      * are kept as they are); a new Student ID also needs a full name. Like an imported subject it
-     * starts as not paid. The Student ID is matched exactly as typed, the same way the import matches it.
+     * starts as not paid. The Student ID gets its missing 00 first (StudentCode), like the import.
      */
     public function storeRegistration(Request $request, ExamPeriod $period): JsonResponse
     {
@@ -218,7 +218,7 @@ class ExamPaymentController extends Controller
     /**
      * PUT /exam-periods/{period}/candidates/{candidate}: correct a student's details (a typo in the
      * import file). Allowed after lock too: the printed lists and the public lookup read these
-     * fields, so a wrong name or Student ID must be fixable. The Student ID is kept exactly as typed,
+     * fields, so a wrong name or Student ID must be fixable. The Student ID gets its missing 00,
      * like the import, and stays unique within the period.
      */
     public function updateCandidate(Request $request, ExamPeriod $period, ExamCandidate $candidate): JsonResponse

@@ -3,19 +3,14 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { FileSpreadsheet, Printer } from "@/components/icons";
-import { Button, Card, EmptyState, ErrorState, PageContainer, PageHeader, Skeleton, useToast } from "@/components/ui";
-import { useAsyncAction } from "@/hooks/use-async-action";
+import { Printer } from "@/components/icons";
+import { Button, ErrorState, Skeleton } from "@/components/ui";
 import { useRequest } from "@/hooks/use-request";
-import { getErrorMessage } from "@/lib/api";
-import { cn } from "@/lib/cn";
-import { useAuth } from "@/providers/auth-provider";
-import { FitWidth } from "@/features/monthly-statistics/statistics-view";
 import { ChoiceSelect } from "@/features/students/shared";
 import { studentReportApi, type StudentReport } from "./api";
 import { REPORT_WIDTH, ReportSheet } from "./report-sheet";
 
-function useStudentReport(initialMonth?: string) {
+export function useStudentReport(initialMonth?: string) {
   const [month, setMonth] = useState(initialMonth);
   const request = useRequest((signal) => studentReportApi.get(month, signal), { month });
   return { ...request, month, setMonth };
@@ -31,62 +26,6 @@ function MonthSelect({ data, month, onChange }: { data?: StudentReport; month?: 
       onChange={(v) => onChange(v || undefined)}
       options={(data?.months ?? []).map((m) => ({ value: m.month, label: m.label }))}
     />
-  );
-}
-
-export function StudentReportView() {
-  const { can } = useAuth();
-  const toast = useToast();
-  const { data, loading, error, refetch, month, setMonth } = useStudentReport();
-  const excel = useAsyncAction(() => studentReportApi.export(month), {
-    onError: (err) => toast.error("Could not export the Excel file", { description: getErrorMessage(err) }),
-  });
-  const ready = Boolean(data?.month);
-
-  return (
-    <PageContainer width="full">
-      <PageHeader
-        title="Student Report"
-        description="Summary by campus and batch: a saved month compared with the month before."
-        actions={
-          <div className="flex gap-2">
-            {can("monthly-report.export") && (
-              <Button variant="outline" leftIcon={FileSpreadsheet} disabled={!ready} loading={excel.pending} loadingText="Exporting…" onClick={() => void excel.run()}>
-                Excel
-              </Button>
-            )}
-            <Button leftIcon={Printer} disabled={!ready} onClick={() => window.open(`/monthly-report/summary/print${month ? `?month=${month}` : ""}`, "_blank", "noopener")}>
-              Print / PDF
-            </Button>
-          </div>
-        }
-      />
-      <div className="flex flex-col gap-5">
-        <Card>
-          <div className="max-w-60">
-            <MonthSelect data={data} month={month} onChange={setMonth} />
-          </div>
-        </Card>
-        {error && !data ? (
-          <Card>
-            <ErrorState error={error} onRetry={refetch} />
-          </Card>
-        ) : !data ? (
-          <Skeleton className="h-[900px] rounded-xl" />
-        ) : !data.month ? (
-          <Card>
-            <EmptyState title="No month saved yet" description="Save this month on the Monthly Report page, then the report appears here." action={<Link href="/monthly-report" className="underline">Open Monthly Report</Link>} />
-          </Card>
-        ) : (
-          // The sheet on a grey desk, as it prints.
-          <div className={cn("rounded-xl bg-[#d9d9d9] p-3 transition-opacity sm:p-6", loading && "opacity-60")}>
-            <FitWidth width={REPORT_WIDTH}>
-              <ReportSheet data={data} />
-            </FitWidth>
-          </div>
-        )}
-      </div>
-    </PageContainer>
   );
 }
 

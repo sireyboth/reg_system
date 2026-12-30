@@ -417,5 +417,9 @@ class StudentManagementTest extends TestCase
 
         // A user with no campus ticked still sees both.
         $this->actingAs($this->admin)->getJson('/api/students')->assertJsonPath('meta.total', 2);
+
+        // The Campus filter narrows the list to one campus.
+        $this->getJson("/api/students?campus_id={$other->id}")
+            ->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $theirs);
     }
 }

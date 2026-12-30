@@ -103,4 +103,52 @@ class StudentReportTest extends TestCase
     {
         $this->actingAs(User::factory()->create(['is_active' => true]))->getJson('/api/reports/student-report')->assertForbidden();
     }
+
+    public function test_the_dashboard_agrees_with_the_sheet_and_adds_movements_over_a_semester(): void
+    {
+        $this->student('active')->update(['gender' => 'F']);
+        $leaver = $this->student('active');
+        $leaver->update(['gender' => 'M']);
+        $this->saveMonth('2026-11');
+
+        $this->setStatus($leaver, 'graduated');
+        $this->student('unpaid')->update(['gender' => 'F']);
+        $this->saveMonth('2026-12');
+        $this->student('transferred')->update(['gender' => 'M']);
+        $this->saveMonth('2027-01');
+
+        $url = '/api/reports/student-report/dashboard';
+        $month = $this->actingAs($this->admin)->getJson("{$url}?month=2026-12")->assertOk()
+            ->assertJsonPath('previous_label', 'Nov 2026')->json();
+        $this->assertSame([2, 2], $month['current']['active']);
+        $this->assertSame([1, 1], $month['current']['unpaid']);
+        $this->assertSame([1, 1], $month['current']['new_total']);
+        $this->assertSame([1, 0], $month['current']['left_total']);
+        $this->assertSame([1, 0], $month['current']['status_graduated']);
+        $this->assertNull($month['previous']['new_total']); // nothing is saved before November
+
+        // Semester 1 (Oct-Mar): state from January, movements of December and January together.
+        $semester = $this->actingAs($this->admin)->getJson("{$url}?period=semester")->assertOk()
+            ->assertJsonPath('period_label', 'Semester 1 · 2026–2027')
+            ->assertJsonPath('previous_label', null)->json();
+        $this->assertSame([3, 2], $semester['current']['active']);
+        $this->assertSame([2, 1], $semester['current']['new_total']);
+        $this->assertSame([1, 0], $semester['current']['left_total']);
+        $this->assertSame([3, 2], $semester['breakdowns']['campus'][0]['current']['active']);
+        $this->assertSame([3, 2], $semester['campuses'][0]['batch'][0]['current']['active']);
+    }
+
+    public function test_the_dashboard_filters_by_campus_and_needs_permission(): void
+    {
+        $other = Campus::create(['code' => 'BR', 'name_en' => 'Branch']);
+        $this->student('active')->update(['gender' => 'M']);
+        $this->student('active', $other)->update(['gender' => 'M']);
+        $this->saveMonth('2026-12');
+
+        $url = '/api/reports/student-report/dashboard';
+        $this->actingAs(User::factory()->create(['is_active' => true]))->getJson($url)->assertForbidden();
+        $this->actingAs($this->admin)->getJson("{$url}?campus_id={$other->id}")->assertOk()
+            ->assertJsonPath('current.active', [1, 0]);
+        $this->actingAs($this->admin)->getJson("{$url}?period=day")->assertUnprocessable();
+    }
 }

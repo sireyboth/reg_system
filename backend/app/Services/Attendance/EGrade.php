@@ -32,7 +32,7 @@ class EGrade
 
         return $students->map(fn ($s) => [
             'id' => $s->id,
-            'unpaid' => isset($unpaid[$s->id]),
+            'see_office' => isset($unpaid[$s->id]),
             'student_code' => $s->student_code,
             'name_en' => $s->name_en,
             'name_kh' => $s->name_kh,

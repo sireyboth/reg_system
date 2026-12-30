@@ -13,8 +13,10 @@ import {
   CircleX,
   Clock,
   Eye,
+  ClipboardList,
   GraduationCap,
   Icon,
+  IdCard,
   Info,
   RefreshCw,
   ShieldCheck,
@@ -39,6 +41,7 @@ import {
   Tabs,
   type DataTableColumn,
   type IconTileTone,
+  FilterPanel,
 } from "@/components/ui";
 import { useRequest } from "@/hooks/use-request";
 import { cn } from "@/lib/cn";
@@ -83,7 +86,6 @@ export function DashboardView() {
 
   return (
     <PageContainer>
-      <h1 className="sr-only">Dashboard</h1>
       <div className="flex flex-col gap-5">
         <FilterBar data={data} filters={filters} onChange={setFilters} loading={loading} onRefresh={refetch} />
 
@@ -164,14 +166,19 @@ function FilterBar({
   };
 
   return (
-    <div className="flex flex-wrap items-end gap-3">
-      <div className="mr-auto min-w-0">
-        <p className="text-[17px] font-bold">Registration overview</p>
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <div className="min-w-0">
+        <h1 className="text-[22px] font-semibold leading-tight tracking-tight sm:text-[26px]">Registration overview</h1>
         <p className="mt-0.5 text-[13px] text-fg-muted">
           {data ? `Updated ${new Date(data.generated_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Loading figures…"}
           {active > 0 && ` · ${active} filter${active > 1 ? "s" : ""} applied`}
         </p>
       </div>
+      <QuickActions />
+      </div>
+      <div className="flex flex-wrap items-end gap-3 sm:rounded-xl sm:border sm:border-border sm:bg-surface sm:p-4 sm:shadow-sm">
+      <FilterPanel active={active}>
       <div className="grid w-full grid-cols-2 gap-3 sm:flex sm:w-auto sm:items-end">
         <ChoiceSelect id="dash-batch" label="Batch" emptyLabel="All batches" value={filters.batch_id ?? ""} onChange={set("batch_id")} options={options(f?.batches)} containerClassName="sm:w-36" />
         {(f?.campuses.length ?? 0) > 1 && (
@@ -181,8 +188,31 @@ function FilterBar({
         <ChoiceSelect id="dash-major" label="Major" emptyLabel="All majors" value={filters.major_id ?? ""} onChange={set("major_id")} options={options(majors)} containerClassName="sm:w-56" />
         <ChoiceSelect id="dash-shift" label="Shift" emptyLabel="All shifts" value={filters.shift_id ?? ""} onChange={set("shift_id")} options={options(f?.shifts)} containerClassName="sm:w-36" />
       </div>
-      <IconButton icon={RefreshCw} label="Refresh figures" variant="outline" onClick={onRefresh} disabled={loading} className="hidden sm:inline-flex" />
+      </FilterPanel>
+      <IconButton icon={RefreshCw} label="Refresh figures" variant="outline" onClick={onRefresh} disabled={loading} className="ml-auto hidden sm:inline-flex" />
+      </div>
     </div>
+  );
+}
+
+/** The everyday jobs, one tap from the dashboard. Each shows only to people allowed to do it. */
+function QuickActions() {
+  const { can } = useAuth();
+  const actions = [
+    { label: "Add student", href: "/students/new", icon: UserPlus, permission: "students.create" },
+    { label: "Attendance", href: "/attendance", icon: ClipboardList, permission: "attendance.view" },
+    { label: "ID cards", href: "/id-cards", icon: IdCard, permission: "id-cards.view" },
+    { label: "Monthly report", href: "/monthly-report", icon: ChartColumn, permission: "monthly-report.view" },
+  ].filter((a) => can(a.permission));
+  if (actions.length === 0) return null;
+  return (
+    <nav aria-label="Quick actions" className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:justify-end">
+      {actions.map((a, i) => (
+        <ButtonLink key={a.href} href={a.href} leftIcon={a.icon} variant={i === 0 ? "primary" : "outline"}>
+          {a.label}
+        </ButtonLink>
+      ))}
+    </nav>
   );
 }
 

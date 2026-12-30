@@ -178,7 +178,7 @@ export function BlockedScan() {
 export function UnpaidBadge() {
   // A lecturer is told where to send the student, not why.
   const office = useAuth().can("attendance.create");
-  return <span className="inline-flex items-center whitespace-nowrap rounded-full bg-[#7c3aed] px-2 py-0.5 text-xs font-semibold text-white">{office ? "Unpaid · see Registrar" : "See Registrar's Office"}</span>;
+  return <span className="inline-flex items-center whitespace-nowrap rounded-full bg-[#7c3aed] px-2 py-0.5 text-xs font-semibold text-white">{office ? "Unpaid · see Registrar" : "Visit Registrar's Office"}</span>;
 }
 
 /** Row colour of a student, by their mark. Unpaid has its own, so it is never read as Unexcused. */

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Attendance;
 use App\Http\Controllers\Controller;
 use App\Models\Attendance\AttendanceDevice;
 use App\Models\Exam\Lecturer;
+use App\Models\StudentPortalAccount;
 use App\Models\User;
 use App\Services\Attendance\LecturerAccounts;
 use Illuminate\Http\JsonResponse;
@@ -46,7 +47,7 @@ class AttendanceSettingsController extends Controller
     /** Is this student ID linked to a phone? */
     public function device(Request $request, string $code): JsonResponse
     {
-        $device = AttendanceDevice::query()->where('student_code', mb_strtolower(trim($code)))->first();
+        $device = AttendanceDevice::query()->where('student_code', StudentPortalAccount::normalizeCode($code))->first();
 
         return response()->json(['data' => $device ? [
             'student_code' => $code,
@@ -59,7 +60,7 @@ class AttendanceSettingsController extends Controller
     /** Remove the phone link: the next phone the student signs in on becomes their phone. */
     public function unlinkDevice(Request $request, string $code): JsonResponse
     {
-        AttendanceDevice::query()->where('student_code', mb_strtolower(trim($code)))->delete();
+        AttendanceDevice::query()->where('student_code', StudentPortalAccount::normalizeCode($code))->delete();
 
         return response()->json(null, 204);
     }

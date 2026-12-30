@@ -155,9 +155,9 @@ class AcademicSetupSheets
         $writer->openToFile($path);
 
         $columns = $this->columns($key);
-        $writer->addRow(Row::fromValues(array_values($columns)));
+        $writer->addRow(ExcelFormat::valueRow(array_values($columns)));
         foreach ($this->rowsOf($data, $key) as $row) {
-            $writer->addRow(Row::fromValues($this->cells($row, $columns)));
+            $writer->addRow(ExcelFormat::valueRow($this->cells($row, $columns)));
         }
 
         $writer->close();

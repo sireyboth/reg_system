@@ -26,11 +26,13 @@ type View = "month" | "batch" | "year";
 
 export function CalendarView() {
   const toast = useToast();
-  const { can } = useAuth();
+  const { can, user } = useAuth();
+  // A lecturer gets only the batches they teach (the server filters), shown batch by batch first.
+  const lecturer = !!user?.is_lecturer;
   const office = can("attendance.create");
   const request = useRequest((signal) => calendarApi.all(signal), "academic-calendar");
   const today = todayIso();
-  const [view, setView] = useState<View>("month");
+  const [view, setView] = useState<View>(lecturer ? "batch" : "month");
   const [month, setMonth] = useState(today.slice(0, 7));
   const [year, setYear] = useState(Number(today.slice(0, 4)));
   const [day, setDay] = useState(today);
@@ -72,7 +74,7 @@ export function CalendarView() {
     <AttendancePage>
       <PageHeader
         title="Academic Calendar"
-        description="Every date of every batch. Classes take their term and make-up weeks from here."
+        description={lecturer ? "Term, make-up classes, public holidays and result announcements of the batches you teach." : "Every date of every batch. Classes take their term and make-up weeks from here."}
         actions={
           <>
             <SharePublicLink path="/my-calendar" copyLabel="Copy student link" copyOnly />
@@ -112,7 +114,7 @@ export function CalendarView() {
           />
         </div>
         <div className="flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Batch">
-          <button type="button" aria-pressed={!batch && !search} className={chip(!batch && !search)} onClick={() => { setBatch(0); setSearch(""); }}>All batches</button>
+          <button type="button" aria-pressed={!batch && !search} className={chip(!batch && !search)} onClick={() => { setBatch(0); setSearch(""); }}>{lecturer ? "All my batches" : "All batches"}</button>
           {used.map((b) => (
             <button key={b.id} type="button" aria-pressed={batch === b.id} className={chip(batch === b.id)} onClick={() => { setBatch(batch === b.id ? 0 : b.id); setSearch(""); if (batch !== b.id) setView("batch"); }}>{b.code}</button>
           ))}
@@ -137,7 +139,7 @@ export function CalendarView() {
 
       {all.length === 0 && (
         <div className="mb-4">
-          <EmptyState icon={CalendarDays} title="The calendar is empty" description={office ? "Import the registrar's sheet (Subject, Start Date) to fill it, or add dates one by one." : "The Registrar's Office has not added dates yet."} />
+          <EmptyState icon={CalendarDays} title={lecturer ? "No dates yet" : "The calendar is empty"} description={lecturer ? "No dates yet for the batches and semesters you teach." : office ? "Import the registrar's sheet (Subject, Start Date) to fill it, or add dates one by one." : "The Registrar's Office has not added dates yet."} />
         </div>
       )}
 
@@ -161,7 +163,7 @@ export function CalendarView() {
           }}
         />
       )}
-      {view === "batch" && !single && <BatchView events={ofBatches} holidays={holidays} today={today} batches={matching} />}
+      {view === "batch" && !single && <BatchView events={ofBatches} holidays={holidays} today={today} batches={matching} detailed={lecturer} />}
       {view === "year" && (
         <YearView
           {...shown}
@@ -186,7 +188,7 @@ export function CalendarView() {
         />
       )}
 
-      <PrintSheet events={events} label={label} what={what} title={batch ? (codes.get(batch) ?? "") : search ? `Batch "${search}"` : "All batches"} />
+      <PrintSheet events={events} label={label} what={what} title={batch ? (codes.get(batch) ?? "") : search ? `Batch "${search}"` : lecturer ? "My batches" : "All batches"} />
 
       {editing && (
         <EventModal

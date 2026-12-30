@@ -291,7 +291,7 @@ function UserFormModal({
     if (!form.name.trim()) next.name = "Enter a name.";
     if (!form.email.trim()) next.email = "Enter an email address.";
     if (!user && !form.password) next.password = "Set an initial password.";
-    else if (form.password && form.password.length < 8) next.password = "Use at least 8 characters.";
+    else if (form.password && !/^(?=.*\p{L})(?=.*\p{N}).{8,}$/u.test(form.password)) next.password = "Use at least 8 characters, with letters and numbers.";
     setErrors(next);
     if (Object.keys(next).length === 0) void run();
   };
@@ -342,7 +342,7 @@ function UserFormModal({
         />
         <PasswordInput
           label={user ? "New password" : "Password"}
-          hint={user ? "Leave blank to keep the current password." : "At least 8 characters."}
+          hint={user ? "Leave blank to keep the current password." : "At least 8 characters, with letters and numbers."}
           required={!user}
           autoComplete="new-password"
           value={form.password}
