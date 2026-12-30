@@ -6,7 +6,7 @@ import { Button, Card, Checkbox, ConfirmationDialog, IconButton, Input, useToast
 import { cn } from "@/lib/cn";
 import { getErrorMessage } from "@/lib/api/errors";
 import { ChoiceSelect } from "@/features/students/shared";
-import { certificatesApi, semesterLabel, type Calc, type CourseSuggestion, type GradeScaleData, type ScoreRow } from "./api";
+import { certificatesApi, semesterLabel, type Calc, type CourseSuggestion, type SetupSource, type GradeScaleData, type ScoreRow } from "./api";
 import { CourseInput } from "./course-input";
 import { courseFill, normalizeCode, savedTitleHint } from "./course-helpers";
 import { MiniInput } from "./mini-input";
@@ -229,10 +229,15 @@ function SemesterForm({
     pickCourse(current, course);
   };
 
+  // Year I is the foundation year: its courses come only from Foundation courses (per batch and major).
+  // Year II and up come from Subjects.
+  const source: SetupSource = year === 1 ? "foundation" : "subjects";
+  const canLoad = setup.major.trim() !== "" && (year === 1 ? setup.batch.trim() !== "" : setup.degree !== "");
+
   const loadFromSetup = async () => {
     setLoading(true);
     try {
-      const res = await certificatesApi.setupSubjects({ semester: no, ...setup });
+      const res = await certificatesApi.setupSubjects({ source, semester: no, ...setup });
       if (res.data.length === 0) {
         toast.info(res.message ?? "Subjects setup has nothing for this semester.");
         return;
@@ -247,7 +252,6 @@ function SemesterForm({
     }
   };
 
-  const hasSetup = setup.major.trim() !== "" && setup.degree !== "";
 
   return (
     <Card
@@ -271,8 +275,12 @@ function SemesterForm({
           onClick={loadFromSetup}
           loading={loading}
           loadingText="Loading…"
-          disabled={!hasSetup}
-          title={hasSetup ? "Fill this semester from Academic Setup > Subjects" : "Type the major and choose the degree first"}
+          disabled={!canLoad}
+          title={
+            year === 1
+              ? canLoad ? "Fill this semester from Academic Setup > Foundation courses" : "Type the batch and major first"
+              : canLoad ? "Fill this semester from Academic Setup > Subjects" : "Type the major and choose the degree first"
+          }
         >
           Load from setup
         </Button>

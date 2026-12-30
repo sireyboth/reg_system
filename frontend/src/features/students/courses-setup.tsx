@@ -39,7 +39,16 @@ export function CoursesSetup() {
   const canEdit = can("academic-setup.update");
   const columns: DataTableColumn<Course>[] = [
     { key: "code", header: "Code", sortable: true, className: "w-32", cell: (c) => <span className="font-mono text-[13px] font-medium">{c.code}</span> },
-    { key: "title", header: "Course title", cell: (c) => c.title },
+    {
+      key: "title",
+      header: "Course title",
+      cell: (c) => (
+        <div>
+          <p>{c.title}</p>
+          {c.title_kh && <p className="text-xs text-fg-muted">{c.title_kh}</p>}
+        </div>
+      ),
+    },
     { key: "credits", header: "Credits", align: "right", className: "w-24", cell: (c) => <span className="tabular-nums">{c.credits}</span> },
     { key: "source", header: "Source", hideBelow: "sm", cell: (c) => (c.source === "score_input" ? <Badge tone="info">Score input</Badge> : <Badge>Manual</Badge>) },
     { key: "created_by", header: "Created by", hideBelow: "md", cell: (c) => c.created_by ?? <span className="text-fg-subtle">—</span> },
@@ -145,11 +154,12 @@ export function CoursesSetup() {
   );
 }
 
-function CourseModal({ course, onClose, onSaved }: { course: Course | null; onClose: () => void; onSaved: () => void }) {
-  const [form, setForm] = useState({ code: course?.code ?? "", title: course?.title ?? "", credits: String(course?.credits ?? 3) });
+/** Also used by Foundation courses, which needs the saved course to add it to a list. */
+export function CourseModal({ course, onClose, onSaved }: { course: Pick<Course, "id" | "code" | "title" | "title_kh" | "credits"> | null; onClose: () => void; onSaved: (saved: Course) => void }) {
+  const [form, setForm] = useState({ code: course?.code ?? "", title: course?.title ?? "", title_kh: course?.title_kh ?? "", credits: String(course?.credits ?? 3) });
   const set = (k: keyof typeof form) => (v: string) => setForm((f) => ({ ...f, [k]: v }));
 
-  const { run, pending, error } = useAsyncAction(() => studentsApi.saveCourse({ code: form.code, title: form.title, credits: form.credits.trim() === "" ? null : form.credits }, course?.id), { onSuccess: onSaved });
+  const { run, pending, error } = useAsyncAction(() => studentsApi.saveCourse({ code: form.code, title: form.title, title_kh: form.title_kh, credits: form.credits.trim() === "" ? null : form.credits }, course?.id), { onSuccess: (res) => onSaved((res as { data: Course }).data) });
   const fieldError = (k: string) => (error instanceof ApiError ? error.fieldError(k) : undefined);
   const generalError = error && !(error instanceof ApiError && error.isValidation) ? getErrorMessage(error) : null;
 
@@ -183,6 +193,7 @@ function CourseModal({ course, onClose, onSaved }: { course: Course | null; onCl
         )}
         <Input label="Code" required value={form.code} onChange={(e) => set("code")(e.target.value)} hint="Saved without spaces, in capitals (ENG 102 → ENG102)." error={fieldError("code")} />
         <Input label="Course title" required value={form.title} onChange={(e) => set("title")(e.target.value)} error={fieldError("title")} />
+        <Input label="Khmer title" lang="km" value={form.title_kh} onChange={(e) => set("title_kh")(e.target.value)} hint="Needed on the Foundation Certificate." error={fieldError("title_kh")} />
         <Input label="Credits" required type="number" min={0.5} step="0.5" value={form.credits} onChange={(e) => set("credits")(e.target.value)} error={fieldError("credits")} />
       </form>
     </Modal>
@@ -284,7 +295,7 @@ function CourseImportModal({ onClose, onImported }: { onClose: () => void; onImp
             />
             <p className="text-xs text-fg-muted">
               Excel (.xlsx, first sheet) or CSV with the columns <span className="font-medium text-fg">Code</span>,{" "}
-              <span className="font-medium text-fg">Title</span> and <span className="font-medium text-fg">Credits</span> (optional, blank = 3).
+              <span className="font-medium text-fg">Title</span>, <span className="font-medium text-fg">Khmer title</span> (optional) and <span className="font-medium text-fg">Credits</span> (optional, blank = 3).
               A code that already exists is skipped: its title and credits are not changed.
             </p>
           </div>

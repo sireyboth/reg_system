@@ -109,6 +109,10 @@ These rules represent actual registrar business logic. Never change them based o
 - Attendance: the student leaves the old class lists on the move date (`attendance_class_students.campus_transfer_id`). The report card shows the old attendance apart (`before_transfer`). Absences (E + U) of the same subject and semester at the old campus count together with the new class for the total and the warnings (confirmed 2026-12-30, one place: `OldCampusAttendance`); the P/L/E/U marks and the attendance score stay the new class's own. After the move only the office can change the old marks.
 - Only the latest transfer can be undone, while the student is still at the new campus in the semester they registered in. Saved months do not change. Moves made before 2026-12-30 have no transfer record.
 
+### Original Certificate, confirmed 2026-12-30
+- Bachelor only; a number needs all 14 details, both គល់បញ្ជីចូល and គល់បញ្ជីចេញ ticked, and Y1S1–Y4S2 paid and passed (`CertificateEligibility`). Every batch is blocked, and each letter takes a new number.
+- B18 and below were already printed: check the record and record it in Outgoing Letters only. A print format is to be built for B19 onwards.
+
 ### ID card photos, confirmed 2026-12-27
 - A photo must be at least 600x800 px, sharp, and show exactly one front-facing human face. Students and staff alike; there is no override.
 - Checked in the browser (`features/id-cards/check-photo.ts`) before upload, print, PDF export and card download. The server enforces only the file type and size (`PublicPhotoController::PHOTO_RULES`).

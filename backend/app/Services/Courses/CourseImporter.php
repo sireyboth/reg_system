@@ -10,7 +10,7 @@ use OpenSpout\Reader\XLSX\Reader as XlsxReader;
 use Throwable;
 
 /**
- * Reads a course list (first sheet): Code, Title, Credits. Headers are matched by name, in any order.
+ * Reads a course list (first sheet): Code, Title, Khmer title (optional), Credits. Headers are matched by name, in any order.
  * Codes that already exist are skipped, never updated: a title is changed from the Courses page only
  * (the same rule as saving scores, see CourseResolver).
  */
@@ -21,6 +21,7 @@ class CourseImporter
         'code' => 'code', 'course code' => 'code', 'subject code' => 'code', 'លេខកូដ' => 'code', 'កូដ' => 'code',
         'title' => 'title', 'course title' => 'title', 'course' => 'title', 'course name' => 'title', 'name' => 'title',
         'subject' => 'title', 'subject name' => 'title', 'ឈ្មោះមុខវិជ្ជា' => 'title', 'មុខវិជ្ជា' => 'title',
+        'khmer title' => 'title_kh', 'title khmer' => 'title_kh', 'khmer name' => 'title_kh', 'ចំណងជើងខ្មែរ' => 'title_kh', 'ឈ្មោះជាភាសាខ្មែរ' => 'title_kh',
         'credits' => 'credits', 'credit' => 'credits', 'ក្រេឌីត' => 'credits',
     ];
 
@@ -74,6 +75,7 @@ class CourseImporter
                 mb_strlen($code) > 30 => "Code {$code} is longer than 30 characters.",
                 $title === '' => "Course {$code} has no title.",
                 mb_strlen($title) > 255 => "Title of {$code} is longer than 255 characters.",
+                mb_strlen(Course::normalizeTitle($values['title_kh'] ?? null)) > 255 => "Khmer title of {$code} is longer than 255 characters.",
                 isset($seen[$code]) => "Code {$code} is already on row {$seen[$code]}.",
                 default => null,
             };
@@ -89,7 +91,7 @@ class CourseImporter
             }
 
             $seen[$code] = $line;
-            $valid[$code] = ['code' => $code, 'title' => $title, 'credits' => $credits];
+            $valid[$code] = ['code' => $code, 'title' => $title, 'title_kh' => Course::normalizeTitle($values['title_kh'] ?? null) ?: null, 'credits' => $credits];
         }
 
         $existing = [];
@@ -119,7 +121,7 @@ class CourseImporter
      *
      * @return array{0: ?float, 1: ?string} credits, problem
      */
-    private function credits(?string $text, string $code): array
+    public function credits(?string $text, string $code): array
     {
         if ($text === null) {
             return [(float) config('students.grading.default_credits'), null];

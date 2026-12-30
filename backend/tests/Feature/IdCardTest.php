@@ -134,6 +134,13 @@ class IdCardTest extends TestCase
             'sign_in_blocked' => 1, 'card_downloaded' => 1, 'printed' => 0, 'exported' => 0,
         ]]);
 
+        // A click on a total lists exactly the students it counted.
+        $codes = fn (string $filter) => array_column($this->getJson('/api/id-cards?'.$filter)->assertOk()->json('data'), 'student_code');
+        $this->assertSame(['ST0001'], $codes('card_downloaded=1'));
+        $this->assertSame(['ST0002', 'ST0003'], $codes('card_downloaded=0'));
+        $this->assertSame(['ST0002'], $codes('sign_in_blocked=1'));
+        $this->assertSame(['ST0001', 'ST0003'], $codes('sign_in_blocked=0'));
+
         $staff = User::where('email', 'staff@example.com')->firstOrFail();
         $this->actingAs($staff)->getJson('/api/id-cards/stats')->assertForbidden();
     }
@@ -809,6 +816,26 @@ class IdCardTest extends TestCase
         $this->assertDatabaseHas('activity_logs', ['record_type' => 'StudentPortalSignIn', 'event' => 'updated']);
 
         $this->postJson('/api/public/id-photo/login', $credentials)->assertOk();
+    }
+
+    public function test_admin_allows_many_blocked_students_to_sign_in_again(): void
+    {
+        $admin = User::where('email', 'admin@example.com')->firstOrFail();
+        $staff = User::where('email', 'staff@example.com')->firstOrFail();
+        $this->student->forceFill(['portal_sign_ins' => 3])->save();
+        $blocked = $this->otherStudent('ST0002');
+        $blocked->forceFill(['portal_sign_ins' => 3])->save();
+        $open = $this->otherStudent('ST0003');
+        $open->forceFill(['portal_sign_ins' => 1])->save();
+        $unticked = $this->otherStudent('ST0004');
+        $unticked->forceFill(['portal_sign_ins' => 3])->save();
+        $ids = ['ids' => [$this->student->id, $blocked->id, $open->id]];
+
+        $this->actingAs($staff)->postJson('/api/id-cards/portal-sign-ins/reset', $ids)->assertForbidden();
+        $this->actingAs($admin)->postJson('/api/id-cards/portal-sign-ins/reset', $ids)->assertOk()->assertJsonPath('data.count', 2);
+
+        $this->assertSame([0, 0, 1, 3], array_map(fn ($s) => (int) $s->fresh()->portal_sign_ins, [$this->student, $blocked, $open, $unticked]));
+        $this->assertSame(2, ActivityLog::where('record_type', 'StudentPortalSignIn')->count());
     }
 
     public function test_sign_in_limit_comes_from_config(): void

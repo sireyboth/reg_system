@@ -53,6 +53,10 @@ export type IdCardFilters = {
   has_photo?: string;
   /** "1" valid cards only, "0" invalid only. */
   card_valid?: string;
+  /** "1" downloaded from the portal, "0" not yet. */
+  card_downloaded?: string;
+  /** "1" used up their portal sign-ins, "0" can still sign in. */
+  sign_in_blocked?: string;
   program?: CardDesign;
   /** "none" (not printed or exported yet), "printed" or "exported". */
   output?: string;
@@ -150,6 +154,9 @@ export const idCardsApi = {
 
   /** Lets a student who used up their portal sign-ins sign in again. */
   resetSignIns: (studentId: number) => api.post<{ data: IdCardData }>(`/id-cards/${studentId}/portal-sign-ins/reset`).then((r) => r.data),
+
+  /** The same for every blocked student among these. */
+  resetManySignIns: (ids: number[]) => api.post<{ data: { count: number } }>("/id-cards/portal-sign-ins/reset", { ids }).then((r) => r.data),
 
   /** These cards as they are now: rows ticked a while ago may have been printed by someone else since. */
   byIds: async (ids: number[]): Promise<IdCardData[]> => {

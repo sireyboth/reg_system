@@ -45,7 +45,20 @@ class AcademicSetupSheets
         'shifts' => 'Shifts',
         'provinces' => 'Provinces',
         'campuses' => 'Campuses',
+        'courses' => 'Courses',
+        'foundation_courses' => 'Foundation courses',
     ];
+
+    /** Lists without the shared name columns (see CourseListsTransfer): field => header. */
+    private const COURSE_LISTS = [
+        'courses' => ['code' => 'Code', 'title' => 'Title', 'title_kh' => 'Khmer title', 'credits' => 'Credits'],
+        'foundation_courses' => [
+            'batch' => 'Batch', 'major' => 'Major', 'faculty' => 'Faculty', 'course' => 'Course code',
+            'semester_no' => 'Semester', 'is_oriented' => 'Oriented', 'sort_order' => 'Sort order',
+        ],
+    ];
+
+    private const COURSE_REQUIRED = ['courses' => ['code', 'title'], 'foundation_courses' => ['batch', 'major', 'course', 'semester_no']];
 
     /** Header aliases accepted on import (normalized) => field. */
     private const ALIASES = [
@@ -208,7 +221,9 @@ class AcademicSetupSheets
             }
 
             $label = self::lists()[$key];
-            $parsed = $this->parseSheet($label, $key, $rows);
+            $parsed = isset(self::COURSE_LISTS[$key])
+                ? $this->parseCourseSheet($label, $key, $rows)
+                : $this->parseSheet($label, $key, $rows);
             if ($parsed === null) {
                 continue;
             }
@@ -286,6 +301,47 @@ class AcademicSetupSheets
             if ($clean !== null) {
                 $result[] = $clean;
             }
+        }
+
+        return $result;
+    }
+
+    /** Courses / Foundation courses: cells as text. CourseListsTransfer checks the values, as it does for JSON. */
+    private function parseCourseSheet(string $label, string $key, array $rows): ?array
+    {
+        $header = array_shift($rows);
+        if ($header === null) {
+            return null;
+        }
+
+        $normalize = fn (mixed $value) => preg_replace('/\s+/u', ' ', mb_strtolower(trim((string) $value)));
+        $fields = [];
+        foreach (self::COURSE_LISTS[$key] as $field => $title) {
+            $fields[$normalize($title)] = $field;
+        }
+        $map = array_filter(array_map(fn ($raw) => $fields[$normalize($raw)] ?? null, $header));
+
+        $missing = array_diff(self::COURSE_REQUIRED[$key], $map);
+        if ($missing) {
+            $names = implode(', ', array_map(fn ($field) => self::COURSE_LISTS[$key][$field], $missing));
+            $this->problems[] = [$label, 1, "Missing column: {$names}. This sheet was not imported."];
+
+            return null;
+        }
+
+        $result = [];
+        foreach ($rows as $values) {
+            $row = [];
+            foreach ($map as $index => $field) {
+                $row[$field] = CellValue::text($values[$index] ?? null);
+            }
+            if (array_filter($row, fn ($v) => $v !== null) === []) {
+                continue; // blank line
+            }
+            if ($key === 'foundation_courses') {
+                $row['is_oriented'] = $this->bool($row['is_oriented'] ?? null) ?? false;
+            }
+            $result[] = array_filter($row, fn ($v) => $v !== null);
         }
 
         return $result;
@@ -406,7 +462,7 @@ class AcademicSetupSheets
     /** @return array<string, string> field => header */
     private function columns(string $key): array
     {
-        return [
+        return self::COURSE_LISTS[$key] ?? [
             'code' => 'Code',
             'name_en' => 'English name',
             'name_kh' => 'Khmer name',

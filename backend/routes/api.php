@@ -38,6 +38,7 @@ use App\Http\Controllers\Reports\StudentReportController;
 use App\Http\Controllers\Reports\StudentsByClassController;
 use App\Http\Controllers\Setup\CourseController;
 use App\Http\Controllers\Setup\CurriculumSubjectController;
+use App\Http\Controllers\Setup\FoundationCourseController;
 use App\Http\Controllers\Setup\LookupController;
 use App\Http\Controllers\Setup\SetupController;
 use App\Http\Controllers\Setup\SetupTransferController;
@@ -238,6 +239,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/id-cards/export', [IdCardController::class, 'export'])->middleware('permission:id-cards.export');
     Route::post('/id-cards/output', [IdCardController::class, 'markOutput'])->middleware('permission:id-cards.export');
     Route::post('/id-cards/output/allow-again', [IdCardController::class, 'allowOutputAgain'])->middleware('permission:id-cards.update');
+    Route::post('/id-cards/portal-sign-ins/reset', [IdCardController::class, 'resetManySignIns'])->middleware('permission:id-cards.update');
     Route::get('/id-cards/{student}/photo', [IdCardController::class, 'photo'])->whereNumber('student')->middleware('permission:id-cards.view');
     Route::get('/id-cards/{student}', [IdCardController::class, 'show'])->whereNumber('student')->middleware('permission:id-cards.view');
     Route::post('/id-cards/{student}/photo', [IdCardController::class, 'uploadPhoto'])->whereNumber('student')->middleware('permission:id-cards.update');
@@ -356,6 +358,11 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::delete('/courses/{id}', [CourseController::class, 'destroy'])->whereNumber('id')->middleware('permission:academic-setup.delete');
     // Suggestions for the Code / Course title inputs: allowed to whoever can type scores.
     Route::get('/courses/search', [CourseController::class, 'search'])->middleware('permission:certificates.create|certificates.update');
+
+    // Academic Setup > Foundation courses: the courses of each major's Foundation Certificate.
+    Route::get('/foundation-courses/lists', [FoundationCourseController::class, 'lists'])->middleware('permission:academic-setup.view');
+    Route::get('/foundation-courses', [FoundationCourseController::class, 'index'])->middleware('permission:academic-setup.view');
+    Route::put('/foundation-courses', [FoundationCourseController::class, 'update'])->middleware('permission:academic-setup.update');
 
     // Academic Setup > Subjects (curriculum), listed by display_order. Declared outside the {type} group above.
     Route::get('/curriculum-subjects/template', [CurriculumSubjectController::class, 'template'])->middleware('permission:academic-setup.view');

@@ -7,6 +7,7 @@ use App\Models\Batch;
 use App\Models\CertificateRecord;
 use App\Models\CurriculumSubject;
 use App\Models\DegreeType;
+use App\Models\FoundationCourse;
 use App\Models\Letter;
 use App\Models\LookupOption;
 use App\Models\Major;
@@ -164,11 +165,15 @@ class CertificateRecordController extends Controller
         return response()->json(['data' => $prefill->forCode($q['student_code'])]);
     }
 
-    /** Subjects of one semester from Academic Setup > Subjects, matched by the typed major, degree and batch. */
+    /**
+     * Subjects of one semester, matched by the typed major, degree and batch. They come from Academic Setup >
+     * Subjects, or with source=foundation from Academic Setup > Foundation courses (Year I only, no degree needed).
+     */
     public function setupSubjects(Request $request): JsonResponse
     {
         $q = $request->validate([
-            'semester' => ['required', 'integer', 'between:1,8'],
+            'source' => ['nullable', Rule::in(['subjects', 'foundation'])],
+            'semester' => ['required', 'integer', 'between:1,8', Rule::when($request->input('source') === 'foundation', ['max:2'])],
             'major' => ['nullable', 'string', 'max:150'],
             'degree' => ['nullable', 'string', 'max:100'],
             'batch' => ['nullable', 'string', 'max:60'],
@@ -180,6 +185,10 @@ class CertificateRecordController extends Controller
         $degree = $kind ? DegreeType::whereRaw('lower(name_en) like ?', ["%{$kind}%"])->first() : null;
         $batch = $norm($q['batch'] ?? null) === '' ? null : Batch::query()->whereRaw('lower(code) = ?', [$norm($q['batch'])])->orWhereRaw('lower(name_en) = ?', [$norm($q['batch'])])->first();
 
+        if (($q['source'] ?? null) === 'foundation') {
+            return $this->foundationSubjects($major, $batch, (int) $q['semester']);
+        }
+
         if (! $major || ! $degree) {
             return response()->json(['data' => [], 'message' => 'Subjects setup has no match: check the major and degree.']);
         }
@@ -190,6 +199,21 @@ class CertificateRecordController extends Controller
         return response()->json([
             'data' => $subjects->map(fn ($s) => ['code' => $s->code, 'title' => $s->name_en, 'credits' => $s->credits, 'is_special' => $s->is_special])->all(),
             'message' => $subjects->isEmpty() ? 'Subjects setup has no subjects for this major, degree and batch in this semester.' : null,
+        ]);
+    }
+
+    private function foundationSubjects(?Major $major, ?Batch $batch, int $semester): JsonResponse
+    {
+        if (! $major || ! $batch) {
+            return response()->json(['data' => [], 'message' => 'Foundation courses have no match: check the batch and major.']);
+        }
+
+        $rows = FoundationCourse::with('course')->where('batch_id', $batch->id)->where('major_id', $major->id)
+            ->where('semester_no', $semester)->orderBy('sort_order')->get();
+
+        return response()->json([
+            'data' => $rows->map(fn (FoundationCourse $f) => ['code' => $f->course->code, 'title' => $f->course->title, 'credits' => $f->course->credits, 'is_special' => false])->all(),
+            'message' => $rows->isEmpty() ? "No foundation courses for {$batch->name_en} · {$major->name_en}, semester {$semester}. Add them in Academic Setup > Foundation courses." : null,
         ]);
     }
 

@@ -93,6 +93,8 @@ class IdCardController extends Controller
             'uploaded_to' => ['nullable', 'date'],
             // Valid / invalid card (CardValidity): dropped-out or deferred students are invalid.
             'card_valid' => ['nullable', 'boolean'],
+            'card_downloaded' => ['nullable', 'boolean'],
+            'sign_in_blocked' => ['nullable', 'boolean'],
             'program' => ['nullable', Rule::in(CardProgram::ALL)],
             // Printed or exported before (CardOutput): "none" = neither yet.
             'output' => ['nullable', Rule::in(['none', ...array_keys(CardOutput::COLUMNS)])],
@@ -115,9 +117,23 @@ class IdCardController extends Controller
             ->when($filters['uploaded_to'] ?? null, fn ($q, $to) => $q->where('photo_uploaded_at', '<', Carbon::parse($to)->utc()))
             ->when($request->filled('card_valid'), fn ($q) => CardValidity::filter($q, $request->boolean('card_valid')))
             ->when($filters['program'] ?? null, fn ($q, $program) => CardProgram::filter($q, $program))
+            ->when($request->filled('card_downloaded'), fn ($q) => $this->downloaded($q, $request->boolean('card_downloaded')))
+            ->when($request->filled('sign_in_blocked'), fn ($q) => $this->signInBlocked($q, $request->boolean('sign_in_blocked')))
             ->when($filters['output'] ?? null, fn ($q, $output) => CardOutput::filter($q, $output))
             ->when($filters['sort'] ?? null, fn ($q, $sort) => $q->orderBy($sort, $filters['direction'] ?? 'asc'))
             ->orderBy('student_code')->orderBy('id');
+    }
+
+    /** Downloaded their card image with the QR code from the portal (cleared by a new photo). */
+    private function downloaded(Builder $query, bool $downloaded): Builder
+    {
+        return $downloaded ? $query->whereNotNull('card_downloaded_at') : $query->whereNull('card_downloaded_at');
+    }
+
+    /** Used up their portal sign-ins (PortalSignIns): cannot sign in until staff allow it again. */
+    private function signInBlocked(Builder $query, bool $blocked): Builder
+    {
+        return $query->where('portal_sign_ins', $blocked ? '>=' : '<', PortalSignIns::limit());
     }
 
     /**
@@ -139,10 +155,8 @@ class IdCardController extends Controller
             // Valid = studying this semester (CardValidity); every other card scans as expired.
             'valid' => $count(fn ($q) => CardValidity::filter($q, true)),
             'expired' => $count(fn ($q) => CardValidity::filter($q, false)),
-            // Used up their portal sign-ins (PortalSignIns): cannot sign in until staff allow it again.
-            'sign_in_blocked' => $count(fn ($q) => $q->where('portal_sign_ins', '>=', PortalSignIns::limit())),
-            // Downloaded their card image with the QR code from the portal (cleared by a new photo).
-            'card_downloaded' => $count(fn ($q) => $q->whereNotNull('card_downloaded_at')),
+            'sign_in_blocked' => $count(fn ($q) => $this->signInBlocked($q, true)),
+            'card_downloaded' => $count(fn ($q) => $this->downloaded($q, true)),
             'printed' => $count(fn ($q) => CardOutput::filter($q, 'printed')),
             'exported' => $count(fn ($q) => CardOutput::filter($q, 'exported')),
         ]]);
@@ -254,6 +268,12 @@ class IdCardController extends Controller
         ]);
 
         return new IdCardResource($student->refresh()->load(Student::ID_CARD_RELATIONS));
+    }
+
+    /** The same for every blocked student among the ticked ones. */
+    public function resetManySignIns(Request $request): JsonResponse
+    {
+        return response()->json(['data' => ['count' => PortalSignIns::resetBlocked($request->validate($this->idRules())['ids'])]]);
     }
 
     public function deletePhoto(Student $student, StudentPhotos $photos): JsonResponse

@@ -16,6 +16,7 @@ use App\Models\CurriculumSubject;
  *    min(paid_through, 2N): a student paid through Y2S1 gets Year 2 (Y2S1).
  *  - Foundation: never for Associate (school and Ministry policy); otherwise ចូល ticked; paid_through and scored_through both at least 2.
  *  - Pro. Certificate-AA / BA: ចេញ ticked, on a record of that degree; every semester paid AND passed.
+ *  - Original Certificate: Bachelor only, the rule of Pro. Certificate-BA plus ចូល ticked, for every batch (registrar).
  */
 class CertificateEligibility
 {
@@ -97,9 +98,15 @@ class CertificateEligibility
         }
         $documents[] = $this->document('foundation', 'Foundation', $reasons, null, []);
 
-        // Professional certificates: only the one for the record's own degree.
-        foreach (['associate' => ['pro_certificate_aa', 'Pro. Certificate-AA'], 'bachelor' => ['pro_certificate_ba', 'Pro. Certificate-BA']] as $wanted => [$key, $name]) {
-            $reasons = $detailReasons;
+        // Graduation certificates: each only for a record of its own degree.
+        $graduation = [
+            ['associate', 'pro_certificate_aa', 'Pro. Certificate-AA'],
+            ['bachelor', 'pro_certificate_ba', 'Pro. Certificate-BA'],
+            ['bachelor', 'original_certificate', 'Original Certificate'],
+        ];
+        foreach ($graduation as [$wanted, $key, $name]) {
+            // Only the Original Certificate also asks for the in register.
+            $reasons = $key === 'original_certificate' ? [...$detailReasons, ...$inRegister('Tick គល់បញ្ជីចូល')] : $detailReasons;
             if ($kind !== null && $kind !== $wanted) {
                 $reasons[] = 'Only for '.config("students.certificates.degrees.{$wanted}.label").' records';
             } else {

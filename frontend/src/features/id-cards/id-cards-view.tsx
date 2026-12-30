@@ -41,14 +41,14 @@ import { PrintSheet } from "./id-card";
 import { findBadPhotos } from "./bad-photos";
 import { PdfExport } from "./pdf-export";
 import { StudentUploadSwitch } from "./upload-settings";
-import { defaultPassDay, signInBlocked, UploadPassBadge, useResetSignIns, useUploadPass } from "./upload-pass";
+import { defaultPassDay, signInBlocked, UploadPassBadge, useResetManySignIns, useResetSignIns, useUploadPass } from "./upload-pass";
 
 /** How the list is shown: ID cards (default), or a table for ticking many students. */
 type View = "cards" | "table";
 /** Fills complete rows of 2, 3 or 4 cards. */
 const PAGE_SIZE = 24;
 
-const FILTER_KEYS = ["campus_id", "faculty_id", "major_id", "batch_id", "shift_id", "year_level", "semester", "has_photo", "card_valid", "output", "program"] as const;
+const FILTER_KEYS = ["campus_id", "faculty_id", "major_id", "batch_id", "shift_id", "year_level", "semester", "has_photo", "card_valid", "output", "card_downloaded", "sign_in_blocked", "program"] as const;
 
 /** Sort choices above the cards; the table sorts by its column headers. */
 const SORTS = [
@@ -311,6 +311,12 @@ function CardBrowser({
     refetch();
   };
   const allowAgain = useAllowAgain(allowed);
+  const resetManySignIns = useResetManySignIns(() => {
+    setSelected(new Map());
+    setPage(1); // with the Blocked filter on, they leave the list
+    setVersion((n) => n + 1);
+    refetch();
+  });
   /** Print or export from the open card: close it first, as the print window takes over the screen. */
   const fromCard = (action: (cards: IdCardData[]) => void) => (card: IdCardData) => {
     setOpened(null);
@@ -329,6 +335,7 @@ function CardBrowser({
   // Only valid cards with a photo, not made before, are printed; Excel lists everyone ticked.
   const selectedPrintable = selectedCards.filter(canOutput).length;
   const selectedDone = selectedCards.filter(isDone).map((c) => c.id);
+  const selectedBlocked = selectedCards.filter(signInBlocked).map((c) => c.id);
   const hasSelection = selected.size > 0;
 
   const setFilter = (key: keyof IdCardFilters, value: string) => {
@@ -638,6 +645,18 @@ function CardBrowser({
                   Allow {selectedDone.length} again
                 </Button>
               )}
+              {canGrantUpload && selectedBlocked.length > 0 && (
+                <Button
+                  size="sm"
+                  leftIcon={Check}
+                  loading={resetManySignIns.pending}
+                  disabled={selectedBlocked.length > MAX_PRINT_CARDS}
+                  onClick={() => void resetManySignIns.run(selectedBlocked)}
+                  className="bg-success text-white hover:bg-success/90"
+                >
+                  Allow {selectedBlocked.length} to sign in again
+                </Button>
+              )}
               <Button size="sm" variant="ghost" leftIcon={X} onClick={() => setSelected(new Map())}>
                 Clear selection
               </Button>
@@ -695,6 +714,26 @@ function CardBrowser({
                 { value: "none", label: "Not printed or exported yet" },
                 { value: "printed", label: "Printed" },
                 { value: "exported", label: "Exported" },
+              ]}
+            />
+            <ChoiceSelect
+              label="Card download"
+              emptyLabel="Any"
+              value={filters.card_downloaded ?? ""}
+              onChange={(v) => setFilter("card_downloaded", v)}
+              options={[
+                { value: "1", label: "Downloaded" },
+                { value: "0", label: "Not downloaded" },
+              ]}
+            />
+            <ChoiceSelect
+              label="Portal sign-in"
+              emptyLabel="Any"
+              value={filters.sign_in_blocked ?? ""}
+              onChange={(v) => setFilter("sign_in_blocked", v)}
+              options={[
+                { value: "1", label: "Blocked" },
+                { value: "0", label: "Not blocked" },
               ]}
             />
             {/* Photo submission date: e.g. print only the photos sent since the last print run. */}

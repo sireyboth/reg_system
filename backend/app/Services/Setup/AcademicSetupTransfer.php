@@ -84,7 +84,7 @@ class AcademicSetupTransfer
         }
         $data['options'] = $options;
 
-        return $data;
+        return [...$data, ...(new CourseListsTransfer)->export()];
     }
 
     public function exportJson(): string
@@ -159,6 +159,12 @@ class AcademicSetupTransfer
                     AcademicYear::whereKeyNot($year->id)->where('is_current', true)->update(['is_current' => false]);
                 }
             }
+
+            // Last: a foundation list points at batches and majors created above.
+            $courseLists = new CourseListsTransfer;
+            $courseLists->import($data, $overwrite);
+            $stats += $courseLists->stats;
+            array_push($this->problems, ...$courseLists->problems);
         });
 
         return $stats;
