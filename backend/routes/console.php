@@ -384,6 +384,118 @@ Artisan::command('students:restore
 })->purpose('Restore the deleted students of one batch (IDs starting with 00 only)');
 
 /*
+| Empties Deleted: removes for good the students who are ALREADY in Deleted. Active students are never touched
+| (students:clear --permanent deletes those too). Needed before importing the same ID + Major + Batch again, because
+| a student in Deleted still blocks the import.
+| Kept in Deleted, and listed with the reason:
+| - students with a letter, digital request or contract: the database refuses to delete them, and one would stop the whole run.
+| - students with attendance, scores or a campus transfer: real history that would disappear with them.
+|   To remove one of these anyway: students:delete {id} --permanent (not possible for the first group).
+| --from / --to work like students:restore.
+*/
+Artisan::command('students:purge-deleted
+    {batch? : Batch code, e.g. B24}
+    {--all : Every batch, instead of one}
+    {--from= : Only students deleted at or after this time, Cambodia time ("2026-12-28 14:00")}
+    {--to= : Only students deleted up to and including this minute, Cambodia time ("2026-12-28 15:30")}
+    {--dry-run : Only show what would be deleted}
+    {--yes : Skip the confirmation (for scripts)}', function () {
+    $zone = 'Asia/Phnom_Penh';
+    $code = $this->argument('batch');
+    // Exactly one of the two, so a forgotten batch code never means "everything".
+    if (($code !== null) === (bool) $this->option('all')) {
+        $this->error('Give one batch code (students:purge-deleted B24), or --all for every batch.');
+
+        return 1;
+    }
+    $batch = $code !== null ? Batch::where('code', $code)->first() : null;
+    if ($code !== null && ! $batch) {
+        $this->error("Batch \"{$code}\" is not in Academic Setup.");
+
+        return 1;
+    }
+
+    try {
+        $from = $this->option('from') ? CarbonImmutable::parse($this->option('from'), $zone)->utc() : null;
+        $to = $this->option('to') ? CarbonImmutable::parse($this->option('to'), $zone)->endOfMinute()->utc() : null;
+    } catch (Throwable) {
+        $this->error('--from and --to must be dates like "2026-12-28 14:00".');
+
+        return 1;
+    }
+
+    $keepIfIn = [
+        'letters' => 'letter', 'student_requests' => 'digital request', 'student_contracts' => 'contract',
+        'attendance_records' => 'attendance', 'attendance_grades' => 'class scores', 'student_subject_results' => 'subject scores',
+        'campus_transfers' => 'campus transfer',
+    ];
+    $deleted = fn () => Student::onlyTrashed()
+        ->when($batch, fn ($q) => $q->where('batch_id', $batch->id))
+        ->when($from, fn ($q) => $q->where('deleted_at', '>=', $from))
+        ->when($to, fn ($q) => $q->where('deleted_at', '<=', $to));
+    $has = fn (string $table) => fn ($q) => $q->selectRaw('1')->from($table)->whereColumn("{$table}.student_id", 'students.id');
+    $purge = function () use ($deleted, $has, $keepIfIn) {
+        $query = $deleted();
+        foreach (array_keys($keepIfIn) as $table) {
+            $query->whereNotExists($has($table));
+        }
+
+        return $query;
+    };
+
+    $students = $purge()->with(['batch:id,code', 'campus:id,name_en'])->orderBy('student_code')
+        ->get(['id', 'student_code', 'batch_id', 'campus_id', 'deleted_at']);
+    $total = $deleted()->count();
+    $this->line(($batch ? "Batch {$batch->code}" : 'All batches').": {$total} students in Deleted".($from || $to ? ' for this period.' : '.'));
+
+    if ($total > $students->count()) {
+        $this->warn('Kept in Deleted, they have records that must stay: '.($total - $students->count()));
+        $rows = [];
+        foreach ($keepIfIn as $table => $reason) {
+            foreach ($deleted()->whereExists($has($table))->get(['id', 'student_code', 'name_en']) as $s) {
+                $rows[$s->id] ??= [$s->student_code, $s->name_en, []];
+                $rows[$s->id][2][] = $reason;
+            }
+        }
+        $this->table(['ID', 'Name (EN)', 'Has'], collect($rows)->sortBy(0)->map(fn ($r) => [$r[0], $r[1], implode(', ', $r[2])])->values()->all());
+    }
+    if ($students->isEmpty()) {
+        $this->info('Nothing to delete.');
+
+        return 0;
+    }
+
+    $this->table(['Deleted at (Cambodia)', 'Batch', 'Campus', 'Students', 'First ID', 'Last ID'], $students
+        ->groupBy(fn ($s) => $s->deleted_at->setTimezone($zone)->format('Y-m-d H:i').'|'.$s->batch?->code.'|'.$s->campus?->name_en)->sortKeys()
+        ->map(fn ($group, $name) => [...explode('|', $name, 3), $group->count(), $group->first()->student_code, $group->last()->student_code])
+        ->values()->all());
+    $this->warn("To delete PERMANENTLY: {$students->count()} students, with their semesters, scholarships, history and photos. It cannot be undone.");
+
+    if ($this->option('dry-run')) {
+        $this->line('Preview only. Nothing was changed.');
+
+        return 0;
+    }
+    if (! $this->option('yes')) {
+        if (! $this->input->isInteractive()) {
+            $this->error('Add --yes to run without a terminal.');
+
+            return 1;
+        }
+        if ($this->ask('Type DELETE to continue') !== 'DELETE') {
+            $this->line('Cancelled. Nothing was deleted.');
+
+            return 1;
+        }
+    }
+
+    $photos = forceDeleteStudents($purge);
+    $this->info("Permanently deleted {$students->count()} students and {$photos} ID photos.");
+
+    return 0;
+})->purpose('Empty Deleted: permanently remove students already in Deleted (never active ones)');
+
+/*
 | Adds the missing 00 to student IDs that lost it in Excel (26712 -> 0026712). A student who is also registered
 | under the full ID is merged into that record. Short IDs in exams, sign-ins, phones and certificates are fixed too. The rules are in StudentIdPadder.
 | Safe to run again: fixed students no longer have a short ID.
