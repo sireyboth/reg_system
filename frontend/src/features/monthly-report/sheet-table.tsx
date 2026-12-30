@@ -52,11 +52,11 @@ export function SheetTable({ data, grid, target, base }: { data: MonthlyReport; 
     return data.filters.campuses.filter((c) => ids.has(c.id));
   }, [grid.rows, data.filters.campuses]);
 
-  // month|batch|shift => values, for the chosen campus (or every campus added together).
+  // month|batch|shift => values, for the chosen campus (or every campus together, each student once).
   const cells = useMemo(() => {
     const map = new Map<string, MetricValues>();
     for (const r of grid.rows) {
-      if (campus !== "all" && String(r.campus_id) !== campus) continue;
+      if (campus === "all" ? r.campus_only : String(r.campus_id) !== campus) continue;
       const key = `${r.month}|${r.batch_id ?? 0}|${r.shift_id ?? 0}`;
       const sum = map.get(key) ?? ({} as MetricValues);
       for (const [k, v] of Object.entries(r.values) as [MetricKey, number][]) sum[k] = (sum[k] ?? 0) + v;

@@ -62,7 +62,7 @@ class Student extends Model
         ...self::LIST_RELATIONS,
         'absentOption', 'paidOption', 'accountApprovalOption', 'previousEducation', 'transfer.newMajor',
         'termRecords.academicYear', 'termRecords.classGroup', 'scholarships',
-        'statusHistories.changedBy', 'createdBy',
+        'statusHistories.changedBy', 'createdBy', 'campusTransfers.fromCampus', 'campusTransfers.toCampus',
     ];
 
     protected function casts(): array
@@ -153,6 +153,12 @@ class Student extends Model
     public function transfer(): HasOne
     {
         return $this->hasOne(StudentTransfer::class);
+    }
+
+    /** Moves between campuses of the school, oldest first. */
+    public function campusTransfers(): HasMany
+    {
+        return $this->hasMany(CampusTransfer::class)->orderBy('id');
     }
 
     public function scholarships(): HasMany

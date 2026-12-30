@@ -567,6 +567,9 @@ function CampusCards({ metrics, compare }: { metrics: Metric[]; compare: Compare
       <h2 className="mb-3 flex items-center gap-2 text-[15px] font-semibold">
         <Building size={17} className="text-fg-muted" aria-hidden="true" /> By campus
       </h2>
+      <p className="-mt-1.5 mb-3 text-sm text-fg-muted">
+        A student moved with Campus Transfer is Move Out at the old campus and Move In at the new one, but counts once in All campuses. The campuses added together can be more than the total.
+      </p>
       <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
         {compare.campuses.map((c, i) => {
           const tone = CAMPUS_TONES[i % CAMPUS_TONES.length];

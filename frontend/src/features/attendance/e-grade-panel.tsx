@@ -241,6 +241,7 @@ function GradeRow({ classId, index, initial, max, canUpdate, hidden }: { classId
         {row.alert && (
           <div className="mt-1">
             <AlertBadge alert={row.alert} />
+            {row.absences_before > 0 && <span className="text-xs text-fg-muted">Includes {row.absences_before} at the old campus</span>}
           </div>
         )}
       </td>

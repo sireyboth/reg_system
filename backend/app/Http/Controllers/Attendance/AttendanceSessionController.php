@@ -174,6 +174,9 @@ class AttendanceSessionController extends Controller
             'period' => ['nullable', 'integer', 'between:1,'.max(1, (int) $session->attendanceClass->periods_per_meeting)],
         ]);
         abort_unless($session->attendanceClass->everyStudent()->withTrashed()->whereKey($student)->exists(), 422, 'This student is not on the class list.');
+        // Their report card still shows these marks, so after the move only the office corrects them.
+        abort_if(! $this->isOffice($request) && $session->attendanceClass->everyStudent()->wherePivotNotNull('left_on')->wherePivotNotNull('campus_transfer_id')->whereKey($student)->exists(),
+            403, 'This student moved to another campus. Only the office can change these marks.');
 
         $this->requireUnlocked($request, $session->attendanceClass, $session, $session->date);
         $this->requirePaid($request, $student);

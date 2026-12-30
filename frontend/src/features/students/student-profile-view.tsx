@@ -591,6 +591,11 @@ function StudyHistory({ student, lookups: L, onChanged }: { student: StudentDeta
       setTogglingPaid(null);
     }
   };
+  /** "TK", or "SMC → TK" for the semester of a campus transfer. */
+  const campusText = (t: TermRecord) => {
+    const at = student.term_campuses[t.id];
+    return at ? [at.from, at.campus].filter(Boolean).join(" → ") : "";
+  };
   const actionsFor = (t: TermRecord) => (
     <RowActions
       subject={t.label}
@@ -604,6 +609,7 @@ function StudyHistory({ student, lookups: L, onChanged }: { student: StudentDeta
   const columns: DataTableColumn<TermRecord>[] = [
     { key: "label", header: "Semester", cell: (t) => <span className="font-medium">{t.label}</span> },
     { key: "status", header: "Status", cell: (t) => <StatusBadge code={t.status} label={optionName(L, "term_status", t.status)} /> },
+    { key: "campus", header: "Campus", hideBelow: "sm", cell: (t) => campusText(t) || "—" },
     {
       key: "paid",
       header: "Paid",
@@ -662,7 +668,7 @@ function StudyHistory({ student, lookups: L, onChanged }: { student: StudentDeta
             key: t.id,
             title: t.label,
             badge: <StatusBadge code={t.status} label={optionName(L, "term_status", t.status)} />,
-            meta: [lookupLabel(t.academic_year), t.class_group ? `Group ${t.class_group.code ?? t.class_group.name_en}` : "", formatDate(t.registered_at)],
+            meta: [campusText(t), lookupLabel(t.academic_year), t.class_group ? `Group ${t.class_group.code ?? t.class_group.name_en}` : "", formatDate(t.registered_at)],
             note: t.note,
             actions: canEdit ? actionsFor(t) : null,
           })}

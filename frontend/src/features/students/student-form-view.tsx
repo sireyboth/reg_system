@@ -411,7 +411,7 @@ function StudentForm({ lookups, student }: { lookups: Lookups; student: StudentD
       <Section title="Class and campus" description="The same ID, major and batch cannot be registered twice.">
         <ChoiceSelect id="f-faculty_id" label="Faculty" emptyLabel="Any faculty" hint="Narrows the majors in the Study section." options={toOptions(lookups.faculties)} {...select("faculty_id")} />
         <ChoiceSelect id="f-shift_id" label="Shift" required options={toOptions(lookups.shifts, true)} {...select("shift_id")} />
-        <ChoiceSelect id="f-campus_id" label="Campus" required options={toOptions(lookups.campuses)} {...select("campus_id")} />
+        <ChoiceSelect id="f-campus_id" label="Campus" required hint={isEdit ? "Only to correct a mistake. For a student who really moves, use Campus Transfer: it keeps the history." : undefined} options={toOptions(lookups.campuses)} {...select("campus_id")} />
         <ChoiceSelect id="f-intake_id" label="Intake" required options={toOptions(lookups.intakes)} {...select("intake_id")} />
         <ChoiceSelect id="f-class_group_id" label="Group" options={toOptions(lookups.class_groups)} {...select("class_group_id")} />
         {!isEdit && (

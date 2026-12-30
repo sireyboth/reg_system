@@ -8,8 +8,7 @@ import { ApiError } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
 import { phoneToken, publicAttendanceApi, statusInfo, type ScanResult } from "./api";
 import { PhoneSignIn } from "./phone-sign-in";
-import { MarkCounts, StudentApp, type Phone } from "./student-app";
-import { AlertNotice } from "./student-report-view";
+import { AlertNotice, MarkCounts, StudentApp, type Phone } from "./student-app";
 import { MarkLetter } from "./ui";
 
 /** Why a scan was refused (backend AttendanceRefused::reason). */
@@ -98,7 +97,7 @@ export function AttendView({ session, token }: { session: string; token: string 
   if (!phone) return <Checking />;
 
   return (
-    <StudentApp phone={phone} reportLink>
+    <StudentApp phone={phone}>
       {(state.kind === "starting" || state.kind === "sending") && <Checking />}
       {state.kind === "done" && <Result result={state.result} />}
       {state.kind === "problem" && (

@@ -1542,6 +1542,186 @@ html[data-theme-transition]::view-transition-new(root) {
   }
 }
 
+/* =================================================================================================
+   5d. STUDENT PAGES  (src/app/(student)/, components in src/components/student/)
+   /home, /my-calendar and /attendance-report: the Registrar's Office look, white with one strong blue.
+   StudentShell sets data-accent="office"; the other public pages keep "wu" above.
+   ================================================================================================= */
+[data-accent="office"] {
+  --font-student: var(--font-noto), var(--font-noto-khmer), sans-serif;
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-muted: #eff1f5;
+  --surface-hover: #e6e9f0;
+  --surface-active: #dde1ea;
+  --border: #dde1ea;
+  --border-strong: #7d8596;
+  --fg: #12182b;
+  --fg-muted: #505869;
+  --fg-subtle: #646c7d;
+  --primary: #2347c5;
+  --primary-hover: #1c3aa6;
+  --primary-fg: #ffffff;
+  --danger: #b3141f;
+  --ring: #5f86ff;
+
+  --st-title: #14285a;
+  --st-icon: #14285a;
+  --st-ring: #b8923a; /* gold circle around an icon */
+  --st-gold: #8a6414;
+  --st-deep: #0e1738; /* the dark band at the end of /home */
+  --st-deep-line: #26346a;
+
+  /* Attendance: present, late, absent, absent with permission, no mark. */
+  --st-present: #2f5be0;
+  --st-late: #d99a00;
+  --st-absent: #c62f3a;
+  --st-excused: #e8939a;
+  --st-none: #d3d8e3;
+  --st-on-mark: #ffffff;
+  --st-on-excused: #12182b;
+  --st-warn: #ffefcf;
+  --st-warn-fg: #4d2f00;
+  --st-warn-text: #8f4a00;
+  --st-warn-none: #ecd29b;
+  --st-stop: #fde3e3;
+  --st-stop-fg: #5c0b12;
+  --st-stop-none: #efb9bc;
+
+  /* Calendar periods. */
+  --st-term: #e0e8fd;
+  --st-makeup: #ffe6bf;
+  --st-admission: #e8dffc;
+  --st-done: #147a55;
+
+  /* Sign-in (features/student-sign-in). */
+  --st-link: #2347c5;
+  --st-field: #f3f5fa;
+  --st-field-line: #8b93a6;
+}
+[data-theme="dark"] [data-accent="office"] {
+  --bg: #0e1738;
+  --surface: #16214a;
+  --surface-muted: #1e2a55;
+  --surface-hover: #263465;
+  --surface-active: #2a3766;
+  --border: #2a3766;
+  --border-strong: #7484b8;
+  --fg: #f1f4fb;
+  --fg-muted: #b3bdd9;
+  --fg-subtle: #a3aed0;
+  --primary: #2347c5;
+  --primary-hover: #2f57dc;
+  --danger: #ff9aa2;
+
+  --st-title: #ffffff;
+  --st-icon: #f3d27a;
+  --st-ring: #a88a45;
+  --st-gold: #f3c52b;
+  --st-deep: #080e24;
+  --st-deep-line: #2a3766;
+
+  --st-present: #6d92ff;
+  --st-late: #f0b93a;
+  --st-absent: #ff6b76;
+  --st-excused: #a8505a;
+  --st-none: #33427a;
+  --st-on-mark: #12182b;
+  --st-on-excused: #ffffff;
+  --st-warn: #523a0c;
+  --st-warn-fg: #ffeec9;
+  --st-warn-text: #ffc766;
+  --st-warn-none: #86662a;
+  --st-stop: #551a24;
+  --st-stop-fg: #ffe0e2;
+  --st-stop-none: #8a4550;
+
+  --st-term: #22357c;
+  --st-makeup: #67430f;
+  --st-admission: #4a3488;
+
+  --st-link: #a9bcff;
+  --st-field: #16214a;
+  --st-field-line: #6474ab;
+}
+[data-accent="office"],
+[data-accent="office"] :is(button, input, h1, h2, h3) {
+  font-family: var(--font-student);
+}
+/* SIGN-IN (features/student-sign-in): the blue calendar behind the sheet. Light comes from the top left; it settles into the navy of the seal. */
+.student-stage {
+  background:
+    radial-gradient(120% 90% at 0% 0%, #3560ea 0%, transparent 55%),
+    linear-gradient(168deg, #2a51d6 0%, #2347c5 38%, #182f86 100%);
+}
+[data-theme="dark"] .student-stage {
+  background:
+    radial-gradient(120% 90% at 0% 0%, #2a50d3 0%, transparent 55%),
+    linear-gradient(168deg, #2347c5 0%, #1c3aa6 38%, #13225c 100%);
+}
+.student-rise {
+  box-shadow: 0 -10px 40px -12px rgb(8 14 36 / 0.45);
+}
+/* A browser paints its own pale blue behind a filled-in field; keep ours, in light and dark. */
+.student-input:-webkit-autofill {
+  -webkit-text-fill-color: var(--fg);
+  caret-color: var(--fg);
+  transition: background-color 99999s;
+}
+.student-press {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.22),
+    0 10px 20px -12px #2347c5;
+  transition:
+    transform 140ms var(--ease-out),
+    background-color 200ms;
+}
+.student-press:active {
+  transform: scale(0.98);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .student-rise {
+    animation: student-rise 480ms var(--ease-out) both;
+  }
+  .student-today {
+    animation: student-today 420ms 260ms var(--ease-out) both;
+  }
+  .student-shake {
+    animation: student-shake 360ms ease-in-out;
+  }
+}
+@keyframes student-rise {
+  from {
+    opacity: 0;
+    transform: translateY(48px);
+  }
+}
+@keyframes student-today {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+}
+@keyframes student-shake {
+  25% {
+    transform: translateX(-6px);
+  }
+  50% {
+    transform: translateX(5px);
+  }
+  75% {
+    transform: translateX(-3px);
+  }
+}
+.student-sheet[open] {
+  animation: student-sheet 240ms var(--ease-out) both;
+}
+@keyframes student-sheet {
+  from {
+    transform: translateY(100%);
+  }
+}
+
 /* LANGUAGE SWITCH (setPublicLang in components/public/public-language.tsx)
    The page cross-fades with a slight blur and lift while the words change; the app bar is held still
    (its own transition name, shown live) so the switch's thumb is seen sliding to the new language. */

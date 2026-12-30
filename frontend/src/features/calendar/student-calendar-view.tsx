@@ -1,289 +1,211 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { CalendarDays, Check, Lock, User, X } from "@/components/icons";
-import { firstErrorMessage, GLASS_CARD, GLASS_INPUT, KbachBackdrop, LOGIN_BUTTON, PublicBottomBar, PublicPageHeader, PublicStatus, usePublicLang } from "@/components/public";
-import { Button, Input, Modal, PasswordInput } from "@/components/ui";
-import { useAsyncAction } from "@/hooks/use-async-action";
+import { CalendarDays, CircleX } from "@/components/icons";
+import { usePublicLang } from "@/components/public";
+import { Segments, STUDENT_BUTTON, STUDENT_BUTTON_OUTLINE, StudentBody, StudentHeader, StudentNote, StudentSheet } from "@/components/student";
+import { Button, Skeleton } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import { calendarApi, type AcademicEvent, type MyCalendar } from "./api";
-import { dateText, daysBetween, KINDS, todayIso } from "./events";
+import type { MyCalendar } from "./api";
+import { todayIso } from "./events";
+import { StudentSignIn } from "@/features/student-sign-in/sign-in-form";
+import { StudentChangePassword } from "./student-change-password";
+import { useStudentCalendar } from "./student-calendar-store";
+import { MonthView } from "./student-month-view";
+import { PlanView } from "./student-plan-view";
+import { comingName, dayMonth, daysBetween, daysLeftText, intakesOf, isNow, longDate, nowAndNext, ofIntake, stepName, steps, type Step } from "./student-steps";
 
-/** One step of the journey: a single date, or a start and its end. */
-type Step = { key: string; kind: AcademicEvent["kind"]; sitting: number; from: string; to: string };
-
-function steps(events: AcademicEvent[]): Step[] {
-  const found = new Map<string, Step>();
-  for (const e of events) {
-    // A start and its end share a key; single dates each get their own.
-    const key = e.phase ? `${e.kind}-${e.sitting}` : `${e.kind}-${e.sitting}-${e.date}`;
-    const step = found.get(key);
-    if (!step) found.set(key, { key, kind: e.kind, sitting: e.sitting, from: e.date, to: e.date });
-    else {
-      if (e.date < step.from) step.from = e.date;
-      if (e.date > step.to) step.to = e.date;
-    }
-  }
-  return [...found.values()].sort((a, b) => a.from.localeCompare(b.from));
-}
-
-const KHMER_WEEKDAYS = ["អាទិត្យ", "ច័ន្ទ", "អង្គារ", "ពុធ", "ព្រហស្បតិ៍", "សុក្រ", "សៅរ៍"];
-
-/** S1 and S2 of the registrar's sheet are the supplementary exams. */
-function stepName({ kind, sitting }: Step, t: (en: string, km: string) => string) {
-  if (kind === "admission") return t(`Admission, supplementary exam ${sitting}`, `ចុះឈ្មោះប្រឡងសង លើកទី${sitting}`);
-  if (kind === "result") return sitting ? t(`Result, supplementary exam ${sitting}`, `លទ្ធផលប្រឡងសង លើកទី${sitting}`) : t("Result announcement", "ប្រកាសលទ្ធផល");
-  return t(KINDS[kind].en, KINDS[kind].km);
-}
-
-const semesterOf = (e: AcademicEvent) => `${e.year_level}-${e.semester}`;
-
-/** Public page: a student signs in with ID and password and sees their batch's semester, done, now and next. */
+/** /my-calendar: a student signs in once on their phone, then sees the dates of their own batch. */
 export function StudentCalendarView() {
   const { t } = usePublicLang();
-  const id = useSearchParams().get("id") ?? "";
-  const [mine, setMine] = useState<{ code: string; data: MyCalendar } | null>(null);
-  const [changing, setChanging] = useState(false);
-  const result = mine?.data;
-  const header = (
-    <PublicPageHeader
-      icon={CalendarDays}
-      title={t("Academic calendar", "ប្រតិទិនសិក្សា")}
-      eyebrow={result ? `${result.batch} · ${result.study === "weekend" ? t("Weekend", "ចុងសប្តាហ៍") : t("Weekday", "ថ្ងៃធ្វើការ")}` : undefined}
-      description={result ? undefined : t("Sign in to see your class, admission and result dates.", "ចូលប្រើ ដើម្បីមើលថ្ងៃសិក្សា ថ្ងៃចុះឈ្មោះ និងថ្ងៃប្រកាសលទ្ធផល។")}
-    />
-  );
+  const params = useSearchParams();
+  const linkCode = params.get("id") ?? "";
+  // ?password=1: the "change it" link of the report's sign-in.
+  const [changing, setChanging] = useState(params.has("password"));
+  const { saved, state, signIn, signOut, renew, chooseIntake, retry } = useStudentCalendar();
+  // The link of the check-in page names a student: on a shared phone, never show them another one's dates.
+  const otherStudent = !!linkCode && !!saved && saved.code !== linkCode;
 
-  if (!mine || !result) {
+  // These two fill the whole screen, without the title bar.
+  if (changing) return <StudentChangePassword code={saved?.code ?? linkCode} onChanged={renew} onClose={() => setChanging(false)} />;
+  if (state.status === "signed-out" || (state.status === "ready" && otherStudent)) {
     return (
-      <>
-        <KbachBackdrop />
-        {header}
-        {changing ? (
-          <ChangePassword code={id} onClose={() => setChanging(false)} />
-        ) : (
-          <SignIn code={id} onSignedIn={(code, data) => setMine({ code, data })} onChangePassword={() => setChanging(true)} />
-        )}
-      </>
-    );
-  }
-
-  return (
-    <>
-      <KbachBackdrop />
-      {header}
-      {result.default_password && !changing && (
-        <button type="button" onClick={() => setChanging(true)} className="mb-4 w-full rounded-2xl bg-warning-soft px-4 py-3 text-left text-sm font-semibold text-warning-soft-fg">
-          {t("You still use the default password. Tap here to change it.", "អ្នកកំពុងប្រើពាក្យសម្ងាត់ដើម។ ចុចទីនេះដើម្បីប្តូរ។")}
-        </button>
-      )}
-      {changing ? (
-        <ChangePassword code={mine.code} onClose={() => setChanging(false)} onChanged={() => setMine({ code: mine.code, data: { ...result, default_password: false } })} />
-      ) : result.events.length === 0 ? (
-        <PublicStatus icon={CalendarDays} title={t("No dates yet", "មិនទាន់មានកាលបរិច្ឆេទ")} description={t("The Registrar's Office has not added your batch's calendar.", "ការិយាល័យសិក្សាមិនទាន់បានបញ្ចូលប្រតិទិនជំនាន់របស់អ្នកទេ។")} />
-      ) : (
-        <Journey events={result.events} />
-      )}
-      <PublicBottomBar>
-        <Button variant="outline" size="lg" leftIcon={Lock} className="h-12 flex-1 rounded-2xl text-base font-semibold" onClick={() => setChanging(true)}>
-          {t("Password", "ពាក្យសម្ងាត់")}
-        </Button>
-        <Button variant="outline" size="lg" leftIcon={X} className="h-12 flex-1 rounded-2xl text-base font-semibold" onClick={() => { setMine(null); setChanging(false); }}>
-          {t("Sign out", "ចាកចេញ")}
-        </Button>
-      </PublicBottomBar>
-    </>
-  );
-}
-
-function SignIn({ code: initial, onSignedIn, onChangePassword }: { code: string; onSignedIn: (code: string, data: MyCalendar) => void; onChangePassword: () => void }) {
-  const { t } = usePublicLang();
-  const [code, setCode] = useState(initial);
-  const [password, setPassword] = useState("");
-  const signIn = useAsyncAction(() => calendarApi.mine(code.trim(), password), { onSuccess: (data) => onSignedIn(code.trim(), data) });
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    void signIn.run();
-  };
-
-  return (
-    <form onSubmit={submit} className={cn(GLASS_CARD, "space-y-4")} noValidate>
-      <Input id="cal-code" label={t("Student ID", "អត្តលេខនិស្សិត")} leftIcon={User} value={code} onChange={(e) => setCode(e.target.value)} autoComplete="username" className={GLASS_INPUT} />
-      <PasswordInput id="cal-password" label={t("Password", "ពាក្យសម្ងាត់")} leftIcon={Lock} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" className={GLASS_INPUT} />
-      {!!signIn.error && <p role="alert" className="rounded-xl bg-danger-soft px-3 py-2 text-sm text-danger-soft-fg">{firstErrorMessage(signIn.error, t)}</p>}
-      <Button type="submit" size="lg" fullWidth loading={signIn.pending} loadingText={t("Signing in…", "កំពុងចូល…")} disabled={!code.trim() || !password} className={LOGIN_BUTTON}>
-        {t("Sign in", "ចូល")}
-      </Button>
-      <button type="button" onClick={onChangePassword} className="min-h-11 w-full text-center text-sm font-semibold underline underline-offset-4">
-        {t("Change my password", "ប្តូរពាក្យសម្ងាត់")}
-      </button>
-    </form>
-  );
-}
-
-function ChangePassword({ code: initial, onClose, onChanged }: { code: string; onClose: () => void; onChanged?: () => void }) {
-  const { t } = usePublicLang();
-  const [code, setCode] = useState(initial);
-  const [current, setCurrent] = useState("");
-  const [next, setNext] = useState("");
-  const [done, setDone] = useState(false);
-  const change = useAsyncAction(() => calendarApi.changePassword(code.trim(), current, next), {
-    onSuccess: () => {
-      setDone(true);
-      onChanged?.();
-    },
-  });
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    void change.run();
-  };
-
-  if (done) {
-    return (
-      <PublicStatus
-        icon={Check}
-        title={t("Password changed", "បានប្តូរពាក្យសម្ងាត់")}
-        description={t("Use the new one for the calendar, attendance and Digital Docs.", "សូមប្រើពាក្យសម្ងាត់ថ្មីសម្រាប់ប្រតិទិន វត្តមាន និង Digital Docs។")}
-        action={<Button variant="outline" onClick={onClose}>{t("Continue", "បន្ត")}</Button>}
+      <StudentSignIn
+        title={t("Sign in to see your dates", "ចូលប្រើ ដើម្បីមើលកាលបរិច្ឆេទ")}
+        description={t("Class dates, supplementary exam registration and results.", "ថ្ងៃសិក្សា ថ្ងៃចុះឈ្មោះប្រឡងសង និងថ្ងៃប្រកាសលទ្ធផល។")}
+        code={linkCode}
+        onSignIn={signIn}
+        onChangePassword={() => setChanging(true)}
       />
     );
   }
 
-  return (
-    <form onSubmit={submit} className={cn(GLASS_CARD, "space-y-4")} noValidate>
-      <Input id="pw-code" label={t("Student ID", "អត្តលេខនិស្សិត")} leftIcon={User} value={code} onChange={(e) => setCode(e.target.value)} autoComplete="username" className={GLASS_INPUT} />
-      <PasswordInput id="pw-current" label={t("Current password", "ពាក្យសម្ងាត់បច្ចុប្បន្ន")} leftIcon={Lock} value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" className={GLASS_INPUT} />
-      <PasswordInput id="pw-new" label={t("New password (6 characters or more)", "ពាក្យសម្ងាត់ថ្មី (យ៉ាងតិច ៦ តួ)")} leftIcon={Lock} value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" className={GLASS_INPUT} />
-      {!!change.error && <p role="alert" className="rounded-xl bg-danger-soft px-3 py-2 text-sm text-danger-soft-fg">{firstErrorMessage(change.error, t)}</p>}
-      <Button type="submit" size="lg" fullWidth loading={change.pending} disabled={!code.trim() || !current || !next} className={LOGIN_BUTTON}>
-        {t("Change password", "ប្តូរពាក្យសម្ងាត់")}
-      </Button>
-      <button type="button" onClick={onClose} className="min-h-11 w-full text-center text-sm font-semibold underline underline-offset-4">
-        {t("Back", "ត្រឡប់ក្រោយ")}
-      </button>
-    </form>
-  );
-}
-
-function Journey({ events }: { events: AcademicEvent[] }) {
-  const { t, lang } = usePublicLang();
-  const today = todayIso();
-  const semesters = [...new Set([...events].sort((a, b) => a.year_level - b.year_level || a.semester - b.semester).map(semesterOf))];
-  // Opens on the latest semester that has started; before the first one, on the first.
-  const started = semesters.filter((s) => events.some((e) => semesterOf(e) === s && e.date <= today));
-  const [chosen, setChosen] = useState(started.at(-1) ?? semesters[0]);
-  const inSemester = events.filter((e) => semesterOf(e) === chosen);
-  const intakes = [...new Set(inSemester.map((e) => e.intake).filter(Boolean))].sort();
-  const [intake, setIntake] = useState(intakes[0] ?? 0);
-  const shownIntake = intakes.includes(intake) ? intake : (intakes[0] ?? 0);
-  const [opened, setOpened] = useState<Step | null>(null); // the step shown large
-  const list = steps(inSemester.filter((e) => !e.intake || e.intake === shownIntake));
-  // The first class day of the semester after the chosen one.
-  const following = events.find((e) => e.kind === "term" && e.phase === "start" && (!e.intake || e.intake === shownIntake) && semesters.indexOf(semesterOf(e)) > semesters.indexOf(chosen));
-  const next = list.find((s) => s.from > today);
-  const shortDate = (iso: string) => dateText(iso, lang, { day: "numeric", month: "short" });
-  const pill = (on: boolean) => cn("min-h-11 shrink-0 rounded-full border px-4 text-sm font-semibold", on ? "border-primary bg-primary text-primary-fg" : "border-border bg-surface");
-
-  return (
-    <div className="space-y-4 pb-24">
-      <div className="flex gap-2 overflow-x-auto pb-1">
-        {semesters.map((s) => {
-          const [year, semester] = s.split("-");
-          return (
-            <button key={s} type="button" aria-pressed={s === chosen} className={pill(s === chosen)} onClick={() => setChosen(s)}>
-              {t(`Year ${year} · Semester ${semester}`, `ឆ្នាំទី${year} · ឆមាសទី${semester}`)}
-            </button>
-          );
-        })}
-      </div>
-      {intakes.length > 1 && (
-        <div className="flex gap-2">
-          {intakes.map((n) => (
-            <button key={n} type="button" aria-pressed={n === shownIntake} className={pill(n === shownIntake)} onClick={() => setIntake(n)}>
-              {t(`Intake ${n}`, `វគ្គទី${n}`)}
-            </button>
-          ))}
+  const body = () => {
+    if (state.status === "loading") {
+      return (
+        <div className="space-y-4" role="status" aria-label={t("Loading", "កំពុងផ្ទុក")}>
+          <Skeleton className="h-40 rounded-[22px]" />
+          <Skeleton className="h-80 rounded-[22px]" />
         </div>
-      )}
-      <div className={GLASS_CARD}>
-        <ol>
-          {list.map((step, i) => {
-            const done = step.to < today;
-            const now = step.from <= today && today <= step.to;
-            const kind = KINDS[step.kind];
-            const name = stepName(step, t);
-            return (
-              <li key={step.key} className="flex gap-3" aria-current={now ? "step" : undefined}>
-                <div className="flex flex-col items-center">
-                  <span className={cn("mt-1 inline-flex size-6 shrink-0 items-center justify-center rounded-full border-2", done ? "border-success bg-success text-white" : now ? "border-primary bg-primary-soft" : "border-border-strong")}>
-                    {done ? <Check className="size-3.5" /> : now ? <span className="size-2 rounded-full bg-primary" /> : null}
-                  </span>
-                  {i < list.length - 1 && <span className={cn("w-0.5 flex-1", done ? "bg-success" : "bg-border")} />}
-                </div>
-                <button type="button" onClick={() => setOpened(step)} className={cn("mb-3 block min-w-0 flex-1 rounded-2xl px-3 py-2 text-left", now ? kind.className : done && "text-fg-muted")}>
-                  <p className="font-bold leading-snug">{name}</p>
-                  <p className="text-sm tabular-nums">{step.from === step.to ? shortDate(step.from) : `${shortDate(step.from)} – ${shortDate(step.to)}`} {step.to.slice(0, 4)}</p>
-                  {now && <p className="text-sm font-semibold">{t("Now", "ឥឡូវនេះ")}</p>}
-                  {step === next && <p className="text-sm font-semibold text-primary">{t(`In ${daysBetween(today, step.from)} days`, `នៅសល់ ${daysBetween(today, step.from)} ថ្ងៃ`)}</p>}
-                </button>
-              </li>
-            );
-          })}
-        </ol>
-      </div>
-      {following && (
-        <div className={cn(GLASS_CARD, "text-center")}>
-          <p className="text-sm font-semibold text-fg-muted">{t("Next semester starts", "ឆមាសបន្ទាប់ចាប់ផ្ដើម")}</p>
-          <p className="text-2xl font-bold tabular-nums">{dateText(following.date, lang)}</p>
-          {following.date > today && <p className="text-sm">{t(`In ${daysBetween(today, following.date)} days`, `នៅសល់ ${daysBetween(today, following.date)} ថ្ងៃ`)}</p>}
-        </div>
-      )}
-      {opened && <StepDetails step={opened} today={today} onClose={() => setOpened(null)} />}
-    </div>
-  );
-}
-
-/** A tapped date, large: the full days of the week, how long it lasts and how far away it is. */
-function StepDetails({ step, today, onClose }: { step: Step; today: string; onClose: () => void }) {
-  const { t, lang } = usePublicLang();
-  const kind = KINDS[step.kind];
-  // dateText prints no weekday in Khmer, so it is added here.
-  const long = (iso: string) =>
-    `${lang === "km" ? `ថ្ងៃ${KHMER_WEEKDAYS[new Date(`${iso}T00:00:00Z`).getUTCDay()]} ` : ""}${dateText(iso, lang, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}`;
-  const length = daysBetween(step.from, step.to) + 1;
-  const until = daysBetween(today, step.from);
-  const state =
-    step.to < today ? t("Finished", "បានបញ្ចប់") : until <= 0 ? t("Now", "ឥឡូវនេះ") : t(`In ${until} days`, `នៅសល់ ${until} ថ្ងៃ`);
-  const row = (label: string, value: string) => (
-    <div className="rounded-xl border border-border px-3 py-2">
-      <p className="text-xs font-semibold text-fg-muted">{label}</p>
-      <p className="text-lg font-bold">{value}</p>
-    </div>
-  );
-
-  return (
-    <Modal
-      open
-      title={stepName(step, t)}
-      onClose={onClose}
-      footer={<Button variant="outline" onClick={onClose}>{t("Close", "បិទ")}</Button>}
-    >
-      <div className="space-y-3">
-        <p className={cn("flex items-center gap-2 rounded-xl px-3 py-2 font-semibold", kind.className)}>
-          <span className={cn("size-3 rounded-full", kind.dot)} />
-          {state}
-        </p>
-        {step.from === step.to ? (
-          row(t("Date", "កាលបរិច្ឆេទ"), long(step.from))
-        ) : (
-          <>
-            {row(t("From", "ចាប់ពី"), long(step.from))}
-            {row(t("To", "ដល់"), long(step.to))}
-            {row(t("Length", "រយៈពេល"), t(`${length} days`, `${length} ថ្ងៃ`))}
-          </>
+      );
+    }
+    if (state.status === "error") {
+      return (
+        <StudentNote icon={CircleX} title={t("The calendar did not open", "មិនអាចបើកប្រតិទិនបាន")} action={<Button className={STUDENT_BUTTON} onClick={retry}>{t("Try again", "ព្យាយាមម្តងទៀត")}</Button>}>
+          {t("Please check your internet and try again.", "សូមពិនិត្យអ៊ីនធឺណិត រួចព្យាយាមម្តងទៀត។")}
+        </StudentNote>
+      );
+    }
+    const { data } = state;
+    return (
+      <>
+        {data.default_password && (
+          <button type="button" onClick={() => setChanging(true)} className="mb-4 w-full rounded-[18px] bg-(--st-warn) px-4 py-3 text-left text-[15px] leading-[1.7] font-semibold text-(--st-warn-fg)">
+            {t("You still use the first password. Tap here to change it.", "អ្នកកំពុងប្រើពាក្យសម្ងាត់ដើម។ ចុចទីនេះដើម្បីប្តូរ។")}
+          </button>
         )}
+        {data.events.length === 0 ? (
+          <StudentNote icon={CalendarDays} title={t("No dates yet", "មិនទាន់មានកាលបរិច្ឆេទ")}>
+            {t("The Registrar Office has not added the dates of your semester yet.", "ការិយាល័យសិក្សាមិនទាន់បានបញ្ចូលកាលបរិច្ឆេទសម្រាប់ឆមាសរបស់អ្នកទេ។")}
+          </StudentNote>
+        ) : (
+          <Dates calendar={data} intake={saved?.intake} onIntake={chooseIntake} />
+        )}
+        <div className="mt-8 grid grid-cols-2 gap-3 lg:max-w-[400px]">
+          <Button variant="outline" className={cn(STUDENT_BUTTON_OUTLINE, "text-base")} onClick={() => setChanging(true)}>
+            {t("Password", "ពាក្យសម្ងាត់")}
+          </Button>
+          <Button variant="outline" className={cn(STUDENT_BUTTON_OUTLINE, "text-base")} onClick={signOut}>
+            {t("Sign out", "ចាកចេញ")}
+          </Button>
+        </div>
+      </>
+    );
+  };
+
+  return (
+    <>
+      <StudentHeader title={t("My calendar", "ប្រតិទិនសិក្សា")} />
+      <StudentBody>{body()}</StudentBody>
+    </>
+  );
+}
+
+function Dates({ calendar, intake, onIntake }: { calendar: MyCalendar; intake?: number; onIntake: (intake: number) => void }) {
+  const { t } = usePublicLang();
+  const { events, batch, study, year_level, semester } = calendar;
+  const [view, setView] = useState<"month" | "plan">("month");
+  const [opened, setOpened] = useState<Step | null>(null);
+  const today = todayIso();
+  const intakes = intakesOf(events);
+  const chosen = intakes.length > 1 ? (intakes.includes(intake ?? 0) ? intake : undefined) : (intakes[0] ?? 0);
+
+  const picker = intakes.length > 1 && (
+    <div className="mb-4">
+      {chosen === undefined && <p className="mb-2 text-base leading-[1.8] font-semibold">{t("Which intake are you in? The dates are different.", "តើអ្នកចូលរៀនវគ្គទីប៉ុន្មាន? កាលបរិច្ឆេទមិនដូចគ្នាទេ។")}</p>}
+      <Segments label={t("Intake", "វគ្គ")} value={chosen ?? 0} onChange={onIntake} options={intakes.map((n) => ({ value: n, label: t(`Intake ${n}`, `វគ្គទី${n}`) }))} />
+    </div>
+  );
+  if (chosen === undefined) return picker;
+
+  const mine = ofIntake(events, chosen);
+  const list = steps(mine, calendar);
+  return (
+    <>
+      {/* Whose dates these are, so a wrong year or batch in the record is noticed. */}
+      <p className="mb-3 text-[15px] leading-[1.7] font-semibold text-fg-muted">
+        {[
+          t(`Batch ${batch}`, `ជំនាន់ ${batch}`),
+          year_level && semester && t(`Year ${year_level} · Semester ${semester}`, `ឆ្នាំទី${year_level} · ឆមាសទី${semester}`),
+          study === "weekend" ? t("Weekend", "ចុងសប្តាហ៍") : t("Weekday", "ថ្ងៃធ្វើការ"),
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </p>
+      {picker}
+      {/* A computer has room for both views, so the switch between them is for phones and tablets only. */}
+      <div className="lg:grid lg:grid-cols-[400px_minmax(0,1fr)] lg:grid-rows-[auto_1fr] lg:gap-x-14">
+        <NowCard list={list} today={today} onOpen={setOpened} />
+        <div className="my-4 lg:hidden">
+          <Segments
+            label={t("View", "របៀបមើល")}
+            value={view}
+            onChange={setView}
+            options={[
+              { value: "month", label: t("Month", "ប្រចាំខែ") },
+              { value: "plan", label: t("Semester plan", "ផែនការឆមាស") },
+            ]}
+          />
+        </div>
+        <div className={cn("lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:block", view !== "month" && "hidden")}>
+          <MonthView list={list} today={today} />
+        </div>
+        <div className={cn("lg:col-start-1 lg:row-start-2 lg:mt-6 lg:block", view !== "plan" && "hidden")}>
+          <PlanView events={mine} placement={calendar} today={today} onOpen={setOpened} />
+        </div>
       </div>
-    </Modal>
+      {opened && <StepSheet step={opened} today={today} onClose={() => setOpened(null)} />}
+    </>
+  );
+}
+
+/** The blue card on top: what is going on now, and the next date with the days left. */
+function NowCard({ list, today, onOpen }: { list: Step[]; today: string; onOpen: (step: Step) => void }) {
+  const { t, lang } = usePublicLang();
+  const { now, coming } = nowAndNext(list, today);
+  const next = coming[0];
+  return (
+    <section className="self-start rounded-[22px] bg-[#2347c5] px-[18px] py-4 text-white">
+      {now && (
+        <div className={cn(next && "mb-3 border-b border-[#6d88e6] pb-3")}>
+          <p className="text-sm leading-[1.7] text-[#d5defc]">{t("Now", "ឥឡូវនេះ")}</p>
+          <p className="text-[21px] leading-[1.6] font-bold">{stepName(now, t)}</p>
+          {now.to > now.from && <p className="text-[15px] leading-[1.7]">{t(`Until ${dayMonth(now.to, "en", "long")}`, `ដល់ថ្ងៃទី ${dayMonth(now.to, lang)}`)}</p>}
+        </div>
+      )}
+      {next && (
+        <button type="button" onClick={() => onOpen(next)} className="flex w-full items-center gap-3 text-left">
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm leading-[1.7] text-[#d5defc]">{t("Next", "បន្ទាប់")}</span>
+            <span className={cn("block leading-[1.7] font-semibold", now ? "text-base" : "text-xl")}>{comingName(next, t)}</span>
+            <span className="block text-[15px] leading-[1.7]">{dayMonth(next.from, lang, "long")}</span>
+          </span>
+          <span className="text-base font-bold whitespace-nowrap text-[#ffd84d]">{daysLeftText(daysBetween(today, next.from), t)}</span>
+        </button>
+      )}
+      {!now && !next && <p className="text-lg leading-[1.7] font-semibold">{t("No more dates for now", "មិនទាន់មានកាលបរិច្ឆេទបន្ទាប់ទេ")}</p>}
+    </section>
+  );
+}
+
+/** A tapped date: its full days of the week, how long it lasts and how far away it is. */
+function StepSheet({ step, today, onClose }: { step: Step; today: string; onClose: () => void }) {
+  const { t, lang } = usePublicLang();
+  const length = daysBetween(step.from, step.to) + 1;
+  const status = step.to < today ? t("Finished", "បានបញ្ចប់") : isNow(step, today) ? t("Now", "ឥឡូវនេះ") : daysLeftText(daysBetween(today, step.from), t);
+  const rows =
+    length === 1
+      ? [[t("Date", "កាលបរិច្ឆេទ"), longDate(step.from, lang)]]
+      : [
+        [t("From", "ចាប់ពី"), longDate(step.from, lang)],
+        [t("To", "ដល់"), longDate(step.to, lang)],
+        [t("Length", "រយៈពេល"), t(`${length} days`, `${length} ថ្ងៃ`)],
+      ];
+  return (
+    <StudentSheet title={stepName(step, t)} onClose={onClose}>
+      <p className="mb-3 text-[15px] font-bold text-(--st-gold)">{status}</p>
+      <dl className="mb-5">
+        {rows.map(([label, value]) => (
+          <div key={label} className="flex min-h-[50px] items-center justify-between gap-3 border-t border-border py-1.5 text-base leading-[1.6]">
+            <dt className="text-fg-muted">{label}</dt>
+            <dd className="text-right font-semibold">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <Button className={STUDENT_BUTTON} onClick={onClose}>
+        {t("Close", "បិទ")}
+      </Button>
+    </StudentSheet>
   );
 }
