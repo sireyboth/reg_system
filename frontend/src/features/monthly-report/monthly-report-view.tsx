@@ -197,7 +197,13 @@ export function MonthlyReportView() {
                 { value: "saved", label: "Saved months" },
               ]}
             />
-            {tab === "overview" && <OverviewSection data={data} />}
+            {tab === "overview" && (
+              <>
+                {/* The office reads the shift numbers first, so the sheet is on the opening tab too. */}
+                {data.compare && <SheetTable data={data} grid={data.compare.grid} target={{ month: data.compare.target, label: data.compare.target_label }} />}
+                <OverviewSection data={data} />
+              </>
+            )}
             {tab === "compare" && <CompareSection data={data} filters={filters} onChange={setFilters} />}
             {tab === "figures" && (
               <>
