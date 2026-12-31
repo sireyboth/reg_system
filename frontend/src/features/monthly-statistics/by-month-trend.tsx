@@ -1,5 +1,6 @@
 "use client";
 
+import { Female } from "@/components/female";
 import { Card } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { reportTable as rt } from "@/components/report-table";
@@ -100,6 +101,7 @@ export function ByMonthTrend({ data }: { data: ByMonth }) {
                   {months.map((mo, i) => (
                     <td key={mo.month} className={cn(rt.td, "align-top", !m.part && "bg-surface-muted/50")}>
                       <span className={cn("tabular-nums", !m.part && "font-semibold")}>{nf.format(mo.values[m.key])}</span>
+                      <Female n={mo.female?.[m.key]} of={mo.values[m.key]} />
                       {i > 0 && (
                         <span className="block">
                           <Change metric={m.key} before={months[i - 1].values[m.key]} after={mo.values[m.key]} compact />

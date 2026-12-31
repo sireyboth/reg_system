@@ -80,6 +80,8 @@ class StudentsByClass
                 'total' => (int) $r->total,
                 'active' => (int) $r->active,
                 'unpaid' => (int) $r->unpaid,
+                'female_active' => (int) $r->female_active,
+                'female_unpaid' => (int) $r->female_unpaid,
             ])->values()->all(),
             'rooms' => ClassRoom::query()
                 ->when($this->campusIds !== null, fn ($q) => $q->whereIn('campus_id', $this->campusIds))
@@ -108,7 +110,7 @@ class StudentsByClass
             ->when(! empty($this->filters['year_level']), fn ($q) => $q->where('students.current_year_level', $this->filters['year_level']))
             ->when(! empty($this->filters['semester']), fn ($q) => $q->where('students.current_semester', $this->filters['semester']))
             ->when(MonthlyReport::degreeIds(), fn ($q, $ids) => $q->where(fn ($w) => $w->whereIn('students.degree_type_id', $ids)->orWhereNull('students.degree_type_id')))
-            ->select('students.campus_id', 'students.batch_id', 'students.major_id', 'students.class_group_id', 'students.shift_id')
+            ->select('students.campus_id', 'students.batch_id', 'students.major_id', 'students.class_group_id', 'students.shift_id', 'students.gender')
             // Status of the current semester: the newest term record for the student's current year and semester.
             ->selectSub(
                 DB::table('student_term_records as t')
@@ -131,6 +133,8 @@ class StudentsByClass
             ->selectRaw('count(*) as total')
             ->selectRaw("sum(case when term_status in ({$in}) then 1 else 0 end) as active", $active)
             ->selectRaw("sum(case when term_status in ({$in}) and term_status in ({$inUnpaid}) then 1 else 0 end) as unpaid", [...$active, ...$unpaid])
+            ->selectRaw("sum(case when gender = 'F' and term_status in ({$in}) then 1 else 0 end) as female_active", $active)
+            ->selectRaw("sum(case when gender = 'F' and term_status in ({$in}) and term_status in ({$inUnpaid}) then 1 else 0 end) as female_unpaid", [...$active, ...$unpaid])
             ->groupBy('campus_id', 'batch_id', 'major_id', 'class_group_id', 'shift_id')
             ->get();
     }

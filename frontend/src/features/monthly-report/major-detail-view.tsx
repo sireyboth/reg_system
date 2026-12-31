@@ -1,5 +1,6 @@
 "use client";
 
+import { Female } from "@/components/female";
 import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Palette as PaletteIcon, RefreshCw, Table } from "@/components/icons";
 import { Button, Card, EmptyState, ErrorState, IconButton, PageContainer, PageHeader, Skeleton, Switch, Tabs, useToast } from "@/components/ui";
@@ -204,6 +205,8 @@ function sum<T extends { values: MetricValues }>(rows: T[], match: (r: T) => boo
   return n;
 }
 
+const female = <T extends { female: MetricValues }>(rows: T[]) => rows.map((r) => ({ ...r, values: r.female }));
+
 /* Year and semester -------------------------------------------------------------------------- */
 
 /** Y1S1 ... Y5S2 options; a year alone covers both of its semesters. */
@@ -224,16 +227,18 @@ function termOptions(data: MajorDetail | undefined) {
  */
 function TermOverview({ data, palette, selected, onSelect }: Props & { selected: string; onSelect: (value: string) => void }) {
   const rows = data.term_cells ?? [];
+  const femaleRows = female(rows);
   const years = data.year_levels ?? 5;
   const semesters = data.semesters_per_year ?? 2;
-  const v = (year: number | null, semester: number | null, shift: number | null, metric: MetricKey, none = false) =>
+  const v = (year: number | null, semester: number | null, shift: number | null, metric: MetricKey, none = false, from = rows) =>
     sum(
-      rows,
+      from,
       (r) =>
         (none ? r.year_level === null : year === null || r.year_level === year) && (semester === null || r.semester === semester) && (shift === null || r.shift_id === shift),
       metric,
     );
   const pct = (drop: number, active: number) => (active > 0 ? `${((drop / active) * 100).toFixed(2)}%` : "—");
+  const f = (year: number | null, semester: number | null, shift: number | null, metric: MetricKey) => v(year, semester, shift, metric, false, femaleRows);
   const withoutTerm = v(null, null, null, "total", true);
 
   const line = (key: string, label: string, year: number | null, semester: number | null, kind: "term" | "year" | "total") => {
@@ -251,16 +256,18 @@ function TermOverview({ data, palette, selected, onSelect }: Props & { selected:
         <td className={cn(grid.td, "px-3 text-left font-semibold")}>{label}</td>
         <td className={cn(grid.td, "text-[15px] font-bold")} style={cellTone(ACTIVE)}>
           {nf.format(active)}
+          <Female n={f(year, semester, null, "active")} of={active} />
         </td>
         {data.shifts.map((s) => (
-          <Num key={s.id} value={v(year, semester, s.id, "active")} />
+          <Num key={s.id} value={v(year, semester, s.id, "active")} female={f(year, semester, s.id, "active")} style={cellTone(palette.shift(s.id))} />
         ))}
-        <Num value={v(year, semester, null, "unpaid")} className="text-chart-orange" />
+        <Num value={v(year, semester, null, "unpaid")} female={f(year, semester, null, "unpaid")} className="text-chart-orange" />
         <td className={cn(grid.td, "text-[15px] font-bold")} style={cellTone(DROP)}>
           {nf.format(drop)}
+          <Female n={f(year, semester, null, "drop")} of={drop} />
         </td>
         {data.shifts.map((s) => (
-          <Num key={s.id} value={v(year, semester, s.id, "drop")} />
+          <Num key={s.id} value={v(year, semester, s.id, "drop")} female={f(year, semester, s.id, "drop")} style={cellTone(palette.shift(s.id))} />
         ))}
         <td className={grid.td}>{pct(drop, active)}</td>
       </tr>
@@ -269,8 +276,10 @@ function TermOverview({ data, palette, selected, onSelect }: Props & { selected:
 
   const body: React.ReactNode[] = [];
   for (let y = 1; y <= years; y++) {
-    for (let s = 1; s <= semesters; s++) body.push(line(`${y}-${s}`, `Y${y}S${s}`, y, s, "term"));
-    body.push(line(`y${y}`, `Year ${y} total`, y, null, "year"));
+    // A semester or year with no studying and no dropped student is left out (unless it is the one filtered by).
+    const has = (s: number | null) => v(y, s, null, "active") + v(y, s, null, "drop") > 0;
+    for (let s = 1; s <= semesters; s++) if (has(s) || selected === `${y}-${s}`) body.push(line(`${y}-${s}`, `Y${y}S${s}`, y, s, "term"));
+    if (has(null) || selected === String(y)) body.push(line(`y${y}`, `Year ${y} total`, y, null, "year"));
   }
 
   return (
@@ -321,9 +330,12 @@ function TermOverview({ data, palette, selected, onSelect }: Props & { selected:
 
 function BatchOverview({ data, palette, selected }: Props & { selected?: string }) {
   const rows = data.batch_cells ?? [];
-  const batches = data.batches ?? [];
-  const v = (batch: number | null, shift: number | null, metric: MetricKey) =>
-    sum(rows, (r) => (batch === null || r.batch_id === batch) && (shift === null || r.shift_id === shift), metric);
+  const femaleRows = female(rows);
+  const v = (batch: number | null, shift: number | null, metric: MetricKey, from = rows) =>
+    sum(from, (r) => (batch === null || r.batch_id === batch) && (shift === null || r.shift_id === shift), metric);
+  const f = (batch: number | null, shift: number | null, metric: MetricKey) => v(batch, shift, metric, femaleRows);
+  // A batch with no studying and no dropped student this month is left out.
+  const batches = (data.batches ?? []).filter((b) => v(b.id, null, "active") + v(b.id, null, "drop") > 0);
   const dropPct = (batch: number | null) => {
     const active = v(batch, null, "active");
     return active > 0 ? `${((v(batch, null, "drop") / active) * 100).toFixed(2)}%` : "—";
@@ -364,14 +376,20 @@ function BatchOverview({ data, palette, selected }: Props & { selected?: string 
               {cols.map((b) => (
                 <tr key={b ?? "total"} className={cn(b === null ? grid.total : grid.tr, String(b) === selected && "outline outline-2 -outline-offset-2 outline-primary")}>
                   <td className={cn(grid.td, "px-3 font-semibold")}>{head(b)}</td>
-                  <td className={cn(grid.td, "font-bold")} style={cellTone(ACTIVE)}>{nf.format(v(b, null, "active"))}</td>
-                  <td className={cn(grid.td, "text-chart-orange")}>{nf.format(v(b, null, "unpaid"))}</td>
+                  <td className={cn(grid.td, "font-bold")} style={cellTone(ACTIVE)}>
+                    {nf.format(v(b, null, "active"))}
+                    <Female n={f(b, null, "active")} of={v(b, null, "active")} />
+                  </td>
+                  <Num value={v(b, null, "unpaid")} female={f(b, null, "unpaid")} className="text-chart-orange" />
                   {data.shifts.map((s) => (
-                    <Num key={s.id} value={v(b, s.id, "active")} />
+                    <Num key={s.id} value={v(b, s.id, "active")} female={f(b, s.id, "active")} style={cellTone(palette.shift(s.id))} />
                   ))}
-                  <td className={cn(grid.td, "font-bold")} style={cellTone(DROP)}>{nf.format(v(b, null, "drop"))}</td>
+                  <td className={cn(grid.td, "font-bold")} style={cellTone(DROP)}>
+                    {nf.format(v(b, null, "drop"))}
+                    <Female n={f(b, null, "drop")} of={v(b, null, "drop")} />
+                  </td>
                   {data.shifts.map((s) => (
-                    <Num key={s.id} value={v(b, s.id, "drop")} />
+                    <Num key={s.id} value={v(b, s.id, "drop")} female={f(b, s.id, "drop")} style={cellTone(palette.shift(s.id))} />
                   ))}
                 </tr>
               ))}
@@ -394,14 +412,14 @@ function BatchOverview({ data, palette, selected }: Props & { selected?: string 
               </tr>
             </thead>
             <tbody>
-              <BigRow label="ACTIVE" cols={cols} className="text-2xl font-bold text-chart-blue" value={(b) => nf.format(v(b, null, "active"))} />
-              <BigRow label="Unpaid" cols={cols} className="text-base text-chart-orange" value={(b) => nf.format(v(b, null, "unpaid"))} />
+              <BigRow label="ACTIVE" cols={cols} className="text-2xl font-bold text-chart-blue" value={(b) => nf.format(v(b, null, "active"))} female={(b) => f(b, null, "active")} />
+              <BigRow label="Unpaid" cols={cols} className="text-base text-chart-orange" value={(b) => nf.format(v(b, null, "unpaid"))} female={(b) => f(b, null, "unpaid")} />
               <tr>
                 <td colSpan={cols.length + 1} className={cn(grid.td, "py-1 text-sm font-semibold")} style={headTone(DROP)}>
                   និស្សិតបោះបង់ការសិក្សា
                 </td>
               </tr>
-              <BigRow label="DROP" cols={cols} className="text-2xl font-bold text-chart-rose" value={(b) => nf.format(v(b, null, "drop"))} />
+              <BigRow label="DROP" cols={cols} className="text-2xl font-bold text-chart-rose" value={(b) => nf.format(v(b, null, "drop"))} female={(b) => f(b, null, "drop")} />
               <BigRow label="%" cols={cols} className="text-sm font-medium" value={dropPct} />
             </tbody>
           </table>
@@ -411,13 +429,14 @@ function BatchOverview({ data, palette, selected }: Props & { selected?: string 
   );
 }
 
-function BigRow({ label, cols, value, className }: { label: string; cols: (number | null)[]; value: (b: number | null) => string; className: string }) {
+function BigRow({ label, cols, value, female: girls, className }: { label: string; cols: (number | null)[]; value: (b: number | null) => string; female?: (b: number | null) => number; className: string }) {
   return (
     <tr>
       <td className={cn(grid.td, "bg-surface-muted px-3 text-sm font-semibold")}>{label}</td>
       {cols.map((b) => (
         <td key={b ?? "total"} className={cn(grid.td, "px-3", b === null && "bg-tile-blue/50", className)}>
           {value(b)}
+          {girls && <Female n={girls(b)} of={value(b) === "0" ? 0 : undefined} />}
         </td>
       ))}
     </tr>
@@ -425,10 +444,11 @@ function BigRow({ label, cols, value, className }: { label: string; cols: (numbe
 }
 
 /** A number cell: zeros are faded so the real figures stand out. */
-function Num({ value, className, style }: { value: number; className?: string; style?: React.CSSProperties }) {
+function Num({ value, female: girls, className, style }: { value: number; female?: number; className?: string; style?: React.CSSProperties }) {
   return (
     <td className={cn(grid.td, "px-1.5", value === 0 ? grid.zero : "font-semibold", className)} style={style}>
       {nf.format(value)}
+      <Female n={girls} of={value} />
     </td>
   );
 }
@@ -439,14 +459,17 @@ function MajorTable({ data, palette }: Props) {
   const [groups, setGroups] = useState<MetricKey[]>(DEFAULT_GROUPS);
   const [split, setSplit] = useState(true);
   const cells = data.cells ?? [];
+  const femaleCells = female(cells);
   const majors = data.majors ?? [];
   const degrees = [...(data.degrees ?? [])];
   if (cells.some((c) => c.degree_type_id === null)) degrees.push({ id: 0, label: "No degree" });
   const shifts = data.shifts;
   const faculties = new Map((data.faculties ?? []).map((f) => [f.id, f]));
 
-  const v = (major: number | null, degree: number | null, shift: number | null, metric: MetricKey) =>
-    sum(cells, (c) => (major === null || c.major_id === major) && (degree === null || (c.degree_type_id ?? 0) === degree) && (shift === null || c.shift_id === shift), metric);
+  const v = (major: number | null, degree: number | null, shift: number | null, metric: MetricKey, from = cells) =>
+    sum(from, (c) => (major === null || c.major_id === major) && (degree === null || (c.degree_type_id ?? 0) === degree) && (shift === null || c.shift_id === shift), metric);
+
+  const f = (major: number | null, degree: number | null, shift: number | null, metric: MetricKey) => v(major, degree, shift, metric, femaleCells);
 
   const available = data.metrics.filter((m) => GROUPS[m.key]);
   const shown = available.filter((m) => groups.includes(m.key)).map((m) => m.key);
@@ -458,12 +481,12 @@ function MajorTable({ data, palette }: Props) {
       <Fragment key={g}>
         {split &&
           degrees.map((d) =>
-            shifts.map((s) => <Num key={`${d.id}-${s.id}`} value={v(major, d.id, s.id, g)} />),
+            shifts.map((s) => <Num key={`${d.id}-${s.id}`} value={v(major, d.id, s.id, g)} female={f(major, d.id, s.id, g)} style={cellTone(GROUPS[g]!.head, 4)} />),
           )}
         {shifts.map((s) => (
-          <Num key={`t-${s.id}`} value={v(major, null, s.id, g)} style={cellTone(GROUPS[g]!.head)} />
+          <Num key={`t-${s.id}`} value={v(major, null, s.id, g)} female={f(major, null, s.id, g)} style={cellTone(GROUPS[g]!.head, 10)} />
         ))}
-        <Num value={v(major, null, null, g)} className="font-bold" style={cellTone(GROUPS[g]!.head, 16)} />
+        <Num value={v(major, null, null, g)} female={f(major, null, null, g)} className="font-bold" style={cellTone(GROUPS[g]!.head, 17)} />
       </Fragment>
     ));
 
@@ -571,11 +594,11 @@ function MajorTable({ data, palette }: Props) {
                 </td>
                 {shown.map((g) => (
                   <Fragment key={g}>
-                    {split && degrees.map((d) => shifts.map((s) => <FootNum key={`${d.id}-${s.id}`} value={v(null, d.id, s.id, g)} />))}
+                    {split && degrees.map((d) => shifts.map((s) => <FootNum key={`${d.id}-${s.id}`} value={v(null, d.id, s.id, g)} female={f(null, d.id, s.id, g)} />))}
                     {shifts.map((s) => (
-                      <FootNum key={s.id} value={v(null, null, s.id, g)} />
+                      <FootNum key={s.id} value={v(null, null, s.id, g)} female={f(null, null, s.id, g)} />
                     ))}
-                    <FootNum value={v(null, null, null, g)} strong />
+                    <FootNum value={v(null, null, null, g)} female={f(null, null, null, g)} strong />
                   </Fragment>
                 ))}
               </tr>
@@ -588,8 +611,11 @@ function MajorTable({ data, palette }: Props) {
   );
 }
 
-function FootNum({ value, strong }: { value: number; strong?: boolean }) {
-  return <td className={cn(grid.td, "bg-surface-muted px-1.5", strong && "text-primary")}>{nf.format(value)}</td>;
+function FootNum({ value, female: girls, strong }: { value: number; female: number; strong?: boolean }) {
+  return <td className={cn(grid.td, "bg-surface-muted px-1.5", strong && "text-primary")}>
+    {nf.format(value)}
+    <Female n={girls} of={value} />
+  </td>;
 }
 
 function FacultyLegend({ data, palette }: Props) {

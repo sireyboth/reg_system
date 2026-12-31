@@ -14,7 +14,13 @@ class MonthlyStatisticsController extends Controller
 {
     public function show(Request $request): JsonResponse
     {
-        return response()->json((new MonthlyStatistics($this->filters($request), $request->user()->campusIds()))->toArray());
+        $filters = $this->filters($request);
+        $campusIds = $request->user()->campusIds();
+
+        return response()->json(MonthlyStatistics::withFemale(
+            (new MonthlyStatistics($filters, $campusIds))->toArray(),
+            (new MonthlyStatistics($filters, $campusIds, femaleOnly: true))->toArray(),
+        ));
     }
 
     /** The same figures as an Excel workbook for management. */

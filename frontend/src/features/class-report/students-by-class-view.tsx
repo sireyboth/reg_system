@@ -1,11 +1,12 @@
 "use client";
 
+import { Female } from "@/components/female";
 import { Fragment, useMemo, useState, type CSSProperties } from "react";
 import { Building, Check, Pencil, RefreshCw } from "@/components/icons";
 import { Button, Card, EmptyState, ErrorState, IconButton, PageContainer, PageHeader, Skeleton, useToast, FilterPanel } from "@/components/ui";
 import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api";
-import { cellTone, headTone, sheetGrid as grid } from "@/components/report-table";
+import { cellTone, headTone, SHIFT_COLORS as SHIFT_HEAD, sheetGrid as grid } from "@/components/report-table";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
 import { ChoiceSelect } from "@/features/students/shared";
@@ -13,15 +14,13 @@ import { classReportApi, slotKey, type ClassReport, type ClassReportFilters, typ
 
 const nf = new Intl.NumberFormat("en-US");
 
-/** Shift header colours, in the registration office's sheet order: Morning, Afternoon, Evening, Weekend. */
-const SHIFT_HEAD = ["#2563eb", "#d97706", "#65a30d", "#e11d48", "#0891b2", "#9333ea"];
 /** Colours that mark which rows share a class (the sheet's merged blocks). */
 const CLASS_TINTS = ["#2563eb", "#d97706", "#16a34a", "#c026d3", "#ea580c", "#0891b2", "#7c3aed", "#a16207"];
 
 type Row = { majorId: number; groupId: number | null; facultyId: number | null };
-type Cell = { active: number; unpaid: number };
+type Cell = { active: number; unpaid: number; female_active: number; female_unpaid: number };
 /** One class in one shift: its rows (indexes into the block's rows), room and total. */
-type ClassInfo = { room: string | null; rows: number[]; total: number; tint: string | null; contiguous: boolean };
+type ClassInfo = { room: string | null; rows: number[]; total: number; female: number; tint: string | null; contiguous: boolean };
 
 /**
  * Students by class (for APDO and the registrar): each major's Active and Unpaid students per shift from
@@ -101,7 +100,9 @@ export function StudentsByClassView() {
           </Card>
         ) : (
           <div className={cn("flex flex-col gap-6 transition-opacity", loading && "opacity-60")}>
-            {data.blocks.map((b) => (
+            {data.blocks
+              .filter((b) => data.cells.some((c) => c.campus_id === b.campus_id && c.batch_id === b.batch_id && c.active > 0))
+              .map((b) => (
               <BlockTable key={`${b.campus_id}-${b.batch_id}`} data={data} campusId={b.campus_id} batchId={b.batch_id} editing={editing} />
             ))}
             <p className="text-xs text-fg-muted">
@@ -129,7 +130,7 @@ function BlockTable({ data, campusId, batchId, editing }: { data: ClassReport; c
       if (c.campus_id !== campusId || c.batch_id !== batchId || c.major_id === null) continue;
       present.add(`${c.major_id}|${c.class_group_id ?? ""}`);
       if (c.shift_id === null) continue;
-      cellMap.set(`${c.major_id}|${c.class_group_id ?? ""}|${c.shift_id}`, { active: c.active, unpaid: c.unpaid });
+      cellMap.set(`${c.major_id}|${c.class_group_id ?? ""}|${c.shift_id}`, { active: c.active, unpaid: c.unpaid, female_active: c.female_active, female_unpaid: c.female_unpaid });
     }
     // Faculties in their order, majors in theirs, then student group.
     const facultyRank = new Map(data.faculties.map((f, i) => [f.id, i]));
@@ -154,7 +155,7 @@ function BlockTable({ data, campusId, batchId, editing }: { data: ClassReport; c
     const key = slotKey(slotOf(row, shiftId));
     return (roomEdits.has(key) ? roomEdits.get(key) : serverRooms.get(key)) || null;
   };
-  const cellOf = (row: Row, shiftId: number): Cell => cells.get(`${row.majorId}|${row.groupId ?? ""}|${shiftId}`) ?? { active: 0, unpaid: 0 };
+  const cellOf = (row: Row, shiftId: number): Cell => cells.get(`${row.majorId}|${row.groupId ?? ""}|${shiftId}`) ?? { active: 0, unpaid: 0, female_active: 0, female_unpaid: 0 };
 
   // Classes per shift: rows with the same room form one class; a row without a room is its own class.
   const classes = new Map<number, ClassInfo[]>();
@@ -164,19 +165,20 @@ function BlockTable({ data, campusId, batchId, editing }: { data: ClassReport; c
     const list: ClassInfo[] = [];
     rows.forEach((row, i) => {
       const room = roomOf(row, s.id);
-      const active = cellOf(row, s.id).active;
+      const { active, female_active } = cellOf(row, s.id);
       if (room) {
         const k = room.toLowerCase();
         let info = byRoom.get(k);
         if (!info) {
-          info = { room, rows: [], total: 0, tint: null, contiguous: true };
+          info = { room, rows: [], total: 0, female: 0, tint: null, contiguous: true };
           byRoom.set(k, info);
           list.push(info);
         }
         info.rows.push(i);
         info.total += active;
+        info.female += female_active;
       } else {
-        list.push({ room: null, rows: [i], total: active, tint: null, contiguous: true });
+        list.push({ room: null, rows: [i], total: active, female: female_active, tint: null, contiguous: true });
       }
     });
     let tintIndex = 0;
@@ -220,9 +222,12 @@ function BlockTable({ data, campusId, batchId, editing }: { data: ClassReport; c
     const list = classes.get(s.id) ?? [];
     const active = rows.reduce((sum, r) => sum + cellOf(r, s.id).active, 0);
     const unpaid = rows.reduce((sum, r) => sum + cellOf(r, s.id).unpaid, 0);
-    return { active, unpaid, rooms: list.filter((c) => c.room).length };
+    const female = rows.reduce((sum, r) => sum + cellOf(r, s.id).female_active, 0);
+    const femaleUnpaid = rows.reduce((sum, r) => sum + cellOf(r, s.id).female_unpaid, 0);
+    return { active, unpaid, female, femaleUnpaid, rooms: list.filter((c) => c.room).length };
   });
   const grandActive = totals.reduce((sum, t) => sum + t.active, 0);
+  const grandFemale = totals.reduce((sum, t) => sum + t.female, 0);
 
   const td = grid.td;
   const zero = (n: number) => (n === 0 ? grid.zero : "font-semibold");
@@ -233,7 +238,7 @@ function BlockTable({ data, campusId, batchId, editing }: { data: ClassReport; c
         <p className="text-base font-bold">
           {campusLabel} · {batchLabel}
         </p>
-        <p className="text-sm text-fg-muted">{nf.format(grandActive)} active students</p>
+        <p className="text-sm text-fg-muted">{nf.format(grandActive)} active students · ♀ {nf.format(grandFemale)}</p>
       </header>
       <div className="overflow-x-auto">
         <table className={grid.table}>
@@ -288,7 +293,9 @@ function BlockTable({ data, campusId, batchId, editing }: { data: ClassReport; c
                   {data.shifts.map((s) => {
                     const cell = cellOf(row, s.id);
                     const info = classOfRow.get(`${i}|${s.id}`)!;
-                    const tint: CSSProperties | undefined = info.tint ? cellTone(info.tint, 14) : undefined;
+                    // Each shift has its own soft colour; combined classes are marked more strongly.
+                    const shiftColor = SHIFT_HEAD[data.shifts.indexOf(s) % SHIFT_HEAD.length];
+                    const tint: CSSProperties = info.tint ? cellTone(info.tint, 18) : cellTone(shiftColor, 7);
                     // Combined classes whose rows sit together are merged like the sheet; otherwise (and while
                     // editing) every row repeats its class's total and room, in the class's tint.
                     const merged = !editing && info.contiguous && info.rows.length > 1;
@@ -297,14 +304,17 @@ function BlockTable({ data, campusId, batchId, editing }: { data: ClassReport; c
                       <Fragment key={s.id}>
                         <td className={cn(td, zero(cell.active))} style={tint}>
                           {nf.format(cell.active)}
+                          <Female n={cell.female_active} of={cell.active} />
                         </td>
                         <td className={cn(td, cell.unpaid > 0 ? "font-semibold text-danger" : grid.zero)} style={tint}>
                           {nf.format(cell.unpaid)}
+                          <Female n={cell.female_unpaid} of={cell.unpaid} />
                         </td>
                         {(!merged || first) && (
                           <>
                             <td rowSpan={merged ? info.rows.length : undefined} className={cn(td, "text-[15px]", zero(info.total))} style={tint} title={info.rows.length > 1 ? `${info.rows.length} majors in this class` : undefined}>
                               {nf.format(info.total)}
+                              <Female n={info.female} of={info.total} />
                             </td>
                             <td rowSpan={merged ? info.rows.length : undefined} className={cn(td, "min-w-16 font-bold")} style={tint}>
                               {editing ? (
@@ -333,12 +343,14 @@ function BlockTable({ data, campusId, batchId, editing }: { data: ClassReport; c
               </td>
               <td colSpan={2} className={cn(td, "text-[15px] text-primary")} title="Active students in all shifts">
                 {nf.format(grandActive)}
+                <Female n={grandFemale} of={grandActive} />
               </td>
               {totals.map((t, i) => (
                 <Fragment key={data.shifts[i].id}>
-                  {[t.active, t.unpaid, t.active].map((n, j) => (
+                  {[[t.active, t.female], [t.unpaid, t.femaleUnpaid], [t.active, t.female]].map(([n, girls], j) => (
                     <td key={j} className={cn(td, "text-[15px]")} style={cellTone(SHIFT_HEAD[i % SHIFT_HEAD.length], 12)}>
                       {nf.format(n)}
+                      <Female n={girls} of={n} />
                     </td>
                   ))}
                   <td className={cn(td, "text-[15px]")} style={cellTone(SHIFT_HEAD[i % SHIFT_HEAD.length], 12)} title="Rooms in use">

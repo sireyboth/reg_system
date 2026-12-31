@@ -1,5 +1,6 @@
 "use client";
 
+import { Female } from "@/components/female";
 import { Fragment, useMemo, useState } from "react";
 import { Card, Tabs } from "@/components/ui";
 import { cn } from "@/lib/cn";
@@ -51,26 +52,31 @@ export function SheetTable({ data, grid, target, base }: { data: MonthlyReport; 
   }, [grid.rows, data.filters.campuses]);
 
   // month|batch|shift => values, for the chosen campus (or every campus together, each student once).
-  const cells = useMemo(() => {
+  const { cells, femaleCells } = useMemo(() => {
     const map = new Map<string, MetricValues>();
+    const femaleMap = new Map<string, MetricValues>();
     for (const r of grid.rows) {
       if (campus === "all" ? r.campus_only : String(r.campus_id) !== campus) continue;
       const key = `${r.month}|${r.batch_id ?? 0}|${r.shift_id ?? 0}`;
       const sum = map.get(key) ?? ({} as MetricValues);
       for (const [k, v] of Object.entries(r.values) as [MetricKey, number][]) sum[k] = (sum[k] ?? 0) + v;
       map.set(key, sum);
+      const female = femaleMap.get(key) ?? ({} as MetricValues);
+      for (const [k, v] of Object.entries(r.female) as [MetricKey, number][]) female[k] = (female[k] ?? 0) + v;
+      femaleMap.set(key, female);
     }
-    return map;
+    return { cells: map, femaleCells: femaleMap };
   }, [grid.rows, campus]);
 
   const batchIds = new Set([...cells.keys()].map((k) => Number(k.split("|")[1])));
-  const batches = grid.batches.filter((b) => batchIds.has(b.id));
+  // A batch with no student in any shown figure is left out.
+  const batches = grid.batches.filter((b) => batchIds.has(b.id) && [...cells].some(([key, values]) => Number(key.split("|")[1]) === b.id && groups.some((g) => values[g])));
   if (batchIds.has(0)) batches.push({ id: 0, label: "No batch" });
 
-  const get = (month: string, batch: number | null, shift: number | null, metric: MetricKey) => {
+  const get = (month: string, batch: number | null, shift: number | null, metric: MetricKey, from = cells) => {
     let n = 0;
     for (const b of batch === null ? batches.map((x) => x.id) : [batch]) {
-      for (const s of shift === null ? grid.shifts.map((x) => x.id) : [shift]) n += cells.get(`${month}|${b}|${s}`)?.[metric] ?? 0;
+      for (const s of shift === null ? grid.shifts.map((x) => x.id) : [shift]) n += from.get(`${month}|${b}|${s}`)?.[metric] ?? 0;
     }
     return n;
   };
@@ -173,9 +179,9 @@ export function SheetTable({ data, grid, target, base }: { data: MonthlyReport; 
                     {groups.map((g) => (
                       <Fragment key={g}>
                         {grid.shifts.map((s) => (
-                          <Cell key={s.id} block={block} metric={g} now={get(target.month, b.id, s.id, g)} before={base ? get(base.month, b.id, s.id, g) : 0} get={(m) => get(m, b.id, s.id, g)} />
+                          <Cell key={s.id} block={block} metric={g} now={get(target.month, b.id, s.id, g)} before={base ? get(base.month, b.id, s.id, g) : 0} get={(m) => get(m, b.id, s.id, g)} female={(m) => get(m, b.id, s.id, g, femaleCells)} />
                         ))}
-                        <Cell block={block} metric={g} total now={get(target.month, b.id, null, g)} before={base ? get(base.month, b.id, null, g) : 0} get={(m) => get(m, b.id, null, g)} />
+                        <Cell block={block} metric={g} total now={get(target.month, b.id, null, g)} before={base ? get(base.month, b.id, null, g) : 0} get={(m) => get(m, b.id, null, g)} female={(m) => get(m, b.id, null, g, femaleCells)} />
                       </Fragment>
                     ))}
                   </tr>
@@ -187,9 +193,9 @@ export function SheetTable({ data, grid, target, base }: { data: MonthlyReport; 
                   {groups.map((g) => (
                     <Fragment key={g}>
                       {grid.shifts.map((s) => (
-                        <Cell key={s.id} block={block} metric={g} footer now={get(target.month, null, s.id, g)} before={base ? get(base.month, null, s.id, g) : 0} get={(m) => get(m, null, s.id, g)} />
+                        <Cell key={s.id} block={block} metric={g} footer now={get(target.month, null, s.id, g)} before={base ? get(base.month, null, s.id, g) : 0} get={(m) => get(m, null, s.id, g)} female={(m) => get(m, null, s.id, g, femaleCells)} />
                       ))}
-                      <Cell block={block} metric={g} footer total now={get(target.month, null, null, g)} before={base ? get(base.month, null, null, g) : 0} get={(m) => get(m, null, null, g)} />
+                      <Cell block={block} metric={g} footer total now={get(target.month, null, null, g)} before={base ? get(base.month, null, null, g) : 0} get={(m) => get(m, null, null, g)} female={(m) => get(m, null, null, g, femaleCells)} />
                     </Fragment>
                   ))}
                 </tr>
@@ -213,6 +219,7 @@ function Cell({
   now,
   before,
   get,
+  female,
   total,
   footer,
 }: {
@@ -221,11 +228,13 @@ function Cell({
   now: number;
   before: number;
   get: (month: string) => number;
+  female: (month: string) => number;
   total?: boolean;
   footer?: boolean;
 }) {
   const style = cn(tbl.td, total && "font-bold");
-  const tone = total ? cellTone(GROUPS[metric].color, footer ? 14 : 8) : undefined;
+  // The whole group is tinted, its total more strongly, so neighbouring groups stay apart.
+  const tone = cellTone(GROUPS[metric].color, total ? (footer ? 18 : 13) : 5);
 
   if (block.kind === "month") {
     const value = get(block.month);
@@ -233,6 +242,7 @@ function Cell({
     return (
       <td className={cn(style, value === 0 && !total && !footer && tbl.zero)} style={tone}>
         {nf.format(value)}
+        <Female n={female(block.month)} of={value} />
       </td>
     );
   }

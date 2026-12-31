@@ -17,7 +17,7 @@ export type ClassReport = {
   class_groups: Record<string, string>;
   /** One per campus and batch with students, in display order. */
   blocks: { campus_id: number | null; batch_id: number | null }[];
-  cells: (Omit<ClassRoomSlot, "shift_id" | "major_id"> & { major_id: number | null; shift_id: number | null; total: number; active: number; unpaid: number })[];
+  cells: (Omit<ClassRoomSlot, "shift_id" | "major_id"> & { major_id: number | null; shift_id: number | null; total: number; active: number; unpaid: number; female_active: number; female_unpaid: number })[];
   rooms: (ClassRoomSlot & { room: string })[];
 };
 

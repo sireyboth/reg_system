@@ -1,17 +1,18 @@
 import { Card, EmptyState } from "@/components/ui";
+import { Female } from "@/components/female";
 import { ChartColumn, Table, type IconComponent } from "@/components/icons";
 import { CardHeading, toneColor, type Tone } from "@/features/exams/ui";
-import { reportTable as rt } from "@/components/report-table";
+import { cellTone, reportTable as rt } from "@/components/report-table";
 import type { DashboardData, GroupFigures } from "./api";
 import { Delta, nf, show, value, type Sex } from "./dashboard-parts";
 
 /** Columns shared by the detail tables: figure key, heading, whether a rise is bad news. */
 const COLUMNS = [
-  { key: "active", label: "Active", inverse: false },
-  { key: "paid", label: "Paid", inverse: false },
-  { key: "unpaid", label: "Unpaid", inverse: true },
-  { key: "new_total", label: "New", inverse: false },
-  { key: "left_total", label: "Drop-out", inverse: true },
+  { key: "active", color: "#2563eb", label: "Active", inverse: false },
+  { key: "paid", color: "#16a34a", label: "Paid", inverse: false },
+  { key: "unpaid", color: "#d97706", label: "Unpaid", inverse: true },
+  { key: "new_total", color: "#9333ea", label: "New", inverse: false },
+  { key: "left_total", color: "#e11d48", label: "Drop-out", inverse: true },
 ];
 
 const { th, td } = rt;
@@ -22,28 +23,27 @@ function FigureCells({ current, previous, sex }: { current: GroupFigures["curren
       {COLUMNS.map((c) => {
         const now = value(current, c.key, sex);
         return (
-          <td key={c.key} className={td}>
+          <td key={c.key} className={td} style={cellTone(c.color, 6)}>
             <span className="block font-semibold">{show(now)}</span>
+            {sex === 0 && <Female n={value(current, c.key, 1)} of={now} />}
             <Delta now={now} before={value(previous, c.key, sex)} inverse={c.inverse} />
           </td>
         );
       })}
-      {sex === 0 && <td className={td}>{show(value(current, "active", 1))}</td>}
     </>
   );
 }
 
-function Head({ first, sex }: { first: string; sex: Sex }) {
+function Head({ first }: { first: string }) {
   return (
     <thead>
       <tr>
         <th className={th}>{first}</th>
         {COLUMNS.map((c) => (
-          <th key={c.key} className={th}>
+          <th key={c.key} className={th} style={cellTone(c.color, 14)}>
             {c.label}
           </th>
         ))}
-        {sex === 0 && <th className={th}>♀ Active</th>}
       </tr>
     </thead>
   );
@@ -54,7 +54,7 @@ export function GroupTable({ first, groups, total, sex, onSelect }: { first: str
   return (
     <div className="overflow-x-auto">
       <table className={rt.table}>
-        <Head first={first} sex={sex} />
+        <Head first={first} />
         <tbody>
           {groups.map((g) => (
             <tr key={g.id} className={rt.tr}>
@@ -88,7 +88,7 @@ export function PeriodTable({ trend, sex }: { trend: DashboardData["trend"]; sex
     <Card flush title={<CardHeading icon={Table} tone="indigo">Period by period</CardHeading>}>
       <div className="overflow-x-auto">
         <table className={rt.table}>
-          <Head first="Period" sex={sex} />
+          <Head first="Period" />
           <tbody>
             {trend
               .map((t, i) => (

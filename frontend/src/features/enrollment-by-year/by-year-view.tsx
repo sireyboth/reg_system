@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { reportTable as t } from "@/components/report-table";
+import { BAND_COLORS, cellTone, reportTable as t } from "@/components/report-table";
 import { Button, Card, EmptyState, ErrorState, FilterPanel, PageContainer, PageHeader, Skeleton } from "@/components/ui";
 import { SegmentedTabs } from "@/features/exams/ui";
 import { ChoiceSelect } from "@/features/students/shared";
@@ -51,7 +51,7 @@ function NowTable({ data, section, group }: { data: ByYear; section: Section; gr
           <tr>
             <th className={t.th}>{GROUPS.find((g) => g.id === group)!.label}</th>
             {years.map((y) => (
-              <th key={y} className={t.th}>
+              <th key={y} className={t.th} style={cellTone(BAND_COLORS[y % BAND_COLORS.length], 14)}>
                 Year {y + 1}
               </th>
             ))}
@@ -63,7 +63,7 @@ function NowTable({ data, section, group }: { data: ByYear; section: Section; gr
             <tr key={r.id} className={t.tr}>
               <td className={t.td}>{r.label}</td>
               {years.map((y) => (
-                <td key={y} className={t.td}>
+                <td key={y} className={t.td} style={cellTone(BAND_COLORS[y % BAND_COLORS.length], 6)}>
                   <Figure value={r.years[y]} />
                 </td>
               ))}
@@ -99,6 +99,7 @@ function ProgressTable({ data, section, step, female, showOlder }: { data: ByYea
   const count = (cell: TermCell) => (cell ? cell[sex] : null);
   // Semesters no batch has reached are left out.
   const used = columns.filter((c) => section.batches.some((b) => b.terms[c.i]));
+  // Only batches with a student studying or dropped.
   const rows = section.batches.filter((b) => (showOlder || !b.older) && b.terms.some(Boolean));
   if (used.length === 0) return <EmptyState title="No semester records" description="Nothing to compare yet." />;
 
@@ -109,7 +110,7 @@ function ProgressTable({ data, section, step, female, showOlder }: { data: ByYea
           <tr>
             <th className={t.th}>Batch</th>
             {used.map((c) => (
-              <th key={c.label} className={t.th}>
+              <th key={c.label} className={t.th} style={cellTone(BAND_COLORS[(Number(c.label[1]) - 1) % BAND_COLORS.length], 14)}>
                 {step === "year" ? `Year ${c.label[1]}` : c.label}
               </th>
             ))}
@@ -130,7 +131,7 @@ function ProgressTable({ data, section, step, female, showOlder }: { data: ByYea
                   const now = count(b.terms[c.i]);
                   const before = k > 0 ? count(b.terms[used[k - 1].i]) : null;
                   return (
-                    <td key={c.label} className={t.td}>
+                    <td key={c.label} className={t.td} style={cellTone(BAND_COLORS[(Number(c.label[1]) - 1) % BAND_COLORS.length], 6)}>
                       {now === null ? (
                         <span className="text-fg-subtle">–</span>
                       ) : (

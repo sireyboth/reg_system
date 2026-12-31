@@ -69,6 +69,8 @@ class MonthlyReport
         // snapshot id => campus id => metric => count
         $counts = $this->counts($snapshotIds);
         $totals = $this->totals($snapshotIds);
+        $femaleCounts = $this->counts($snapshotIds, 'female');
+        $femaleTotals = $this->totals($snapshotIds, 'female');
         $campusNames = $this->names(Campus::class, $counts->flatMap(fn ($c) => array_keys($c))->unique()->all());
 
         $excluded = $this->excludedByDegree($all->pluck('id')->all());
@@ -81,6 +83,7 @@ class MonthlyReport
                 'month' => $snapshot->month,
                 'label' => self::label($snapshot->month),
                 'values' => $values,
+                'female' => $this->complete($femaleTotals[$snapshot->id] ?? []),
                 'change' => $previous ? $this->diff($values, $previous) : null,
                 'excluded' => $excluded[$snapshot->id] ?? [],
             ];
@@ -91,6 +94,7 @@ class MonthlyReport
             'id' => $id,
             'label' => $name,
             'months' => $inRange->mapWithKeys(fn ($s) => [$s->month => $this->complete($counts[$s->id][$id] ?? [])])->all(),
+            'female_months' => $inRange->mapWithKeys(fn ($s) => [$s->month => $this->complete($femaleCounts[$s->id][$id] ?? [])])->all(),
         ])->values()->all();
 
         return [
@@ -228,20 +232,20 @@ class MonthlyReport
      *
      * @return Collection<int, array<int, array<string, int>>> snapshot id => campus id => metric => count
      */
-    private function counts(array $snapshotIds): Collection
+    private function counts(array $snapshotIds, string $of = 'values'): Collection
     {
         $result = [];
         foreach ($this->countRows($snapshotIds, ['campus_id'], 'per_campus') as $row) {
-            $result[$row['student_snapshot_id']][(int) $row['campus_id']] = $row['values'];
+            $result[$row['student_snapshot_id']][(int) $row['campus_id']] = $row[$of];
         }
 
         return collect($result);
     }
 
     /** @return array<int, array<string, int>> snapshot id => metric => count, every student once */
-    private function totals(array $snapshotIds): array
+    private function totals(array $snapshotIds, string $of = 'values'): array
     {
-        return array_column($this->countRows($snapshotIds, []), 'values', 'student_snapshot_id');
+        return array_column($this->countRows($snapshotIds, []), $of, 'student_snapshot_id');
     }
 
     /**
@@ -250,7 +254,8 @@ class MonthlyReport
      * @param  list<string>  $groupBy
      * @param  'once'|'per_campus'|'campus_only'  $movedOut  students who left for another campus: counted once in the
      *                                                    whole; counted at every campus; or only the lines "once" leaves out
-     * @return list<array{student_snapshot_id: int, values: array<string, int>}> plus one key per $groupBy column
+     * @return list<array{student_snapshot_id: int, values: array<string, int>, female: array<string, int>}> plus one
+     *                     key per $groupBy column; female = the female students among the values
      */
     public function countRows(array $snapshotIds, array $groupBy, string $movedOut = 'once'): array
     {
@@ -269,7 +274,7 @@ class MonthlyReport
         [$isTransferred, $transferredCodes] = $in((array) ($config['transferred'] ?? []));
 
         $query = $this->rows($snapshotIds)
-            ->select('student_snapshot_id', ...$groupBy)
+            ->select('student_snapshot_id', 'gender', ...$groupBy)
             ->selectRaw('count(*) as total')
             ->selectRaw("sum(case when {$isActive} then 1 else 0 end) as active", $activeCodes)
             // Unpaid / Paid split Active by the "Unpaid" semester status, not by "PAID From ACC".
@@ -295,7 +300,8 @@ class MonthlyReport
         }
 
         $result = [];
-        foreach ($query->groupBy('student_snapshot_id', ...$groupBy)->get() as $row) {
+        // Counted per gender and added up, so the female figures come from exactly the same rules.
+        foreach ($query->groupBy('student_snapshot_id', 'gender', ...$groupBy)->get() as $row) {
             $item = ['student_snapshot_id' => (int) $row->student_snapshot_id];
             foreach ($groupBy as $column) {
                 $item[$column] = $row->{$column} === null ? null : (int) $row->{$column};
@@ -305,11 +311,16 @@ class MonthlyReport
                 $values[$metric] = (int) ($row->{$metric === 'drop' ? 'drop_total' : $metric} ?? 0);
             }
             $values['other'] = $values['total'] - $values['active'] - $values['drop'];
-            $item['values'] = $values;
-            $result[] = $item;
+            $key = implode('|', $item);
+            $none = array_fill_keys(array_keys($values), 0);
+            $result[$key] ??= $item + ['values' => $none, 'female' => $none];
+            foreach ($values as $metric => $n) {
+                $result[$key]['values'][$metric] += $n;
+                $result[$key]['female'][$metric] += $row->gender === 'F' ? $n : 0;
+            }
         }
 
-        return $result;
+        return array_values($result);
     }
 
     /** Every metric, 0 where missing. */
@@ -345,6 +356,8 @@ class MonthlyReport
 
         $counts = $this->counts([$base->id, $target->id]);
         $totals = $this->totals([$base->id, $target->id]);
+        $femaleCounts = $this->counts([$base->id, $target->id], 'female');
+        $femaleTotals = $this->totals([$base->id, $target->id], 'female');
         $campusIds = $counts->flatMap(fn ($c) => array_keys($c))->unique()->all();
 
         return [
@@ -354,11 +367,15 @@ class MonthlyReport
             'target_label' => self::label($target->month),
             'base_values' => $this->complete($totals[$base->id] ?? []),
             'target_values' => $this->complete($totals[$target->id] ?? []),
+            'base_female' => $this->complete($femaleTotals[$base->id] ?? []),
+            'target_female' => $this->complete($femaleTotals[$target->id] ?? []),
             'campuses' => collect($this->names(Campus::class, $campusIds))->map(fn (string $name, int $id) => [
                 'id' => $id,
                 'label' => $name,
                 'base' => $this->complete($counts[$base->id][$id] ?? []),
                 'target' => $this->complete($counts[$target->id][$id] ?? []),
+                'base_female' => $this->complete($femaleCounts[$base->id][$id] ?? []),
+                'target_female' => $this->complete($femaleCounts[$target->id][$id] ?? []),
             ])->values()->all(),
             'movement' => $this->movement($base->id, $target->id),
             'grid' => $this->grid([$base, $target]),
@@ -402,6 +419,7 @@ class MonthlyReport
                 'shift_id' => $r['shift_id'],
                 'campus_only' => $r['campus_only'] ?? false,
                 'values' => $r['values'],
+                'female' => $r['female'],
             ], $rows),
         ];
     }

@@ -53,14 +53,18 @@ class EnrollmentTrends
         return $snapshots->map(function (StudentSnapshot $s) use ($rows) {
             $byYear = [];
             $total = array_fill_keys(array_keys(MonthlyReport::METRICS), 0);
+            $female = $total;
+            $femaleByYear = [];
             foreach ($rows[$s->id] ?? [] as $row) {
                 $byYear[$row['year_level'] === null ? 'none' : (string) $row['year_level']] = $row['values'];
+                $femaleByYear[$row['year_level'] === null ? 'none' : (string) $row['year_level']] = $row['female'];
                 foreach ($row['values'] as $metric => $n) {
                     $total[$metric] += $n;
+                    $female[$metric] += $row['female'][$metric];
                 }
             }
 
-            return ['month' => $s->month, 'label' => MonthlyReport::label($s->month), 'values' => $total, 'by_year_level' => (object) $byYear];
+            return ['month' => $s->month, 'label' => MonthlyReport::label($s->month), 'values' => $total, 'by_year_level' => (object) $byYear, 'female' => $female, 'female_by_year_level' => (object) $femaleByYear];
         })->all();
     }
 
@@ -109,6 +113,8 @@ class EnrollmentTrends
                 'label' => $b->code ?: $b->name_en,
                 'active' => (int) ($counts[$b->id]['values']['active'] ?? 0),
                 'drop' => (int) ($counts[$b->id]['values']['drop'] ?? 0),
+                'female_active' => (int) ($counts[$b->id]['female']['active'] ?? 0),
+                'female_drop' => (int) ($counts[$b->id]['female']['drop'] ?? 0),
                 'new' => (int) ($intake[$b->id] ?? 0),
             ])
             // Only batches with something to show.

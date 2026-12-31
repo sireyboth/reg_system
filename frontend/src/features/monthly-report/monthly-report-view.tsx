@@ -1,5 +1,6 @@
 "use client";
 
+import { Female } from "@/components/female";
 import { useState, type ReactNode } from "react";
 import {
   ArrowDown,
@@ -405,7 +406,7 @@ function CompareSection({ data, filters, onChange }: { data: MonthlyReport; filt
           pickers={<MonthPickers data={data} filters={filters} onChange={onChange} />}
         />
         <SheetTable data={data} grid={compare.grid} target={{ month: compare.target, label: compare.target_label }} />
-        {values && <FigureCards metrics={data.metrics} now={values} />}
+        {values && <FigureCards metrics={data.metrics} now={values} female={month.female} />}
       </>
     );
   }
@@ -431,7 +432,7 @@ function CompareSection({ data, filters, onChange }: { data: MonthlyReport; filt
         base={{ month: compare.base, label: compare.base_label }}
       />
       <WhatChanged metrics={data.metrics} compare={compare} />
-      <FigureCards metrics={data.metrics} now={compare.target_values} before={compare.base_values} beforeLabel={compare.base_label} />
+      <FigureCards metrics={data.metrics} now={compare.target_values} female={compare.target_female} before={compare.base_values} beforeLabel={compare.base_label} />
       <CampusCards metrics={data.metrics} compare={compare} />
       <MovementCard compare={compare} />
     </>
@@ -521,14 +522,14 @@ function ChangeList({ tone, title, empty, items }: { tone: "good" | "bad"; title
 }
 
 /** One colourful card per figure: the number now, and (when comparing) a before / now bar and the change. */
-function FigureCards({ metrics, now, before, beforeLabel }: { metrics: Metric[]; now: MetricValues; before?: MetricValues; beforeLabel?: string }) {
+function FigureCards({ metrics, now, female, before, beforeLabel }: { metrics: Metric[]; now: MetricValues; female?: MetricValues; before?: MetricValues; beforeLabel?: string }) {
   return (
     <div className="flex flex-col gap-4">
       {sections(metrics).map((section) => {
         const cards = (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
             {section.items.map((m) => (
-              <FigureCard key={m.key} m={m} now={now} before={before} beforeLabel={beforeLabel} />
+              <FigureCard key={m.key} m={m} now={now} female={female} before={before} beforeLabel={beforeLabel} />
             ))}
           </div>
         );
@@ -548,7 +549,7 @@ function FigureCards({ metrics, now, before, beforeLabel }: { metrics: Metric[];
   );
 }
 
-function FigureCard({ m, now, before, beforeLabel }: { m: Metric; now: MetricValues; before?: MetricValues; beforeLabel?: string }) {
+function FigureCard({ m, now, female, before, beforeLabel }: { m: Metric; now: MetricValues; female?: MetricValues; before?: MetricValues; beforeLabel?: string }) {
   const look = LOOK[m.key];
   const b = now[m.key];
   const a = before?.[m.key];
@@ -562,6 +563,7 @@ function FigureCard({ m, now, before, beforeLabel }: { m: Metric; now: MetricVal
       </div>
       <div className="min-w-0">
         <p className={cn("text-2xl font-bold leading-tight tabular-nums", b === 0 && "text-fg-subtle")}>{nf.format(b)}</p>
+        <Female n={female?.[m.key]} of={b} />
         <p className={cn("truncate text-[13px]", groupTotal ? "font-bold" : "font-medium")}>{m.label}</p>
         <p className="truncate text-[11.5px] text-fg-muted">{m.label_kh}</p>
       </div>
@@ -623,7 +625,10 @@ function CampusCards({ metrics, compare }: { metrics: Metric[]; compare: Compare
                       <span className={cn("size-2 shrink-0 rounded-full", BAR[LOOK[m.key].tone])} aria-hidden="true" />
                       <span className="min-w-0 flex-1 truncate">{m.label}</span>
                       <span className="text-xs text-fg-muted tabular-nums">{nf.format(c.base[m.key])} →</span>
-                      <span className="w-9 text-right font-semibold tabular-nums">{nf.format(c.target[m.key])}</span>
+                      <span className="w-12 text-right font-semibold tabular-nums">
+                        {nf.format(c.target[m.key])}
+                        <Female n={c.target_female[m.key]} of={c.target[m.key]} />
+                      </span>
                       <ChangePill metric={m.key} change={c.target[m.key] - c.base[m.key]} className="w-[74px] justify-center" />
                     </li>
                   ))}
@@ -678,8 +683,9 @@ function MonthByMonthCard({ data }: { data: MonthlyReport }) {
   const campus = data.campuses.find((c) => String(c.id) === scope);
   const months = data.months.map((m, i) => {
     const values = campus ? campus.months[m.month] : m.values;
+    const female = campus ? campus.female_months[m.month] : m.female;
     const prev = i === 0 ? null : campus ? campus.months[data.months[i - 1].month] : data.months[i - 1].values;
-    return { ...m, values, prev };
+    return { ...m, values, female, prev };
   });
 
   return (
@@ -732,6 +738,7 @@ function MonthByMonthCard({ data }: { data: MonthlyReport }) {
                   {months.map((m) => (
                     <td key={m.month} className={rt.td}>
                       <div className={cn("tabular-nums", metric.key === "total" || (metric.group && !metric.part) ? "text-base font-bold" : "font-semibold", m.values[metric.key] === 0 && "font-normal text-fg-subtle")}>{nf.format(m.values[metric.key])}</div>
+                      <Female n={m.female[metric.key]} of={m.values[metric.key]} />
                       {m.prev && <ChangePill metric={metric.key} change={m.values[metric.key] - m.prev[metric.key]} className="mt-0.5" />}
                     </td>
                   ))}

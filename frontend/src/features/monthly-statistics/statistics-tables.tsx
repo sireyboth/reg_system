@@ -1,7 +1,8 @@
 "use client";
 
+import { Female } from "@/components/female";
 import { useState } from "react";
-import { reportTable as t } from "@/components/report-table";
+import { BAND_COLORS, cellTone, reportTable as t, SHIFT_COLORS } from "@/components/report-table";
 import { Button, Card } from "@/components/ui";
 import { SegmentedTabs } from "@/features/exams/ui";
 import { cn } from "@/lib/cn";
@@ -71,6 +72,23 @@ const TOPICS: Record<Topic, { label: string; tables: [StatTableKey, string, stri
   },
 };
 
+const SHIFT_COLUMNS = ["MOR", "AFT", "EVE", "WK"];
+const TONE_COLORS: Record<StatTable["tone"], string> = { navy: "#2563eb", green: "#16a34a", maroon: "#e11d48", brown: "#d97706", darkgreen: "#0f766e", purple: "#9333ea", gold: "#a16207" };
+
+/** The colour that keeps a column apart from its neighbours: its header group, its shift, or in turn. */
+function columnColor(table: StatTable, j: number): string {
+  let end = 0;
+  for (const g of table.groups ?? []) {
+    end += g.span;
+    if (j < end) return TONE_COLORS[g.tone];
+  }
+  const shift = SHIFT_COLUMNS.findIndex((s) => table.columns[j].toUpperCase().startsWith(s));
+  if (shift >= 0) return SHIFT_COLORS[shift];
+  // "Y1S1", "Y1S2": one colour per year. Anything else alternates.
+  const year = /^Y(\d)/.exec(table.columns[j])?.[1];
+  return BAND_COLORS[(year ? Number(year) - 1 : j) % BAND_COLORS.length];
+}
+
 const batchNumber = (label: string) => /^B(\d+)$/i.exec(label)?.[1];
 
 /** The same figures as the printed sheet, laid out for reading on screen. */
@@ -117,7 +135,9 @@ function ModernTable({ table, hidden }: { table: StatTable; hidden: (batch: stri
   const changes = new Set(table.change_columns ?? []);
   const inverse = new Set(table.inverse_columns ?? []);
   const strong = new Set([...(table.highlight ?? []), ...table.columns.flatMap((c, i) => (c === "Total" ? [i] : []))]);
-  const rows = table.rows.filter((r) => !hidden(r.label));
+  // A batch with no student in this table is not listed.
+  const hasStudents = (label: string) => table.rows.some((r) => r.label === label && r.values.some((v) => typeof v === "number" && v !== 0));
+  const rows = table.rows.filter((r) => !hidden(r.label) && hasStudents(r.label));
 
   const cell = (v: number | string | null, j: number) => {
     if (changes.has(j) && typeof v === "number" && v !== 0) {
@@ -126,7 +146,12 @@ function ModernTable({ table, hidden }: { table: StatTable; hidden: (batch: stri
     }
     return <span className={cn((v === 0 || v === null) && "text-fg-subtle")}>{value(v)}</span>;
   };
-  const totals = [...(table.total ? [{ label: "Total", values: table.total }] : []), ...(table.totals ?? []).map((r) => ({ label: `Total ${r.year.toLowerCase()}`, values: r.values }))];
+  const totals = [
+    ...(table.total ? [{ label: "Total", values: table.total, female: table.female_total }] : []),
+    ...(table.totals ?? []).map((r) => ({ label: `Total ${r.year.toLowerCase()}`, values: r.values, female: r.female })),
+  ];
+  // A change has no female figure of its own.
+  const girls = (female: (number | null)[] | null | undefined, v: number | string | null, j: number) => (changes.has(j) ? null : <Female n={female?.[j]} of={v} />);
 
   return (
     <div className={t.wrap}>
@@ -146,7 +171,7 @@ function ModernTable({ table, hidden }: { table: StatTable; hidden: (batch: stri
             <th className={t.th}>Batch</th>
             {(hasYear || isRooms) && <th className={t.th}>{isRooms ? "" : "Year"}</th>}
             {table.columns.map((c, j) => (
-              <th key={j} className={t.th}>
+              <th key={j} className={t.th} style={cellTone(columnColor(table, j), 14)}>
                 {c}
               </th>
             ))}
@@ -165,8 +190,9 @@ function ModernTable({ table, hidden }: { table: StatTable; hidden: (batch: stri
               <td className={t.td}>{r.label}</td>
               {(hasYear || isRooms) && <td className={cn(t.td, "text-fg-muted")}>{r.year}</td>}
               {r.values.map((v, j) => (
-                <td key={j} className={cn(t.td, strong.has(j) && "bg-tile-blue/40 font-semibold")}>
+                <td key={j} className={cn(t.td, strong.has(j) && "font-semibold")} style={cellTone(columnColor(table, j), strong.has(j) ? 15 : 6)}>
                   {cell(v, j)}
+                  {girls(r.female, v, j)}
                 </td>
               ))}
             </tr>
@@ -176,8 +202,9 @@ function ModernTable({ table, hidden }: { table: StatTable; hidden: (batch: stri
               <td className={t.td}>{row.label}</td>
               {(hasYear || isRooms) && <td className={t.td} />}
               {row.values.map((v, j) => (
-                <td key={j} className={t.td}>
+                <td key={j} className={t.td} style={cellTone(columnColor(table, j), 15)}>
                   {cell(v, j)}
+                  {girls(row.female, v, j)}
                 </td>
               ))}
             </tr>
