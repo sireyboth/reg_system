@@ -37,7 +37,7 @@ export function IssuedOneTimeCard({ issued }: { issued: IssuedOneTime[] }) {
           <FileText className="size-4 text-fg-muted" aria-hidden="true" /> Issued one-time documents
         </span>
       }
-      description="Each of these is issued only once per student. A lost or wrong one is reissued with approval."
+      description="Issued once. Reissue needs approval."
     >
       {shown.length === 0 ? (
         <p className="text-sm text-fg-muted">None issued yet.</p>

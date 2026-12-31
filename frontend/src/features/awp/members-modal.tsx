@@ -21,7 +21,7 @@ export function MembersModal({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Modal open onClose={onClose} title="Team members" description="A member reads the whole plan and edits only their team's part. Add new staff under Administration > Users.">
+    <Modal open onClose={onClose} title="Team members" description="Members edit their team's part only.">
       {request.error ? (
         <ErrorState onRetry={request.refetch} />
       ) : !request.data ? (

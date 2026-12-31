@@ -165,7 +165,7 @@ export function IdCardsView() {
       <div className="mx-auto w-full max-w-[1600px]">
         <PageHeader
           title="ID Cards"
-          description="Click a card to upload its photo, enable the student's own upload, edit or print it."
+          description="Click a card to manage it."
           actions={
             <SharePublicLink
               path={PUBLIC_PHOTO_PATH}
@@ -197,7 +197,7 @@ export function IdCardsView() {
           setMarked((n) => n + 1);
         }}
         title={askPrinted?.length === 1 ? "Did the card print?" : `Did the ${askPrinted?.length ?? 0} cards print?`}
-        description="Printed cards are marked and locked, so they are not printed twice. You can allow them again at any time."
+        description="Printed cards are locked. You can unlock them anytime."
         confirmLabel="Yes, mark as printed"
         pendingLabel="Saving…"
         cancelLabel="No, not printed"

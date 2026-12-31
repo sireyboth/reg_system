@@ -70,7 +70,7 @@ export function ImportModal({ onClose, onImported }: { onClose: () => void; onIm
       onClose={onClose}
       dismissible={!busy}
       title="Import students from Excel"
-      description="Use the registration sheet layout (the same columns as Export). Nothing is saved until you confirm."
+      description="Same columns as Export. Nothing saves until you confirm."
       footer={
         result ? (
           <Button onClick={onClose}>Done</Button>

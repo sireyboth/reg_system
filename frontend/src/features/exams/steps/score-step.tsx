@@ -143,7 +143,7 @@ export function ScoreStep({ period, onChanged }: { period: ExamPeriodDetail; onC
           <EmptyState
             icon={PenLine}
             title="Choose a room"
-            description="Only paid students are listed. Students marked Reject in Attendance were absent and cannot get a score."
+            description="Paid students only. Absent students get no score."
           />
         </Card>
       )}

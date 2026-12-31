@@ -73,7 +73,7 @@ export function StatisticsCharts({ data }: { data: MonthlyStatistics }) {
 
       {months.length < 2 && (
         <Callout tone="info" title="The trend needs saved months">
-          Save each month on the Monthly Report page (after importing every campus). The charts then show how Active and Drop change month by month.
+          Press “Update” on the Monthly Report page each month.
         </Callout>
       )}
 

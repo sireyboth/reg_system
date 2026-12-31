@@ -125,7 +125,7 @@ export function StudentProfileView({ id }: { id: number }) {
       <Tabs
         label="Student sections"
         // Sticks right under the floating top bar while scrolling; scrolls sideways on narrow phones.
-        listClassName="sticky top-[var(--topbar-height)] z-20 -mx-4 w-[calc(100%+2rem)] bg-bg px-4 sm:mx-0 sm:w-full sm:px-0 [scrollbar-width:none]"
+        listClassName="sticky top-[var(--topbar-height)] z-20 -mx-3 w-[calc(100%+1.5rem)] bg-bg px-3 sm:mx-0 sm:w-full sm:px-0 [scrollbar-width:none]"
         items={[
           { value: "overview", label: "Overview", icon: User, content: <Overview student={student} lookups={L} /> },
           {
@@ -643,7 +643,7 @@ function StudyHistory({ student, lookups: L, onChanged }: { student: StudentDeta
       <Card
         flush
         title="Semesters"
-        description="One record per semester. Moving a student to a new semester adds a record; old records stay as history."
+        description="One record per semester."
         actions={
           canEdit && (
             <Button size="sm" leftIcon={Plus} onClick={() => setEditing("new")}>

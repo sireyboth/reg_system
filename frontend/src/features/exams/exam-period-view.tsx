@@ -591,7 +591,7 @@ function RoomsAndSlotsModal({
       open
       size="xl"
       title="Rooms and time slots"
-      description="Seat limits decide how many students each room can take. Seats are numbered 1 to the limit."
+      description="Students each room can take."
       onClose={onClose}
       dismissible={!save.pending}
       footer={

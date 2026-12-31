@@ -32,7 +32,7 @@ export function Card({ title, description, actions, footer, flush = false, class
           {description && <CardDescription>{description}</CardDescription>}
           {actions && (
           // On a phone the buttons go under the title, so the title and its text keep the full width.
-          <CardAction className="flex flex-wrap items-center gap-2 max-sm:col-span-full max-sm:col-start-1 max-sm:row-span-1 max-sm:row-start-auto max-sm:mt-2 max-sm:justify-self-start">{actions}</CardAction>
+          <CardAction className="flex min-w-0 flex-wrap items-center gap-2 max-sm:max-w-full max-sm:[&>[data-slot=tabs]]:max-w-full max-sm:col-span-full max-sm:col-start-1 max-sm:row-span-1 max-sm:row-start-auto max-sm:mt-2 max-sm:justify-self-start">{actions}</CardAction>
           )}
         </CardHeader>
       )}

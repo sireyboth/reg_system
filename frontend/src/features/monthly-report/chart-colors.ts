@@ -7,6 +7,9 @@ export const FACULTY_DEFAULTS = ["#c0392b", "#c9a227", "#2f5d1f", "#2b5ed7", "#7
 // Mid-tone so the bars stay visible on both the light and the dark card.
 export const MAJOR_DEFAULT = "#a8336a";
 
+/** A faculty's colour where only its saved colour and place in the list are known (same result as makePalette). */
+export const facultyColor = (faculty: { color: string | null; rank: number } | undefined) => faculty?.color ?? (faculty ? FACULTY_DEFAULTS[faculty.rank % FACULTY_DEFAULTS.length] : "#64748b");
+
 export const colorKey = (type: ChartColor["subject_type"], id: number, shiftId: number | null = null) => `${type}|${id}|${shiftId ?? ""}`;
 
 /**

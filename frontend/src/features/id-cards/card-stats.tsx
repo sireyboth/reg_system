@@ -32,7 +32,7 @@ export function CardStats({ filters, onFilter, version }: { filters: StatFilter;
 
   return (
     <>
-      <div role="group" aria-label="Program" className="-mx-4 mb-3 overflow-x-auto px-4 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0">
+      <div role="group" aria-label="Program" className="-mx-3 mb-3 overflow-x-auto px-3 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0">
         <SegmentedTabs<CardDesign | "all">
           value={filters.program ?? "all"}
           onChange={(id) => onFilter("program", id === "all" ? "" : id)}
@@ -43,7 +43,7 @@ export function CardStats({ filters, onFilter, version }: { filters: StatFilter;
         />
       </div>
       {/* Phones: one row to swipe, so the cards stay near the top. Wider: total takes two places, so nine tiles fill two rows. */}
-      <section aria-label="ID card totals" className="-mx-4 mb-2 flex gap-3 overflow-x-auto px-4 pb-3 sm:-mx-6 sm:px-6 lg:mx-0 lg:mb-5 lg:grid lg:grid-cols-5 lg:overflow-visible lg:p-0">
+      <section aria-label="ID card totals" className="-mx-3 mb-2 flex gap-3 overflow-x-auto px-3 pb-3 sm:-mx-6 sm:px-6 lg:mx-0 lg:mb-5 lg:grid lg:grid-cols-5 lg:overflow-visible lg:p-0">
         {stats ? (
           <>
             <Stat wide icon={IdCard} tone="indigo" label="Total cards" value={stats.total} />

@@ -190,7 +190,7 @@ export function PrintStep({ period }: { period: ExamPeriodDetail }) {
           <SignersEditor
             signers={scoreSigners}
             labels={SCORE_SIGNER_LABELS}
-            description="Printed under every score list and in Excel. Leave a block empty to hide it. The exam stamp goes under the right block."
+            description="Printed under score lists. Empty blocks are hidden."
             editable={can("exam-periods.update")}
             save={(signers) => examsApi.saveScoreSigners(period.id, signers)}
             onSaved={setScoreSigners}

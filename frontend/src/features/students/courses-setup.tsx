@@ -77,7 +77,7 @@ export function CoursesSetup() {
     <Card
       flush
       title="Courses"
-      description="Code, title and credits offered while typing scores. New codes saved with scores are added here."
+      description="Suggested while typing scores."
       actions={
         can("academic-setup.create") && (
           <div className="flex gap-2">

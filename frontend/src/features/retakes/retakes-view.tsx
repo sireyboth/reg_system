@@ -87,7 +87,7 @@ export function RetakesView() {
       <PageHeader
         eyebrow={<Badge tone="neutral">Not counted in official reports</Badge>}
         title="Retake & Add Subject"
-        description="Subjects a student retakes after failing, or adds, by year and semester. Kept apart from the semester statuses."
+        description="Retake and added subjects (optional)."
         actions={
           can("retakes.create") && (
             <>

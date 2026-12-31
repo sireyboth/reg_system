@@ -62,7 +62,8 @@ function columnsFor(data: EnrollmentTrends, group: Group): { columns: Column[]; 
 
   const b = data.by_batch;
   return {
-    columns: b.rows.map((r) => ({ key: String(r.id), label: r.label, values: { active: b.month ? r.active : null, drop: b.month ? r.drop : null, new: r.new } })),
+    // A batch with no student at all is left out.
+    columns: b.rows.filter((r) => r.active + r.drop + r.new > 0).map((r) => ({ key: String(r.id), label: r.label, values: { active: b.month ? r.active : null, drop: b.month ? r.drop : null, new: r.new } })),
     note: b.month
       ? `Active and Drop in ${b.month_label} (the latest saved month). New is every student registered in the batch.`
       : "No month saved yet, so only New (every student registered in the batch) is shown.",
@@ -90,7 +91,7 @@ export function ComparisonCard({ data }: { data: EnrollmentTrends }) {
   return (
     <Card
       title="Active, drop and new enrolments"
-      description="Side by side for each month, year or batch. Click a name in the legend to hide or show it."
+      description="Click a legend name to hide or show it."
       actions={
         <Tabs<Group>
           variant="segmented"

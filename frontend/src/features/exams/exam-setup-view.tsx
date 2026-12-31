@@ -103,7 +103,7 @@ export function ExamSetupView() {
     <PageContainer>
       <PageHeader
         title="Exam Setup"
-        description="Lecturers and subjects shared by every exam period, and each campus's rooms."
+        description="Lecturers, subjects and rooms."
         actions={
           can("exam-setup.export") && (
             <Dropdown

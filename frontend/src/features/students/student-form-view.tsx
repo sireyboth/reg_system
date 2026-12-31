@@ -436,7 +436,7 @@ function StudentForm({ lookups, student }: { lookups: Lookups; student: StudentD
       </Section>
 
       {isEdit ? (
-        <Card title="Scholarships · អាហារូបករណ៍" description="A student can have several scholarships: add, edit or remove them on the profile's Scholarships tab." />
+        <Card title="Scholarships · អាហារូបករណ៍" description="Manage scholarships on the profile." />
       ) : (
         <Section title="Scholarship · អាហារូបករណ៍" description="Optional. Choose where it comes from to add one; more can be added later on the profile.">
           <ChoiceSelect id="f-sch-source" label="From" emptyLabel="— No scholarship —" options={fixedOptions(lookups.scholarship_sources)} value={scholarship.source} onChange={setSch("source")} />
@@ -487,7 +487,7 @@ function StudentForm({ lookups, student }: { lookups: Lookups; student: StudentD
         />
       </Section>
 
-      <div className="sticky bottom-0 z-20 -mx-4 border-t border-border bg-surface/95 backdrop-blur sm:-mx-6">
+      <div className="sticky bottom-0 z-20 -mx-3 border-t border-border bg-surface/95 backdrop-blur sm:-mx-6">
         <div className="flex items-center justify-end gap-3 px-4 py-3 sm:px-6">
           {errorCount > 0 && <p className="mr-auto text-sm text-danger">Check {errorCount} highlighted field{errorCount > 1 ? "s" : ""}.</p>}
           <Button variant="outline" type="button" onClick={() => router.back()} disabled={pending}>

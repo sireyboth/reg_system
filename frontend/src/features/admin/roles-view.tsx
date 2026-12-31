@@ -97,7 +97,7 @@ export function RolesView() {
     <PageContainer>
       <PageHeader
         title="Roles & Permissions"
-        description="A role is a set of menus and the actions allowed in each. Users get access through their roles."
+        description="What each role can open and do."
         actions={
           can("roles.create") && (
             <Button leftIcon={Plus} onClick={() => setEditing("new")} disabled={!catalog.data}>

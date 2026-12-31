@@ -1,5 +1,6 @@
 "use client";
 
+import { Female } from "@/components/female";
 import { useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, CalendarDays, ChartColumn, Minus, RefreshCw, TrendingUp, UserPlus } from "@/components/icons";
 import { Card, EmptyState, ErrorState, IconButton, IconTile, Input, PageContainer, PageHeader, Skeleton, Tabs } from "@/components/ui";
@@ -46,6 +47,12 @@ function valuesOf(s: Snapshot, studyYear: string, metrics: Metric[]): MetricValu
   return studyYear ? (s.by_year_level[studyYear] ?? zeros(metrics)) : s.values;
 }
 
+function femaleOf(s: Snapshot, studyYear: string, metrics: Metric[]): MetricValues {
+  return studyYear ? (s.female_by_year_level[studyYear] ?? zeros(metrics)) : s.female;
+}
+
+type Period = { label: string; values: MetricValues; female: MetricValues };
+
 /**
  * Enrollment trends for finance, academic affairs, accounting, student affairs, campus directors and
  * marketing: how each figure rises or falls between any two months, two years or two study years, the
@@ -59,7 +66,7 @@ export function TrendsView() {
     <PageContainer>
       <PageHeader
         title="Enrollment Trends"
-        description="Is enrollment going up or down, and by how much? Compare months, years and study years, follow each figure over time, and see new registrations day by day."
+        description="Enrollment over months and years."
         actions={
           data && data.snapshots.length > 0 ? (
             <ReportExportMenu
@@ -94,7 +101,7 @@ export function TrendsView() {
             <ComparisonCard data={data} />
             {data.snapshots.length === 0 ? (
               <Card>
-                <EmptyState icon={ChartColumn} title="No months saved yet" description="Save a month on the Monthly Report page to compare figures. New registrations are shown below either way." />
+                <EmptyState icon={ChartColumn} title="No months saved yet" description="Press “Update” on Monthly Report to compare." />
               </Card>
             ) : (
               <>
@@ -202,16 +209,16 @@ function CompareCard({ data }: { data: EnrollmentTrends }) {
   const monthOptions = snaps.map((s) => ({ value: s.month, label: s.label }));
   const levelOptions = [1, 2, 3, 4, 5].map((y) => ({ value: String(y), label: `Year ${y}` }));
 
-  let a: { label: string; values: MetricValues } | null = null;
-  let b: { label: string; values: MetricValues } | null = null;
+  let a: Period | null = null;
+  let b: Period | null = null;
   let pickers: ReactNode;
 
   if (mode === "month") {
     const sa = byMonth.get(monthA);
     const sb = byMonth.get(monthB);
     const scope = studyYear ? ` · Year ${studyYear}` : "";
-    a = sa ? { label: sa.label + scope, values: valuesOf(sa, studyYear, metrics) } : null;
-    b = sb ? { label: sb.label + scope, values: valuesOf(sb, studyYear, metrics) } : null;
+    a = sa ? { label: sa.label + scope, values: valuesOf(sa, studyYear, metrics), female: femaleOf(sa, studyYear, metrics) } : null;
+    b = sb ? { label: sb.label + scope, values: valuesOf(sb, studyYear, metrics), female: femaleOf(sb, studyYear, metrics) } : null;
     pickers = (
       <SelectRow>
         <ChoiceSelect id="cmp-ma" label="From month" required value={monthA} onChange={setMonthA} options={monthOptions} containerClassName="w-36" />
@@ -222,8 +229,8 @@ function CompareCard({ data }: { data: EnrollmentTrends }) {
   } else if (mode === "year") {
     const sa = yearEnds.find((s) => s.month.startsWith(yearA));
     const sb = yearEnds.find((s) => s.month.startsWith(yearB));
-    a = sa ? { label: `${yearA} (as of ${sa.label})`, values: sa.values } : null;
-    b = sb ? { label: `${yearB} (as of ${sb.label})`, values: sb.values } : null;
+    a = sa ? { label: `${yearA} (as of ${sa.label})`, values: sa.values, female: sa.female } : null;
+    b = sb ? { label: `${yearB} (as of ${sb.label})`, values: sb.values, female: sb.female } : null;
     const yearOptions = yearEnds.map((s) => ({ value: s.month.slice(0, 4), label: s.month.slice(0, 4) }));
     pickers = (
       <SelectRow>
@@ -233,8 +240,8 @@ function CompareCard({ data }: { data: EnrollmentTrends }) {
     );
   } else {
     const s = byMonth.get(studyMonth);
-    a = s ? { label: `Year ${levelA} · ${s.label}`, values: valuesOf(s, levelA, metrics) } : null;
-    b = s ? { label: `Year ${levelB} · ${s.label}`, values: valuesOf(s, levelB, metrics) } : null;
+    a = s ? { label: `Year ${levelA} · ${s.label}`, values: valuesOf(s, levelA, metrics), female: femaleOf(s, levelA, metrics) } : null;
+    b = s ? { label: `Year ${levelB} · ${s.label}`, values: valuesOf(s, levelB, metrics), female: femaleOf(s, levelB, metrics) } : null;
     pickers = (
       <SelectRow>
         <ChoiceSelect id="cmp-sm" label="Month" required value={studyMonth} onChange={setStudyMonth} options={monthOptions} containerClassName="w-36" />
@@ -250,11 +257,12 @@ function CompareCard({ data }: { data: EnrollmentTrends }) {
   return (
     <Card
       title="Compare"
-      description="Increase or decrease of each figure between two periods. Green is good news, red needs attention."
+      description="Green = good, red = needs attention."
       actions={
         <Tabs<Mode>
           variant="segmented"
           label="Compare by"
+          listClassName="max-w-full overflow-x-auto"
           value={mode}
           onChange={setMode}
           items={[
@@ -305,7 +313,7 @@ function CompareCard({ data }: { data: EnrollmentTrends }) {
   );
 }
 
-function Headline({ a, b }: { a: { label: string; values: MetricValues }; b: { label: string; values: MetricValues } }) {
+function Headline({ a, b }: { a: Period; b: Period }) {
   const before = a.values.active;
   const after = b.values.active;
   const change = after - before;
@@ -320,6 +328,9 @@ function Headline({ a, b }: { a: { label: string; values: MetricValues }; b: { l
         <p className="text-2xl font-bold tabular-nums">
           {nf.format(before)} → {nf.format(after)}
         </p>
+        <p className="text-sm text-white/80">
+          ♀ {nf.format(a.female.active)} → {nf.format(b.female.active)}
+        </p>
       </div>
       <div className="text-left sm:text-right">
         <p className="text-3xl font-bold tabular-nums">
@@ -331,7 +342,7 @@ function Headline({ a, b }: { a: { label: string; values: MetricValues }; b: { l
   );
 }
 
-function FigureCompare({ metric, a, b }: { metric: Metric; a: { label: string; values: MetricValues }; b: { label: string; values: MetricValues } }) {
+function FigureCompare({ metric, a, b }: { metric: Metric; a: Period; b: Period }) {
   const va = a.values[metric.key];
   const vb = b.values[metric.key];
   const max = Math.max(1, va, vb);
@@ -349,8 +360,8 @@ function FigureCompare({ metric, a, b }: { metric: Metric; a: { label: string; v
       </div>
       <div className="mt-2.5 flex flex-col gap-1.5">
         {[
-          { label: a.label, value: va, fill: `${color}55` },
-          { label: b.label, value: vb, fill: color },
+          { label: a.label, value: va, female: a.female[metric.key], fill: `${color}55` },
+          { label: b.label, value: vb, female: b.female[metric.key], fill: color },
         ].map((row) => (
           <div key={row.label} className="flex items-center gap-2 text-[11px]">
             <span className="w-24 shrink-0 truncate text-fg-muted" title={row.label}>
@@ -359,7 +370,10 @@ function FigureCompare({ metric, a, b }: { metric: Metric; a: { label: string; v
             <span className="h-3 flex-1 overflow-hidden rounded-full bg-surface-active">
               <span className="block h-full rounded-full" style={{ width: `${(row.value / max) * 100}%`, background: row.fill }} />
             </span>
-            <span className="w-10 shrink-0 text-right font-semibold tabular-nums">{nf.format(row.value)}</span>
+            <span className="w-12 shrink-0 text-right font-semibold tabular-nums">
+              {nf.format(row.value)}
+              <Female n={row.female} of={row.value} />
+            </span>
           </div>
         ))}
       </div>
@@ -375,7 +389,7 @@ function StudyYearCard({ data }: { data: EnrollmentTrends }) {
   const [month, setMonth] = useState(snaps.at(-1)?.month ?? "");
   const [metric, setMetric] = useState<MetricKey>("active");
   const s = snaps.find((x) => x.month === month) ?? snaps.at(-1);
-  const levels = [1, 2, 3, 4, 5].map((y) => ({ year: y, value: s?.by_year_level[String(y)]?.[metric] ?? 0 }));
+  const levels = [1, 2, 3, 4, 5].map((y) => ({ year: y, value: s?.by_year_level[String(y)]?.[metric] ?? 0, female: s?.female_by_year_level[String(y)]?.[metric] ?? 0 }));
   const max = Math.max(1, ...levels.map((l) => l.value));
   const color = COLOR[metric];
   const label = data.metrics.find((m) => m.key === metric)?.label ?? metric;
@@ -396,7 +410,10 @@ function StudyYearCard({ data }: { data: EnrollmentTrends }) {
                 style={{ width: `${Math.max(l.value > 0 ? 6 : 0, (l.value / max) * 100)}%`, background: `linear-gradient(90deg, ${color}aa, ${color})` }}
               />
             </span>
-            <span className="text-right font-bold tabular-nums">{nf.format(l.value)}</span>
+            <span className="text-right font-bold tabular-nums">
+              {nf.format(l.value)}
+              <Female n={l.female} of={l.value} />
+            </span>
             <span className="text-right">{i > 0 ? <Pct metric={metric} before={levels[i - 1].value} after={l.value} /> : <span className="text-xs text-fg-muted">—</span>}</span>
           </li>
         ))}

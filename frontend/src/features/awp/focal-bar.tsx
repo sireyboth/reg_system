@@ -59,7 +59,7 @@ function FocalModal({ unit, focal, onClose, onSaved }: { unit: number; focal?: F
   });
 
   return (
-    <Modal open onClose={onClose} title={`Focal person of ${UNITS[unit]}`} description="A focal person with a login account can edit this part. Choose the same account in another team to make them focal there too.">
+    <Modal open onClose={onClose} title={`Focal person of ${UNITS[unit]}`} description="A focal person with a login can edit this part.">
       <form
         className="space-y-3"
         onSubmit={(e) => {

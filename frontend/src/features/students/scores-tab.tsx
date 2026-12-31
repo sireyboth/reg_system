@@ -398,7 +398,7 @@ function PasteModal({
       open
       size="lg"
       title="Paste scores"
-      description="Paste a column of scores copied from the other system. The first line is the first subject in the grid."
+      description="Paste one column of scores, first subject first."
       onClose={onClose}
       footer={
         <>

@@ -117,7 +117,7 @@ export function SetupView() {
     <PageContainer>
       <PageHeader
         title="Academic Setup"
-        description="The values offered in the student form and the Excel import."
+        description="Choices used in forms and Excel import."
         actions={
           <>
             {can("academic-setup.create") && !ownImport && (
@@ -314,7 +314,7 @@ function SetupList({ list, lookups, onChanged }: { list: ListDef; lookups: Looku
           }
         }}
         title={`Delete ${deleting?.name_en ?? ""}?`}
-        description="Values used by students cannot be deleted; mark them inactive instead so they are no longer offered."
+        description="Used values can only be made inactive."
         confirmLabel="Delete"
         tone="danger"
       />
