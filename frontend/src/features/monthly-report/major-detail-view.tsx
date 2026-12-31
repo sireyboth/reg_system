@@ -4,6 +4,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } 
 import { Palette as PaletteIcon, RefreshCw, Table } from "@/components/icons";
 import { Button, Card, EmptyState, ErrorState, IconButton, PageContainer, PageHeader, Skeleton, Switch, Tabs, useToast } from "@/components/ui";
 import { getErrorMessage } from "@/lib/api";
+import { cellTone, headTone, sheetGrid as grid } from "@/components/report-table";
 import { useRequest } from "@/hooks/use-request";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
@@ -18,7 +19,6 @@ import {
   colorKey,
   fromColorMap,
   makePalette,
-  tint,
   toColorMap,
   type ChartColorMode,
   type Palette,
@@ -48,7 +48,9 @@ const GROUPS: Partial<Record<MetricKey, { title: string; head: string; total: st
 /** Active and its parts, then Drop and its parts. */
 const DEFAULT_GROUPS: MetricKey[] = ["active", "re_enrolled", "transfer", "unpaid", "campus_move_in", "drop", "campus_move_out", "dropout", "deferred"];
 const DEGREE_COLORS = ["#b5651d", "#3f7d3a", "#1d4ed8", "#7c3aed", "#0e7490"];
-const BATCH_BG = ["#dbeafe", "#fef3c7", "#fce7e7", "#e0f2e9", "#ede9fe", "#fdf6d8"];
+/** Colour of the Active and Drop column groups. */
+const ACTIVE = "#2563eb";
+const DROP = "#e11d48";
 
 /**
  * Detail report of one saved month: every major split by degree type and shift, for one campus and
@@ -216,8 +218,6 @@ function termOptions(data: MajorDetail | undefined) {
   return options;
 }
 
-const YEAR_BG = ["#dbeafe", "#fef3c7", "#e0f2e9", "#ede9fe", "#fce7e7", "#fdf6d8"];
-
 /**
  * Every semester of the four (five) years for the chosen campus and batch: Active, Unpaid and Drop by
  * shift, with a subtotal per year. Clicking a row narrows the rest of the page to that semester.
@@ -236,7 +236,7 @@ function TermOverview({ data, palette, selected, onSelect }: Props & { selected:
   const pct = (drop: number, active: number) => (active > 0 ? `${((drop / active) * 100).toFixed(2)}%` : "—");
   const withoutTerm = v(null, null, null, "total", true);
 
-  const line = (key: string, label: string, year: number | null, semester: number | null, kind: "term" | "year" | "total", bg: string) => {
+  const line = (key: string, label: string, year: number | null, semester: number | null, kind: "term" | "year" | "total") => {
     const active = v(year, semester, null, "active");
     const drop = v(year, semester, null, "drop");
     const value = kind === "term" ? `${year}-${semester}` : kind === "year" ? String(year) : "";
@@ -245,35 +245,32 @@ function TermOverview({ data, palette, selected, onSelect }: Props & { selected:
       <tr
         key={key}
         onClick={() => onSelect(isSelected ? "" : value)}
-        className={cn(
-          "cursor-pointer transition-[filter] hover:brightness-95",
-          kind !== "term" && "font-bold",
-          kind === "total" && "text-white",
-          isSelected && "outline outline-2 -outline-offset-2 outline-[#8b1a1a]",
-        )}
-        style={{ background: bg }}
+        className={cn("cursor-pointer", grid.tr, kind === "year" && grid.subtotal, kind === "total" && grid.total, isSelected && "outline outline-2 -outline-offset-2 outline-primary")}
         title={isSelected ? "Show every semester again" : `Show only ${label}`}
       >
-        <td className={cn("border px-3 py-1.5 text-left", kind === "total" ? "border-white/40" : "border-white")}>{label}</td>
-        <td className={cn("border px-2 py-1.5 text-[15px] font-bold", kind === "total" ? "border-white/40 text-[#fde047]" : "border-white text-[#1e3a5f]")}>{nf.format(active)}</td>
+        <td className={cn(grid.td, "px-3 text-left font-semibold")}>{label}</td>
+        <td className={cn(grid.td, "text-[15px] font-bold")} style={cellTone(ACTIVE)}>
+          {nf.format(active)}
+        </td>
         {data.shifts.map((s) => (
-          <TermNum key={s.id} value={v(year, semester, s.id, "active")} dark={kind === "total"} />
+          <Num key={s.id} value={v(year, semester, s.id, "active")} />
         ))}
-        <TermNum value={v(year, semester, null, "unpaid")} dark={kind === "total"} className={kind === "total" ? "" : "text-[#a0561c]"} />
-        <td className={cn("border px-2 py-1.5 text-[15px] font-bold", kind === "total" ? "border-white/40 text-[#fca5a5]" : "border-white text-[#8b1a1a]")}>{nf.format(drop)}</td>
+        <Num value={v(year, semester, null, "unpaid")} className="text-chart-orange" />
+        <td className={cn(grid.td, "text-[15px] font-bold")} style={cellTone(DROP)}>
+          {nf.format(drop)}
+        </td>
         {data.shifts.map((s) => (
-          <TermNum key={s.id} value={v(year, semester, s.id, "drop")} dark={kind === "total"} />
+          <Num key={s.id} value={v(year, semester, s.id, "drop")} />
         ))}
-        <td className={cn("border px-2 py-1.5", kind === "total" ? "border-white/40" : "border-white")}>{pct(drop, active)}</td>
+        <td className={grid.td}>{pct(drop, active)}</td>
       </tr>
     );
   };
 
   const body: React.ReactNode[] = [];
   for (let y = 1; y <= years; y++) {
-    // Each year has its own colour; the year subtotal is a stronger pink, as in the sheet.
-    for (let s = 1; s <= semesters; s++) body.push(line(`${y}-${s}`, `Y${y}S${s}`, y, s, "term", YEAR_BG[(y - 1) % YEAR_BG.length]));
-    body.push(line(`y${y}`, `Year ${y} total`, y, null, "year", "#f1d0d0"));
+    for (let s = 1; s <= semesters; s++) body.push(line(`${y}-${s}`, `Y${y}S${s}`, y, s, "term"));
+    body.push(line(`y${y}`, `Year ${y} total`, y, null, "year"));
   }
 
   return (
@@ -282,33 +279,33 @@ function TermOverview({ data, palette, selected, onSelect }: Props & { selected:
       description="Click a row to filter by it."
       flush
     >
-      <div className="overflow-x-auto p-4 pt-3">
-        <table className="w-full min-w-max border-collapse text-center text-[13px] text-[#111]">
-          <thead className="text-white">
+      <div className="overflow-x-auto">
+        <table className={grid.table}>
+          <thead>
             <tr>
-              <th rowSpan={2} className="border border-white/40 bg-[#5c0f0f] px-3 py-1.5 text-left">Year / Semester</th>
-              <th colSpan={data.shifts.length + 2} className="border border-white/40 bg-[#1e3a5f] px-2 py-1.5">Active</th>
-              <th colSpan={data.shifts.length + 1} className="border border-white/40 bg-[#8b1a1a] px-2 py-1.5">Drop</th>
-              <th rowSpan={2} className="border border-white/40 bg-[#5c0f0f] px-2 py-1.5">Drop %</th>
+              <th rowSpan={2} className={cn(grid.th, "px-3 text-left")}>Year / Semester</th>
+              <th colSpan={data.shifts.length + 2} className={grid.th} style={headTone(ACTIVE)}>Active</th>
+              <th colSpan={data.shifts.length + 1} className={grid.th} style={headTone(DROP)}>Drop</th>
+              <th rowSpan={2} className={grid.th}>Drop %</th>
             </tr>
-            <tr className="text-[11.5px]">
-              <th className="border border-white/40 bg-[#163050] px-2 py-1">TOTAL</th>
+            <tr>
+              <th className={grid.th}>TOTAL</th>
               {data.shifts.map((s) => (
-                <th key={s.id} className="border border-white/40 px-2 py-1" style={{ background: palette.shift(s.id) }}>
+                <th key={s.id} className={grid.th} style={headTone(palette.shift(s.id))}>
                   {s.short}
                 </th>
               ))}
-              <th className="border border-white/40 bg-[#a0561c] px-2 py-1">Unpaid</th>
-              <th className="border border-white/40 bg-[#701313] px-2 py-1">TOTAL</th>
+              <th className={grid.th}>Unpaid</th>
+              <th className={grid.th}>TOTAL</th>
               {data.shifts.map((s) => (
-                <th key={s.id} className="border border-white/40 px-2 py-1" style={{ background: palette.shift(s.id) }}>
+                <th key={s.id} className={grid.th} style={headTone(palette.shift(s.id))}>
                   {s.short}
                 </th>
               ))}
             </tr>
           </thead>
           <tbody>{body}</tbody>
-          <tfoot>{line("total", "TOTAL · សរុបរួម", null, null, "total", "#1e3a5f")}</tfoot>
+          <tfoot>{line("total", "TOTAL · សរុបរួម", null, null, "total")}</tfoot>
         </table>
       </div>
       {withoutTerm > 0 && (
@@ -317,14 +314,6 @@ function TermOverview({ data, palette, selected, onSelect }: Props & { selected:
         </p>
       )}
     </Card>
-  );
-}
-
-function TermNum({ value, dark, className }: { value: number; dark?: boolean; className?: string }) {
-  return (
-    <td className={cn("border px-2 py-1.5 tabular-nums", dark ? "border-white/40" : "border-white", value === 0 ? (dark ? "text-white/70" : "text-[#4b5563]") : "font-semibold", className)}>
-      {nf.format(value)}
-    </td>
   );
 }
 
@@ -345,81 +334,74 @@ function BatchOverview({ data, palette, selected }: Props & { selected?: string 
   const head = (id: number | null) => (id === null ? "TOTAL" : (batches.find((b) => b.id === id)?.label ?? ""));
 
   return (
-    <div className="grid gap-5 xl:grid-cols-[3fr_2fr]">
+    <div className="grid gap-5 2xl:grid-cols-[3fr_2fr]">
       <Card title="Students by batch and shift" description="Whole campus for this month" flush>
-        <div className="overflow-x-auto p-4 pt-3">
-          <table className="w-full min-w-max border-collapse text-center text-[13px] text-[#111]">
-            <thead className="text-white">
+        <div className="overflow-x-auto">
+          <table className={grid.table}>
+            <thead>
               <tr>
-                <th rowSpan={2} className="border border-white/40 bg-[#5c0f0f] px-3 py-1.5">Batch</th>
-                <th colSpan={data.shifts.length + 2} className="border border-white/40 bg-[#1e3a5f] px-2 py-1.5">Active (និស្សិតកំពុងសិក្សា)</th>
-                <th colSpan={data.shifts.length + 1} className="border border-white/40 bg-[#8b1a1a] px-2 py-1.5">Drop (និស្សិតបោះបង់ការសិក្សា)</th>
+                <th rowSpan={2} className={cn(grid.th, "px-3")}>Batch</th>
+                <th colSpan={data.shifts.length + 2} className={grid.th} style={headTone(ACTIVE)}>Active (និស្សិតកំពុងសិក្សា)</th>
+                <th colSpan={data.shifts.length + 1} className={grid.th} style={headTone(DROP)}>Drop (និស្សិតបោះបង់ការសិក្សា)</th>
               </tr>
-              <tr className="text-[11.5px]">
-                <th className="border border-white/40 bg-[#163050] px-2 py-1">TOTAL</th>
-                <th className="border border-white/40 bg-[#a0561c] px-2 py-1">Unpaid</th>
+              <tr>
+                <th className={grid.th}>TOTAL</th>
+                <th className={grid.th}>Unpaid</th>
                 {data.shifts.map((s) => (
-                  <th key={s.id} className="border border-white/40 px-2 py-1" style={{ background: palette.shift(s.id) }}>
+                  <th key={s.id} className={grid.th} style={headTone(palette.shift(s.id))}>
                     {s.short}
                   </th>
                 ))}
-                <th className="border border-white/40 bg-[#701313] px-2 py-1">TOTAL</th>
+                <th className={grid.th}>TOTAL</th>
                 {data.shifts.map((s) => (
-                  <th key={s.id} className="border border-white/40 px-2 py-1" style={{ background: palette.shift(s.id) }}>
+                  <th key={s.id} className={grid.th} style={headTone(palette.shift(s.id))}>
                     {s.short}
                   </th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {cols.map((b, i) => {
-                const isTotal = b === null;
-                return (
-                  <tr
-                    key={b ?? "total"}
-                    className={cn(isTotal && "font-bold", String(b) === selected && "outline outline-2 -outline-offset-2 outline-[#8b1a1a]")}
-                    style={{ background: isTotal ? "#f1d0d0" : BATCH_BG[i % BATCH_BG.length] }}
-                  >
-                    <td className="border border-white px-3 py-1.5 font-semibold">{head(b)}</td>
-                    <td className="border border-white px-2 py-1.5 font-bold">{nf.format(v(b, null, "active"))}</td>
-                    <td className="border border-white px-2 py-1.5 text-[#a0561c]">{nf.format(v(b, null, "unpaid"))}</td>
-                    {data.shifts.map((s) => (
-                      <Num key={s.id} value={v(b, s.id, "active")} />
-                    ))}
-                    <td className="border border-white px-2 py-1.5 font-bold text-[#8b1a1a]">{nf.format(v(b, null, "drop"))}</td>
-                    {data.shifts.map((s) => (
-                      <Num key={s.id} value={v(b, s.id, "drop")} />
-                    ))}
-                  </tr>
-                );
-              })}
+              {cols.map((b) => (
+                <tr key={b ?? "total"} className={cn(b === null ? grid.total : grid.tr, String(b) === selected && "outline outline-2 -outline-offset-2 outline-primary")}>
+                  <td className={cn(grid.td, "px-3 font-semibold")}>{head(b)}</td>
+                  <td className={cn(grid.td, "font-bold")} style={cellTone(ACTIVE)}>{nf.format(v(b, null, "active"))}</td>
+                  <td className={cn(grid.td, "text-chart-orange")}>{nf.format(v(b, null, "unpaid"))}</td>
+                  {data.shifts.map((s) => (
+                    <Num key={s.id} value={v(b, s.id, "active")} />
+                  ))}
+                  <td className={cn(grid.td, "font-bold")} style={cellTone(DROP)}>{nf.format(v(b, null, "drop"))}</td>
+                  {data.shifts.map((s) => (
+                    <Num key={s.id} value={v(b, s.id, "drop")} />
+                  ))}
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
       </Card>
 
       <Card title="Active and dropout" description="Drop = move out + deferred + dropout. Drop % = drop ÷ active." flush>
-        <div className="overflow-x-auto p-4 pt-3">
-          <table className="w-full min-w-max border-collapse text-center text-[#111]">
+        <div className="overflow-x-auto">
+          <table className={grid.table}>
             <thead>
-              <tr className="text-[13px]">
-                <th className="border border-white bg-[#f1d0d0] px-2 py-1.5">ជំនាន់</th>
-                {cols.map((b, i) => (
-                  <th key={b ?? "total"} className="border border-white px-3 py-1.5" style={{ background: b === null ? "#e6e0f0" : BATCH_BG[i % BATCH_BG.length] }}>
+              <tr>
+                <th className={grid.th}>ជំនាន់</th>
+                {cols.map((b) => (
+                  <th key={b ?? "total"} className={cn(grid.th, "px-3 text-fg")}>
                     {head(b)}
                   </th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              <BigRow label="ACTIVE" cols={cols} className="text-[26px] font-bold text-[#5c0f0f]" value={(b) => nf.format(v(b, null, "active"))} />
-              <BigRow label="Unpaid" cols={cols} className="text-base text-[#a0561c]" value={(b) => nf.format(v(b, null, "unpaid"))} />
+              <BigRow label="ACTIVE" cols={cols} className="text-2xl font-bold text-chart-blue" value={(b) => nf.format(v(b, null, "active"))} />
+              <BigRow label="Unpaid" cols={cols} className="text-base text-chart-orange" value={(b) => nf.format(v(b, null, "unpaid"))} />
               <tr>
-                <td colSpan={cols.length + 1} className="bg-[#5c0f0f] py-1 text-center text-sm font-semibold text-white">
+                <td colSpan={cols.length + 1} className={cn(grid.td, "py-1 text-sm font-semibold")} style={headTone(DROP)}>
                   និស្សិតបោះបង់ការសិក្សា
                 </td>
               </tr>
-              <BigRow label="DROP" cols={cols} className="text-[26px] font-bold text-[#8b1a1a]" value={(b) => nf.format(v(b, null, "drop"))} />
+              <BigRow label="DROP" cols={cols} className="text-2xl font-bold text-chart-rose" value={(b) => nf.format(v(b, null, "drop"))} />
               <BigRow label="%" cols={cols} className="text-sm font-medium" value={dropPct} />
             </tbody>
           </table>
@@ -432,9 +414,9 @@ function BatchOverview({ data, palette, selected }: Props & { selected?: string 
 function BigRow({ label, cols, value, className }: { label: string; cols: (number | null)[]; value: (b: number | null) => string; className: string }) {
   return (
     <tr>
-      <td className="border border-white bg-[#f1d0d0] px-3 py-1.5 text-sm font-semibold">{label}</td>
-      {cols.map((b, i) => (
-        <td key={b ?? "total"} className={cn("border border-white px-3 py-1.5 tabular-nums", className)} style={{ background: b === null ? "#e6e0f0" : BATCH_BG[i % BATCH_BG.length] }}>
+      <td className={cn(grid.td, "bg-surface-muted px-3 text-sm font-semibold")}>{label}</td>
+      {cols.map((b) => (
+        <td key={b ?? "total"} className={cn(grid.td, "px-3", b === null && "bg-tile-blue/50", className)}>
           {value(b)}
         </td>
       ))}
@@ -445,7 +427,7 @@ function BigRow({ label, cols, value, className }: { label: string; cols: (numbe
 /** A number cell: zeros are faded so the real figures stand out. */
 function Num({ value, className, style }: { value: number; className?: string; style?: React.CSSProperties }) {
   return (
-    <td className={cn("border border-white px-1.5 py-1.5 tabular-nums", value === 0 ? "text-[#7b8190]" : "font-semibold", className)} style={style}>
+    <td className={cn(grid.td, "px-1.5", value === 0 ? grid.zero : "font-semibold", className)} style={style}>
       {nf.format(value)}
     </td>
   );
@@ -476,12 +458,12 @@ function MajorTable({ data, palette }: Props) {
       <Fragment key={g}>
         {split &&
           degrees.map((d) =>
-            shifts.map((s) => <Num key={`${d.id}-${s.id}`} value={v(major, d.id, s.id, g)} className="bg-white" />),
+            shifts.map((s) => <Num key={`${d.id}-${s.id}`} value={v(major, d.id, s.id, g)} />),
           )}
         {shifts.map((s) => (
-          <Num key={`t-${s.id}`} value={v(major, null, s.id, g)} style={{ background: tint(GROUPS[g]!.head, "1a") }} />
+          <Num key={`t-${s.id}`} value={v(major, null, s.id, g)} style={cellTone(GROUPS[g]!.head)} />
         ))}
-        <Num value={v(major, null, null, g)} className="font-bold" style={{ background: tint(GROUPS[g]!.head, "33") }} />
+        <Num value={v(major, null, null, g)} className="font-bold" style={cellTone(GROUPS[g]!.head, 16)} />
       </Fragment>
     ));
 
@@ -502,8 +484,8 @@ function MajorTable({ data, palette }: Props) {
               type="button"
               onClick={() => toggle(m.key)}
               aria-pressed={on}
-              className={cn("rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors", on ? "border-transparent text-white" : "border-border text-fg-muted hover:bg-surface-hover")}
-              style={on ? { background: GROUPS[m.key]!.head } : undefined}
+              className={cn("rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors", on ? "border-transparent" : "border-border text-fg-muted hover:bg-surface-hover")}
+              style={on ? headTone(GROUPS[m.key]!.head) : undefined}
             >
               {GROUPS[m.key]!.title}
             </button>
@@ -514,55 +496,53 @@ function MajorTable({ data, palette }: Props) {
       {shown.length === 0 ? (
         <p className="px-4 pb-6 text-sm text-fg-muted">Pick at least one column above.</p>
       ) : (
-        <div className="max-h-[75vh] overflow-auto px-4 pb-4">
-          <table className="w-full min-w-max border-collapse text-center text-[13px] text-[#111]">
-            <thead className="sticky top-0 z-10 text-white">
+        <div className="max-h-[75vh] overflow-auto border-t border-border">
+          <table className={grid.table}>
+            <thead className="sticky top-0 z-10">
               <tr>
-                <th rowSpan={3} className="sticky left-0 z-20 border border-white/40 bg-[#1e3a5f] px-2">No</th>
-                <th rowSpan={3} className="sticky left-8 z-20 min-w-48 border border-white/40 bg-[#1e3a5f] px-3 text-left">
+                <th rowSpan={3} className={cn(grid.th, "sticky left-0 z-20 w-10 min-w-10")}>No</th>
+                <th rowSpan={3} className={cn(grid.th, "sticky left-10 z-20 min-w-48 px-3 text-left")}>
                   Major · មុខជំនាញ
                 </th>
-                <th rowSpan={3} className="border border-white/40 bg-[#1e3a5f] px-2">Code</th>
+                <th rowSpan={3} className={grid.th}>Code</th>
                 {shown.map((g) => (
-                  <th key={g} colSpan={span} className="border border-white/40 px-2 py-1.5 text-[14px] font-bold" style={{ background: GROUPS[g]!.head }}>
+                  <th key={g} colSpan={span} className={cn(grid.th, "text-[13px]")} style={headTone(GROUPS[g]!.head)}>
                     {GROUPS[g]!.title}
                   </th>
                 ))}
               </tr>
-              <tr className="text-[12px]">
+              <tr>
                 {shown.map((g) => (
                   <Fragment key={g}>
                     {split &&
                       degrees.map((d, i) => (
-                        <th key={d.id} colSpan={shifts.length} className="border border-white/40 px-2 py-1" style={{ background: DEGREE_COLORS[i % DEGREE_COLORS.length] }}>
+                        <th key={d.id} colSpan={shifts.length} className={grid.th} style={headTone(DEGREE_COLORS[i % DEGREE_COLORS.length])}>
                           {d.label}
                         </th>
                       ))}
-                    <th colSpan={shifts.length + 1} className="border border-white/40 px-2 py-1 uppercase" style={{ background: GROUPS[g]!.total }}>
+                    <th colSpan={shifts.length + 1} className={cn(grid.th, "uppercase")} style={headTone(GROUPS[g]!.head)}>
                       Total {GROUPS[g]!.title}
                     </th>
                   </Fragment>
                 ))}
               </tr>
-              <tr className="text-[11px]">
+              <tr>
                 {shown.map((g) => (
                   <Fragment key={g}>
                     {split &&
-                      degrees.map((d, i) =>
+                      degrees.map((d) =>
                         shifts.map((s) => (
-                          <th key={`${d.id}-${s.id}`} className="border border-white/40 px-1.5 py-1" style={{ background: DEGREE_COLORS[i % DEGREE_COLORS.length] }} title={`${d.label}, ${s.label}`}>
+                          <th key={`${d.id}-${s.id}`} className={cn(grid.th, "px-1.5")} title={`${d.label}, ${s.label}`}>
                             {s.label.charAt(0)}
                           </th>
                         )),
                       )}
                     {shifts.map((s) => (
-                      <th key={s.id} className="border border-white/40 px-1.5 py-1" style={{ background: GROUPS[g]!.total }} title={s.label}>
+                      <th key={s.id} className={cn(grid.th, "px-1.5")} title={s.label}>
                         {s.short}
                       </th>
                     ))}
-                    <th className="border border-white/40 px-1.5 py-1 text-[#fde047]" style={{ background: GROUPS[g]!.total }}>
-                      TOTAL
-                    </th>
+                    <th className={cn(grid.th, "px-1.5 text-fg")}>TOTAL</th>
                   </Fragment>
                 ))}
               </tr>
@@ -570,17 +550,13 @@ function MajorTable({ data, palette }: Props) {
             <tbody>
               {majors.map((m, i) => {
                 const faculty = m.faculty_id ? faculties.get(m.faculty_id) : undefined;
-                const bg = tint(palette.faculty(m.faculty_id));
                 return (
-                  <tr key={m.id} title={faculty?.label}>
-                    <td className="sticky left-0 border border-white px-2 py-1.5" style={{ background: bg }}>
+                  <tr key={m.id} title={faculty?.label} className={grid.tr}>
+                    <td className={cn(grid.td, "sticky left-0 bg-card text-fg-muted")} style={{ boxShadow: `inset 3px 0 0 ${palette.faculty(m.faculty_id)}` }}>
                       {i + 1}
                     </td>
-                    <td className="sticky left-8 border border-white px-3 py-1.5 text-left font-medium" style={{ background: bg }}>
-                      <span className="mr-2 inline-block size-2 rounded-full align-middle" style={{ background: palette.faculty(m.faculty_id) }} aria-hidden="true" />
-                      {m.label}
-                    </td>
-                    <td className="border border-white px-2 py-1.5 font-semibold" style={{ background: bg }}>
+                    <td className={cn(grid.td, "sticky left-10 bg-card px-3 text-left font-semibold")}>{m.label}</td>
+                    <td className={cn(grid.td, "font-semibold")} style={cellTone(palette.faculty(m.faculty_id), 12)}>
                       {m.code}
                     </td>
                     {row(m.id)}
@@ -588,9 +564,9 @@ function MajorTable({ data, palette }: Props) {
                 );
               })}
             </tbody>
-            <tfoot className="sticky bottom-0 text-white">
-              <tr className="bg-[#1e3a5f] font-bold">
-                <td colSpan={3} className="sticky left-0 border border-white/40 bg-[#1e3a5f] px-3 py-2 text-left">
+            <tfoot className="sticky bottom-0 z-10">
+              <tr className={grid.total}>
+                <td colSpan={3} className={cn(grid.td, "sticky left-0 bg-surface-muted px-3 text-left")}>
                   TOTAL · សរុបរួម
                 </td>
                 {shown.map((g) => (
@@ -613,7 +589,7 @@ function MajorTable({ data, palette }: Props) {
 }
 
 function FootNum({ value, strong }: { value: number; strong?: boolean }) {
-  return <td className={cn("border border-white/40 px-1.5 py-2 tabular-nums", strong && "text-[#fde047]")}>{nf.format(value)}</td>;
+  return <td className={cn(grid.td, "bg-surface-muted px-1.5", strong && "text-primary")}>{nf.format(value)}</td>;
 }
 
 function FacultyLegend({ data, palette }: Props) {
@@ -621,7 +597,7 @@ function FacultyLegend({ data, palette }: Props) {
   const faculties = (data.faculties ?? []).filter((f) => used.has(f.id));
   return (
     <p className="flex flex-wrap gap-x-4 gap-y-1 border-t border-border px-4 py-3 text-xs text-fg-muted">
-      <span className="font-medium">Row colour = faculty:</span>
+      <span className="font-medium">Colour = faculty:</span>
       {faculties.map((f) => (
         <span key={f.id} className="inline-flex items-center gap-1.5">
           <span className="size-2.5 rounded-sm" style={{ background: palette.faculty(f.id) }} aria-hidden="true" />

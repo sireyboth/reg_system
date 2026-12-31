@@ -47,6 +47,7 @@ import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { reportTable as rt } from "@/components/report-table";
 import { useAuth } from "@/providers/auth-provider";
 import { ChoiceSelect } from "@/features/students/shared";
 import { UP_IS_BAD } from "./metrics";
@@ -399,7 +400,7 @@ function CompareSection({ data, filters, onChange }: { data: MonthlyReport; filt
       <>
         <Hero
           title={compare.target_label}
-          subtitle="Only one month is saved so far. Save next month's list to see what went up and down."
+          subtitle="Only one month is saved so far. Update next month to see what went up and down."
           total={values?.total ?? 0}
           pickers={<MonthPickers data={data} filters={filters} onChange={onChange} />}
         />
@@ -702,12 +703,12 @@ function MonthByMonthCard({ data }: { data: MonthlyReport }) {
         <p className="px-4 py-6 text-sm text-fg-muted">No saved months in this range.</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className={rt.table}>
             <thead>
-              <tr className="border-b border-border bg-surface-muted text-left text-xs text-fg-muted">
-                <th className="sticky left-0 bg-surface-muted px-4 py-2.5 font-medium">Figure</th>
+              <tr>
+                <th className={rt.th}>Figure</th>
                 {months.map((m) => (
-                  <th key={m.month} className="whitespace-nowrap px-4 py-2.5 text-right font-semibold text-fg">
+                  <th key={m.month} className={rt.th}>
                     {m.label}
                   </th>
                 ))}
@@ -717,13 +718,9 @@ function MonthByMonthCard({ data }: { data: MonthlyReport }) {
               {data.metrics.map((metric) => (
                 <tr
                   key={metric.key}
-                  className={cn(
-                    "border-b border-border last:border-0",
-                    metric.key === "total" && "bg-tile-blue/40",
-                    metric.group && !metric.part && cn("border-t-2 border-t-border-strong", GROUP_LOOK[metric.group].tint),
-                  )}
+                  className={cn(rt.tr, metric.key === "total" && "bg-tile-blue/40", metric.group && !metric.part && GROUP_LOOK[metric.group].tint)}
                 >
-                  <td className={cn("sticky left-0 bg-card py-2.5 pr-4", metric.part ? "pl-10" : "pl-4", metric.group && cn("border-l-4", GROUP_LOOK[metric.group].border))} title={metric.description}>
+                  <td className={cn(rt.td, metric.part && "pl-10", metric.group && cn("border-l-4", GROUP_LOOK[metric.group].border))} title={metric.description}>
                     <div className="flex items-center gap-2.5">
                       <IconTile icon={LOOK[metric.key].icon} tone={LOOK[metric.key].tone} size="sm" className="size-7" />
                       <div>
@@ -733,7 +730,7 @@ function MonthByMonthCard({ data }: { data: MonthlyReport }) {
                     </div>
                   </td>
                   {months.map((m) => (
-                    <td key={m.month} className="px-4 py-2 text-right align-middle">
+                    <td key={m.month} className={rt.td}>
                       <div className={cn("tabular-nums", metric.key === "total" || (metric.group && !metric.part) ? "text-base font-bold" : "font-semibold", m.values[metric.key] === 0 && "font-normal text-fg-subtle")}>{nf.format(m.values[metric.key])}</div>
                       {m.prev && <ChangePill metric={metric.key} change={m.values[metric.key] - m.prev[metric.key]} className="mt-0.5" />}
                     </td>
