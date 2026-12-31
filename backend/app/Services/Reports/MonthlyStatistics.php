@@ -65,7 +65,8 @@ class MonthlyStatistics
             $theirs = $female['tables'][$name];
             $columns = $keys($theirs['columns']);
             $align = function (array $values, ?array $of) use ($keys, $table, $columns) {
-                $byColumn = $of === null ? [] : array_combine($columns, $of);
+                // Empty as well as missing: "Rooms used" has no values when there is no female student at all.
+                $byColumn = $of ? array_combine($columns, $of) : [];
 
                 return array_map(fn ($value, $key) => is_int($value) ? (int) ($byColumn[$key] ?? 0) : null, $values, $keys($table['columns']));
             };

@@ -77,6 +77,15 @@ class EnrollmentByYearTest extends TestCase
         $this->assertSame([2, 1, 1, 1, 0], $table['female_total']);
     }
 
+    public function test_monthly_statistics_work_with_no_female_student(): void
+    {
+        $admin = User::where('email', 'admin@example.com')->firstOrFail();
+        Student::factory()->create(['gender' => 'M', 'current_year_level' => 1, 'current_semester' => 1])
+            ->termRecords()->create(['year_level' => 1, 'semester' => 1, 'status' => 'active']);
+
+        $this->actingAs($admin)->getJson('/api/reports/monthly-statistics')->assertOk();
+    }
+
     public function test_it_reports_each_major_per_campus_for_the_dean(): void
     {
         $admin = User::where('email', 'admin@example.com')->firstOrFail();
