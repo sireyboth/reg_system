@@ -1,4 +1,4 @@
-import { Activity, ArrowLeftRight, Award, CalendarCheck, CalendarClock, DoorOpen, FilePenLine, FileStack, FileText, BookOpen, Building, CalendarDays, ChevronsRight, ChartColumn, ClipboardCheck, ClipboardList, KeyRound, Server, Table, TrendingUp, GraduationCap, IdCard, LayoutDashboard, MessageSquareWarning, RotateCcw, Settings, Shapes, ScrollText, ShieldCheck, UserCheck, Users, type IconComponent } from "@/components/icons";
+import { Activity, ArrowLeftRight, Award, CalendarCheck, CalendarClock, DoorOpen, FilePenLine, FileStack, FileText, BookOpen, Building, CalendarDays, ChevronsRight, ChartColumn, ClipboardCheck, ClipboardList, KeyRound, Server, GraduationCap, IdCard, LayoutDashboard, MessageSquareWarning, RotateCcw, Settings, Shapes, ScrollText, ShieldCheck, UserCheck, Users, type IconComponent } from "@/components/icons";
 import { hasPermission } from "@/lib/auth/permissions";
 import type { User } from "@/lib/auth/types";
 
@@ -31,6 +31,8 @@ export type NavLinkItem = NavBase & {
   match?: "exact" | "prefix";
   /** Pages below `href` that have their own menu, so this link is not active on them. */
   except?: string[];
+  /** Other addresses that belong to this entry. */
+  also?: string[];
   badge?: string;
 };
 
@@ -116,14 +118,9 @@ export const navigation: NavSection[] = [
     label: "Reports",
     icon: Activity,
     items: [
-      { type: "link", id: "monthly-report", label: "Monthly Report", href: "/monthly-report", icon: ChartColumn, match: "exact", permission: "monthly-report.view" },
-      { type: "link", id: "student-report", label: "Student Report", href: "/monthly-report/summary", icon: Table, permission: "monthly-report.view" },
-      { type: "link", id: "students-by-year", label: "Students by Year", href: "/monthly-report/by-year", icon: TrendingUp, permission: "monthly-report.view" },
-      { type: "link", id: "faculty-report", label: "Faculty Report", href: "/monthly-report/faculty", icon: GraduationCap, permission: "monthly-report.view" },
-      { type: "link", id: "monthly-statistics", label: "Monthly Statistics", href: "/monthly-report/statistics", icon: Table, permission: "monthly-report.view" },
-      { type: "link", id: "enrollment-trends", label: "Enrollment Trends", href: "/monthly-report/trends", icon: TrendingUp, permission: "monthly-report.view" },
-      { type: "link", id: "major-detail", label: "Detail by Major", href: "/monthly-report/detail", icon: Table, permission: "monthly-report.view" },
-      { type: "link", id: "students-by-class", label: "Students by Class", href: "/monthly-report/classes", icon: Building, permission: "monthly-report.view" },
+      // Each entry is a group of pages, switched by the tabs at the top (features/monthly-report/report-tabs.tsx).
+      { type: "link", id: "monthly-report", label: "Monthly Reports", href: "/monthly-report", icon: ChartColumn, except: ["/monthly-report/faculty", "/monthly-report/detail", "/monthly-report/classes"], permission: "monthly-report.view" },
+      { type: "link", id: "faculty-report", label: "Faculty & Major", href: "/monthly-report/faculty", icon: GraduationCap, also: ["/monthly-report/detail", "/monthly-report/classes"], permission: "monthly-report.view" },
     ],
   },
   {
@@ -190,7 +187,7 @@ export const navigation: NavSection[] = [
 export function isLinkActive(item: NavLinkItem, pathname: string): boolean {
   if (item.match === "exact" || item.href === "/") return pathname === item.href;
   const under = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
-  return under(item.href) && !item.except?.some(under);
+  return (under(item.href) && !item.except?.some(under)) || (item.also?.some(under) ?? false);
 }
 
 export function isGroupActive(group: NavGroupItem, pathname: string): boolean {

@@ -1,5 +1,6 @@
 "use client";
 
+import { facultyColor } from "@/features/monthly-report/chart-colors";
 import { Female } from "@/components/female";
 import { Fragment, useMemo, useState, type CSSProperties } from "react";
 import { Building, Check, Pencil, RefreshCw } from "@/components/icons";
@@ -282,7 +283,7 @@ function BlockTable({ data, campusId, batchId, editing }: { data: ClassReport; c
                     </>
                   )}
                   {facultySpan[i] > 0 && (
-                    <td rowSpan={facultySpan[i]} className={cn(td, "text-sm font-bold")} title={faculty?.label}>
+                    <td rowSpan={facultySpan[i]} className={cn(td, "text-sm font-bold")} style={{ ...cellTone(facultyColor(faculty), 16), boxShadow: `inset 4px 0 0 ${facultyColor(faculty)}` }} title={faculty?.label}>
                       {faculty?.code ?? "—"}
                     </td>
                   )}

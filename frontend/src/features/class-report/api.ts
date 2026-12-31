@@ -11,7 +11,7 @@ export type ClassReport = {
   shifts: { id: number; label: string }[];
   campuses: Record<string, string>;
   batches: Record<string, string>;
-  faculties: { id: number; label: string; code: string }[];
+  faculties: { id: number; label: string; code: string; rank: number; color: string | null }[];
   /** In display order. */
   majors: { id: number; label: string; code: string; faculty_id: number | null }[];
   class_groups: Record<string, string>;

@@ -1,13 +1,9 @@
 "use client";
 
-import { useState } from "react";
 import { BAND_COLORS, cellTone, reportTable as t } from "@/components/report-table";
-import { Button, Card, EmptyState, ErrorState, FilterPanel, PageContainer, PageHeader, Skeleton } from "@/components/ui";
-import { SegmentedTabs } from "@/features/exams/ui";
-import { ChoiceSelect } from "@/features/students/shared";
-import { useRequest } from "@/hooks/use-request";
+import { EmptyState } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import { byYearApi, type ByYear, type ByYearFilters, type GroupName, type Pair, type Section, type TermCell } from "./api";
+import { type ByYear, type GroupName, type Pair, type Section, type TermCell } from "./api";
 
 const nf = new Intl.NumberFormat("en-US");
 
@@ -157,105 +153,5 @@ export function ProgressTable({ data, section, step, female, showOlder }: { data
         </tbody>
       </table>
     </div>
-  );
-}
-
-export function ByYearView() {
-  const [filters, setFilters] = useState<ByYearFilters>({});
-  const [degree, setDegree] = useState("all");
-  const [group, setGroup] = useState<GroupName>("campus");
-  const [step, setStep] = useState<Step>("year");
-  const [sex, setSex] = useState<"all" | "female">("all");
-  const [showOlder, setShowOlder] = useState(false);
-  const { data, loading, error, refetch } = useRequest((signal) => byYearApi.get(filters, signal), filters);
-  const section = data?.sections.find((s) => s.key === degree) ?? data?.sections[0];
-  const older = section?.batches.filter((b) => b.older && b.terms.some(Boolean)).length ?? 0;
-
-  return (
-    <PageContainer width="full">
-      <PageHeader title="Students by Year" description="Studying now, and each batch from start to today." />
-      <div className="flex flex-col gap-5">
-        <Card>
-          <FilterPanel active={Object.values(filters).filter(Boolean).length}>
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              {GROUPS.map((g) => (
-                <ChoiceSelect
-                  key={g.id}
-                  id={`by-${g.id}`}
-                  label={g.label}
-                  emptyLabel={`All ${g.id === "campus" ? "campuses" : g.id === "batch" ? "batches" : `${g.id}s`}`}
-                  value={filters[`${g.id}_id`] ?? ""}
-                  onChange={(v) => setFilters({ ...filters, [`${g.id}_id`]: v || undefined })}
-                  options={(data?.options[g.id] ?? []).map((o) => ({ value: String(o.id), label: o.label }))}
-                />
-              ))}
-            </div>
-          </FilterPanel>
-        </Card>
-
-        {error && !data ? (
-          <Card>
-            <ErrorState error={error} onRetry={refetch} />
-          </Card>
-        ) : !data || !section ? (
-          <Skeleton className="h-[500px] rounded-xl" />
-        ) : (
-          <div className={cn("flex flex-col gap-5 transition-opacity", loading && "opacity-60")}>
-            <div className="max-w-full overflow-x-auto">
-              <SegmentedTabs items={data.sections.map((s) => ({ id: s.key, label: s.label }))} value={section.key} onChange={setDegree} />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-              {[{ label: "Studying now", value: section.now.total }, ...section.now.years.map((value, i) => ({ label: `Year ${i + 1}`, value }))].map((c, i) => (
-                <div key={c.label} className={cn("rounded-xl border border-border p-4 shadow-xs", i === 0 ? "bg-tile-blue" : "bg-card")}>
-                  <p className="text-xs font-medium text-fg-muted">{c.label}</p>
-                  <p className="mt-1 text-2xl font-bold tabular-nums">{nf.format(c.value[0])}</p>
-                  <p className="text-xs text-fg-muted">♀ {nf.format(c.value[1])} female</p>
-                </div>
-              ))}
-            </div>
-
-            <Card flush title="Studying now" actions={<SegmentedTabs items={GROUPS} value={group} onChange={setGroup} />}>
-              <NowTable data={data} section={section} group={group} />
-            </Card>
-
-            <Card
-              flush
-              title="Start to today"
-              description="Red is fewer than the step before."
-              actions={
-                <div className="flex flex-wrap gap-2">
-                  <SegmentedTabs<Step>
-                    items={[
-                      { id: "year", label: "Year" },
-                      { id: "semester", label: "Semester" },
-                    ]}
-                    value={step}
-                    onChange={setStep}
-                  />
-                  <SegmentedTabs<"all" | "female">
-                    items={[
-                      { id: "all", label: "All" },
-                      { id: "female", label: "♀ Female" },
-                    ]}
-                    value={sex}
-                    onChange={setSex}
-                  />
-                </div>
-              }
-            >
-              <ProgressTable data={data} section={section} step={step} female={sex === "female"} showOlder={showOlder} />
-              {older > 0 && (
-                <div className="p-3">
-                  <Button variant="ghost" size="sm" onClick={() => setShowOlder(!showOlder)}>
-                    {showOlder ? "Hide older batches" : `Show ${older} older batch${older > 1 ? "es" : ""}`}
-                  </Button>
-                </div>
-              )}
-            </Card>
-          </div>
-        )}
-      </div>
-    </PageContainer>
   );
 }

@@ -30,7 +30,7 @@ export type ByYear = {
   year_levels: number;
   semesters_per_year: number;
   options: Record<Exclude<GroupName, "major">, { id: number; label: string }[]> & {
-    faculty: { id: number; label: string }[];
+    faculty: { id: number; label: string; rank: number; color: string | null }[];
     major: { id: number; label: string; faculty_id: number | null }[];
   };
   sections: Section[];

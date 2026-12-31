@@ -19,6 +19,8 @@ class FacultyReportExporter
         $title = 'Western University — Faculty Report, '.now()->format('d M Y')." ({$scope})";
         $years = range(1, $report['year_levels']);
         $all = $report['sections'][0];
+        $faculties = array_column($report['options']['faculty'], 'label', 'id');
+        $faculty = fn (array $major) => $faculties[$major['faculty_id']] ?? '—';
         // The ids of the batches in the report, newest first.
         $batches = array_column($all['batches'], 'label', 'id');
 
@@ -26,25 +28,25 @@ class FacultyReportExporter
             ->note('Studying now = current semester is active. Dropped = current semester has a drop status. F = female.');
         foreach ($report['sections'] as $section) {
             $sheet->blank()->section(mb_strtoupper($section['label']));
-            $sheet->header(['Major', 'Campus', ...collect($years)->flatMap(fn ($y) => ["Year {$y}", "Year {$y} F"])->all(), 'Studying', 'F', 'Dropped', 'Dropped F', 'Drop %'], main: false);
+            $sheet->header(['Faculty', 'Major', 'Campus', ...collect($years)->flatMap(fn ($y) => ["Year {$y}", "Year {$y} F"])->all(), 'Studying', 'F', 'Dropped', 'Dropped F', 'Drop %'], main: false);
             foreach ($section['majors'] as $major) {
                 foreach ($major['campuses'] as $campus) {
-                    $sheet->row($this->yearRow($major['label'], $campus['label'], $campus));
+                    $sheet->row([$faculty($major), ...$this->yearRow($major['label'], $campus['label'], $campus)]);
                 }
-                $sheet->total($this->yearRow($major['label'], 'All campuses', $major));
+                $sheet->total([$faculty($major), ...$this->yearRow($major['label'], 'All campuses', $major)]);
             }
         }
         $sheet->finish();
 
         $sheet = ExcelSheet::next($writer, 'New students by batch')->title($title)
             ->note('Everyone registered in the batch, whatever happened since. F = female.');
-        $sheet->blank()->header(['Major', 'Campus', ...collect($batches)->flatMap(fn ($label) => [$label, "{$label} F"])->all()], main: false);
+        $sheet->blank()->header(['Faculty', 'Major', 'Campus', ...collect($batches)->flatMap(fn ($label) => [$label, "{$label} F"])->all()], main: false);
         $intake = fn (array $figures) => collect($batches)->keys()->flatMap(fn ($id) => ((array) $figures['intake'])[$id] ?? [0, 0])->all();
         foreach ($all['majors'] as $major) {
             foreach ($major['campuses'] as $campus) {
-                $sheet->row([$major['label'], $campus['label'], ...$intake($campus)]);
+                $sheet->row([$faculty($major), $major['label'], $campus['label'], ...$intake($campus)]);
             }
-            $sheet->total([$major['label'], 'All campuses', ...$intake($major)]);
+            $sheet->total([$faculty($major), $major['label'], 'All campuses', ...$intake($major)]);
         }
         $sheet->finish();
 

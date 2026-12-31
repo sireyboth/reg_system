@@ -4,6 +4,7 @@ namespace App\Services\Reports;
 
 use App\Models\Batch;
 use App\Models\Campus;
+use App\Models\ChartColor;
 use App\Models\DegreeType;
 use App\Models\Faculty;
 use App\Models\Major;
@@ -83,7 +84,11 @@ class EnrollmentByYear
             'year_levels' => $years,
             'semesters_per_year' => $semesters,
             'options' => collect($names)->map(fn (array $list, string $group) => collect($list)->map(fn ($label, $id) => ['id' => $id, 'label' => $label]
-                + ($group === 'major' ? ['faculty_id' => $facultyOf[$id] ?? null] : []))->values()->all())->all(),
+                + match ($group) {
+                    'major' => ['faculty_id' => $facultyOf[$id] ?? null],
+                    'faculty' => self::facultyColours()[$id],
+                    default => [],
+                })->values()->all())->all(),
             'sections' => $sections,
         ];
     }
@@ -180,7 +185,24 @@ class EnrollmentByYear
             $rows[] = ['id' => $id, 'label' => $label, 'faculty_id' => $all->first()->faculty_id, 'campuses' => $campuses, ...$figures($all, $studying, $left)];
         }
 
-        return $rows;
+        // Majors of one faculty sit together, faculties in the Academic Setup order, majors without one last.
+        $colours = self::facultyColours();
+
+        return collect($rows)->sortBy(fn (array $r) => $colours[$r['faculty_id']]['rank'] ?? PHP_INT_MAX)->values()->all();
+    }
+
+    /**
+     * What a faculty is coloured by: the colour saved in "Chart colours", otherwise the screen picks a
+     * default from its place in the list. The same on every report, so a faculty keeps its colour.
+     *
+     * @return array<int, array{rank: int, color: ?string}>
+     */
+    public static function facultyColours(): array
+    {
+        $saved = ChartColor::query()->where('subject_type', 'faculty')->whereNull('shift_id')->pluck('color', 'subject_id');
+
+        return Faculty::query()->ordered()->pluck('id')->values()
+            ->mapWithKeys(fn ($id, $rank) => [$id => ['rank' => $rank, 'color' => $saved[$id] ?? null]])->all();
     }
 
     /** Batches before the first one shown in full (e.g. B20 and earlier). */

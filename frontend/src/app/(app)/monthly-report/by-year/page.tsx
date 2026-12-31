@@ -1,8 +1,6 @@
-import type { Metadata } from "next";
-import { ByYearView } from "@/features/enrollment-by-year/by-year-view";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "Students by Year" };
-
+/** "Students by Year" is now part of the Faculty Report; old links still work. */
 export default function ByYearPage() {
-  return <ByYearView />;
+  redirect("/monthly-report/faculty");
 }

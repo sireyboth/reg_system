@@ -64,7 +64,7 @@ class StudentsByClass
             'campuses' => $this->campuses()->get()->mapWithKeys(fn (Campus $c) => [$c->id => $c->name_en])->all(),
             'batches' => $batches->map(fn (Batch $b) => $b->code ?: $b->name_en)->all(),
             'faculties' => Faculty::query()->whereIn('id', $facultyIds)->ordered()->get()
-                ->map(fn (Faculty $f) => ['id' => $f->id, 'label' => $f->name_en, 'code' => $f->code ?: MajorDetailReport::initials($f->name_en)])->values()->all(),
+                ->map(fn (Faculty $f) => ['id' => $f->id, 'label' => $f->name_en, 'code' => $f->code ?: MajorDetailReport::initials($f->name_en), ...EnrollmentByYear::facultyColours()[$f->id]])->values()->all(),
             'majors' => $majors->sortBy(fn (Major $m) => [$m->sort_order, $m->name_en])
                 ->map(fn (Major $m) => ['id' => $m->id, 'label' => $m->name_en, 'code' => $m->code ?: MajorDetailReport::initials($m->name_en), 'faculty_id' => $m->faculty_id])->values()->all(),
             'class_groups' => ClassGroup::query()->whereIn('id', $counts->pluck('class_group_id')->filter()->unique()->all())->get()
