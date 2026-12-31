@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Models\Batch;
 use App\Models\Campus;
 use App\Models\DegreeType;
+use App\Models\Faculty;
+use App\Models\Major;
 use App\Models\Student;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -73,6 +75,33 @@ class EnrollmentByYearTest extends TestCase
         // Start, Drop, Current, Paid, Unpaid
         $this->assertSame([3, 1, 2, 1, 1], $table['total']);
         $this->assertSame([2, 1, 1, 1, 0], $table['female_total']);
+    }
+
+    public function test_it_reports_each_major_per_campus_for_the_dean(): void
+    {
+        $admin = User::where('email', 'admin@example.com')->firstOrFail();
+        $main = Campus::create(['code' => 'MAIN', 'name_en' => 'Main']);
+        $other = Campus::create(['code' => 'TWO', 'name_en' => 'Two']);
+        $bachelor = DegreeType::firstOrCreate(['code' => 'BACH'], ['name_en' => 'Bachelor'])->id;
+        $batch = Batch::create(['code' => 'B24', 'name_en' => 'B24']);
+        $faculty = Faculty::create(['code' => 'FAC', 'name_en' => 'Faculty A']);
+        $major = Major::create(['code' => 'MJ', 'name_en' => 'Major A', 'faculty_id' => $faculty->id]);
+        foreach ([[$main, 'F', 'active'], [$main, 'M', 'dropout'], [$other, 'M', 'active']] as [$campus, $gender, $status]) {
+            Student::factory()->create([
+                'campus_id' => $campus->id, 'batch_id' => $batch->id, 'degree_type_id' => $bachelor, 'major_id' => $major->id,
+                'gender' => $gender, 'current_year_level' => 1, 'current_semester' => 1,
+            ])->termRecords()->create(['year_level' => 1, 'semester' => 1, 'status' => $status]);
+        }
+
+        $report = $this->actingAs($admin)->getJson("/api/reports/enrollment-by-year?faculty_id={$faculty->id}")->assertOk()->json();
+        $row = $report['sections'][0]['majors'][0];
+
+        $this->assertSame([2, 1], $row['total']);
+        $this->assertSame([1, 0], $row['dropped']);
+        $this->assertSame([3, 1], $row['intake'][$batch->id]);
+        $this->assertSame([[1, 1], [1, 0]], array_column($row['campuses'], 'total'));
+        $this->assertSame([], $this->getJson('/api/reports/enrollment-by-year?faculty_id=999999')->json('sections.0.majors'));
+        $this->get('/api/reports/faculty-report/export')->assertOk()->assertDownload();
     }
 
     public function test_it_needs_the_report_permission(): void

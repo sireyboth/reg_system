@@ -90,6 +90,7 @@ These rules represent actual registrar business logic. Never change them based o
 ### Report screens, asked for 2026-12-31
 - Add Subject and Retake Subject are optional: never part of the main figures.
 - Batches before `monthly_report.detail_from_batch` (B21) are folded away in by-batch tables until asked for; totals still include them.
+- "Faculty Report" (`/monthly-report/faculty`, for the Dean's Office): same source as Students by Year. Dropped = current semester has a drop status; Drop % = dropped ÷ studying; new students by batch = everyone registered in it. A user with `monthly-report.view` sees every faculty (there is no per-faculty access).
 - "Students by Year" (`EnrollmentByYear`, live from the main list): a semester counts records with an active status, Dropped counts records with a drop status.
 
 ### Lecturer Management (class attendance), confirmed 2026-12-26

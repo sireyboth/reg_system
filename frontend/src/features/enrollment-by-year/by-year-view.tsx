@@ -40,7 +40,7 @@ function Gap({ before, now }: { before: number; now: number }) {
   );
 }
 
-function NowTable({ data, section, group }: { data: ByYear; section: Section; group: GroupName }) {
+export function NowTable({ data, section, group }: { data: ByYear; section: Section; group: GroupName }) {
   const years = Array.from({ length: data.year_levels }, (_, i) => i);
   const rows = section.groups[group];
   if (rows.length === 0) return <EmptyState title="No students match" description="Clear a filter." />;
@@ -89,10 +89,10 @@ function NowTable({ data, section, group }: { data: ByYear; section: Section; gr
   );
 }
 
-type Step = "semester" | "year";
+export type Step = "semester" | "year";
 
 /** Each batch from its first recorded semester to its latest, with the gap at every step. */
-function ProgressTable({ data, section, step, female, showOlder }: { data: ByYear; section: Section; step: Step; female: boolean; showOlder: boolean }) {
+export function ProgressTable({ data, section, step, female, showOlder }: { data: ByYear; section: Section; step: Step; female: boolean; showOlder: boolean }) {
   // By year = the count at the first semester of each year.
   const columns = data.terms.map((label, i) => ({ label, i })).filter((c) => step === "semester" || c.i % data.semesters_per_year === 0);
   const sex = female ? 1 : 0;

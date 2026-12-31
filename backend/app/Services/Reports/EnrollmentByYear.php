@@ -5,6 +5,7 @@ namespace App\Services\Reports;
 use App\Models\Batch;
 use App\Models\Campus;
 use App\Models\DegreeType;
+use App\Models\Faculty;
 use App\Models\Major;
 use App\Models\Shift;
 use App\Models\Student;
@@ -23,9 +24,9 @@ use Illuminate\Support\Facades\DB;
  */
 class EnrollmentByYear
 {
-    private const GROUPS = ['campus' => 'campus_id', 'major' => 'major_id', 'shift' => 'shift_id', 'batch' => 'batch_id'];
+    private const GROUPS = ['faculty' => 'faculty_id', 'campus' => 'campus_id', 'major' => 'major_id', 'shift' => 'shift_id', 'batch' => 'batch_id'];
 
-    /** @param  array<string, mixed>  $filters  campus_id, major_id, shift_id, batch_id */
+    /** @param  array<string, mixed>  $filters  faculty_id, campus_id, major_id, shift_id, batch_id */
     public function __construct(private array $filters = []) {}
 
     public function toArray(): array
@@ -39,6 +40,12 @@ class EnrollmentByYear
         $students = Student::query()
             ->when($degreeIds, fn ($q, $ids) => $q->where(fn ($w) => $w->whereIn('degree_type_id', $ids)->orWhereNull('degree_type_id')))
             ->get(['id', 'gender', 'campus_id', 'major_id', 'shift_id', 'batch_id', 'degree_type_id', 'current_year_level', 'current_semester']);
+
+        // A student's faculty is their major's.
+        $facultyOf = Major::query()->pluck('faculty_id', 'id');
+        foreach ($students as $s) {
+            $s->faculty_id = $facultyOf[$s->major_id] ?? null;
+        }
 
         // Options come from the unfiltered list, so a chosen filter does not hide the other choices.
         $names = $this->names($students);
@@ -75,7 +82,8 @@ class EnrollmentByYear
             'terms' => array_map(fn ($t) => 'Y'.str_replace('-', 'S', $t), $terms),
             'year_levels' => $years,
             'semesters_per_year' => $semesters,
-            'options' => collect($names)->map(fn (array $list) => collect($list)->map(fn ($label, $id) => ['id' => $id, 'label' => $label])->values()->all())->all(),
+            'options' => collect($names)->map(fn (array $list, string $group) => collect($list)->map(fn ($label, $id) => ['id' => $id, 'label' => $label]
+                + ($group === 'major' ? ['faculty_id' => $facultyOf[$id] ?? null] : []))->values()->all())->all(),
             'sections' => $sections,
         ];
     }
@@ -133,7 +141,46 @@ class EnrollmentByYear
             return ['id' => $id, 'label' => $label, 'older' => $this->isOlder($label), 'terms' => $cells];
         })->values()->all();
 
-        return ['now' => $byYear($now), 'groups' => $groups, 'batches' => $batches];
+        return ['now' => $byYear($now), 'groups' => $groups, 'batches' => $batches, 'majors' => $this->majors($students, $now, $records, $names, $drop, $byYear)];
+    }
+
+    /**
+     * For a dean: each major per campus and for all campuses together. Studying now by year level, those
+     * whose current semester has a drop status, and how many registered in each batch (whatever happened to
+     * them since).
+     */
+    private function majors(Collection $students, Collection $now, array $records, array $names, array $drop, \Closure $byYear): array
+    {
+        $dropped = $students->filter(function ($s) use ($records, $drop) {
+            $status = $records[$s->id]["{$s->current_year_level}-{$s->current_semester}"] ?? null;
+
+            return $status !== null && isset($drop[$status]);
+        });
+        $pair = fn (Collection $mine) => [$mine->count(), $mine->where('gender', 'F')->count()];
+        $figures = fn (Collection $all, Collection $studying, Collection $left) => [
+            ...$byYear($studying),
+            'dropped' => $pair($left),
+            'intake' => (object) $all->groupBy(fn ($s) => (int) $s->batch_id)->map($pair)->all(),
+        ];
+
+        $rows = [];
+        foreach ($names['major'] as $id => $label) {
+            $all = $students->where('major_id', $id);
+            if ($all->isEmpty()) {
+                continue;
+            }
+            $studying = $now->where('major_id', $id);
+            $left = $dropped->where('major_id', $id);
+            $campuses = [];
+            foreach ($names['campus'] as $campus => $name) {
+                if (($here = $all->where('campus_id', $campus))->isNotEmpty()) {
+                    $campuses[] = ['id' => $campus, 'label' => $name, ...$figures($here, $studying->where('campus_id', $campus), $left->where('campus_id', $campus))];
+                }
+            }
+            $rows[] = ['id' => $id, 'label' => $label, 'faculty_id' => $all->first()->faculty_id, 'campuses' => $campuses, ...$figures($all, $studying, $left)];
+        }
+
+        return $rows;
     }
 
     /** Batches before the first one shown in full (e.g. B20 and earlier). */
@@ -156,6 +203,7 @@ class EnrollmentByYear
         uasort($batches, fn ($a, $b) => strnatcasecmp($b, $a)); // newest first
 
         return [
+            'faculty' => $pick(Faculty::query()->ordered(), 'faculty_id', fn ($f) => $f->name_en),
             'campus' => $pick(Campus::query()->ordered(), 'campus_id', fn ($c) => $c->name_en),
             'major' => $pick(Major::query()->orderBy('name_en'), 'major_id', fn ($m) => $m->name_en),
             'shift' => $pick(Shift::query()->ordered(), 'shift_id', fn ($s) => $s->name_en),
