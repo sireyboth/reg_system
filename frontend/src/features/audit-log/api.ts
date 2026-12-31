@@ -1,6 +1,6 @@
 import { api } from "@/lib/api";
 
-export type AuditArea = "students" | "exams" | "setup" | "users" | "sign-ins";
+export type AuditArea = "students" | "exams" | "setup" | "users" | "student-home" | "sign-ins";
 
 export type AuditEvent =
   | "created"

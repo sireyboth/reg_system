@@ -50,6 +50,9 @@ export const RECORD_NAMES: Record<string, string> = {
   UserAccess: "Roles & campuses",
   Role: "Role",
   RolePermissions: "Role permissions",
+  HomeNotice: "Office notice",
+  HomeNoticeExport: "Office notices export",
+  OfficeInfo: "Office hours and place",
   Session: "Sign-in",
   AuditLog: "Audit log",
 };
@@ -72,6 +75,7 @@ const FIELD_NAMES: Record<string, string> = {
   academic_year: "Academic year", reason: "Reason", requested_by: "Requested by", requested_at: "Requested", decided_by: "Decided by",
   decided_at: "Decided", rejection_reason: "Rejection reason", new_letter_id: "New letter", replaces_letter_id: "Replaces letter",
   transferred_from: "Transferred from",
+  title_km: "Title (KH)", title_en: "Title (EN)", body_km: "Text (KH)", body_en: "Text (EN)", starts_on: "First day", ends_on: "Last day",
   roles: "Roles", campuses: "Campuses", permissions: "Permissions", total_rows: "Rows in file", rows: "Rows",
 };
 

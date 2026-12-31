@@ -1,17 +1,19 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { firstErrorMessage, OfficeTelegramLink, usePublicLang } from "@/components/public";
+import { firstErrorMessage, StudentTelegramLinks, usePublicLang } from "@/components/public";
 import { Button } from "@/components/ui";
 import { StudentField, StudentPasswordField } from "@/features/student-sign-in/fields";
 import { Refused, SIGN_IN_BUTTON } from "@/features/student-sign-in/form-parts";
 import { SignInFrame } from "@/features/student-sign-in/sign-in-frame";
 
+const CARD_TITLE = { en: "Student ID Card System", km: "ប្រព័ន្ធគ្រប់គ្រងកាតនិស្សិត" };
+
 /**
- * Sign-in of the ID card page. Not StudentSignIn: this password is the same for every student, so there is nothing to
+ * Sign-in of the ID card page, also used to open /home (registrar, 2026-12-31). Not StudentSignIn: this password is the same for every student, so there is nothing to
  * change or forget, and the page may have a reason to show (session ended, sign-in limit reached).
  */
-export function PortalSignIn({ notice, onSignIn }: { notice: string | null; onSignIn: (code: string, password: string) => Promise<void> }) {
+export function PortalSignIn({ notice = null, title = CARD_TITLE, description, contact = true, onSignIn }: { notice?: string | null; title?: { en: string; km: string }; description?: string; /** The office's Telegram under the form. */ contact?: boolean; onSignIn: (code: string, password: string) => Promise<void> }) {
   const { t } = usePublicLang();
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
@@ -36,8 +38,8 @@ export function PortalSignIn({ notice, onSignIn }: { notice: string | null; onSi
 
   return (
     <SignInFrame
-      title={{ en: "Student ID Card System", km: "ប្រព័ន្ធគ្រប់គ្រងកាតនិស្សិត" }}
-      description={t("Sign in to add your photo and download your card.", "ចូលដើម្បីបញ្ចូលរូបថត និងទាញយកកាតរបស់អ្នក។")}
+      title={title}
+      description={description ?? t("Sign in to add your photo and download your card.", "ចូលដើម្បីបញ្ចូលរូបថត និងទាញយកកាតរបស់អ្នក។")}
     >
       <form onSubmit={submit} aria-busy={busy} className="space-y-4 short:space-y-3">
         <StudentField id="portal-code" label={t("Student ID", "អត្តលេខនិស្សិត")} placeholder="0022909" value={code} onChange={(e) => setCode(e.target.value)} readOnly={busy} autoComplete="username" enterKeyHint="next" />
@@ -49,7 +51,7 @@ export function PortalSignIn({ notice, onSignIn }: { notice: string | null; onSi
       </form>
       <div className="mt-5 flex flex-col items-center gap-2.5 text-center short:mt-3.5">
         <p className="text-xs leading-[1.7] text-fg-muted [@media(max-height:700px)]:hidden">{t("Your student ID is on your registration papers.", "អត្តលេខនិស្សិតមាននៅលើឯកសារចុះឈ្មោះរបស់អ្នក។")}</p>
-        <OfficeTelegramLink compact />
+        {contact && <StudentTelegramLinks compact />}
       </div>
     </SignInFrame>
   );

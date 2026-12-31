@@ -72,6 +72,13 @@ return [
             'group' => 'Student Management',
             'actions' => ['view', 'create', 'update', 'delete'],
         ],
+        // What the office writes for the students' start page (/home). view: open the page, create / update /
+        // delete: notices, update: also the opening hours and place, export: Excel list
+        'student-home' => [
+            'label' => 'Student Home Page',
+            'group' => 'Student Management',
+            'actions' => ['view', 'create', 'update', 'delete', 'export'],
+        ],
         'monthly-report' => [
             'label' => 'Monthly Report',
             'group' => 'Reports',

@@ -1668,37 +1668,7 @@ html[data-theme-transition]::view-transition-new(root) {
 
   --st-link: #9fd8b6;
 }
-/* /home only: white with one strong blue and gold (features/student-home). */
-[data-accent="home"] {
-  --bg: #ffffff;
-  --surface: #ffffff;
-  --surface-muted: #eff1f5;
-  --surface-hover: #e6e9f0;
-  --border: #dde1ea;
-  --fg: #12182b;
-  --fg-muted: #505869;
-  --ring: #5f86ff;
-  --st-title: #14285a;
-  --st-icon: #14285a;
-  --st-ring: #b8923a; /* gold circle around an icon */
-  --st-deep: #0e1738; /* the dark band at the end */
-  --st-deep-line: #26346a;
-}
-[data-theme="dark"] [data-accent="home"] {
-  --bg: #0e1738;
-  --surface: #16214a;
-  --surface-muted: #1e2a55;
-  --surface-hover: #263465;
-  --border: #2a3766;
-  --fg: #f1f4fb;
-  --fg-muted: #b3bdd9;
-  --st-title: #ffffff;
-  --st-icon: #f3d27a;
-  --st-ring: #a88a45;
-  --st-deep: #080e24;
-  --st-deep-line: #2a3766;
-}
-/* The green card with the student's next date (/my-calendar). */
+/* The green card with the student's next date (/home, /my-calendar). */
 .app-hero {
   background: linear-gradient(115deg, var(--app-mint) 30%, var(--app-mint-2) 100%);
 }

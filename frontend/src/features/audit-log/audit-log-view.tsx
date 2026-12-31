@@ -55,6 +55,7 @@ const AREA_OPTIONS = [
   { value: "exams", label: "Examinations" },
   { value: "setup", label: "Academic Setup" },
   { value: "users", label: "Users & roles" },
+  { value: "student-home", label: "Student home page" },
   { value: "sign-ins", label: "Sign-ins" },
 ];
 

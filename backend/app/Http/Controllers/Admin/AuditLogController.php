@@ -33,6 +33,7 @@ class AuditLogController extends Controller
         'exams' => ['ExamPeriod', 'ExamCandidate', 'ExamRegistration', 'ExamRoom', 'Lecturer', 'ExamSubject'],
         'setup' => ['AcademicYear', 'Batch', 'Campus', 'ClassGroup', 'DegreeType', 'Faculty', 'Intake', 'LookupOption', 'Major', 'Shift'],
         'users' => ['User', 'UserAccess', 'Role', 'RolePermissions', 'AuditLog'],
+        'student-home' => ['HomeNotice', 'HomeNoticeExport', 'OfficeInfo'],
         'sign-ins' => ['Session'],
     ];
 

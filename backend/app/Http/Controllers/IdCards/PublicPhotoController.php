@@ -74,6 +74,15 @@ class PublicPhotoController extends Controller
         return response()->json(['data' => $this->summary($student), 'session' => $session]);
     }
 
+    /**
+     * The same ID and password, only to open /home: not counted as a sign-in and no session is given, so nobody can use up
+     * another student's sign-ins there (registrar, 2026-12-31). Returns the campus alone, for the office's Telegram number.
+     */
+    public function check(Request $request): JsonResponse
+    {
+        return response()->json(['data' => ['campus' => $this->checkPassword($request)->campus?->code]]);
+    }
+
     /** Store the photo. */
     public function upload(Request $request, StudentPhotos $photos): JsonResponse
     {

@@ -43,6 +43,9 @@ use App\Http\Controllers\Setup\FoundationCourseController;
 use App\Http\Controllers\Setup\LookupController;
 use App\Http\Controllers\Setup\SetupController;
 use App\Http\Controllers\Setup\SetupTransferController;
+use App\Http\Controllers\StudentHome\HomeNoticeController;
+use App\Http\Controllers\StudentHome\OfficeInfoController;
+use App\Http\Controllers\StudentHome\PublicStudentHomeController;
 use App\Http\Controllers\Students\CampusTransferController;
 use App\Http\Controllers\Students\StudentAccountController;
 use App\Http\Controllers\Students\StudentBulkController;
@@ -71,6 +74,7 @@ Route::get('/health', function () {
 // and per IP (the `id-portal` limiter, AppServiceProvider).
 Route::prefix('public/id-photo')->middleware('throttle:id-portal')->group(function () {
     Route::post('/login', [PublicPhotoController::class, 'login']);
+    Route::post('/check', [PublicPhotoController::class, 'check']); // opens /home, does not count as a sign-in
     Route::post('/upload', [PublicPhotoController::class, 'upload']);
     Route::post('/photo', [PublicPhotoController::class, 'photo']);
     Route::post('/downloaded', [PublicPhotoController::class, 'downloaded']);
@@ -114,6 +118,10 @@ Route::middleware('throttle:id-portal')->prefix('public/academic-calendar')->gro
 });
 // A phone that signed in before. Limited by phone (its key), not by student ID: the request carries none.
 Route::get('/public/academic-calendar/mine', [PublicAcademicCalendarController::class, 'mine'])->middleware('throttle:attendance');
+
+// The students' start page (/home): office notices, opening hours and the absence rules. The same for everyone.
+// A high limit: a whole campus can share one IP address.
+Route::get('/public/student-home', PublicStudentHomeController::class)->middleware('throttle:600,1');
 
 // Class attendance: the page the lecturer's QR code opens. The student signs in with their ID and the
 // portal password on their one linked phone, then scans. Rate limited per phone / ID and per IP.
@@ -227,6 +235,15 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/retakes', [StudentRetakeController::class, 'index'])->middleware('permission:retakes.view');
     Route::get('/retakes/subjects', [StudentRetakeController::class, 'subjects'])->middleware('permission:retakes.create|retakes.update');
     Route::post('/retakes/import', [StudentRetakeController::class, 'import'])->middleware('permission:retakes.create');
+    // Student Home Page: what the office writes for the students' start page (/home).
+    Route::get('/home-notices', [HomeNoticeController::class, 'index'])->middleware('permission:student-home.view');
+    Route::get('/home-notices/export', [HomeNoticeController::class, 'export'])->middleware('permission:student-home.export');
+    Route::post('/home-notices', [HomeNoticeController::class, 'store'])->middleware('permission:student-home.create');
+    Route::put('/home-notices/{notice}', [HomeNoticeController::class, 'update'])->whereNumber('notice')->middleware('permission:student-home.update');
+    Route::delete('/home-notices/{notice}', [HomeNoticeController::class, 'destroy'])->whereNumber('notice')->middleware('permission:student-home.delete');
+    Route::get('/office-info', [OfficeInfoController::class, 'show'])->middleware('permission:student-home.view');
+    Route::put('/office-info', [OfficeInfoController::class, 'update'])->middleware('permission:student-home.update');
+
     Route::get('/student-problems', [StudentProblemController::class, 'index'])->middleware('permission:student-problems.view');
     Route::post('/student-problems/import', [StudentProblemController::class, 'import'])->middleware('permission:student-problems.create');
     Route::get('/student-picker', [StudentPickerController::class, 'index'])

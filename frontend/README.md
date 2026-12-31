@@ -124,22 +124,22 @@ the app shell:
   about "the student", never a code or number alone (`features/attendance/student-report-text.ts`).
   They look like a school app: pastel cards and black, **without blue** (registrar, 2026-12-31), with the
   floating bottom bar `StudentNav` in the layout (`<StudentBody nav>` keeps it, other screens slide it away).
-  Wrap each `page.tsx` in `StudentPage`, which slides the page in when a student switches. `/home` alone is
-  white and blue (`data-accent="home"`): the registrar asked to have that version back.
+  Wrap each `page.tsx` in `StudentPage`, which slides the page in when a student switches. The pictures of `/home` are
+  drawn in `features/student-home/home-art.tsx`.
   Signing in and changing the password use the whole-screen `SignInFrame` in `features/student-sign-in/`:
   crest, glass card, navy and gold, the same on every student page (registrar, 2026-12-31).
 - `src/app/(public)/`: the earlier design (`/docs`, `/exam-schedule`, `/attend`, `/card`),
   built with `@/components/public`.
 
 `/home` leaves out Exam schedule and Digital Docs on purpose (registrar, 2026-12-29). Their links still
-work; to show one again, add it to `services` in `features/student-home/student-home-view.tsx`.
+work; to show one again, add a `ServiceCard` in `features/student-home/student-home-view.tsx`.
 
 The backend routes are outside the `auth:sanctum`
 group in `backend/routes/api.php`, under `/api/public/...`, and **always rate limited** (`throttle`).
 
 | Page             | What the student does                                     | Backend                                    | Staff share button          |
 | ---------------- | --------------------------------------------------------- | ------------------------------------------ | --------------------------- |
-| `/home`          | Start page for students and parents: attendance report, ID card photo, office Telegram, and the student's next dates once they have opened their calendar on this phone | `PublicAcademicCalendarController` (`mine`) | (none) |
+| `/home`          | Opens after the ID card sign-in (ID + shared password), once per phone (`student-pass.ts`); this does not count toward the 3 ID card sign-ins. Start page for students and parents: attendance report, ID card photo, office Telegram, and the student's next dates once they have opened their calendar on this phone. Also the office's notices, absence rules (`config/attendance.php`), common questions (`home-info.tsx`), and opening hours and place (hidden until filled in) | `PublicAcademicCalendarController` (`mine`), `PublicStudentHomeController`, `PublicPhotoController` (`check`) | (none). Staff write the notices, hours and place on `/student-home` |
 | `/id-photo`      | Signs in (student ID + portal password), checks their card, uploads a photo, downloads the card | `PublicPhotoController`                    | ID Cards screen             |
 | `/card/{token}` | Opened by scanning an ID card's QR code: university logo, the student's current photo, a green "VALID" seal and the student's details, or red "Not valid" for a dropped-out / deferred student (`CardValidity`) | `PublicCardController` | Printed on every card (QR) |
 | `/exam-schedule/{code}` | One exam period only (each term has its own link): day, time, room, seat | `PublicExamScheduleController` → `StudentExamSchedule` service | "Copy student link" on the exam period screen |

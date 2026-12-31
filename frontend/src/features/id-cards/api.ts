@@ -218,6 +218,11 @@ export type PortalSession = { student: PublicStudent; credentials: PortalCredent
 const portal = () => ({ skipAuthRedirect: true, headers: publicLangHeaders() }) as const;
 
 export const publicPhotoApi = {
+  /** Checks the ID and password to open /home: does not count as a sign-in, gives only the campus code. */
+  check: (credentials: PortalCredentials) =>
+    api
+      .post<{ data: { campus: string | null } }>("/public/id-photo/check", { student_code: credentials.student_code, password: credentials.password }, portal())
+      .then((r) => r.data),
   login: (credentials: PortalCredentials): Promise<PortalSession> =>
     api
       .post<{ data: PublicStudent; session: string }>("/public/id-photo/login", credentials, portal())

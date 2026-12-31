@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { ChevronLeft } from "@/components/icons";
 import { GLASS_CARD, KbachBackdrop, usePublicLang } from "@/components/public";
@@ -27,6 +28,7 @@ type Props = {
 export function SignInFrame({ title, description, onBack, children }: Props) {
   const { t } = usePublicLang();
   const nav = !onBack;
+  const atHome = usePathname() === "/home"; // nothing to go back to
   useStudentNavHidden(!nav);
   const back = cn("grid place-items-center rounded-full border", GLASS_ROUND);
 
@@ -39,7 +41,7 @@ export function SignInFrame({ title, description, onBack, children }: Props) {
           <button type="button" onClick={onBack} aria-label={t("Back", "ត្រឡប់")} className={back}>
             <ChevronLeft size={24} aria-hidden="true" />
           </button>
-        ) : (
+        ) : atHome ? null : (
           <Link href="/home" transitionTypes={["nav-back"]} aria-label={t("Home", "ទំព័រដើម")} className={back}>
             <ChevronLeft size={24} aria-hidden="true" />
           </Link>

@@ -119,6 +119,12 @@ These rules represent actual registrar business logic. Never change them based o
 - One letter = 1 document, a copy included. By letter type a copy counts only in a "Copy of <original>" row (`copy_of_type`), never in the original's row.
 - Done excludes letters cancelled now. Imported letters with no issue date and no "created" log are left out of every count and reported separately.
 
+### Student home page (`/home`), built 2026-12-31
+- The office writes the notices, opening hours and place on the Student Home Page screen (`/student-home`, permission `student-home.*`). A notice always has a last day and disappears after it (Phnom Penh days); students see the 3 newest. Hours and place stay hidden until filled in (`OfficeInfo`).
+- The absence rules come from `attendance.absence_rules`. The answers under "Need help?" (`features/student-home/home-info.tsx`) repeat rules of this file: change them together.
+- It opens with the ID card sign-in (student ID + the shared password), once per phone, until Sign out. This never counts toward the 3 ID card sign-ins; opening the ID card page does (confirmed 2026-12-31). It is a front door, not protection, so the page never says anything about payment or Unpaid.
+- Office Telegram for students: Steung Mean Chey (campus code `SMC`) 096 8000 117, every other campus 096 8000 113 (confirmed 2026-12-31; one place: `components/public/office-contact.tsx`). Before the campus is known both are shown, except on the `/home` sign-in, which shows no number. Lecturer pages keep 113.
+
 ### ID card photos, confirmed 2026-12-27
 - A photo must be at least 600x800 px, sharp, and show exactly one front-facing human face. Students and staff alike; there is no override.
 - Checked in the browser (`features/id-cards/check-photo.ts`) before upload, print, PDF export and card download. The server enforces only the file type and size (`PublicPhotoController::PHOTO_RULES`).

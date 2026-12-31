@@ -53,7 +53,7 @@ export function PhoneSignIn({ title, submitLabel, scan, onSignedIn, onCheckedIn 
           </Button>
         </form>
       </div>
-      <OfficeContact className="mt-6" />
+      <OfficeContact student className="mt-6" />
     </div>
   );
 }

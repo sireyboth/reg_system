@@ -21,7 +21,7 @@ export function StudentCalendarView() {
   const { t } = usePublicLang();
   const params = useSearchParams();
   const linkCode = params.get("id") ?? "";
-  // Changing the password is ?password=1, not a state: the report's sign-in links to it, the phone's back button
+  // Changing the password is ?password=1, not a state: the phone's back button
   // closes it, and the Calendar button never opens on it (Next.js keeps the state of a page that was left).
   const changing = params.has("password");
   const openedHere = useRef(false);
@@ -53,7 +53,6 @@ export function StudentCalendarView() {
         description={t("Class dates, supplementary exam registration and results.", "ថ្ងៃសិក្សា ថ្ងៃចុះឈ្មោះប្រឡងសង និងថ្ងៃប្រកាសលទ្ធផល។")}
         code={linkCode}
         onSignIn={signIn}
-        onChangePassword={openPassword}
       />
     );
   }

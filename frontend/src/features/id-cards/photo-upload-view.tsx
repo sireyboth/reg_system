@@ -15,7 +15,7 @@ import {
   X,
   type IconComponent,
 } from "@/components/icons";
-import { firstErrorMessage, OFFICE_TELEGRAM, usePublicLang } from "@/components/public";
+import { firstErrorMessage, studentPass, useOfficeTelegram, usePublicLang } from "@/components/public";
 import { STUDENT_BUTTON, STUDENT_BUTTON_OUTLINE, STUDENT_CARD, StudentBody, StudentHeader, StudentNote } from "@/components/student";
 import { Button, LoadingSpinner, Skeleton } from "@/components/ui";
 import { ApiError } from "@/lib/api/errors";
@@ -44,20 +44,34 @@ export function PhotoUploadView() {
   // The error itself when there is one, so its words follow a change of language.
   const [notice, setNotice] = useState<unknown>(null);
   const [left, setLeft] = useState(false);
-  const open = useRef(false);
+  /** The student ID whose card is open. */
+  const open = useRef<string | null>(null);
+  const asking = useRef(false);
 
   const enter = useCallback((signed: Session) => {
-    open.current = true;
+    open.current = signed.credentials.student_code;
     portalSession.save(signed.credentials); // with the session key: a refresh does not count again
+    studentPass.save(signed.student.campus?.code ?? null); // opens /home too, and picks the campus's Telegram
     setSession(signed);
   }, []);
 
   // Signed in already (on /login, or before a refresh): open the card straight away. The saved session
-  // key continues that sign-in, so this does not use up one of the student's sign-ins.
+  // key continues that sign-in, so this does not use up one of the student's sign-ins (the first time after /home it does).
   // Next.js runs this again each time the student comes back with the bottom bar: nothing to do then.
   useEffect(() => {
-    if (open.current) return;
+    // One request at a time: after /home the saved sign-in has no session key yet, so each request would count.
+    if (asking.current) return;
     const saved = portalSession.load();
+    if (open.current) {
+      if (open.current === saved?.student_code) return;
+      // Signed out, or another student signed in, on /home: this page was only hidden, so the old card must go.
+      open.current = null;
+      setSession(null);
+      setNotice(null);
+      setLeft(false);
+      setResuming(true);
+    }
+    asking.current = true;
     (saved ? publicPhotoApi.login(saved) : Promise.resolve(null))
       .then((signed) => {
         if (signed) enter(signed);
@@ -68,13 +82,17 @@ export function PhotoUploadView() {
         if (err instanceof ApiError && [401, 403, 422].includes(err.status)) portalSession.clear();
         setNotice(err);
       })
-      .finally(() => setResuming(false));
+      .finally(() => {
+        asking.current = false;
+        setResuming(false);
+      });
   }, [enter]);
 
   // Stable, so the card image (which depends on the error handler) is not prepared again on every render.
   const signOut = useCallback((reason?: string) => {
-    open.current = false;
+    open.current = null;
     portalSession.clear();
+    if (!reason) studentPass.clear(); // the student chose to leave: /home asks to sign in again too
     setSession(null);
     setNotice(reason ?? null);
     setLeft(!reason); // no reason: the student chose to leave
@@ -683,9 +701,10 @@ function PhotoRules() {
 /** Opens the office's Telegram. `cardInvalid`: a dropped-out, deferred... student (decided by the server) has to ask the office first. */
 function OfficeLink({ cardInvalid = false }: { cardInvalid?: boolean }) {
   const { t } = usePublicLang();
+  const telegram = useOfficeTelegram();
   return (
     <a
-      href={OFFICE_TELEGRAM.url}
+      href={telegram.url}
       target="_blank"
       rel="noopener noreferrer"
       className={cn("flex min-h-[76px] items-center gap-3.5 rounded-[24px] p-3.5 transition-transform duration-200 active:scale-[0.98]", cardInvalid ? "bg-(--app-peach) text-(--app-on)" : "border border-border bg-surface")}
@@ -697,7 +716,7 @@ function OfficeLink({ cardInvalid = false }: { cardInvalid?: boolean }) {
         <span className="block text-base leading-[1.6] font-bold">
           {cardInvalid ? t("Card not valid? Contact the Registrar's Office", "កាតមិនមានសុពលភាព? សូមទំនាក់ទំនងការិយាល័យសិក្សា") : t("Contact the Registrar's Office", "ទំនាក់ទំនងការិយាល័យសិក្សា")}
         </span>
-        <span className={cn("block text-sm leading-[1.7] tabular-nums", cardInvalid ? "text-(--app-on-muted)" : "text-fg-muted")}>Telegram {OFFICE_TELEGRAM.display}</span>
+        <span className={cn("block text-sm leading-[1.7] tabular-nums", cardInvalid ? "text-(--app-on-muted)" : "text-fg-muted")}>Telegram {telegram.display}</span>
       </span>
     </a>
   );

@@ -1,14 +1,12 @@
 "use client";
 
-import Link from "next/link";
 import { useState, type FormEvent } from "react";
-import { Send } from "@/components/icons";
-import { firstErrorMessage, OFFICE_TELEGRAM, usePublicLang } from "@/components/public";
+import { firstErrorMessage, StudentTelegramLinks, usePublicLang } from "@/components/public";
 import { Button } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { ApiError } from "@/lib/api/errors";
 import { StudentField, StudentPasswordField } from "./fields";
-import { Refused, SIGN_IN_BUTTON, TEXT_BUTTON } from "./form-parts";
+import { Refused, SIGN_IN_BUTTON } from "./form-parts";
 import { SignInFrame } from "./sign-in-frame";
 
 const CODE = "student-code";
@@ -20,12 +18,13 @@ type Props = {
   description: string;
   code?: string;
   onSignIn: (code: string, password: string) => Promise<void>;
-  /** Without it, a link to the calendar's change-password screen. */
-  onChangePassword?: () => void;
 };
 
-/** Whole-screen sign-in with student ID and password, the same on the calendar and the attendance report. */
-export function StudentSignIn({ title, description, code: initial = "", onSignIn, onChangePassword }: Props) {
+/**
+ * Whole-screen sign-in with student ID and password, the same on the calendar and the attendance report. No links to change or
+ * reset the password (registrar, 2026-12-31): a student changes it on the calendar page, the office resets it.
+ */
+export function StudentSignIn({ title, description, code: initial = "", onSignIn }: Props) {
   const { t } = usePublicLang();
   const [code, setCode] = useState(initial);
   const [password, setPassword] = useState("");
@@ -52,7 +51,6 @@ export function StudentSignIn({ title, description, code: initial = "", onSignIn
     void signIn.run();
   };
   const locked = signIn.error instanceof ApiError && signIn.error.status === 423;
-  const change = t("Change password", "ប្តូរពាក្យសម្ងាត់");
 
   return (
     <SignInFrame title={title} description={description}>
@@ -95,33 +93,14 @@ export function StudentSignIn({ title, description, code: initial = "", onSignIn
         {!!signIn.error && (
           <Refused attempt={attempt}>
             {firstErrorMessage(signIn.error, t)}
-            {locked && (
-              <a href={OFFICE_TELEGRAM.url} target="_blank" rel="noopener noreferrer" className="flex min-h-11 items-center underline underline-offset-4">
-                Telegram {OFFICE_TELEGRAM.display}
-              </a>
-            )}
+            {/* Only the office can unlock it. */}
+            {locked && <StudentTelegramLinks compact className="mt-2 justify-start" />}
           </Refused>
         )}
         <Button type="submit" size="lg" fullWidth loading={signIn.pending} loadingText={t("Signing in…", "កំពុងចូល…")} className={SIGN_IN_BUTTON}>
           {t("Sign in", "ចូល")}
         </Button>
       </form>
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3">
-        {onChangePassword ? (
-          <button type="button" className={TEXT_BUTTON} onClick={onChangePassword}>
-            {change}
-          </button>
-        ) : (
-          <Link href="/my-calendar?password=1" className={TEXT_BUTTON}>
-            {change}
-          </Link>
-        )}
-        {/* Only the office can reset a password, so this opens its Telegram chat. */}
-        <a href={OFFICE_TELEGRAM.url} target="_blank" rel="noopener noreferrer" className={TEXT_BUTTON}>
-          {t("Forgot password?", "ភ្លេចពាក្យសម្ងាត់?")}
-          <Send size={16} aria-label={t("Ask on Telegram", "សួរតាម Telegram")} />
-        </a>
-      </div>
     </SignInFrame>
   );
 }
