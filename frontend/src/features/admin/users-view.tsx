@@ -160,7 +160,7 @@ export function UsersView() {
     <PageContainer>
       <PageHeader
         title="Users"
-        description="Accounts that can sign in. What each person can open is decided by their roles."
+        description="Staff accounts and their roles."
         actions={
           can("users.create") && (
             <Button leftIcon={UserPlus} onClick={() => setEditing("new")}>

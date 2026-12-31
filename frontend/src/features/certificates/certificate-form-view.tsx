@@ -279,7 +279,7 @@ function CertificateForm({ record, onSaved }: { record: CertificateDetail | null
     <form onSubmit={onSubmit} noValidate className="flex flex-col gap-5">
       <PageHeader
         title={record ? "Edit certificate record" : "Add certificate record"}
-        description="The one place a student's certificate data is typed from the school system: details, payments, scores and registers. Nothing blocks saving; finish it later if needed."
+        description="Details, payments and scores. Save anytime."
         actions={<CertificateBadge done={done} />}
       />
 
@@ -438,7 +438,7 @@ function CertificateForm({ record, onSaved }: { record: CertificateDetail | null
         </div>
       </div>
 
-      <div className="sticky bottom-0 z-20 -mx-4 border-t border-border bg-surface/95 backdrop-blur sm:-mx-6">
+      <div className="sticky bottom-0 z-20 -mx-3 border-t border-border bg-surface/95 backdrop-blur sm:-mx-6">
         <div className="flex items-center justify-end gap-3 px-4 py-3 sm:px-6">
           {errorCount > 0 && <p className="mr-auto text-sm text-danger">Check {errorCount} highlighted field{errorCount > 1 ? "s" : ""}.</p>}
           <Button variant="outline" type="button" onClick={() => router.push("/certificates")} disabled={pending}>

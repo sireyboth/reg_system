@@ -208,6 +208,7 @@ class MonthlyStatistics
             'to' => $month->endOfMonth()->format('D, M j, Y'),
             'academic_year' => $academicYear?->name_en,
             'previous_month' => $previous?->month,
+            'detail_from_batch' => config('students.monthly_report.detail_from_batch'),
             'reported_at' => now()->toIso8601String(),
             // A campus-limited user only gets their own campuses to pick from.
             'campuses' => Campus::query()->ordered()

@@ -57,7 +57,7 @@ export function Kpi({ icon, tone, label, hint, data, figure, sex, inverse }: { i
 export type Part = { key: string; label: string; icon: IconComponent; tone: Tone };
 
 /** A total broken into its parts: icon, bar, count, female and change for each. */
-export function Breakup({ title, icon, tone, description, parts, data, sex, inverse }: { title: string; icon: IconComponent; tone: Tone; description: string; parts: Part[]; data: Compared; sex: Sex; inverse?: boolean }) {
+export function Breakup({ title, icon, tone, description, parts, data, sex, inverse }: { title: string; icon: IconComponent; tone: Tone; description?: string; parts: Part[]; data: Compared; sex: Sex; inverse?: boolean }) {
   const total = parts.reduce((sum, p) => sum + (value(data.current, p.key, sex) ?? 0), 0);
   const unknown = parts.every((p) => value(data.current, p.key, sex) === null);
   return (

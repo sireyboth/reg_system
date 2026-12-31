@@ -86,7 +86,7 @@ export function SheetTable({ data, grid, target, base }: { data: MonthlyReport; 
   return (
     <Card
       title="Batch and shift sheet"
-      description="Same layout as the registration office's sheet: batches down the side, each figure split by shift."
+      description="Batches by shift, as on the office sheet."
       flush
       actions={
         campuses.length > 1 ? (

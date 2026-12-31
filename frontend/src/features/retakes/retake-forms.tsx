@@ -460,7 +460,7 @@ export function RetakeImportModal({ onClose, onImported }: { onClose: () => void
     <SheetImportModal
       title="Import Retake & Add Subject"
       sheetName="Retake & Add Subject"
-      description="Each semester marked Retake Subject or Add Subject becomes one line. The sheet has no subject names, so the subject is left blank and the row's note is copied in: fill the subject in later."
+      description="Adds one line per marked semester. Fill in the subject later."
       addedLabel="added (lines)"
       unit="lines"
       optionsKey={`${batchId}|${register.createStudents}`}

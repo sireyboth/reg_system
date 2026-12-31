@@ -40,7 +40,7 @@ export function StudentsByClassView() {
     <PageContainer width="full">
       <PageHeader
         title="Students by Class"
-        description="Active and unpaid students of each major in each shift, live from the main list, with the room of each class. Majors given the same room in a shift are one combined class."
+        description="Students and rooms by major and shift."
         actions={
           canEdit && data && data.blocks.length > 0 ? (
             <Button variant={editing ? "primary" : "outline"} leftIcon={editing ? Check : Pencil} onClick={() => setEditing((e) => !e)}>

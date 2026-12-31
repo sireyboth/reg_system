@@ -59,7 +59,7 @@ export function TrendsView() {
     <PageContainer>
       <PageHeader
         title="Enrollment Trends"
-        description="Is enrollment going up or down, and by how much? Compare months, years and study years, follow each figure over time, and see new registrations day by day."
+        description="Enrollment over months and years."
         actions={
           data && data.snapshots.length > 0 ? (
             <ReportExportMenu
@@ -94,7 +94,7 @@ export function TrendsView() {
             <ComparisonCard data={data} />
             {data.snapshots.length === 0 ? (
               <Card>
-                <EmptyState icon={ChartColumn} title="No months saved yet" description="Save a month on the Monthly Report page to compare figures. New registrations are shown below either way." />
+                <EmptyState icon={ChartColumn} title="No months saved yet" description="Press “Update” on Monthly Report to compare." />
               </Card>
             ) : (
               <>
@@ -250,11 +250,12 @@ function CompareCard({ data }: { data: EnrollmentTrends }) {
   return (
     <Card
       title="Compare"
-      description="Increase or decrease of each figure between two periods. Green is good news, red needs attention."
+      description="Green = good, red = needs attention."
       actions={
         <Tabs<Mode>
           variant="segmented"
           label="Compare by"
+          listClassName="max-w-full overflow-x-auto"
           value={mode}
           onChange={setMode}
           items={[

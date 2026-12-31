@@ -139,6 +139,10 @@ return [
         // Degree types (by code) the reports include, in column order. Empty = every degree.
         'degree_codes' => ['BACH', 'ASSOC'],
 
+        // Batches before this one (B20 and earlier) are folded away in the by-batch tables until asked for.
+        // Totals still include them.
+        'detail_from_batch' => 'B21',
+
         // Active (accumulated): studying this month. Its parts are shown too: re-enrolled, campus move in,
         // and, of the active students, those transferred in and those unpaid.
         // "Transferred" means transferred IN from another school (registrar confirmed 2026-12-17), so it is Active.

@@ -50,7 +50,7 @@ export function LecturerPayStep({ period, onChanged }: { period: ExamPeriodDetai
       <Card
         className="exam-accent-top"
         title={<CardHeading icon={DollarSign} tone="green">Lecturer payment</CardHeading>}
-        description="Papers = paid students marked Present or Delay (the roster's sheets). Absent students are not paid. Total = papers × price per paper."
+        description="Total = present or delayed papers × price."
         actions={
           can("exam-periods.export") && (
             <Button size="sm" variant="outline" leftIcon={Download} onClick={() => void excel.run()} loading={excel.pending} loadingText="Exporting…">
@@ -123,7 +123,7 @@ export function LecturerPayStep({ period, onChanged }: { period: ExamPeriodDetai
           <SignersEditor
             signers={data.signers}
             labels={["1st: approved by", "2nd: checked by", "3rd: optional", "Right: prepared by"]}
-            description="Printed under the lecturer payment list in Excel. Leave a block empty to hide it. The right block also gets the day's lunar and solar date."
+            description="Printed under the list. Empty blocks are hidden."
             editable={editable}
             save={(signers) => examsApi.saveLecturerPaySigners(period.id, signers)}
             onSaved={refetch}

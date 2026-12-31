@@ -100,7 +100,7 @@ export function MajorDetailView() {
     <PageContainer>
       <PageHeader
         title="Detail by Major"
-        description="One saved month: every major split by degree and shift, with the batch overview and charts. Pick a campus and batch to look closer."
+        description="Majors by degree and shift."
         actions={
           data?.month ? (
             <>
@@ -279,7 +279,7 @@ function TermOverview({ data, palette, selected, onSelect }: Props & { selected:
   return (
     <Card
       title="By year and semester"
-      description="Y1S1 to Y5S2 for the chosen campus and batch. Click a row to show only that semester (or year) below; click it again to show all."
+      description="Click a row to filter by it."
       flush
     >
       <div className="overflow-x-auto p-4 pt-3">
@@ -488,7 +488,7 @@ function MajorTable({ data, palette }: Props) {
   return (
     <Card
       title="All majors"
-      description="Active (total) = re-enroll + campus move in + other active students; transferred and unpaid are counted among them. Drop (total) = move out + deferred + dropout. Each split by degree and shift (M A E W)."
+      description="Active includes transferred and unpaid. Drop = move out + deferred + dropout."
       flush
       actions={<Switch label="Split by degree" checked={split} onChange={setSplit} />}
     >

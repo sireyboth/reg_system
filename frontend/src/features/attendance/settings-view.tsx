@@ -21,11 +21,11 @@ export function AttendanceSettingsView() {
   const linkable = data.lecturers.filter((l) => !l.own_account);
 
   return (
-    <AttendanceShell description="Locked student sign-ins, staff who also teach, and which phone each student uses. Semester dates are in the Academic Calendar.">
+    <AttendanceShell description="Student sign-ins, staff who teach, and student phones.">
       <div className="space-y-5">
         <StudentAccounts />
 
-        <Card title="Staff who also teach" description="Only for a lecturer who already has a staff account: link it here and it shows only their own classes. Everyone else signs in with their lecturer ID (Lecturers tab).">
+        <Card title="Staff who also teach" description="Only for lecturers who already have a staff account.">
           {linkable.length === 0 ? (
             <EmptyState compact icon={UserCheck} title="Nothing to link" description="Every lecturer has their own sign-in." />
           ) : (
@@ -94,7 +94,7 @@ function PhoneLink() {
   const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : "never");
 
   return (
-    <Card title="Student phones" description="One phone, one student ID: an ID can scan from one phone only, and a phone works for one ID only. Unlink here when a student changes or loses their phone; the next phone they sign in on is linked instead.">
+    <Card title="Student phones" description="One phone per student ID. Unlink to change phone.">
       <form
         onSubmit={(e) => {
           e.preventDefault();

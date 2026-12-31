@@ -76,7 +76,7 @@ export function ByMonthTrend({ data }: { data: ByMonth }) {
         ))}
       </div>
 
-      <Card title="Month by month" description="Each figure, with the change and the % change from the month before (green = good news, red = needs attention)">
+      <Card title="Month by month" description="Change from the month before.">
         <div className="-mx-4 overflow-x-auto sm:mx-0">
           <table className="w-full min-w-max border-collapse text-sm">
             <thead>

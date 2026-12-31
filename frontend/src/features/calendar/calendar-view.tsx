@@ -74,7 +74,7 @@ export function CalendarView() {
     <AttendancePage>
       <PageHeader
         title="Academic Calendar"
-        description={lecturer ? "Term, make-up classes, public holidays and result announcements of the batches you teach." : "Every date of every batch. Classes take their term and make-up weeks from here."}
+        description={lecturer ? "Dates of the batches you teach." : "Term dates, holidays and results."}
         actions={
           <>
             <SharePublicLink path="/my-calendar" copyLabel="Copy student link" copyOnly />

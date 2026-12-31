@@ -90,7 +90,7 @@ export function ComparisonCard({ data }: { data: EnrollmentTrends }) {
   return (
     <Card
       title="Active, drop and new enrolments"
-      description="Side by side for each month, year or batch. Click a name in the legend to hide or show it."
+      description="Click a legend name to hide or show it."
       actions={
         <Tabs<Group>
           variant="segmented"

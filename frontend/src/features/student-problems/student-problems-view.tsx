@@ -70,7 +70,7 @@ export function StudentProblemsView() {
       <PageHeader
         eyebrow={<Badge tone="neutral">Not counted in official reports</Badge>}
         title="Student's Problem"
-        description="Notes about a student's case that needs following up. Tick Solved when it is done."
+        description="Student cases to follow up."
         actions={
           can("student-problems.create") && (
             <>
@@ -194,7 +194,7 @@ export function StudentProblemsView() {
         <SheetImportModal
           title="Import Student's Problem"
           sheetName="Student's Problem"
-          description="Each row becomes one open problem. Its note lists the semesters marked Other, then the row's note."
+          description="Each row becomes one open problem."
           addedLabel="added (problems)"
           unit="problems"
           upload={(file, dryRun) => problemsApi.import(file, dryRun, register.createStudents)}

@@ -33,7 +33,7 @@ export function RosterStep({ period }: { period: ExamPeriodDetail }) {
       <Card
         className="exam-accent-top"
         title={<CardHeading icon={ClipboardList} tone="cyan">Roster of Examination Graders</CardHeading>}
-        description="Filled from the schedule. Sheets = students marked Present or Delay. Signature and handover columns stay blank for handwriting."
+        description="Filled from the schedule."
         actions={
           <div className="flex flex-wrap gap-2">
             {can("exam-periods.export") && (
@@ -70,7 +70,7 @@ export function RosterStep({ period }: { period: ExamPeriodDetail }) {
         <SignersEditor
           signers={data.signers}
           labels={SIGNER_LABELS}
-          description="Printed under the roster on every page and in Excel. Leave a block empty to hide it. The right block also gets the day's lunar and solar date."
+          description="Printed under each page. Empty blocks are hidden."
           editable={can("exam-periods.update")}
           save={(signers) => examsApi.saveRosterSigners(period.id, signers)}
           onSaved={refetch}

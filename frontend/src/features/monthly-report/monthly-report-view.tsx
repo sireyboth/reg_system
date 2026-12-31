@@ -51,6 +51,7 @@ import { useAuth } from "@/providers/auth-provider";
 import { ChoiceSelect } from "@/features/students/shared";
 import { UP_IS_BAD } from "./metrics";
 import { ReportExportMenu } from "./export-menu";
+import { OverviewSection } from "./overview-section";
 import { SheetTable } from "./sheet-table";
 import { monthlyReportApi, type MetricKey, type MetricValues, type MonthlyReport, type MonthlyReportFilters } from "./api";
 
@@ -133,7 +134,7 @@ const pct = (change: number, base: number) => (base > 0 ? Math.round((change / b
 
 /**
  * Monthly student report. Figures come from monthly snapshots: after the main lists of every campus are
- * imported, "Save month" stores the student list as that month. Months are then shown side by side,
+ * imported, "Update" stores the student list as that month. Months are then shown side by side,
  * with the rise or fall from the month before, and any two months can be compared.
  */
 export function MonthlyReportView() {
@@ -142,13 +143,13 @@ export function MonthlyReportView() {
   const { can } = useAuth();
   const toast = useToast();
   const [saveOpen, setSaveOpen] = useState(false);
-
+  const [tab, setTab] = useState<"overview" | "compare" | "figures" | "saved">("overview");
 
   return (
     <PageContainer>
       <PageHeader
         title="Monthly Report"
-        description="How many students are active, paid, unpaid, transferred, dropped out, moved campus, absent or re-enrolled, and how that changes from month to month."
+        description="Active, unpaid and dropped students by month."
         actions={
           <>
             {(data?.months.length ?? 0) > 0 && (
@@ -156,7 +157,7 @@ export function MonthlyReportView() {
             )}
             {can("monthly-report.create") && (
               <Button leftIcon={Upload} onClick={() => setSaveOpen(true)}>
-                Save month
+                Update
               </Button>
             )}
           </>
@@ -177,16 +178,33 @@ export function MonthlyReportView() {
             <EmptyState
               icon={ChartColumn}
               title="No months saved yet"
-              description="Import the main list of all three campuses in Students, then press “Save month”. Each saved month becomes one column of this report; from the second month on you see the rise and fall."
+              description="Import every campus in Students, then press “Update”."
             />
           </Card>
         ) : (
           <div className={cn("flex flex-col gap-5 transition-opacity", loading && "opacity-60")}>
-            <ExcludedNote data={data} />
-            <CompareSection data={data} filters={filters} onChange={setFilters} />
-            <MonthByMonthCard data={data} />
-            <TrendCard data={data} />
-            <SavedMonthsCard data={data} onChanged={refetch} />
+            <Tabs
+              label="Report view"
+              value={tab}
+              onChange={(v) => setTab(v as typeof tab)}
+              listClassName="max-w-full overflow-x-auto"
+              items={[
+                { value: "overview", label: "By month" },
+                { value: "compare", label: "Compare" },
+                { value: "figures", label: "All figures" },
+                { value: "saved", label: "Saved months" },
+              ]}
+            />
+            {tab === "overview" && <OverviewSection data={data} />}
+            {tab === "compare" && <CompareSection data={data} filters={filters} onChange={setFilters} />}
+            {tab === "figures" && (
+              <>
+                <ExcludedNote data={data} />
+                <MonthByMonthCard data={data} />
+                <TrendCard data={data} />
+              </>
+            )}
+            {tab === "saved" && <SavedMonthsCard data={data} onChanged={refetch} />}
           </div>
         )}
       </div>
@@ -196,7 +214,7 @@ export function MonthlyReportView() {
         onClose={() => setSaveOpen(false)}
         saved={data?.snapshots.map((s) => s.month) ?? []}
         onSaved={(label, rows) => {
-          toast.success(`${label} saved`, { description: `${nf.format(rows)} registrations from every campus.` });
+          toast.success(`${label} updated`, { description: `${nf.format(rows)} registrations from every campus.` });
           refetch();
         }}
       />
@@ -257,6 +275,8 @@ function FilterBar({
   const months = [...(data?.snapshots ?? [])].reverse().map((s) => ({ value: s.month, label: s.label }));
   // The month pickers above the comparison are not counted as filters.
   const active = Object.entries(filters).filter(([key, value]) => value && key !== "base" && key !== "target").length;
+  // Campus and Batch are the everyday filters; the rest stay folded until asked for.
+  const [more, setMore] = useState(false);
 
   return (
     <Card>
@@ -265,33 +285,40 @@ function FilterBar({
           {(f?.campuses.length ?? 0) > 1 && (
             <ChoiceSelect id="mr-campus" label="Campus" emptyLabel="All campuses" value={filters.campus_id ?? ""} onChange={set("campus_id")} options={options(f?.campuses)} />
           )}
-          <ChoiceSelect id="mr-faculty" label="Faculty" emptyLabel="All faculties" value={filters.faculty_id ?? ""} onChange={set("faculty_id")} options={options(f?.faculties)} />
-          <ChoiceSelect id="mr-major" label="Major" emptyLabel="All majors" value={filters.major_id ?? ""} onChange={set("major_id")} options={options(majors)} />
-          <ChoiceSelect id="mr-shift" label="Shift" emptyLabel="All shifts" value={filters.shift_id ?? ""} onChange={set("shift_id")} options={options(f?.shifts)} />
           <ChoiceSelect id="mr-batch" label="Batch" emptyLabel="All batches" value={filters.batch_id ?? ""} onChange={set("batch_id")} options={options(f?.batches)} />
-          <ChoiceSelect id="mr-degree" label="Degree" emptyLabel="All degrees" value={filters.degree_type_id ?? ""} onChange={set("degree_type_id")} options={options(f?.degree_types)} />
-          <ChoiceSelect
-            id="mr-year"
-            label="Year"
-            emptyLabel="All years"
-            value={filters.year_level ?? ""}
-            onChange={set("year_level")}
-            options={(f?.year_levels ?? []).map((y) => ({ value: String(y), label: `Year ${y}` }))}
-          />
-          <ChoiceSelect
-            id="mr-semester"
-            label="Semester"
-            emptyLabel="Both semesters"
-            value={filters.semester ?? ""}
-            onChange={set("semester")}
-            options={[
-              { value: "1", label: "Semester 1" },
-              { value: "2", label: "Semester 2" },
-            ]}
-          />
-          <ChoiceSelect id="mr-from" label="Table from" emptyLabel="Latest 12" value={filters.from ?? ""} onChange={set("from")} options={months} />
-          <ChoiceSelect id="mr-to" label="Table to" emptyLabel="Latest" value={filters.to ?? ""} onChange={set("to")} options={months} />
+          {more && (
+            <>
+              <ChoiceSelect id="mr-faculty" label="Faculty" emptyLabel="All faculties" value={filters.faculty_id ?? ""} onChange={set("faculty_id")} options={options(f?.faculties)} />
+              <ChoiceSelect id="mr-major" label="Major" emptyLabel="All majors" value={filters.major_id ?? ""} onChange={set("major_id")} options={options(majors)} />
+              <ChoiceSelect id="mr-shift" label="Shift" emptyLabel="All shifts" value={filters.shift_id ?? ""} onChange={set("shift_id")} options={options(f?.shifts)} />
+              <ChoiceSelect id="mr-degree" label="Degree" emptyLabel="All degrees" value={filters.degree_type_id ?? ""} onChange={set("degree_type_id")} options={options(f?.degree_types)} />
+              <ChoiceSelect
+                id="mr-year"
+                label="Year"
+                emptyLabel="All years"
+                value={filters.year_level ?? ""}
+                onChange={set("year_level")}
+                options={(f?.year_levels ?? []).map((y) => ({ value: String(y), label: `Year ${y}` }))}
+              />
+              <ChoiceSelect
+                id="mr-semester"
+                label="Semester"
+                emptyLabel="Both semesters"
+                value={filters.semester ?? ""}
+                onChange={set("semester")}
+                options={[
+                  { value: "1", label: "Semester 1" },
+                  { value: "2", label: "Semester 2" },
+                ]}
+              />
+              <ChoiceSelect id="mr-from" label="Table from" emptyLabel="Latest 12" value={filters.from ?? ""} onChange={set("from")} options={months} />
+              <ChoiceSelect id="mr-to" label="Table to" emptyLabel="Latest" value={filters.to ?? ""} onChange={set("to")} options={months} />
+            </>
+          )}
           <div className="flex items-end gap-2">
+            <Button variant="ghost" onClick={() => setMore(!more)} aria-expanded={more}>
+              {more ? "Fewer filters" : "More filters"}
+            </Button>
             {active > 0 && (
               <Button variant="ghost" onClick={() => onChange({ base: filters.base, target: filters.target })}>
                 Clear {active}
@@ -657,7 +684,7 @@ function MonthByMonthCard({ data }: { data: MonthlyReport }) {
   return (
     <Card
       title="Month by month"
-      description="Each saved month. The coloured label under a number is the change from the month before: green is good news, red needs attention."
+      description="Green = better than the month before, red = worse."
       flush
       actions={
         data.campuses.length > 1 ? (
@@ -812,7 +839,7 @@ function SavedMonthsCard({ data, onChanged }: { data: MonthlyReport; onChanged: 
   const target = data.snapshots.find((s) => s.month === deleting);
 
   return (
-    <Card title="Saved months" description="Each month is the student list of every campus as it was when it was saved">
+    <Card title="Saved months" description="The student list as it was when saved">
       <ul className="divide-y divide-border">
         {data.snapshots.map((s) => (
           <li key={s.month} className="flex items-center gap-3 py-2.5">
@@ -877,15 +904,15 @@ function SaveMonthModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="Save month"
-      description="Saves the student list of every campus as it is now as this month of the report. Import the latest main list of all three campuses first."
+      title="Update month"
+      description="Import every campus first. The current list becomes this month."
       footer={
         <>
           <Button variant="outline" onClick={onClose} disabled={save.pending}>
             Cancel
           </Button>
           <Button onClick={() => void save.run()} loading={save.pending} disabled={!/^\d{4}-\d{2}$/.test(month)}>
-            {replacing ? "Replace month" : "Save month"}
+            Update
           </Button>
         </>
       }
@@ -895,7 +922,7 @@ function SaveMonthModal({
         <Input id="mr-save-note" label="Note" hint="Optional, e.g. “after the December import”" value={note} maxLength={255} onChange={(e) => setNote(e.target.value)} />
         {replacing && (
           <p className="rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning-soft-fg">
-            This month is already saved. Saving again replaces it with the student list as it is now.
+            Already saved. Updating replaces it with the current list.
           </p>
         )}
         {save.error ? <p className="text-sm text-danger">{getErrorMessage(save.error)}</p> : null}

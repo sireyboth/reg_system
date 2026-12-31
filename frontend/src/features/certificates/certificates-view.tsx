@@ -85,7 +85,7 @@ export function CertificatesView() {
     <PageContainer>
       <PageHeader
         title="Certificates"
-        description="Everything a certificate needs, typed from the school system: details, payments, scores and registers. Kept separate from the student list."
+        description="Certificate records, payments and scores."
         actions={
           can("certificates.create") && (
             <ButtonLink href="/certificates/new" leftIcon={Plus}>

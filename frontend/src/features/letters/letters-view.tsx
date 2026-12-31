@@ -41,7 +41,7 @@ export function LettersView() {
     <PageContainer>
       <PageHeader
         title="Outgoing Letters"
-        description="លិខិតចុះលេខ · Every outgoing letter and certificate, numbered."
+        description="លិខិតចុះលេខ · Numbered letters and certificates."
         actions={
           <>
             {can("letters.import") && (
@@ -215,7 +215,7 @@ function StartNumberModal({ numbering, onClose, onSaved }: { numbering: Numberin
     <Modal
       open
       title={`Starting number for ${numbering.year}`}
-      description="The next letter takes this number. Use it once, to continue from where the old sheet stopped."
+      description="Set once to continue from the old sheet."
       onClose={onClose}
       dismissible={!pending}
       footer={

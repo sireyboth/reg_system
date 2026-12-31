@@ -95,7 +95,7 @@ export function ImportStep({ period, onImported, onNext }: { period: ExamPeriodD
       <Card
         className="exam-accent-top"
         title={<CardHeading icon={FileUp} tone="blue">Import student file</CardHeading>}
-        description="Excel or CSV exported from the other system: one row per student and subject. Nothing is saved until you click Save import."
+        description="One row per student and subject."
         actions={
           <Button size="sm" variant="outline" leftIcon={Download} onClick={() => void template.run()} loading={template.pending} loadingText="Preparing…">
             Template
@@ -204,7 +204,7 @@ export function ImportStep({ period, onImported, onNext }: { period: ExamPeriodD
           {report.dry_run && report.unknown.length > 0 && (
             <Card
               title={<CardHeading icon={Sparkles} tone="purple">Names the system does not know yet</CardHeading>}
-              description="Link each to an existing record or create a new one. The choice is remembered for the next import."
+              description="Link or create. Remembered next time."
             >
               <div className="flex flex-col gap-2">
                 {report.unknown.map((u) => {

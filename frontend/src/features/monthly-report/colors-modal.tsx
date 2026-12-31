@@ -16,7 +16,7 @@ type Tab = "general" | "majors" | "counts";
  */
 export function ColorsModal({ open, onClose, data, onSaved }: { open: boolean; onClose: () => void; data: MajorDetail; onSaved: () => void }) {
   return (
-    <Modal open={open} onClose={onClose} size="xl" title="Chart colours" description="Pick the colour of each bar. A major's colour in a shift is used in that shift's chart; empty ones use the shift colour.">
+    <Modal open={open} onClose={onClose} size="xl" title="Chart colours" description="Empty colours use the shift colour.">
       {/* Remount on every opening, so unsaved picks are dropped. */}
       {open && <Editor data={data} onClose={onClose} onSaved={onSaved} />}
     </Modal>

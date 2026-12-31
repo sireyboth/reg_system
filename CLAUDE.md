@@ -87,6 +87,11 @@ These rules represent actual registrar business logic. Never change them based o
   - `monthly_report.unpaid`
 - Never use `paid_option_id` to calculate Unpaid/Paid statistics.
 
+### Report screens, asked for 2026-12-31
+- Add Subject and Retake Subject are optional: never part of the main figures.
+- Batches before `monthly_report.detail_from_batch` (B21) are folded away in by-batch tables until asked for; totals still include them.
+- "Students by Year" (`EnrollmentByYear`, live from the main list): a semester counts records with an active status, Dropped counts records with a drop status.
+
 ### Lecturer Management (class attendance), confirmed 2026-12-26
 - Only the office (`attendance.create`) sets up or changes classes and lecturer details. Lecturers take attendance and type marks and scores.
 - Added to a class list automatically: `attendance.auto_statuses` (active, re-enrolled, campus move-in, unpaid). Retake Subject, Add Subject and Transferred students are added by hand by the office.

@@ -36,6 +36,8 @@ export type MonthlyStatistics = {
   campus: { id: number; label: string; code: string } | null;
   month: string;
   month_name: string;
+  /** Batches before this code are folded away on screen. */
+  detail_from_batch: string | null;
   from: string;
   to: string;
   academic_year: string | null;
