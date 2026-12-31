@@ -1548,7 +1548,6 @@ html[data-theme-transition]::view-transition-new(root) {
    keep "wu" above. The pastel cards (--app-*) keep dark text in both themes.
    ================================================================================================= */
 [data-accent="office"] {
-  --font-student: var(--font-noto), var(--font-noto-khmer), sans-serif;
   --bg: #f8f7f4;
   --surface: #ffffff;
   --surface-muted: #efede8;
@@ -1611,6 +1610,9 @@ html[data-theme-transition]::view-transition-new(root) {
   /* Green text and icons. */
   --st-link: #1d6b43;
 
+  --font-poppins: var(--font-google-sans); /* one typeface for English and Khmer here (registrar, 2026-12-31) */
+  font-family: var(--font-google-sans), sans-serif;
+
   --app-page: radial-gradient(420px 380px at 100% 0%, var(--app-glow), transparent 100%), var(--bg);
   background: var(--app-page);
   color: var(--fg);
@@ -1666,11 +1668,37 @@ html[data-theme-transition]::view-transition-new(root) {
 
   --st-link: #9fd8b6;
 }
-[data-accent="office"],
-[data-accent="office"] :is(button, input, h1, h2, h3) {
-  font-family: var(--font-student);
+/* /home only: white with one strong blue and gold (features/student-home). */
+[data-accent="home"] {
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-muted: #eff1f5;
+  --surface-hover: #e6e9f0;
+  --border: #dde1ea;
+  --fg: #12182b;
+  --fg-muted: #505869;
+  --ring: #5f86ff;
+  --st-title: #14285a;
+  --st-icon: #14285a;
+  --st-ring: #b8923a; /* gold circle around an icon */
+  --st-deep: #0e1738; /* the dark band at the end */
+  --st-deep-line: #26346a;
 }
-/* The green card with the student's next date (/home, /my-calendar). */
+[data-theme="dark"] [data-accent="home"] {
+  --bg: #0e1738;
+  --surface: #16214a;
+  --surface-muted: #1e2a55;
+  --surface-hover: #263465;
+  --border: #2a3766;
+  --fg: #f1f4fb;
+  --fg-muted: #b3bdd9;
+  --st-title: #ffffff;
+  --st-icon: #f3d27a;
+  --st-ring: #a88a45;
+  --st-deep: #080e24;
+  --st-deep-line: #2a3766;
+}
+/* The green card with the student's next date (/my-calendar). */
 .app-hero {
   background: linear-gradient(115deg, var(--app-mint) 30%, var(--app-mint-2) 100%);
 }

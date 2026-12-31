@@ -120,19 +120,19 @@ the app shell:
 
 - `src/app/(student)/`: the new design for students and parents (`/home`, `/my-calendar`,
   `/attendance-report`, `/id-photo`). Built with `@/components/student`; colours are the "office" palette in
-  `globals.css` (5d), typeface Noto Sans Khmer. Parents read the report too: write full, plain sentences
+  `globals.css` (5d), typeface Google Sans for English and Khmer. Parents read the report too: write full, plain sentences
   about "the student", never a code or number alone (`features/attendance/student-report-text.ts`).
   They look like a school app: pastel cards and black, **without blue** (registrar, 2026-12-31), with the
   floating bottom bar `StudentNav` in the layout (`<StudentBody nav>` keeps it, other screens slide it away).
-  Wrap each `page.tsx` in `StudentPage`, which slides the page in when a student switches. The pictures of `/home` are
-  drawn in `features/student-home/home-art.tsx`.
+  Wrap each `page.tsx` in `StudentPage`, which slides the page in when a student switches. `/home` alone is
+  white and blue (`data-accent="home"`): the registrar asked to have that version back.
   Signing in and changing the password use the whole-screen `SignInFrame` in `features/student-sign-in/`:
   crest, glass card, navy and gold, the same on every student page (registrar, 2026-12-31).
 - `src/app/(public)/`: the earlier design (`/docs`, `/exam-schedule`, `/attend`, `/card`),
   built with `@/components/public`.
 
 `/home` leaves out Exam schedule and Digital Docs on purpose (registrar, 2026-12-29). Their links still
-work; to show one again, add a `ServiceCard` in `features/student-home/student-home-view.tsx`.
+work; to show one again, add it to `services` in `features/student-home/student-home-view.tsx`.
 
 The backend routes are outside the `auth:sanctum`
 group in `backend/routes/api.php`, under `/api/public/...`, and **always rate limited** (`throttle`).
@@ -242,7 +242,7 @@ when nothing is found; keep the result component display-only so staff screens c
 
 ### Typography
 
-**Poppins** for English and **Google Sans** for Khmer, on every screen. Poppins has no Khmer letters, so
+**Poppins** for English and **Google Sans** for Khmer, on every screen (student pages: Google Sans for both). Poppins has no Khmer letters, so
 the browser takes those from the next font in the list; no class is needed. `next/font/google` downloads
 both at build time and serves them from this app, with no runtime request to Google. They are mapped to
 Tailwind's `font-sans`, `font-serif` **and** `font-mono`, and form controls inherit them.
