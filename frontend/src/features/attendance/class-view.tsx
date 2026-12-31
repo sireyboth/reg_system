@@ -411,6 +411,7 @@ function RecordGrid({ data, shown, onStudent }: { data: ClassDetail; shown: (s: 
                 <div className="flex flex-wrap items-center gap-1.5">
                   <AlertBadge alert={st.alert} />
                   {st.see_office && <UnpaidBadge />}
+                  {st.moved_from && <Badge tone="info">From {st.moved_from.campus}</Badge>}
                   {st.admin_note && <span className="text-xs text-info">Office: {st.admin_note}</span>}
                   {st.remark && <span className="text-xs font-medium">{st.remark}</span>}
                   {st.removed_from_list && <Badge tone="neutral">Removed from main list</Badge>}
@@ -518,6 +519,7 @@ function StudentModal({
         <div className="flex items-center gap-2 text-sm">
           <span className="text-fg-muted">E + U:</span>
           <span className="font-semibold tabular-nums">{student.absences}</span>
+          {student.absences_before > 0 && <span className="text-fg-muted">({student.absences_before} at the old campus)</span>}
           <AlertBadge alert={student.alert} />
         </div>
         <Input
@@ -530,6 +532,25 @@ function StudentModal({
           disabled={!editable}
         />
         {student.see_office && <UnpaidBadge />}
+        {student.moved_from && (
+          <div className="rounded-xl border border-border bg-surface-muted/50 p-3.5 text-sm">
+            <p className="font-semibold">
+              Moved from {student.moved_from.campus} on {dayText(student.moved_from.moved_on)}
+            </p>
+            {student.moved_from.attendance.length === 0 ? (
+              <p className="mt-0.5 text-fg-muted">No attendance {isOffice ? "" : "of this subject "}at the old campus.</p>
+            ) : (
+              <ul className="mt-1.5 flex flex-col gap-1">
+                {student.moved_from.attendance.map((c) => (
+                  <li key={c.class_id} className="text-fg-muted">
+                    <span className="font-medium text-fg">{c.subject}</span>: {c.totals.present} present, {c.totals.late} late, {c.absences} absent{isOffice && !c.counted && " (another subject, not counted here)"}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="mt-1.5 text-xs text-fg-muted">Absences of the same subject count in this class’s warnings. Marks and score are this class’s own.</p>
+          </div>
+        )}
         {/* The office can do this at any time; a lecturer uses "Enable scan" on the open session. */}
         {isOffice && (
           <Button variant="outline" leftIcon={Smartphone} onClick={() => setEnabling(true)}>

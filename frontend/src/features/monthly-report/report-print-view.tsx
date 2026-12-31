@@ -482,7 +482,9 @@ function CampusTable({ overview }: { overview: MonthlyReport }) {
   const compare = overview.compare!;
   const campuses = compare.base ? compare.campuses : overview.campuses.map((c) => ({ id: c.id, label: c.label, target: c.months[compare.target], base: null }));
   const diff = (a: MetricValues, b: MetricValues | null) => (b ? (Object.fromEntries(Object.keys(a).map((k) => [k, a[k as MetricKey] - b[k as MetricKey]])) as MetricValues) : null);
-  const totalNow = add(campuses.map((c) => c.target).filter(Boolean) as MetricValues[]);
+  // Not the campuses added together: a student moved to another campus is Move Out at the old one and counts once in the total.
+  const totalNow = overview.months.find((m) => m.month === compare.target)?.values ?? (compare.base ? compare.target_values : add(campuses.map((c) => c.target).filter(Boolean) as MetricValues[]));
+  const countedTwice = campuses.reduce((n, c) => n + (c.target?.total ?? 0), 0) - totalNow.total;
   const totalBefore = compare.base ? compare.base_values : null;
   return (
     <>
@@ -494,6 +496,11 @@ function CampusTable({ overview }: { overview: MonthlyReport }) {
         </tbody>
       </table>
       {compare.base && <p className="mt-1 text-[10.5px] text-[#555]">Small ▲▼ figures: change from {compare.base_label}.</p>}
+      {countedTwice > 0 && (
+        <p className="mt-1 text-[10.5px] text-[#555]">
+          {countedTwice} {countedTwice === 1 ? "student" : "students"} moved between campuses: Move Out at the old campus, active at the new one, and counted once in TOTAL.
+        </p>
+      )}
     </>
   );
 }

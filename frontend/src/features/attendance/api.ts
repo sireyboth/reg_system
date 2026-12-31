@@ -113,10 +113,14 @@ export type ClassStudent = {
     admin_note: string | null;
     remark: string | null;
     removed_from_list: boolean;
+    /** Came from another campus this semester. A lecturer gets the old attendance of their own subject only. */
+    moved_from: { campus: string | null; moved_on: string; attendance: BeforeTransfer[] } | null;
     /** One list per session (same order as `sessions`), one mark per period. */
     marks: (AttendanceStatus | null)[][];
     totals: Totals;
+    /** E + U, with those of the same subject at the old campus (`absences_before`) after a campus transfer. */
     absences: number;
+    absences_before: number;
     alert: AbsenceAlert;
     /** Out of 10, from the periods held so far; null before the first meeting. */
     score: number | null;
@@ -286,6 +290,9 @@ export type GradeResult = {
   grade_point: number;
   passed: boolean;
   remark: string | null;
+  /** E + U that the alert goes by, with `absences_before` from the same subject at the old campus. */
+  absences: number;
+  absences_before: number;
   alert: AbsenceAlert;
 };
 
@@ -317,7 +324,14 @@ export type ReportCardData = Term & {
     /** Today's letters ("P P"), "-" = no mark yet, null = no class today. */
     today: string | null;
   })[];
+  /** Classes of the old campus the student left by a campus transfer this semester. Only the absences of the same subject are added to `subjects`. */
+  before_transfer: BeforeTransfer[];
 };
+
+export type BeforeTransfer = { class_id: number; subject: string; campus: { name_en: string; name_kh: string | null } | null; left_on: string; totals: Totals; absences: number; /** Same subject as a class at the new campus: these absences are added there. */ counted: boolean };
+
+/** What the student's page gets: the card, and the registrar's numbers the page explains (backend config/attendance.php). */
+export type StudentReport = { data: ReportCardData; downloads_left: number; sessions_total: number; absence_rules: { from: number; key: NonNullable<AbsenceAlert>["key"] }[] };
 
 export type AccountStatus = "none" | "staff" | "locked" | "disabled" | "first_password" | "ready";
 export type LecturerRow = {
@@ -503,7 +517,7 @@ export const publicAttendanceApi = {
       .then((r) => r.data),
   scan: (token: string, body: { session: string; token: string }) =>
     api.post<{ data: ScanResult }>("/public/attendance/scan", body, publicOptions(token)).then((r) => r.data),
-  report: (token: string, signal?: AbortSignal) => api.get<{ data: ReportCardData; downloads_left: number }>("/public/attendance/report", { ...publicOptions(token), signal }),
+  report: (token: string, signal?: AbortSignal) => api.get<StudentReport>("/public/attendance/report", { ...publicOptions(token), signal }),
   /** Counts as one of the 3 downloads of the semester. */
-  downloadReport: (token: string) => api.post<{ data: ReportCardData; downloads_left: number }>("/public/attendance/report/download", undefined, publicOptions(token)),
+  downloadReport: (token: string) => api.post<StudentReport>("/public/attendance/report/download", undefined, publicOptions(token)),
 };

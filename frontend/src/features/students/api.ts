@@ -21,7 +21,7 @@ export type Lookups = {
   batches: (Lookup & { start_year: number | null })[];
   intakes: Lookup[];
   academic_years: (Lookup & { is_current: boolean })[];
-  class_groups: (Lookup & { major_id: number | null; year_level: number | null })[];
+  class_groups: (Lookup & { major_id: number | null; year_level: number | null; campus_id: number | null })[];
   options: Record<OptionType, Option[]>;
   genders: FixedOption[];
   marital_statuses: FixedOption[];
@@ -153,6 +153,8 @@ export type StudentDetail = StudentListItem & {
   previous_education: PreviousEducation | null;
   transfer: Transfer | null;
   term_records: TermRecord[];
+  /** Campus of each semester (by term record id); `from` = the campus they moved from in that semester. */
+  term_campuses: Record<number, { campus: string | null; from: string | null }>;
   scholarships: Scholarship[];
   status_histories: {
     id: number;

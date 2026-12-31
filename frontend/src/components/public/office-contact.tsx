@@ -2,7 +2,7 @@ import { Send } from "@/components/icons";
 import { cn } from "@/lib/cn";
 
 /** The Registrar's Office's Telegram (by phone number): t.me/+<phone> opens the chat in the app or in Telegram Web. */
-const OFFICE_TELEGRAM = {
+export const OFFICE_TELEGRAM = {
   display: "096 8000 113",
   url: "https://t.me/+855968000113",
 };

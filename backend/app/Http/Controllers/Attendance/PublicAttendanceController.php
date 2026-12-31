@@ -10,6 +10,7 @@ use App\Services\Attendance\AbsenceRules;
 use App\Services\Attendance\AttendanceRefused;
 use App\Services\Attendance\AttendanceScanner;
 use App\Services\Attendance\EGrade;
+use App\Services\Attendance\OldCampusAttendance;
 use App\Services\Attendance\ReportCard;
 use App\Services\Attendance\SessionClock;
 use Illuminate\Http\JsonResponse;
@@ -91,7 +92,7 @@ class PublicAttendanceController extends Controller
 
         // The student's own count in this class, so a warning is seen at every scan.
         $totals = EGrade::markCounts([$class->id], [$record->student_id])["{$class->id}-{$record->student_id}"];
-        $absences = AbsenceRules::absences($totals);
+        $absences = AbsenceRules::absences($totals) + (OldCampusAttendance::absencesInto($class, [$record->student_id])[$record->student_id] ?? 0);
         $today = AttendanceRecord::query()->where('attendance_session_id', $session->id)->where('student_id', $record->student_id)->get()->keyBy('period');
 
         return [
@@ -177,7 +178,13 @@ class PublicAttendanceController extends Controller
         }
         $card = $cards->cards([$studentId], $term['year_level'], $term['semester'])[0] ?? null;
 
-        return $card ? response()->json(['data' => $card, 'downloads_left' => $limit - $used]) : $none();
+        return $card ? response()->json([
+            'data' => $card,
+            'downloads_left' => $limit - $used,
+            // The page explains these to students and parents, so they come from the config, never typed twice.
+            'sessions_total' => (int) config('attendance.sessions_per_semester'),
+            'absence_rules' => array_map(fn (array $r) => ['from' => $r['from'], 'key' => $r['key']], (array) config('attendance.absence_rules')),
+        ]) : $none();
     }
 
     private function rememberPhone(JsonResponse $response, string $token): JsonResponse

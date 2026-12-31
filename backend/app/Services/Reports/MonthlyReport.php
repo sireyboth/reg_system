@@ -68,6 +68,7 @@ class MonthlyReport
 
         // snapshot id => campus id => metric => count
         $counts = $this->counts($snapshotIds);
+        $totals = $this->totals($snapshotIds);
         $campusNames = $this->names(Campus::class, $counts->flatMap(fn ($c) => array_keys($c))->unique()->all());
 
         $excluded = $this->excludedByDegree($all->pluck('id')->all());
@@ -75,7 +76,7 @@ class MonthlyReport
         $months = [];
         $previous = null;
         foreach ($inRange as $snapshot) {
-            $values = $this->sum($counts[$snapshot->id] ?? []);
+            $values = $this->complete($totals[$snapshot->id] ?? []);
             $months[] = [
                 'month' => $snapshot->month,
                 'label' => self::label($snapshot->month),
@@ -135,6 +136,8 @@ class MonthlyReport
         if ($this->campusIds !== null) {
             $query->whereIn('campus_id', $this->campusIds);
         }
+
+        MovedOutStudents::once($query, $this->view());
 
         $names = DegreeType::query()->pluck('name_en', 'id');
         $result = [];
@@ -213,24 +216,43 @@ class MonthlyReport
         return $query;
     }
 
-    /** @return Collection<int, array<int, array<string, int>>> snapshot id => campus id => metric => count */
+    /** The campuses the report's totals are about; null = every campus. @return list<int>|null */
+    private function view(): ?array
+    {
+        return MovedOutStudents::view($this->filters['campus_id'] ?? null, $this->campusIds);
+    }
+
+    /**
+     * Each campus on its own, so students it lost to another campus are in it as Move Out. Adding the
+     * campuses together would count those students twice: use totals().
+     *
+     * @return Collection<int, array<int, array<string, int>>> snapshot id => campus id => metric => count
+     */
     private function counts(array $snapshotIds): Collection
     {
         $result = [];
-        foreach ($this->countRows($snapshotIds, ['campus_id']) as $row) {
+        foreach ($this->countRows($snapshotIds, ['campus_id'], 'per_campus') as $row) {
             $result[$row['student_snapshot_id']][(int) $row['campus_id']] = $row['values'];
         }
 
         return collect($result);
     }
 
+    /** @return array<int, array<string, int>> snapshot id => metric => count, every student once */
+    private function totals(array $snapshotIds): array
+    {
+        return array_column($this->countRows($snapshotIds, []), 'values', 'student_snapshot_id');
+    }
+
     /**
      * Every metric for each combination of snapshot and the given columns.
      *
      * @param  list<string>  $groupBy
+     * @param  'once'|'per_campus'|'campus_only'  $movedOut  students who left for another campus: counted once in the
+     *                                                    whole; counted at every campus; or only the lines "once" leaves out
      * @return list<array{student_snapshot_id: int, values: array<string, int>}> plus one key per $groupBy column
      */
-    public function countRows(array $snapshotIds, array $groupBy): array
+    public function countRows(array $snapshotIds, array $groupBy, string $movedOut = 'once'): array
     {
         if ($snapshotIds === []) {
             return [];
@@ -257,6 +279,13 @@ class MonthlyReport
             ->selectRaw("sum(case when {$isActive} and (is_transfer = 1 or {$isTransferred}) then 1 else 0 end) as transfer", [...$activeCodes, ...$transferredCodes])
             ->selectRaw('sum(case when is_absent = 1 then 1 else 0 end) as absent');
 
+        if ($movedOut === 'once') {
+            MovedOutStudents::once($query, $this->view());
+        } elseif ($movedOut === 'campus_only') {
+            $query->whereNotNull('moved_to_campus_id')
+                ->when($this->view() !== null, fn ($q) => $q->whereIn('moved_to_campus_id', $this->view()));
+        }
+
         [$isDrop, $dropCodes] = $in((array) $config['drop']);
         $query->selectRaw("sum(case when {$isDrop} then 1 else 0 end) as drop_total", $dropCodes);
 
@@ -281,19 +310,6 @@ class MonthlyReport
         }
 
         return $result;
-    }
-
-    /** @param array<int, array<string, int>> $byCampus */
-    private function sum(array $byCampus): array
-    {
-        $total = $this->complete([]);
-        foreach ($byCampus as $values) {
-            foreach ($values as $metric => $n) {
-                $total[$metric] += $n;
-            }
-        }
-
-        return $total;
     }
 
     /** Every metric, 0 where missing. */
@@ -328,6 +344,7 @@ class MonthlyReport
         }
 
         $counts = $this->counts([$base->id, $target->id]);
+        $totals = $this->totals([$base->id, $target->id]);
         $campusIds = $counts->flatMap(fn ($c) => array_keys($c))->unique()->all();
 
         return [
@@ -335,8 +352,8 @@ class MonthlyReport
             'base_label' => self::label($base->month),
             'target' => $target->month,
             'target_label' => self::label($target->month),
-            'base_values' => $this->sum($counts[$base->id] ?? []),
-            'target_values' => $this->sum($counts[$target->id] ?? []),
+            'base_values' => $this->complete($totals[$base->id] ?? []),
+            'target_values' => $this->complete($totals[$target->id] ?? []),
             'campuses' => collect($this->names(Campus::class, $campusIds))->map(fn (string $name, int $id) => [
                 'id' => $id,
                 'label' => $name,
@@ -357,7 +374,13 @@ class MonthlyReport
     private function grid(array $snapshots): array
     {
         $monthOf = collect($snapshots)->pluck('month', 'id');
-        $rows = $this->countRows(array_keys($monthOf->all()), ['campus_id', 'batch_id', 'shift_id']);
+        $ids = array_keys($monthOf->all());
+        $by = ['campus_id', 'batch_id', 'shift_id'];
+        $rows = [
+            ...$this->countRows($ids, $by),
+            // Move Out lines the page shows on the campus's own sheet but skips when it adds all campuses up.
+            ...array_map(fn ($r) => [...$r, 'campus_only' => true], $this->countRows($ids, $by, 'campus_only')),
+        ];
 
         $batchIds = array_unique(array_column($rows, 'batch_id'));
         $batches = Batch::query()->whereIn('id', array_filter($batchIds))->get()
@@ -377,6 +400,7 @@ class MonthlyReport
                 'campus_id' => $r['campus_id'],
                 'batch_id' => $r['batch_id'],
                 'shift_id' => $r['shift_id'],
+                'campus_only' => $r['campus_only'] ?? false,
                 'values' => $r['values'],
             ], $rows),
         ];
@@ -388,7 +412,8 @@ class MonthlyReport
      */
     private function movement(int $baseId, int $targetId): array
     {
-        $load = fn (int $id) => $this->rows([$id])->get(['student_code', 'major_id', 'campus_id'])
+        // Without the Move Out lines: a student who changed campus has left the old one.
+        $load = fn (int $id) => $this->rows([$id])->whereNull('moved_to_campus_id')->get(['student_code', 'major_id', 'campus_id'])
             ->mapWithKeys(fn ($r) => [$r->student_code.'|'.$r->major_id => (int) $r->campus_id]);
 
         $base = $load($baseId);

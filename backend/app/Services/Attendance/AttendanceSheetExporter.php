@@ -262,6 +262,8 @@ class AttendanceSheetExporter
         $plain = fn (int $c, array $o = []) => $o + ['size' => 12, 'align' => 'center', 'b' => ['grey', $vRight($c), 'grey', $vLeft($c)]];
         $statusKeys = array_keys($statuses);
 
+        $oldAbsences = OldCampusAttendance::absencesInto($class, $students->modelKeys());
+
         foreach ($students as $i => $s) {
             $r = $row + 1;
             $marks = $records[$s->id] ?? collect();
@@ -302,8 +304,9 @@ class AttendanceSheetExporter
             $sum = implode('+', $points).'-INT('.$lateRef.'/'.config('attendance.score.late_group').')*'.config('attendance.score.late_group_penalty');
             $texts[$scoreCol] = [new FormulaCell("=IF({$held}=0,0,MAX(0,MIN(1,({$sum})/{$held}))*{$maxScore})", null, null), $plain($scoreCol, ['format' => '0.00'])];
             $cached[$scoreRef] = AbsenceRules::score($counts) ?? 0;
-            $alert = AbsenceRules::alert(AbsenceRules::absences($counts));
-            $remark = trim(implode(' · ', array_filter([$s->pivot->remark, $s->pivot->admin_note, $alert['en'] ?? null])));
+            $before = $oldAbsences[$s->id] ?? 0;
+            $alert = AbsenceRules::alert(AbsenceRules::absences($counts) + $before);
+            $remark = trim(implode(' · ', array_filter([$s->pivot->remark, $s->pivot->admin_note, $alert['en'] ?? null, $this->oldCampusText($before)])));
             $texts[$remarkCol] = [$remark, $plain($remarkCol, $this->alertStyle($alert, ['color' => self::RED, 'fill' => self::YELLOW_FILL]))];
             $add($line($texts, fn ($c) => $plain($c)), 27);
         }

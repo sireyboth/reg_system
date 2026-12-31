@@ -28,7 +28,7 @@ class AuditLogController extends Controller
 {
     /** record_type => area, for the Area filter. A type missing here still shows under "All areas". */
     private const AREAS = [
-        'students' => ['Student', 'StudentTermRecord', 'StudentScholarship', 'StudentPreviousEducation', 'StudentTransfer',
+        'students' => ['Student', 'StudentTermRecord', 'StudentScholarship', 'StudentPreviousEducation', 'StudentTransfer', 'CampusTransfer', 'CampusTransferExport',
             'StudentRetake', 'StudentProblem', 'StudentPhoto', 'StudentCardOutput', 'StudentImport', 'StudentExport', 'IdCardExport', 'IdCardSettings'],
         'exams' => ['ExamPeriod', 'ExamCandidate', 'ExamRegistration', 'ExamRoom', 'Lecturer', 'ExamSubject'],
         'setup' => ['AcademicYear', 'Batch', 'Campus', 'ClassGroup', 'DegreeType', 'Faculty', 'Intake', 'LookupOption', 'Major', 'Shift'],

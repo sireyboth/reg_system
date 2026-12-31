@@ -43,6 +43,7 @@ use App\Http\Controllers\Setup\FoundationCourseController;
 use App\Http\Controllers\Setup\LookupController;
 use App\Http\Controllers\Setup\SetupController;
 use App\Http\Controllers\Setup\SetupTransferController;
+use App\Http\Controllers\Students\CampusTransferController;
 use App\Http\Controllers\Students\StudentAccountController;
 use App\Http\Controllers\Students\StudentBulkController;
 use App\Http\Controllers\Students\StudentController;
@@ -111,6 +112,8 @@ Route::middleware('throttle:id-portal')->prefix('public/academic-calendar')->gro
     Route::post('/lookup', [PublicAcademicCalendarController::class, 'lookup']);
     Route::post('/password', [PublicAcademicCalendarController::class, 'changePassword']);
 });
+// A phone that signed in before. Limited by phone (its key), not by student ID: the request carries none.
+Route::get('/public/academic-calendar/mine', [PublicAcademicCalendarController::class, 'mine'])->middleware('throttle:attendance');
 
 // Class attendance: the page the lecturer's QR code opens. The student signs in with their ID and the
 // portal password on their one linked phone, then scans. Rate limited per phone / ID and per IP.
@@ -157,7 +160,17 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
 
     // All dropdown values for the student form and filters.
     Route::get('/lookups', [LookupController::class, 'index'])
-        ->middleware('permission:students.view|students.create|students.update|academic-setup.view|exam-periods.create|exam-periods.update|users.create|users.update|retakes.view|student-problems.view|student-moves.view|audit-log.view|contracts.create');
+        ->middleware('permission:students.view|students.create|students.update|academic-setup.view|exam-periods.create|exam-periods.update|users.create|users.update|retakes.view|student-problems.view|student-moves.view|campus-transfers.view|audit-log.view|contracts.create');
+
+    // Campus Transfer: one student to another campus of the school, and the history of every move.
+    Route::get('/campus-transfers', [CampusTransferController::class, 'index'])->middleware('permission:campus-transfers.view');
+    Route::get('/campus-transfers/export', [CampusTransferController::class, 'export'])->middleware('permission:campus-transfers.export');
+    Route::get('/campus-transfers/student/{student}', [CampusTransferController::class, 'student'])->middleware('permission:campus-transfers.create');
+    Route::post('/campus-transfers', [CampusTransferController::class, 'store'])->middleware('permission:campus-transfers.create');
+    Route::get('/campus-transfers/{id}/registration', [CampusTransferController::class, 'registration'])->whereNumber('id')->middleware('permission:campus-transfers.create');
+    Route::post('/campus-transfers/{id}/register', [CampusTransferController::class, 'register'])->whereNumber('id')->middleware('permission:campus-transfers.create');
+    Route::delete('/campus-transfers/{id}/registration', [CampusTransferController::class, 'unregister'])->whereNumber('id')->middleware('permission:campus-transfers.delete');
+    Route::delete('/campus-transfers/{id}', [CampusTransferController::class, 'destroy'])->whereNumber('id')->middleware('permission:campus-transfers.delete');
 
     // "Move students": one batch + year + semester to the next semester, all at once.
     Route::get('/student-moves/preview', [StudentMoveController::class, 'preview'])->middleware('permission:student-moves.view');
@@ -217,7 +230,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/student-problems', [StudentProblemController::class, 'index'])->middleware('permission:student-problems.view');
     Route::post('/student-problems/import', [StudentProblemController::class, 'import'])->middleware('permission:student-problems.create');
     Route::get('/student-picker', [StudentPickerController::class, 'index'])
-        ->middleware('permission:retakes.create|retakes.update|student-problems.create|student-problems.update|contracts.create');
+        ->middleware('permission:retakes.create|retakes.update|student-problems.create|student-problems.update|contracts.create|campus-transfers.create');
 
     // ---- ID cards ----------------------------------------------------------------------------
     Route::get('/id-cards', [IdCardController::class, 'index'])->middleware('permission:id-cards.view');

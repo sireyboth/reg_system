@@ -21,7 +21,7 @@ export function PublicShell({ children }: { children: ReactNode }) {
       {/* App bar: sticks to the top like a phone app's title bar. */}
       <header className="public-appbar sticky top-0 z-30 print:hidden">
         <div className="public-gold-line" aria-hidden="true" />
-        <div className="mx-auto flex h-14 w-full max-w-lg items-center gap-3 px-4 landscape-phone:group-has-[.public-landscape-wide]/shell:max-w-4xl lg:group-has-[.public-wide]/shell:max-w-6xl lg:group-has-[.public-wide]/shell:px-8">
+        <div className="mx-auto flex h-14 w-full max-w-lg items-center gap-3 px-4 lg:group-has-[.public-wide]/shell:max-w-6xl lg:group-has-[.public-wide]/shell:px-8">
           {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
           <img src="/logo_wu.webp" alt="Western University logo" className="h-9 w-auto" />
           {/* Both lines centred on each other, so the English name sits under the middle of the Khmer one. */}
@@ -41,9 +41,8 @@ export function PublicShell({ children }: { children: ReactNode }) {
       </header>
 
       {/* Phone-width column, so every public page feels like the same app; a `.public-wide` page gets
-          a wide column on a computer (lg+), and a `.public-landscape-wide` page on a phone held
-          sideways (globals.css variant), where it shows two columns. */}
-      <main className="mx-auto w-full max-w-lg flex-1 px-4 pt-6 pb-10 landscape-phone:has-[.public-landscape-wide]:max-w-4xl lg:has-[.public-wide]:max-w-6xl lg:has-[.public-wide]:px-8 lg:has-[.public-wide]:pt-12">
+          a wide column on a computer (lg+). */}
+      <main className="mx-auto w-full max-w-lg flex-1 px-4 pt-6 pb-10 lg:has-[.public-wide]:max-w-6xl lg:has-[.public-wide]:px-8 lg:has-[.public-wide]:pt-12">
         {children}
       </main>
 

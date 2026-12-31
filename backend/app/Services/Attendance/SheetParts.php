@@ -70,6 +70,12 @@ trait SheetParts
         return $students->map(fn ($s) => $s->major?->code ?: $s->major?->name_en)->filter()->unique()->sort()->implode('+');
     }
 
+    /** Why an alert can be higher than the U and E on the sheet: absences at the campus the student moved from. */
+    private function oldCampusText(int $absences): ?string
+    {
+        return $absences ? "Includes {$absences} ".($absences === 1 ? 'absence' : 'absences').' at the old campus' : null;
+    }
+
     /** Style of a remark cell: the colour of the student's absence alert, or the given one when there is none. */
     private function alertStyle(?array $alert, array $otherwise = []): array
     {

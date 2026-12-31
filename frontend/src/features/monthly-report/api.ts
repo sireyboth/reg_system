@@ -57,7 +57,8 @@ export type ReportGrid = {
   shifts: { id: number; label: string; short: string }[];
   /** Newest batch first. */
   batches: { id: number; label: string }[];
-  rows: { month: string; campus_id: number; batch_id: number | null; shift_id: number | null; values: MetricValues }[];
+  /** `campus_only`: students who moved to another campus, counted as Move Out here but not in "All campuses". */
+  rows: { month: string; campus_id: number; batch_id: number | null; shift_id: number | null; campus_only: boolean; values: MetricValues }[];
 };
 
 export type CampusCount = { id: number; label: string; total: number };

@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { StudentPage } from "@/components/student";
 import { PhotoUploadView } from "@/features/id-cards/photo-upload-view";
 
 export const metadata: Metadata = { title: "ប្រព័ន្ធគ្រប់គ្រងកាតនិស្សិត · Student ID Card System" };
@@ -10,5 +11,9 @@ export const metadata: Metadata = { title: "ប្រព័ន្ធគ្រប
 export const viewport: Viewport = { width: "device-width", initialScale: 1, maximumScale: 1, userScalable: false };
 
 export default function IdPhotoPage() {
-  return <PhotoUploadView />;
+  return (
+    <StudentPage>
+      <PhotoUploadView />
+    </StudentPage>
+  );
 }

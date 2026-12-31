@@ -73,10 +73,10 @@ export async function saveAttendanceRecord(item: ClassDetail, student: ClassStud
 
   y += 4;
   const { present, late, excused, unexcused } = student.totals;
-  const totals: [string, string][] = [["Present (P)", `${present}`], ["Late (L)", `${late}`], ["Excused (E)", `${excused}`], ["Unexcused (U)", `${unexcused}`], ["Score", scoreText(student.score)]];
+  const totals: [string, string][] = [["Present (P)", `${present}`], ["Late (L)", `${late}`], ["Excused (E)", `${excused}`], ["Unexcused (U)", `${unexcused}`], ...(student.absences_before ? [["Old campus (E + U)", `${student.absences_before}`] as [string, string]] : []), ["Score", scoreText(student.score)]];
   totals.forEach(([label, value], i) => {
-    cell(pdf, label, left + (i * full) / 5, y, full / 5, 8, { bold: true, size: 9.5, fill: grey });
-    cell(pdf, value, left + (i * full) / 5, y + 8, full / 5, 11, { bold: true, size: 15 });
+    cell(pdf, label, left + (i * full) / totals.length, y, full / totals.length, 8, { bold: true, size: 9.5, fill: grey });
+    cell(pdf, value, left + (i * full) / totals.length, y + 8, full / totals.length, 11, { bold: true, size: 15 });
   });
   y += 23;
 

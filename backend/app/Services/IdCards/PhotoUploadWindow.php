@@ -5,6 +5,7 @@ namespace App\Services\IdCards;
 use App\Models\AppSetting;
 use App\Models\Student;
 use App\Models\User;
+use App\Services\Students\StudentPhotos;
 use Illuminate\Support\Carbon;
 
 /**
@@ -71,7 +72,8 @@ class PhotoUploadWindow
     /**
      * When this student may send another photo from the portal, or null when they may now. The first
      * photo is never held back. Staff uploads also set photo_uploaded_at, so they start the wait too;
-     * removing the photo on the student form lets the student upload again straight away.
+     * removing the photo on the student form lets the student upload again straight away. A photo whose
+     * file is missing from storage does not count either: the card shows no photo, so the student sends it again.
      */
     public static function nextUploadAt(Student $student): ?Carbon
     {
@@ -81,7 +83,12 @@ class PhotoUploadWindow
 
         $next = $student->photo_uploaded_at->copy()->addHours(config('students.portal_photo_wait_hours'));
 
-        return $next->isFuture() ? $next : null;
+        if (! $next->isFuture()) {
+            return null;
+        }
+
+        // Only asked during the wait. When storage does not answer, the photo is taken as present.
+        return rescue(fn () => StudentPhotos::disk()->exists($student->photo_path), true) ? $next : null;
     }
 
     /** Whether the student holds an unexpired special upload pass. */

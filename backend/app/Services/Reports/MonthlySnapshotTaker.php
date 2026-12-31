@@ -67,6 +67,16 @@ class MonthlySnapshotTaker
 
                     DB::table('student_snapshot_rows')->insert($rows);
                     $count += count($rows);
+
+                    // One more line at each campus a student left for another one: there they are Move Out.
+                    $byId = collect($rows)->keyBy('student_id');
+                    $movedOut = MovedOutStudents::lines($ids)->map(fn ($m) => [
+                        ...$byId[$m->student_id],
+                        'campus_id' => $m->campus_id, 'moved_to_campus_id' => $m->moved_to_campus_id, 'shift_id' => $m->shift_id,
+                        'year_level' => $m->year_level, 'semester' => $m->semester, 'term_status' => MovedOutStudents::STATUS,
+                        'is_paid' => false, 'is_absent' => false, 'is_transfer' => false,
+                    ])->all();
+                    DB::table('student_snapshot_rows')->insert($movedOut);
                 });
 
             $snapshot->update(['row_count' => $count]);

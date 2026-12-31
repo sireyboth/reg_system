@@ -7,10 +7,10 @@
  * See README "Public student pages".
  */
 export { GLASS_BUTTON, GLASS_CARD, GLASS_INPUT, KbachBackdrop, LOGIN_BUTTON } from "./kbach-backdrop";
-export { OfficeContact, OfficeTelegramLink } from "./office-contact";
+export { OFFICE_TELEGRAM, OfficeContact, OfficeTelegramLink } from "./office-contact";
 export { PublicBottomBar } from "./public-bottom-bar";
 export { PublicFooter } from "./public-footer";
-export { getPublicLang, PublicLanguageToggle, publicLangHeaders, T, usePublicLang, type PublicLang } from "./public-language";
+export { getPublicLang, PublicLanguageButton, PublicLanguageToggle, publicLangHeaders, T, usePublicLang, type PublicLang } from "./public-language";
 export { PublicCard, PublicShell } from "./public-shell";
 export { PublicChip, PublicPageHeader } from "./public-page-header";
 export { PublicStatus } from "./public-status";

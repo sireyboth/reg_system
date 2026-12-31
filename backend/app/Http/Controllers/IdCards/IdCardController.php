@@ -130,10 +130,10 @@ class IdCardController extends Controller
         return $downloaded ? $query->whereNotNull('card_downloaded_at') : $query->whereNull('card_downloaded_at');
     }
 
-    /** Used up their portal sign-ins (PortalSignIns): cannot sign in until staff allow it again. */
+    /** Used up their portal sign-ins (PortalSignIns): cannot sign in until the count resets or staff allow it. */
     private function signInBlocked(Builder $query, bool $blocked): Builder
     {
-        return $query->where('portal_sign_ins', $blocked ? '>=' : '<', PortalSignIns::limit());
+        return PortalSignIns::filterBlocked($query, $blocked);
     }
 
     /**
@@ -227,7 +227,7 @@ class IdCardController extends Controller
 
     public function uploadPhoto(Request $request, Student $student, StudentPhotos $photos): IdCardResource
     {
-        $request->validate(['photo' => PublicPhotoController::PHOTO_RULES]);
+        $request->validate(['photo' => PublicPhotoController::PHOTO_RULES], array_map(fn (array $say) => $say[0], PublicPhotoController::PHOTO_MESSAGES));
         abort_unless($photos->store($student, $request->file('photo')), 503, 'The photo could not be saved. Please try again in a moment.');
 
         return new IdCardResource($student->refresh()->load(Student::ID_CARD_RELATIONS));

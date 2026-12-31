@@ -125,7 +125,7 @@ class IdCardTest extends TestCase
         $this->studying('active');
         $this->student->forceFill(['photo_path' => 'a.jpg', 'photo_uploaded_at' => now(), 'card_downloaded_at' => now()])->save();
         $dropped = $this->studying('dropout', $this->otherStudent('ST0002'));
-        $dropped->forceFill(['photo_path' => 'b.jpg', 'photo_uploaded_at' => now(), 'portal_sign_ins' => 3])->save();
+        $dropped->forceFill(['photo_path' => 'b.jpg', 'photo_uploaded_at' => now(), 'portal_sign_ins' => 3, 'portal_last_sign_in_at' => now()])->save();
         $this->otherStudent('ST0003'); // no current semester, no photo
         $this->otherStudent('ST0004')->delete(); // soft-deleted rows are not counted
 
@@ -402,6 +402,28 @@ class IdCardTest extends TestCase
         $this->post('/api/public/id-photo/upload', [...$credentials, 'photo' => $this->photo()], ['Accept' => 'application/json'])->assertOk();
         $this->assertStringStartsWith('data:image/jpeg;base64,', $this->postJson('/api/public/id-photo/photo', $credentials)->assertOk()->json('data'));
         $this->postJson('/api/public/id-photo/photo', [...$credentials, 'password' => 'wrong'])->assertUnprocessable();
+    }
+
+    public function test_photo_whose_file_is_missing_can_be_uploaded_again_without_the_wait(): void
+    {
+        $credentials = $this->signIn();
+        $upload = fn () => $this->post('/api/public/id-photo/upload', [...$credentials, 'photo' => $this->photo()], ['Accept' => 'application/json']);
+        $upload()->assertOk();
+        $upload()->assertStatus(429);
+
+        Storage::disk('public')->delete($this->student->refresh()->photo_path);
+        $this->postJson('/api/public/id-photo/photo', $credentials)->assertNotFound();
+        $this->postJson('/api/public/id-photo/login', $credentials)->assertOk()->assertJsonPath('data.next_upload_at', null);
+        $upload()->assertOk();
+    }
+
+    public function test_staff_upload_says_what_is_wrong_with_the_photo(): void
+    {
+        $admin = User::where('email', 'admin@example.com')->firstOrFail();
+        $this->actingAs($admin)->post("/api/id-cards/{$this->student->id}/photo", [
+            'photo' => UploadedFile::fake()->image('small.jpg', 599, 800),
+        ], ['Accept' => 'application/json'])->assertUnprocessable()
+            ->assertJsonPath('errors.photo.0', 'Photo quality is too low or too large. It must be at least 600 x 800 pixels and at most 5000 pixels a side.');
     }
 
     public function test_photo_must_be_an_image(): void
@@ -760,10 +782,11 @@ class IdCardTest extends TestCase
             $this->postJson('/api/public/id-photo/login', $credentials)->assertOk()->assertJsonMissingPath('data.portal_sign_ins');
         }
 
-        // The 4th sign-in gets the warning, in the student's language.
+        // The 4th sign-in gets the warning, in the student's language, with the (Cambodian) time it opens again.
+        $again = $this->student->refresh()->portal_last_sign_in_at->addHours(12)->timezone('Asia/Phnom_Penh')->format('j M Y, H:i');
         $this->postJson('/api/public/id-photo/login', $credentials, ['Accept-Language' => 'km'])
             ->assertUnprocessable()
-            ->assertJsonPath('errors.student_code.0', 'អត្តលេខនិស្សិតនេះបានចូលប្រើ 3 ដងរួចហើយ។ សូមទាក់ទងការិយាល័យសិក្សា ដើម្បីអាចចូលម្តងទៀត។');
+            ->assertJsonPath('errors.student_code.0', 'អត្តលេខនិស្សិតនេះបានចូលប្រើ 3 ដងរួចហើយ។ អ្នកអាចចូលម្តងទៀតបន្ទាប់ពី '.$again.'។ បើត្រូវការមុននេះ សូមទាក់ទងការិយាល័យសិក្សា។');
         $this->assertSame(3, $this->student->refresh()->portal_sign_ins);
 
         // A wrong password never counts, and still says only "incorrect".
@@ -773,6 +796,36 @@ class IdCardTest extends TestCase
         // Other students are not affected.
         $this->otherStudent('ST0002');
         $this->postJson('/api/public/id-photo/login', ['student_code' => 'ST0002', 'password' => '123'])->assertOk();
+    }
+
+    public function test_sign_ins_start_again_twelve_hours_after_the_last_one(): void
+    {
+        $this->travelTo('2026-12-30 01:00:00');
+        $credentials = ['student_code' => 'ST0001', 'password' => '123'];
+        $login = fn () => $this->postJson('/api/public/id-photo/login', $credentials);
+        $blocked = fn () => $this->actingAs(User::where('email', 'admin@example.com')->firstOrFail())
+            ->getJson('/api/id-cards/stats')->assertOk()->json('data.sign_in_blocked');
+        $login()->assertOk();
+        $this->travelTo('2026-12-30 05:00:00');
+        $login()->assertOk();
+        $login()->assertOk();
+
+        // 12 hours count from the last sign-in (05:00), and a refused try does not make the wait longer.
+        $this->travelTo('2026-12-30 16:59:00');
+        $login()->assertUnprocessable();
+        $this->assertSame(1, $blocked());
+
+        $this->travelTo('2026-12-30 17:00:00');
+        $this->assertSame(0, $blocked());
+        $this->assertSame(['ST0001'], array_column($this->getJson('/api/id-cards?sign_in_blocked=0')->json('data'), 'student_code'));
+        $login()->assertOk();
+        $this->assertSame(1, $this->student->refresh()->portal_sign_ins);
+    }
+
+    public function test_sign_ins_from_before_the_time_was_kept_do_not_block(): void
+    {
+        $this->student->forceFill(['portal_sign_ins' => 3, 'portal_last_sign_in_at' => null])->save();
+        $this->postJson('/api/public/id-photo/login', ['student_code' => 'ST0001', 'password' => '123'])->assertOk();
     }
 
     public function test_refreshing_the_page_does_not_count_as_a_sign_in(): void
@@ -808,7 +861,9 @@ class IdCardTest extends TestCase
             $this->signIn();
         }
         $this->postJson('/api/public/id-photo/login', $credentials)->assertUnprocessable();
-        $this->assertSame(['used' => 3, 'limit' => 3], $this->listCard('ST0001')['portal_sign_ins']);
+        $card = $this->listCard('ST0001')['portal_sign_ins'];
+        $this->assertSame([3, 3], [$card['used'], $card['limit']]);
+        $this->assertNotNull($card['resets_at']);
 
         $this->actingAs($staff)->postJson("/api/id-cards/{$this->student->id}/portal-sign-ins/reset")->assertForbidden();
         $this->actingAs($admin)->postJson("/api/id-cards/{$this->student->id}/portal-sign-ins/reset")
@@ -822,13 +877,13 @@ class IdCardTest extends TestCase
     {
         $admin = User::where('email', 'admin@example.com')->firstOrFail();
         $staff = User::where('email', 'staff@example.com')->firstOrFail();
-        $this->student->forceFill(['portal_sign_ins' => 3])->save();
+        $this->student->forceFill(['portal_sign_ins' => 3, 'portal_last_sign_in_at' => now()])->save();
         $blocked = $this->otherStudent('ST0002');
-        $blocked->forceFill(['portal_sign_ins' => 3])->save();
+        $blocked->forceFill(['portal_sign_ins' => 3, 'portal_last_sign_in_at' => now()])->save();
         $open = $this->otherStudent('ST0003');
-        $open->forceFill(['portal_sign_ins' => 1])->save();
+        $open->forceFill(['portal_sign_ins' => 1, 'portal_last_sign_in_at' => now()])->save();
         $unticked = $this->otherStudent('ST0004');
-        $unticked->forceFill(['portal_sign_ins' => 3])->save();
+        $unticked->forceFill(['portal_sign_ins' => 3, 'portal_last_sign_in_at' => now()])->save();
         $ids = ['ids' => [$this->student->id, $blocked->id, $open->id]];
 
         $this->actingAs($staff)->postJson('/api/id-cards/portal-sign-ins/reset', $ids)->assertForbidden();

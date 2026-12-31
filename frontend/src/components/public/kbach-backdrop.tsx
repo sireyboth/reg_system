@@ -1,6 +1,5 @@
 /**
- * Background of the sign-in screens (staff/student /login, the student /id-photo sign-in), the
- * student's card page on /id-photo and the QR scan page /card/{token}: a soft gradient in the
+ * Background of the sign-in screens (/login, /docs) and of the QR scan page /card/{token}: a soft gradient in the
  * university's ivory, blue and gold, with blurred round glows and large Khmer kbach flowers, all
  * faint (no rings around the flowers: the registrar asked for the plain flower). Pale in light mode,
  * deep navy in dark mode. Fixed behind the page; the styles and the slow motion (which stops for
@@ -24,7 +23,7 @@ export function KbachBackdrop() {
 }
 
 /*
- * The frosted-glass sign-in card drawn over the backdrop, shared by /login and the /id-photo sign-in.
+ * The frosted-glass sign-in card drawn over the backdrop, shared by /login, /docs and the student pages (SignInFrame).
  * Frosted white by day, smoky glass at night; put data-accent="wu" on it for the university palette.
  * Text inside should use the theme colours (text-fg, text-fg-muted), not fixed white.
  */

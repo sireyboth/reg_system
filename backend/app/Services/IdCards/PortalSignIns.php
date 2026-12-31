@@ -4,13 +4,16 @@ namespace App\Services\IdCards;
 
 use App\Models\ActivityLog;
 use App\Models\Student;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
  * Limits how often one student ID may sign in to the ID card portal (students.portal_sign_in_limit, 3 by
- * default), so a shared or guessed ID cannot be used again and again. An admin allows more on the ID
- * cards screen (reset).
+ * default), so a shared or guessed ID cannot be used again and again. The count starts again by itself
+ * students.portal_sign_in_reset_hours (12) after the last sign-in; an admin can allow more sooner on the ID
+ * cards screen (reset). A refused try is not a sign-in, so it does not make the wait longer.
  *
  * Each sign-in with the ID and password counts and returns a session key. The browser keeps the key and
  * sends it with every later request, so refreshing the page or moving from /login to /id-photo continues
@@ -26,9 +29,36 @@ class PortalSignIns
         return max(1, (int) config('students.portal_sign_in_limit'));
     }
 
+    /** Sign-ins that still count: 0 once the reset time has passed. */
     public static function used(Student $student): int
     {
-        return (int) $student->portal_sign_ins;
+        return self::resetsAt($student) ? (int) $student->portal_sign_ins : 0;
+    }
+
+    /** When the count starts again by itself, or null when nothing is counted now. */
+    public static function resetsAt(Student $student): ?Carbon
+    {
+        if (! $student->portal_sign_ins || ! $student->portal_last_sign_in_at) {
+            return null;
+        }
+        $at = $student->portal_last_sign_in_at->copy()->addHours(self::resetHours());
+
+        return $at->isFuture() ? $at : null;
+    }
+
+    /** The same rule as limitReached(), for lists and totals. */
+    public static function filterBlocked(Builder $query, bool $blocked): Builder
+    {
+        $isBlocked = fn (Builder $q) => $q->where('portal_sign_ins', '>=', self::limit())
+            ->whereNotNull('portal_last_sign_in_at')
+            ->where('portal_last_sign_in_at', '>', now()->subHours(self::resetHours()));
+
+        return $blocked ? $query->where($isBlocked) : $query->whereNot($isBlocked);
+    }
+
+    private static function resetHours(): int
+    {
+        return max(1, (int) config('students.portal_sign_in_reset_hours'));
     }
 
     public static function limitReached(Student $student): bool
@@ -42,6 +72,7 @@ class PortalSignIns
         $key = Str::random(40);
         self::rows($student)->update([
             'portal_sign_ins' => self::used($student) + 1,
+            'portal_last_sign_in_at' => now(),
             'portal_session_hash' => hash('sha256', $key),
         ]);
         $student->refresh();
@@ -69,8 +100,8 @@ class PortalSignIns
     public static function resetBlocked(array $ids): int
     {
         return DB::transaction(function () use ($ids) {
-            $students = Student::query()->whereIn('id', $ids)->where('portal_sign_ins', '>=', self::limit())
-                ->lockForUpdate()->get(['id', 'student_code', 'portal_sign_ins']);
+            $students = self::filterBlocked(Student::query()->whereIn('id', $ids), true)
+                ->lockForUpdate()->get(['id', 'student_code', 'portal_sign_ins', 'portal_last_sign_in_at']);
             Student::withTrashed()->whereIn('student_code', $students->pluck('student_code'))->update(['portal_sign_ins' => 0]);
 
             $shared = [

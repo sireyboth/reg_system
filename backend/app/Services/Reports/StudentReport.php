@@ -117,7 +117,7 @@ class StudentReport
             ->where('student_snapshot_id', $snapshot->id)
             ->when($this->campusIds !== null, fn ($q) => $q->whereIn('campus_id', $this->campusIds))
             ->when(MonthlyReport::degreeIds(), fn ($q, $ids) => $q->where(fn ($w) => $w->whereIn('degree_type_id', $ids)->orWhereNull('degree_type_id')))
-            ->get(['student_code', 'campus_id', 'major_id', 'batch_id', 'term_status', 'is_transfer']);
+            ->get(['student_code', 'campus_id', 'moved_to_campus_id', 'major_id', 'batch_id', 'term_status', 'is_transfer']);
     }
 
     /** A registration at a campus: moving campus makes the student new (and countable) at the new one. */
@@ -161,7 +161,8 @@ class StudentReport
      * Every figure of one month per campus and batch.
      *
      * @param  Collection|null  $before  the saved month before; null = New and Drop-out rows are unknown
-     * @return list<array{campus: int|null, batch: int|null, values: array<string, int|null>}>
+     * @return list<array{campus: int|null, batch: int|null, campus_only: bool, values: array<string, int|null>}>
+     *                                                                                                           campus_only: Move Out of students counted at their new campus in the totals (MovedOutStudents)
      */
     private function count(Collection $rows, ?Collection $before): array
     {
@@ -172,7 +173,8 @@ class StudentReport
 
         $cells = [];
         foreach ($rows as $r) {
-            $cell = "{$r->campus_id}:{$r->batch_id}";
+            $campusOnly = MovedOutStudents::countedElsewhere($r, $this->campusIds);
+            $cell = "{$r->campus_id}:{$r->batch_id}:".(int) $campusOnly;
             if (! isset($cells[$cell])) {
                 $values = array_fill_keys(array_keys(self::ROWS), 0);
                 if ($before === null) {
@@ -181,6 +183,7 @@ class StudentReport
                 $cells[$cell] = [
                     'campus' => $r->campus_id === null ? null : (int) $r->campus_id,
                     'batch' => $r->batch_id === null ? null : (int) $r->batch_id,
+                    'campus_only' => $campusOnly,
                     'values' => $values,
                 ];
             }
@@ -218,7 +221,7 @@ class StudentReport
         }
 
         foreach ($cells as $cell) {
-            if (($campus !== null && $cell['campus'] !== $campus) || ($batch !== false && $cell['batch'] !== $batch)) {
+            if (($campus === null ? $cell['campus_only'] : $cell['campus'] !== $campus) || ($batch !== false && $cell['batch'] !== $batch)) {
                 continue;
             }
             foreach ($cell['values'] as $key => $n) {

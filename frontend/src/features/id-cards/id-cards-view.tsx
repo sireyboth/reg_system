@@ -68,6 +68,13 @@ export function IdCardsView() {
     setAskPrinted(printCards);
     setPrintCards(null);
   }, [printCards]);
+  const printFailed = useCallback(
+    (err: unknown) => {
+      setPrintCards(null);
+      toast.error("Could not print the cards", { description: getErrorMessage(err) });
+    },
+    [toast],
+  );
   // Goes up when cards were marked, to reload the list and clear the ticks.
   const [marked, setMarked] = useState(0);
   const [pdfCards, setPdfCards] = useState<IdCardData[] | null>(null);
@@ -195,7 +202,7 @@ export function IdCardsView() {
         pendingLabel="Saving…"
         cancelLabel="No, not printed"
       />
-      {printCards && <PrintSheet cards={printCards} onDone={donePrinting} />}
+      {printCards && <PrintSheet cards={printCards} onDone={donePrinting} onError={printFailed} />}
       {pdfCards && (
         <PdfExport cards={pdfCards} onDone={pdfDone} onError={pdfFailed} />
       )}

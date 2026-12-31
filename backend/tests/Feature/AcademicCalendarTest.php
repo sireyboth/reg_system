@@ -158,6 +158,61 @@ class AcademicCalendarTest extends TestCase
         $signIn('123')->assertOk()->assertJsonPath('data.default_password', true);
     }
 
+    public function test_a_student_sees_the_dates_of_their_own_batch_year_and_semester(): void
+    {
+        $batch = fn (string $code) => Batch::where('code', $code)->value('id');
+        $add = fn (string $b, int $year, int $semester, string $kind, string $phase, string $study, string $date) => (new AcademicEvent)->forceFill([
+            'batch_id' => $batch($b), 'year_level' => $year, 'semester' => $semester, 'study' => $study, 'intake' => 0, 'kind' => $kind, 'phase' => $phase,
+            'sitting' => 0, 'title' => "{$b} Y{$year}S{$semester} {$kind} {$phase} {$study}", 'date' => $date])->save();
+        foreach (['B22', 'B21'] as $b) {
+            foreach ([[2, 2, '2026-03'], [3, 1, '2026-09'], [3, 2, '2027-03'], [4, 1, '2027-09']] as [$year, $semester, $month]) {
+                foreach (['weekday' => '01', 'weekend' => '05'] as $study => $day) {
+                    $add($b, $year, $semester, 'term', 'start', $study, "{$month}-{$day}");
+                    $add($b, $year, $semester, 'result', '', $study, "{$month}-2".$day[1]);
+                }
+            }
+        }
+        $weekend = Shift::firstOrCreate(['code' => 'WKD'], ['name_en' => 'Weekend'])->id;
+        $weekday = Shift::firstOrCreate(['code' => 'EVE'], ['name_en' => 'Evening'])->id;
+        $titles = function (string $code, array $student) use ($weekday) {
+            Student::factory()->create(['student_code' => $code, 'shift_id' => $weekday, ...$student]);
+            $data = $this->postJson('/api/public/academic-calendar/lookup', ['student_code' => $code, 'password' => '123'])->assertOk()->json('data');
+            $this->assertSame([$student['current_year_level'], $student['current_semester']], [$data['year_level'], $data['semester']]);
+
+            return array_column($data['events'], 'title');
+        };
+
+        // Their semester, and only the first class day of the next one.
+        $this->assertSame(['B22 Y3S1 term start weekday', 'B22 Y3S1 result  weekday', 'B22 Y3S2 term start weekday'],
+            $titles('0012301', ['batch_id' => $batch('B22'), 'current_year_level' => 3, 'current_semester' => 1]));
+        // Same batch, one semester behind: not the dates of their classmates.
+        $this->assertSame(['B22 Y2S2 term start weekday', 'B22 Y2S2 result  weekday', 'B22 Y3S1 term start weekday'],
+            $titles('0012302', ['batch_id' => $batch('B22'), 'current_year_level' => 2, 'current_semester' => 2]));
+        // Another batch, on the weekend.
+        $this->assertSame(['B21 Y3S2 term start weekend', 'B21 Y3S2 result  weekend', 'B21 Y4S1 term start weekend'],
+            $titles('0012303', ['batch_id' => $batch('B21'), 'shift_id' => $weekend, 'current_year_level' => 3, 'current_semester' => 2]));
+    }
+
+    public function test_a_phone_stays_signed_in_to_the_calendar_until_the_password_changes(): void
+    {
+        Student::factory()->create(['student_code' => '0012345', 'batch_id' => Batch::where('code', 'B22')->value('id'), 'name_en' => 'SOK DARA']);
+        $mine = fn (?string $key) => $this->getJson('/api/public/academic-calendar/mine', $key ? ['Authorization' => "Bearer {$key}"] : []);
+        $key = $this->postJson('/api/public/academic-calendar/lookup', ['student_code' => '0012345', 'password' => '123'])->assertOk()->json('data.key');
+
+        $data = $mine($key)->assertOk()->assertJsonPath('data.batch', 'B22')->json('data');
+        $this->assertStringNotContainsString('SOK DARA', json_encode($data));
+        $mine(null)->assertStatus(401)->assertJsonPath('reason', 'signed_out');
+        $mine('made-up')->assertStatus(401);
+        $mine(encrypt('something else'))->assertStatus(401);
+
+        $new = $this->postJson('/api/public/academic-calendar/password', ['student_code' => '0012345', 'current_password' => '123', 'password' => 'my-own-1'])->assertOk()->json('key');
+        $mine($key)->assertStatus(401);
+        $mine($new)->assertOk()->assertJsonPath('data.default_password', false);
+
+        $this->travel(181)->days();
+        $mine($new)->assertStatus(401);
+    }
+
     public function test_the_export_can_be_imported_again(): void
     {
         $this->upload(['fixes' => array_column($this->upload(['dry_run' => 1])->json('issues'), 'suggestion', 'row')])->assertOk();

@@ -97,7 +97,7 @@ class MonthlyStatistics
                 // Active term records, as "year-semester" keys, for the yearly statistics.
                 'terms' => $own->filter(fn ($r) => in_array($r->status, $activeCodes, true))->map(fn ($r) => "{$r->year_level}-{$r->semester}")->unique()->values()->all(),
             ];
-        });
+        })->concat($this->movedOut($facultyOf, $activeCodes, $previousActive));
 
         $allRows = $rows; // every registration, for the month-by-month figures (Total, Other...)
         // Only Current and Drop students make up a batch; the others get their own table.
@@ -228,6 +228,45 @@ class MonthlyStatistics
             ->get(['id', 'batch_id', 'shift_id', 'major_id', 'class_group_id', 'current_year_level', 'current_semester', 'registered_at', 'paid_option_id', 'absent_option_id']);
     }
 
+    /**
+     * Students the chosen campuses lost to a campus outside them (Campus Transfer), as rows with status
+     * Campus Move Out. The live counterpart of the extra lines a saved month has.
+     */
+    private function movedOut(array $facultyOf, array $activeCodes, ?array $previousActive): Collection
+    {
+        $view = MovedOutStudents::view($this->filters['campus_id'] ?? null, $this->campusIds);
+        $lines = MovedOutStudents::lines()->filter(fn ($m) => $view !== null && in_array((int) $m->campus_id, $view, true)
+            && ! MovedOutStudents::countedElsewhere($m, $view));
+        if ($lines->isEmpty()) {
+            return collect();
+        }
+
+        $ids = $lines->pluck('student_id')->unique()->all();
+        // Now at a campus the signed-in user may not see, so without the model's campus limit.
+        $students = DB::table('students')->whereIn('id', $ids)
+            ->when(MonthlyReport::degreeIds(), fn ($q, $degrees) => $q->where(fn ($w) => $w->whereIn('degree_type_id', $degrees)->orWhereNull('degree_type_id')))
+            ->get(['id', 'batch_id', 'major_id'])->keyBy('id');
+        $records = $this->termRecords($ids);
+
+        return $lines->filter(fn ($m) => isset($students[$m->student_id]))->map(fn ($m) => (object) [
+            'status' => MovedOutStudents::STATUS,
+            'batch' => $students[$m->student_id]->batch_id,
+            'shift' => $m->shift_id,
+            'faculty' => $facultyOf[$students[$m->student_id]->major_id] ?? null,
+            'group' => $m->class_group_id,
+            'year' => $m->year_level,
+            'active' => false, 'drop' => true, 'in' => false, 'paid' => true, 'transfer' => false,
+            'part' => MovedOutStudents::STATUS,
+            'absent' => false, 'new' => false,
+            'drop_year' => $m->year_level,
+            'dropped_this_month' => isset($previousActive[$m->student_id]),
+            // Only the semesters before the move were studied here to the end.
+            'terms' => ($records[$m->student_id] ?? collect())
+                ->filter(fn ($r) => in_array($r->status, $activeCodes, true) && [$r->year_level, $r->semester] < [$m->year_level, $m->semester])
+                ->map(fn ($r) => "{$r->year_level}-{$r->semester}")->unique()->values()->all(),
+        ])->values();
+    }
+
     /** @return Collection<int, Collection> student id => term records */
     private function termRecords(array $ids): Collection
     {
@@ -243,7 +282,7 @@ class MonthlyStatistics
      */
     private function snapshotRows(array $snapshotIds): \Illuminate\Database\Query\Builder
     {
-        return DB::table('student_snapshot_rows')
+        return MovedOutStudents::once(DB::table('student_snapshot_rows'), MovedOutStudents::view($this->filters['campus_id'] ?? null, $this->campusIds))
             ->whereIn('student_snapshot_id', $snapshotIds)
             ->when(! empty($this->filters['campus_id']), fn ($q) => $q->where('campus_id', $this->filters['campus_id']))
             ->when($this->campusIds !== null, fn ($q) => $q->whereIn('campus_id', $this->campusIds))

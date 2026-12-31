@@ -55,6 +55,13 @@ return [
             'group' => 'Student Management',
             'actions' => ['view', 'create'],
         ],
+        // A student moves to another campus of the school. view: the list and history, create: transfer a
+        // student, delete: undo a transfer made by mistake, export: Excel list
+        'campus-transfers' => [
+            'label' => 'Campus Transfer',
+            'group' => 'Student Management',
+            'actions' => ['view', 'create', 'delete', 'export'],
+        ],
         'retakes' => [
             'label' => 'Retake & Add Subject',
             'group' => 'Student Management',

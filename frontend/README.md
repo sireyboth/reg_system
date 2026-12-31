@@ -82,7 +82,7 @@ src/
 │  ├─ globals.css              Design tokens, both themes, motion, shell/sidebar CSS
 │  ├─ not-found.tsx
 │  ├─ (auth)/                  Sign-in pages (GuestGuard): /login (office), /lecturer
-│  ├─ (public)/                Student pages, no login: /id-photo, /exam-schedule (see below)
+│  ├─ (public)/                Student pages, no login: /docs, /exam-schedule (see below)
 │  └─ (app)/                   Authenticated routes (AuthGuard + AppShell)
 │     ├─ layout.tsx  loading.tsx  error.tsx
 │     ├─ page.tsx              /            Dashboard
@@ -115,21 +115,40 @@ of UI is needed by two modules, it belongs in `components/ui`.
 
 ## Public student pages (no login)
 
-Pages students open from a shared link, without an account. They live in `src/app/(public)/`
-(centered narrow layout, no guard, no app shell). The backend routes are outside the `auth:sanctum`
+Pages students open from a shared link, without an account. They live in two groups, without a guard or
+the app shell:
+
+- `src/app/(student)/`: the new design for students and parents (`/home`, `/my-calendar`,
+  `/attendance-report`, `/id-photo`). Built with `@/components/student`; colours are the "office" palette in
+  `globals.css` (5d), typeface Noto Sans Khmer. Parents read the report too: write full, plain sentences
+  about "the student", never a code or number alone (`features/attendance/student-report-text.ts`).
+  They look like a school app: pastel cards and black, **without blue** (registrar, 2026-12-31), with the
+  floating bottom bar `StudentNav` in the layout (`<StudentBody nav>` keeps it, other screens slide it away).
+  Wrap each `page.tsx` in `StudentPage`, which slides the page in when a student switches. The pictures of `/home` are
+  drawn in `features/student-home/home-art.tsx`.
+  Signing in and changing the password use the whole-screen `SignInFrame` in `features/student-sign-in/`:
+  crest, glass card, navy and gold, the same on every student page (registrar, 2026-12-31).
+- `src/app/(public)/`: the earlier design (`/docs`, `/exam-schedule`, `/attend`, `/card`),
+  built with `@/components/public`.
+
+`/home` leaves out Exam schedule and Digital Docs on purpose (registrar, 2026-12-29). Their links still
+work; to show one again, add a `ServiceCard` in `features/student-home/student-home-view.tsx`.
+
+The backend routes are outside the `auth:sanctum`
 group in `backend/routes/api.php`, under `/api/public/...`, and **always rate limited** (`throttle`).
 
 | Page             | What the student does                                     | Backend                                    | Staff share button          |
 | ---------------- | --------------------------------------------------------- | ------------------------------------------ | --------------------------- |
+| `/home`          | Start page for students and parents: attendance report, ID card photo, office Telegram, and the student's next dates once they have opened their calendar on this phone | `PublicAcademicCalendarController` (`mine`) | (none) |
 | `/id-photo`      | Signs in (student ID + portal password), checks their card, uploads a photo, downloads the card | `PublicPhotoController`                    | ID Cards screen             |
 | `/card/{token}` | Opened by scanning an ID card's QR code: university logo, the student's current photo, a green "VALID" seal and the student's details, or red "Not valid" for a dropped-out / deferred student (`CardValidity`) | `PublicCardController` | Printed on every card (QR) |
 | `/exam-schedule/{code}` | One exam period only (each term has its own link): day, time, room, seat | `PublicExamScheduleController` → `StudentExamSchedule` service | "Copy student link" on the exam period screen |
 | `/exam-schedule`  | Fallback: every recent published period for their ID       | same                                       | (none, share only if needed) |
-| `/my-calendar`    | Signs in with student ID + password (changes it here too) and sees only: class and make-up start and end, result announcement, supplementary exam 1 and 2 admission and results, and the next semester's start (no name) | `PublicAcademicCalendarController` | "Copy student link" on the Academic Calendar page |
+| `/my-calendar`    | Signs in with student ID + password (changes it here too); the phone then stays signed in for 180 days or until the password changes (`CalendarKey`). The dates follow the student's batch, their own current year and semester, and weekday / weekend. Sees only: class and make-up start and end, result announcement, supplementary exam 1 and 2 admission and results, and the next semester's start (no name) | `PublicAcademicCalendarController` | "Copy student link" on the Academic Calendar page |
 | `/docs`           | Digital Docs: signs in (student ID + the student's password: `123` until changed, locked after 3 wrong tries), sends a Drop Out / Long Leave request (phone, date, Long Leave also a return date at least 2 days later, reason, attachment, tick box), gets a receipt with QR, sees their request history | `StudentPortalController` (token sign-in, `student.portal` middleware) | Digital Docs screens (Drop Out / Long Leave) |
 | `/docs/check/{token}` | Opened by a request's QR code: reference, student, status and who approved. No reason, phone or attachment | `PublicRequestCheckController` | Shown on every request receipt |
 | `/attend/{code}?t=…` | Opened by scanning the lecturer's rotating QR (changes every 30 s). The first time, the student types only their student ID (no password); that phone is then the only one for the ID, and works for no other ID. Shows a large P or L for the session running now and both sessions of the day (session 2 starts only when the lecturer taps it), and may be scanned as often as wished: it counts once. Warns at 6 / 10 / 13 / 16 absences. No location is asked. A new phone or browser, or a phone linked to another ID, is refused until the lecturer or the office taps "Enable scan" next to the student (another ID's phone: that session only, the phone stays with its owner), or the office removes the link | `PublicAttendanceController` → `AttendanceScanner` service, `throttle:attendance` | Session screen in Attendance (QR on screen, never printed) |
-| `/attendance-report` | The student's own report card: scores and attendance of every subject this semester, on screen any time, as PDF 3 times a semester (phone share sheet). Opens only on a phone that has checked in to a class, because the portal password is shared | `PublicAttendanceController` (`report`, `report/download`) → `ReportCard` service | Button at the bottom of the scan result |
+| `/attendance-report` | The student's own report card: scores and attendance of every subject this semester, on screen any time, as PDF 3 times a semester (phone share sheet), and what each number of absences leads to. Opens only on a phone that has checked in to a class, because the portal password is shared | `PublicAttendanceController` (`report`, `report/download`) → `ReportCard` service | Button at the bottom of the scan result |
 
 Each exam period has a random `public_code` (made automatically), so its link is
 `/exam-schedule/{public_code}` and cannot be guessed by counting ids. Students only see a period once

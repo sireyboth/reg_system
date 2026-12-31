@@ -501,7 +501,8 @@ class AttendanceLecturerTest extends TestCase
         AttendanceDevice::query()->update(['last_used_at' => now()]);
 
         $this->getJson('/api/public/attendance/report', $headers)->assertOk()->assertJsonPath('downloads_left', 3)
-            ->assertJsonPath('data.subjects.0.totals.present', 1)->assertJsonPath('data.subjects.0.lecturer', 'SOK DARA');
+            ->assertJsonPath('data.subjects.0.totals.present', 1)->assertJsonPath('data.subjects.0.lecturer', 'SOK DARA')
+            ->assertJsonPath('sessions_total', 30)->assertJsonPath('absence_rules.3', ['from' => 16, 'key' => 'retake_course']);
         foreach ([2, 1, 0] as $left) {
             $this->postJson('/api/public/attendance/report/download', [], $headers)->assertOk()->assertJsonPath('downloads_left', $left);
         }

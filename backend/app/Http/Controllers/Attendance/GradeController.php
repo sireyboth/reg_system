@@ -9,6 +9,7 @@ use App\Models\Attendance\ParentSend;
 use App\Models\Student;
 use App\Services\Attendance\ParentBot;
 use App\Services\Attendance\EGrade;
+use App\Services\Attendance\OldCampusAttendance;
 use App\Services\Attendance\ReportCard;
 use App\Services\Attendance\UnpaidStudents;
 use Illuminate\Http\JsonResponse;
@@ -83,7 +84,7 @@ class GradeController extends Controller
         );
         $counts = EGrade::markCounts([$class->id], [$student]);
 
-        return response()->json(['data' => ['id' => $student, ...$grades->result($counts["{$class->id}-{$student}"] ?? [], $grade->refresh(), $max)]]);
+        return response()->json(['data' => ['id' => $student, ...$grades->result($counts["{$class->id}-{$student}"] ?? [], $grade->refresh(), $max, OldCampusAttendance::absencesInto($class, [$student])[$student] ?? 0)]]);
     }
 
     /** Report cards of one student, or of every student in a class. They show other lecturers' scores: office only. */

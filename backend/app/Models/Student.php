@@ -62,7 +62,7 @@ class Student extends Model
         ...self::LIST_RELATIONS,
         'absentOption', 'paidOption', 'accountApprovalOption', 'previousEducation', 'transfer.newMajor',
         'termRecords.academicYear', 'termRecords.classGroup', 'scholarships',
-        'statusHistories.changedBy', 'createdBy',
+        'statusHistories.changedBy', 'createdBy', 'campusTransfers.fromCampus', 'campusTransfers.toCampus',
     ];
 
     protected function casts(): array
@@ -77,6 +77,7 @@ class Student extends Model
             'card_exported_at' => 'datetime',
             'photo_upload_pass_until' => 'datetime',
             'portal_sign_ins' => 'integer',
+            'portal_last_sign_in_at' => 'datetime',
             'current_year_level' => 'integer',
             'current_semester' => 'integer',
         ];
@@ -153,6 +154,12 @@ class Student extends Model
     public function transfer(): HasOne
     {
         return $this->hasOne(StudentTransfer::class);
+    }
+
+    /** Moves between campuses of the school, oldest first. */
+    public function campusTransfers(): HasMany
+    {
+        return $this->hasMany(CampusTransfer::class)->orderBy('id');
     }
 
     public function scholarships(): HasMany

@@ -113,11 +113,15 @@ class StudentDashboard
                         continue;
                     }
 
-                    $this->add($trend[$periodKey], $counts, $row->gender === 'F');
+                    // Moved to a campus that is also in these totals: Move Out only on the old campus's own figures.
+                    $campusOnly = MovedOutStudents::countedElsewhere($row, MovedOutStudents::view($this->filters['campus_id'] ?? null, $this->campusIds));
+                    if (! $campusOnly) {
+                        $this->add($trend[$periodKey], $counts, $row->gender === 'F');
+                    }
                     if (! $detailed) {
                         continue;
                     }
-                    foreach ($this->bucketsOf($row) as $bucket) {
+                    foreach ($this->bucketsOf($row, $campusOnly) as $bucket) {
                         if (! isset($buckets[$bucket][$periodKey])) {
                             $buckets[$bucket][$periodKey] = $this->blank();
                             if ($last !== null) {
@@ -175,7 +179,7 @@ class StudentDashboard
             ->where('student_snapshot_id', $snapshotId)
             ->when($this->campusIds !== null, fn ($q) => $q->whereIn('campus_id', $this->campusIds))
             ->when(MonthlyReport::degreeIds(), fn ($q, $ids) => $q->where(fn ($w) => $w->whereIn('degree_type_id', $ids)->orWhereNull('degree_type_id')))
-            ->get(['student_code', 'gender', 'campus_id', 'major_id', 'shift_id', 'batch_id', 'term_status', 'is_transfer']);
+            ->get(['student_code', 'gender', 'campus_id', 'moved_to_campus_id', 'major_id', 'shift_id', 'batch_id', 'term_status', 'is_transfer']);
     }
 
     private function matches(object $row): bool
@@ -220,7 +224,7 @@ class StudentDashboard
     }
 
     /** @return list<string> */
-    private function bucketsOf(object $row): array
+    private function bucketsOf(object $row, bool $campusOnly): array
     {
         $campus = 'campus:'.(int) $row->campus_id;
         $buckets = ['all', $campus];
@@ -229,7 +233,7 @@ class StudentDashboard
             array_push($buckets, $own, "{$campus}/{$own}");
         }
 
-        return $buckets;
+        return $campusOnly ? array_values(array_filter($buckets, fn ($b) => str_starts_with($b, 'campus:'))) : $buckets;
     }
 
     /** Figures of one group: [all students, female students] per key. Movements start unknown. */

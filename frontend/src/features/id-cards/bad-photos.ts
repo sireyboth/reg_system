@@ -13,7 +13,8 @@ export async function findBadPhotos(cards: IdCardData[]) {
           if (!photo) bad.push({ card, problem: "The photo could not be loaded." });
           else await checkPhoto(photo);
         } catch (err) {
-          if (!(err instanceof PhotoError)) throw err;
+          // No connection, or a browser that cannot check: no card is bad, the whole run stops with that reason.
+          if (!(err instanceof PhotoError && err.aboutPhoto)) throw err;
           bad.push({ card, problem: err.message });
         }
       }),
