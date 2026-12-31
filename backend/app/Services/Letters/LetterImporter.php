@@ -185,6 +185,8 @@ class LetterImporter
                 'recipient' => $v['name'] ?? ($record ? trim($record->en_surname.' '.$record->en_given_name) : null),
                 'subject' => null, 'urgent' => $urgent, 'language' => $language, 'campus_id' => $campusId, 'note' => $note,
                 'status' => $status, 'cancel_reason' => null, 'cancelled_at' => $status === 'cancelled' ? $createdAt : null,
+                // Bulk insert skips the model's done_at rule: an imported Done letter was finished on its issue date.
+                'done_at' => $status === 'done' && $issue ? $createdAt : null,
                 'issue_date' => $issue?->toDateString(), 'printed_at' => $printed?->toDateString(),
                 ...$this->snapshot($v, $record),
                 'created_by' => $userId, 'updated_by' => $userId, 'created_at' => $createdAt, 'updated_at' => $createdAt,

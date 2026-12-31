@@ -104,6 +104,11 @@ These rules represent actual registrar business logic. Never change them based o
 - Bachelor only; a number needs all 14 details, both គល់បញ្ជីចូល and គល់បញ្ជីចេញ ticked, and Y1S1–Y4S2 paid and passed (`CertificateEligibility`). Every batch is blocked, and each letter takes a new number.
 - B18 and below were already printed: check the record and record it in Outgoing Letters only. A print format is to be built for B19 onwards.
 
+### Certificate Letters report (Reports menu), 2026-12-30
+- Counted from the Outgoing Letters register only (`MonthlyLetters`), in Phnom Penh months. `letters.done_at` is the finish date; the `Letter` model sets it on In progress → Done and clears it on going back (the importer bulk-inserts and sets it itself).
+- One letter = 1 document, a copy included. By letter type a copy counts only in a "Copy of <original>" row (`copy_of_type`), never in the original's row.
+- Done excludes letters cancelled now. Imported letters with no issue date and no "created" log are left out of every count and reported separately.
+
 ### ID card photos, confirmed 2026-12-27
 - A photo must be at least 600x800 px, sharp, and show exactly one front-facing human face. Students and staff alike; there is no override.
 - Checked in the browser (`features/id-cards/check-photo.ts`) before upload, print, PDF export and card download. The server enforces only the file type and size (`PublicPhotoController::PHOTO_RULES`).

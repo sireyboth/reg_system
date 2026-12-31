@@ -37,12 +37,39 @@ class Letter extends Model
             'issue_date' => 'date',
             'printed_at' => 'date',
             'cancelled_at' => 'datetime',
+            'done_at' => 'datetime',
             'snap_date_of_birth' => 'date',
             'snap_transcript' => 'array',
             'snap_status' => 'array',
             'snap_provisional' => 'array',
             'status_year' => 'integer',
         ];
+    }
+
+    /**
+     * done_at = when the letter was finished, counted by the monthly Certificate Letters report. Kept here so every
+     * status change follows one rule. Only In progress -> Done sets it, so a rejected reissue (back to Done) keeps the
+     * first date (or none), and Reissue pending, Replaced and Cancelled leave it alone. Going back to In progress
+     * clears it. The importer bulk-inserts (no model events), so it sets done_at itself.
+     */
+    protected static function booted(): void
+    {
+        static::saving(function (Letter $letter) {
+            if (! $letter->isDirty('status')) {
+                return;
+            }
+            if ($letter->status === 'in_progress') {
+                $letter->done_at = null;
+            } elseif ($letter->status === 'done' && (! $letter->exists || $letter->getOriginal('status') === 'in_progress')) {
+                $letter->done_at ??= now();
+            }
+        });
+    }
+
+    // The status change itself is logged; the date that follows from it is not a separate change.
+    protected function activityIgnoredColumns(): array
+    {
+        return ['done_at'];
     }
 
     // The log is kept against the certificate record when there is one, otherwise the letter (an old letter

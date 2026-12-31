@@ -33,6 +33,7 @@ use App\Http\Controllers\IdCards\PublicCardController;
 use App\Http\Controllers\IdCards\PublicPhotoController;
 use App\Http\Controllers\Letters\LetterController;
 use App\Http\Controllers\Reports\MonthlyReportController;
+use App\Http\Controllers\Reports\MonthlyLettersController;
 use App\Http\Controllers\Reports\MonthlyStatisticsController;
 use App\Http\Controllers\Reports\StudentReportController;
 use App\Http\Controllers\Reports\StudentsByClassController;
@@ -314,6 +315,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/monthly-report/trends', [MonthlyReportController::class, 'trends'])->middleware('permission:monthly-report.view');
     Route::get('/reports/monthly-statistics', [MonthlyStatisticsController::class, 'show'])->middleware('permission:monthly-report.view');
     Route::get('/reports/monthly-statistics/export', [MonthlyStatisticsController::class, 'export'])->middleware('permission:monthly-report.export');
+    Route::get('/reports/monthly-letters', [MonthlyLettersController::class, 'show'])->middleware('permission:monthly-report.view');
+    Route::get('/reports/monthly-letters/export', [MonthlyLettersController::class, 'export'])->middleware('permission:monthly-report.export');
     Route::get('/reports/student-report', [StudentReportController::class, 'show'])->middleware('permission:monthly-report.view');
     Route::get('/reports/student-report/dashboard', [StudentReportController::class, 'dashboard'])->middleware('permission:monthly-report.view');
     Route::get('/reports/student-report/export', [StudentReportController::class, 'export'])->middleware('permission:monthly-report.export');
