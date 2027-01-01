@@ -25,10 +25,10 @@ class FacultyReportExporter
         $batches = array_column($all['batches'], 'label', 'id');
 
         $sheet = ExcelSheet::first($writer, 'Major by year')->title($title)
-            ->note('Studying now = current semester is active. Dropped = current semester has a drop status. F = female.');
+            ->note('Active now = current semester is active. Dropped = current semester has a drop status. F = female.');
         foreach ($report['sections'] as $section) {
             $sheet->blank()->section(mb_strtoupper($section['label']));
-            $sheet->header(['Faculty', 'Major', 'Campus', ...collect($years)->flatMap(fn ($y) => ["Year {$y}", "Year {$y} F"])->all(), 'Studying', 'F', 'Dropped', 'Dropped F', 'Drop %'], main: false);
+            $sheet->header(['Faculty', 'Major', 'Campus', ...collect($years)->flatMap(fn ($y) => ["Year {$y}", "Year {$y} F"])->all(), 'Active', 'F', 'Dropped', 'Dropped F', 'Drop %'], main: false);
             foreach ($section['majors'] as $major) {
                 foreach ($major['campuses'] as $campus) {
                     $sheet->row([$faculty($major), ...$this->yearRow($major['label'], $campus['label'], $campus)]);
@@ -51,7 +51,7 @@ class FacultyReportExporter
         $sheet->finish();
 
         $sheet = ExcelSheet::next($writer, 'By semester')->title($title)->note('Each batch from its first semester.');
-        $sheet->blank()->header(['Batch', 'Semester', 'Studying', 'F', 'Dropped', 'Dropped F']);
+        $sheet->blank()->header(['Batch', 'Semester', 'Active', 'F', 'Dropped', 'Dropped F']);
         foreach ($all['batches'] as $batch) {
             foreach ($batch['terms'] as $i => $cell) {
                 if ($cell !== null) {
@@ -63,7 +63,7 @@ class FacultyReportExporter
 
         $sheet = ExcelSheet::next($writer, 'SWOT')->title($title);
         $sheet->blank()->header(['Key figure', 'All', 'Female'], main: false);
-        $sheet->row(['Studying now', ...$all['now']['total']]);
+        $sheet->row(['Active now', ...$all['now']['total']]);
         foreach ($years as $y) {
             $sheet->row(["Year {$y}", ...$all['now']['years'][$y - 1]]);
         }

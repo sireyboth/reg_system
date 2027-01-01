@@ -80,7 +80,7 @@ export function MonthCard({ filters, options }: { filters: ByYearFilters & { deg
         />
         <SegmentedTabs<Figure>
           items={[
-            { id: "studying", label: "Studying" },
+            { id: "studying", label: "Active" },
             { id: "dropped", label: "Dropped" },
           ]}
           value={figure}

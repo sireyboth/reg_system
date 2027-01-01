@@ -116,7 +116,7 @@ function MajorTable({ majors, faculties, years, split, byCode, totalsOnly }: { m
               </th>
             ))}
             <th className={t.th} style={cellTone("#2563eb", 20)}>
-              Studying
+              Active
             </th>
             <th className={t.th} style={cellTone("#e11d48", 18)}>
               Dropped
@@ -306,7 +306,7 @@ export function FacultyReportView() {
                 <SegmentedTabs<"years" | "totals">
                   items={[
                     { id: "years", label: "By year" },
-                    { id: "totals", label: "Studying & dropped only" },
+                    { id: "totals", label: "Active & dropped only" },
                   ]}
                   value={columns}
                   onChange={setColumns}
@@ -334,7 +334,7 @@ export function FacultyReportView() {
 
             <Card
               flush
-              title="Studying now"
+              title="Active now"
               actions={
                 <SegmentedTabs
                   items={[
@@ -450,8 +450,8 @@ function Summary({ section }: { section: Section }) {
   const largest = bySize[0];
   const smallest = bySize.length > 1 ? bySize[bySize.length - 1] : undefined;
   const cards = [
-    { label: "Studying now", value: nf.format(studying), sub: `♀ ${nf.format(female)} (${studying ? Math.round((female / studying) * 100) : 0}%)`, color: "#2563eb" },
-    { label: "Dropped", value: nf.format(dropped[0]), sub: `♀ ${nf.format(dropped[1])} · ${dropRate(dropped[0], studying)} of studying`, color: "#e11d48" },
+    { label: "Active now", value: nf.format(studying), sub: `♀ ${nf.format(female)} (${studying ? Math.round((female / studying) * 100) : 0}%)`, color: "#2563eb" },
+    { label: "Dropped", value: nf.format(dropped[0]), sub: `♀ ${nf.format(dropped[1])} · ${dropRate(dropped[0], studying)} of active`, color: "#e11d48" },
     { label: "Largest major", value: largest ? nf.format(largest.total[0]) : "—", sub: largest?.label ?? "No students", color: "#16a34a" },
     { label: "Smallest major", value: smallest ? nf.format(smallest.total[0]) : "—", sub: smallest?.label ?? "Only one major", color: "#d97706" },
   ];

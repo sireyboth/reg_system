@@ -12,7 +12,7 @@ import { cn } from "@/lib/cn";
 
 /*
  * "Students by Faculty and Major" on paper (A4 landscape): one page for each batch by study year, then one
- * page of who is studying now. Black and grey only, red for dropped students, so it reads in a photocopy.
+ * page of who is studying now. Blue, with red for dropped students only.
  */
 
 const nf = new Intl.NumberFormat("en-US");
@@ -33,14 +33,14 @@ function sum(rows: Row[], match: (r: Row) => boolean): Figure {
 
 const percent = (dropped: number, studying: number) => (studying > 0 ? `${Math.round((dropped / studying) * 1000) / 10}%` : "—");
 
-const cell = "border border-[#999] px-1.5 py-[2px] text-center leading-4 whitespace-nowrap";
-const head = "border border-[#999] bg-[#e8e8e8] px-1.5 py-1 text-center font-bold";
-const band = "border border-[#999] bg-[#222] px-1.5 py-1 text-center font-bold text-white";
+const cell = "border border-[#93acd6] px-1.5 py-[2px] text-center leading-4 whitespace-nowrap";
+const head = "border border-[#93acd6] bg-[#dbe7fb] px-1.5 py-1 text-center font-bold";
+const band = "border border-[#93acd6] bg-[#1e4fa3] px-1.5 py-1 text-center font-bold text-white";
 
 /** A figure with its female students beside it; zero is left as a faint dash. */
 function Num({ value, red, strong, className }: { value: Figure; red?: boolean; strong?: boolean; className?: string }) {
   return (
-    <td className={cn(cell, strong && "bg-[#f3f3f3] font-bold", className)}>
+    <td className={cn(cell, strong && "bg-[#eef4fd] font-bold", className)}>
       {value[0] === 0 ? (
         <span className="text-[#aaa]">–</span>
       ) : (
@@ -72,7 +72,7 @@ function groups(data: FacultySheet, rows: Row[]) {
 
 function Letterhead({ title, subtitle }: { title: string; subtitle: string }) {
   return (
-    <header className="mb-2 flex items-center gap-3 border-b-2 border-[#222] pb-2">
+    <header className="mb-2 flex items-center gap-3 border-b-2 border-[#1e4fa3] pb-2">
       {/* eslint-disable-next-line @next/next/no-img-element -- static logo, also used when printing */}
       <img src="/logo_wu.webp" alt="" className="h-12 w-auto" />
       <div>
@@ -80,7 +80,7 @@ function Letterhead({ title, subtitle }: { title: string; subtitle: string }) {
         <p className="text-[11px] font-semibold uppercase tracking-wide">Western University</p>
       </div>
       <div className="ml-auto text-right">
-        <h2 className="text-[17px] font-bold">{title}</h2>
+        <h2 className="text-[17px] font-bold text-[#1e4fa3]">{title}</h2>
         <p className="text-[12px] text-[#444]">{subtitle}</p>
       </div>
     </header>
@@ -94,7 +94,7 @@ function MajorRows({ data, rows, codeOnly, columns, figures }: { data: FacultySh
       {groups(data, rows).map((group) => (
         <Fragment key={group.id ?? "none"}>
           <tr>
-            <td colSpan={columns} className="border border-[#999] bg-[#f3f3f3] px-2 py-[2px] text-left text-[11px] font-bold uppercase">
+            <td colSpan={columns} className="border border-[#93acd6] bg-[#eef4fd] px-2 py-[2px] text-left text-[11px] font-bold uppercase">
               {group.label}
             </td>
           </tr>
@@ -108,8 +108,8 @@ function MajorRows({ data, rows, codeOnly, columns, figures }: { data: FacultySh
           ))}
         </Fragment>
       ))}
-      <tr className="border-t-2 border-[#222]">
-        <td colSpan={codeOnly ? 2 : 3} className={cn(cell, "bg-[#e8e8e8] text-left font-bold")}>
+      <tr className="border-t-2 border-[#1e4fa3]">
+        <td colSpan={codeOnly ? 2 : 3} className={cn(cell, "bg-[#dbe7fb] text-left font-bold")}>
           TOTAL · សរុបរួម
         </td>
         {figures(null)}
@@ -142,7 +142,7 @@ function BatchPage({ data, batch, codeOnly, subtitle }: { data: FacultySheet; ba
 
   // The summary reads across, one row for each study year, so it stays short enough for the same page.
   const summary: { label: string; match: (r: Row) => boolean; strong?: boolean }[] = [
-    { label: "Studying", match: () => true, strong: true },
+    { label: "Active", match: () => true, strong: true },
     ...(data.degrees.length > 1
       ? data.degrees.filter((d) => history.some((r) => r.degree_type_id === d.id)).map((d) => ({ label: d.label, match: (r: Row) => r.degree_type_id === d.id }))
       : []),
@@ -153,15 +153,15 @@ function BatchPage({ data, batch, codeOnly, subtitle }: { data: FacultySheet; ba
     <section className="sheet-page">
       <Letterhead title={`Students by Faculty and Major · ${batch.label}`} subtitle={subtitle} />
       <p className="mb-1.5 text-[13px]">
-        Studying now <b className="text-[17px]">{nf.format(studying[0])}</b> (♀ {nf.format(studying[1])}) · Dropped now{" "}
+        Active now <b className="text-[17px]">{nf.format(studying[0])}</b> (♀ {nf.format(studying[1])}) · Dropped now{" "}
         <b className="text-[17px] text-[#c00000]">{nf.format(dropped[0])}</b> (♀ {nf.format(dropped[1])}) · Unpaid <b>{nf.format(unpaid[0])}</b>
       </p>
       <table className="w-full border-collapse text-[12px]">
         <thead>
           <tr>
             <MajorHead codeOnly={codeOnly} rowSpan={2} />
-            <th rowSpan={2} className={cn(head, "w-20")}>Studying now</th>
-            <th colSpan={years.length} className={band}>Studying in</th>
+            <th rowSpan={2} className={cn(head, "w-20")}>Active now</th>
+            <th colSpan={years.length} className={band}>Active in</th>
             <th colSpan={years.length} className={cn(band, "!bg-[#c00000]")}>Dropped in</th>
           </tr>
           <tr>
@@ -238,13 +238,13 @@ function NowPage({ data, codeOnly, subtitle }: { data: FacultySheet; codeOnly: b
 
   return (
     <section className="sheet-page">
-      <Letterhead title="Currently Studying · និស្សិតកំពុងសិក្សា" subtitle={subtitle} />
+      <Letterhead title="Current Students · និស្សិតកំពុងសិក្សា" subtitle={subtitle} />
       <table className="w-full border-collapse text-[12px]">
         <thead>
           <tr>
             <MajorHead codeOnly={codeOnly} rowSpan={2} />
-            <th colSpan={years.length + 1} className={band}>Studying now</th>
-            {campuses.length > 0 && <th colSpan={campuses.length} className={cn(band, "!bg-[#555]")}>By campus</th>}
+            <th colSpan={years.length + 1} className={band}>Active now</th>
+            {campuses.length > 0 && <th colSpan={campuses.length} className={cn(band, "!bg-[#3b74c9]")}>By campus</th>}
             <th rowSpan={2} className={cn(band, "!bg-[#c00000]")}>Dropped now</th>
           </tr>
           <tr>
@@ -316,8 +316,8 @@ function NowPage({ data, codeOnly, subtitle }: { data: FacultySheet; codeOnly: b
       )}
 
       <p className="mt-2 text-[10px] text-[#555]">
-        ♀ = female students. Studying in a year = active in that year&apos;s first semester; dropped in a year = moved out, deferred or dropped out in either semester. Studying
-        and dropped now = the current semester. Unpaid students are counted as studying. Add Subject and Retake Subject are not counted. Drop % = dropped ÷ studying.
+        ♀ = female students. Active in a year = active in that year&apos;s first semester; dropped in a year = moved out, deferred or dropped out in either semester. Active
+        and dropped now = the current semester. Unpaid students are counted as active. Add Subject and Retake Subject are not counted. Drop % = dropped ÷ active.
       </p>
     </section>
   );
@@ -375,7 +375,7 @@ export function FacultyPrintView() {
   return (
     <div className="min-h-dvh bg-[#e5e5e5] text-[#111] print:bg-white">
       <style>{`.sheet-page { width: 1060px; margin: 0 auto 16px; background: #fff; padding: 24px; box-sizing: content-box; } .sheet-page tr, .keep { break-inside: avoid; } @media print { @page { size: A4 landscape; margin: 8mm; } :root, html, body { background: #fff !important; color-scheme: light !important; } * { -webkit-print-color-adjust: exact; print-color-adjust: exact; } .sheet-page { width: 1060px; margin: 0 auto; padding: 0; box-shadow: none; } .sheet-page + .sheet-page { break-before: page; } }`}</style>
-      <div className="sticky top-0 z-10 flex flex-wrap items-end gap-3 bg-[#111] px-4 py-2.5 text-white print:hidden [&_label]:text-white">
+      <div className="sticky top-0 z-10 flex flex-wrap items-end gap-3 bg-[#1e4fa3] px-4 py-2.5 text-white print:hidden [&_label]:text-white">
         <div className="w-48">
           <ChoiceSelect id="fp-campus" label="Campus" emptyLabel="All campuses" value={filters.campus_id ?? ""} onChange={set("campus_id")} options={options(choices?.campuses)} />
         </div>
