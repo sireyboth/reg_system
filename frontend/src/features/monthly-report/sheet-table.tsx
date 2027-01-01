@@ -92,8 +92,10 @@ export function SheetTable({ data, grid, target, base }: { data: MonthlyReport; 
       title="Batch and shift sheet"
       description="Batches by shift, as on the office sheet."
       flush
-      actions={
-        campuses.length > 1 ? (
+    >
+      {/* Below the title, not beside it: with several campuses the tabs squeezed the title to one word a line. */}
+      {campuses.length > 1 && (
+        <div className="overflow-x-auto px-4 pt-3">
           <Tabs
             variant="segmented"
             label="Campus"
@@ -101,9 +103,8 @@ export function SheetTable({ data, grid, target, base }: { data: MonthlyReport; 
             onChange={setCampus}
             items={[{ value: "all", label: "All campuses" }, ...campuses.map((c) => ({ value: String(c.id), label: c.label }))]}
           />
-        ) : undefined
-      }
-    >
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-1.5 px-4 py-3">
         <span className="mr-1 text-xs font-medium text-fg-muted">Columns:</span>
         {data.metrics.map((m) => {
@@ -132,14 +133,14 @@ export function SheetTable({ data, grid, target, base }: { data: MonthlyReport; 
         <div className="flex flex-col gap-6 overflow-x-auto px-4 pb-5">
           {blocks.map((block) => (
             <table key={block.label} className={cn(tbl.table, "border-l border-t")}>
+              {/* Says which month and campus this is, without a column repeating it down the side. */}
+              <caption className="mb-2 text-left text-sm font-semibold">
+                <span className="sticky left-0">
+                  {block.label} · {campusName}
+                </span>
+              </caption>
               <thead>
                 <tr>
-                  <th rowSpan={2} className={cn(tbl.th, "px-3 max-sm:px-1 max-sm:text-[10px]")}>
-                    CAMPUS
-                  </th>
-                  <th rowSpan={2} className={cn(tbl.th, "px-3 max-sm:px-1 max-sm:text-[10px]")}>
-                    MONTH
-                  </th>
                   <th rowSpan={2} className={cn(tbl.th, "px-3 max-sm:px-1 max-sm:text-[10px]")}>
                     BATCH
                   </th>
@@ -163,18 +164,8 @@ export function SheetTable({ data, grid, target, base }: { data: MonthlyReport; 
                 </tr>
               </thead>
               <tbody>
-                {batches.map((b, i) => (
+                {batches.map((b) => (
                   <tr key={b.id} className={tbl.tr}>
-                    {i === 0 && (
-                      <>
-                        <td rowSpan={batches.length} className={cn(tbl.td, "bg-surface-muted px-3 text-[15px] font-bold uppercase")}>
-                          <span className="inline-block max-sm:rotate-180 max-sm:[writing-mode:vertical-rl]">{campusName}</span>
-                        </td>
-                        <td rowSpan={batches.length} className={cn(tbl.td, "px-3 text-[15px] font-bold", block.kind === "change" ? "bg-tile-orange" : "bg-tile-green")}>
-                          <span className="inline-block max-sm:rotate-180 max-sm:[writing-mode:vertical-rl]">{block.kind === "change" ? "CHANGE" : block.label.toUpperCase()}</span>
-                        </td>
-                      </>
-                    )}
                     <td className={cn(tbl.td, "px-3 font-semibold")}>{b.label}</td>
                     {groups.map((g) => (
                       <Fragment key={g}>
@@ -187,7 +178,7 @@ export function SheetTable({ data, grid, target, base }: { data: MonthlyReport; 
                   </tr>
                 ))}
                 <tr className={tbl.total}>
-                  <td colSpan={3} className={cn(tbl.td, "px-3 text-[15px]")}>
+                  <td className={cn(tbl.td, "px-3 text-[15px]")}>
                     TOTAL
                   </td>
                   {groups.map((g) => (

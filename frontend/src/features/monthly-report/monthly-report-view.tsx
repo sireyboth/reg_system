@@ -201,7 +201,7 @@ export function MonthlyReportView() {
               <>
                 {/* The office reads the shift numbers first, so the sheet is on the opening tab too. */}
                 {data.compare && <SheetTable data={data} grid={data.compare.grid} target={{ month: data.compare.target, label: data.compare.target_label }} />}
-                <OverviewSection data={data} />
+                <OverviewSection data={data} upTo={data.compare?.target} />
               </>
             )}
             {tab === "compare" && <CompareSection data={data} filters={filters} onChange={setFilters} />}
@@ -281,9 +281,9 @@ function FilterBar({
   const options = (items: { id: number; label: string }[] | undefined) => (items ?? []).map((i) => ({ value: String(i.id), label: i.label }));
   const majors = (f?.majors ?? []).filter((m) => !filters.faculty_id || String(m.faculty_id) === filters.faculty_id);
   const months = [...(data?.snapshots ?? [])].reverse().map((s) => ({ value: s.month, label: s.label }));
-  // The month pickers above the comparison are not counted as filters.
-  const active = Object.entries(filters).filter(([key, value]) => value && key !== "base" && key !== "target").length;
-  // Campus and Batch are the everyday filters; the rest stay folded until asked for.
+  // "Compared with" belongs to the comparison, so it is not counted as a filter.
+  const active = Object.entries(filters).filter(([key, value]) => value && key !== "base").length;
+  // Campus, Batch, Month, Year and Semester are the everyday filters; the rest stay folded until asked for.
   const [more, setMore] = useState(false);
 
   return (
@@ -294,31 +294,32 @@ function FilterBar({
             <ChoiceSelect id="mr-campus" label="Campus" emptyLabel="All campuses" value={filters.campus_id ?? ""} onChange={set("campus_id")} options={options(f?.campuses)} />
           )}
           <ChoiceSelect id="mr-batch" label="Batch" emptyLabel="All batches" value={filters.batch_id ?? ""} onChange={set("batch_id")} options={options(f?.batches)} />
+          <ChoiceSelect id="mr-month" label="Month" emptyLabel="Latest month" value={filters.target ?? ""} onChange={set("target")} options={[...months].reverse()} />
+          <ChoiceSelect
+            id="mr-year"
+            label="Year"
+            emptyLabel="All years"
+            value={filters.year_level ?? ""}
+            onChange={set("year_level")}
+            options={(f?.year_levels ?? []).map((y) => ({ value: String(y), label: `Year ${y}` }))}
+          />
+          <ChoiceSelect
+            id="mr-semester"
+            label="Semester"
+            emptyLabel="Both semesters"
+            value={filters.semester ?? ""}
+            onChange={set("semester")}
+            options={[
+              { value: "1", label: "Semester 1" },
+              { value: "2", label: "Semester 2" },
+            ]}
+          />
           {more && (
             <>
               <ChoiceSelect id="mr-faculty" label="Faculty" emptyLabel="All faculties" value={filters.faculty_id ?? ""} onChange={set("faculty_id")} options={options(f?.faculties)} />
               <ChoiceSelect id="mr-major" label="Major" emptyLabel="All majors" value={filters.major_id ?? ""} onChange={set("major_id")} options={options(majors)} />
               <ChoiceSelect id="mr-shift" label="Shift" emptyLabel="All shifts" value={filters.shift_id ?? ""} onChange={set("shift_id")} options={options(f?.shifts)} />
               <ChoiceSelect id="mr-degree" label="Degree" emptyLabel="All degrees" value={filters.degree_type_id ?? ""} onChange={set("degree_type_id")} options={options(f?.degree_types)} />
-              <ChoiceSelect
-                id="mr-year"
-                label="Year"
-                emptyLabel="All years"
-                value={filters.year_level ?? ""}
-                onChange={set("year_level")}
-                options={(f?.year_levels ?? []).map((y) => ({ value: String(y), label: `Year ${y}` }))}
-              />
-              <ChoiceSelect
-                id="mr-semester"
-                label="Semester"
-                emptyLabel="Both semesters"
-                value={filters.semester ?? ""}
-                onChange={set("semester")}
-                options={[
-                  { value: "1", label: "Semester 1" },
-                  { value: "2", label: "Semester 2" },
-                ]}
-              />
               <ChoiceSelect id="mr-from" label="Table from" emptyLabel="Latest 12" value={filters.from ?? ""} onChange={set("from")} options={months} />
               <ChoiceSelect id="mr-to" label="Table to" emptyLabel="Latest" value={filters.to ?? ""} onChange={set("to")} options={months} />
             </>
@@ -328,7 +329,7 @@ function FilterBar({
               {more ? "Fewer filters" : "More filters"}
             </Button>
             {active > 0 && (
-              <Button variant="ghost" onClick={() => onChange({ base: filters.base, target: filters.target })}>
+              <Button variant="ghost" onClick={() => onChange({ base: filters.base })}>
                 Clear {active}
               </Button>
             )}
