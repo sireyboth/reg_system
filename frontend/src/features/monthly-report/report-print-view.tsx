@@ -452,13 +452,14 @@ function FigureHead({ first }: { first: string }) {
   );
 }
 
+/** A row with no students behind it (a semester not reached yet) has no figures: each shows a dash. */
 function FigureRow({ label, values, strong, change }: { label: ReactNode; values: MetricValues; strong?: boolean; change?: MetricValues | null }) {
   return (
     <tr className={strong ? "bg-[#f1d0d0] font-bold" : ""}>
       <td className={`${cell} text-left`}>{label}</td>
       {TABLE_FIGURES.map((k) => (
-        <td key={k} className={`${cell} text-right tabular-nums ${k === "active" || k === "drop" ? "font-bold" : ""} ${values[k] === 0 ? "text-[#aaa]" : ""}`}>
-          {nf.format(values[k])}
+        <td key={k} className={`${cell} text-right tabular-nums ${k === "active" || k === "drop" ? "font-bold" : ""} ${!values[k] ? "text-[#aaa]" : ""}`}>
+          {values[k] === undefined ? "–" : nf.format(values[k])}
           {change && change[k] !== 0 && (
             <span className={`block text-[9.5px] ${verdict(k, change[k]) === "good" ? "text-[#15803d]" : "text-[#b91c1c]"}`}>
               {change[k] > 0 ? "▲" : "▼"}
