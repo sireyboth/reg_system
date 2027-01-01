@@ -150,6 +150,22 @@ class WorkPlanTest extends TestCase
         $this->assertSame([1, 1, 1, 1, 1], array_column($merged, 'unit'));
     }
 
+    public function test_the_pop_up_calendar_has_start_and_due_days_with_the_focal_person(): void
+    {
+        $this->travelTo('2027-01-05 09:00');
+        $this->headings('1.1');
+        $admin = User::where('email', 'admin@example.com')->firstOrFail();
+        $this->actingAs($admin)->putJson('/api/awp/focals/1', ['name' => 'Sok Dara'])->assertOk();
+        $this->postJson('/api/awp/activities', $this->row(['start_date' => '2027-01-07', 'duration_days' => 3]))->assertCreated();
+        $this->postJson('/api/awp/activities', $this->row(['name' => 'Finished', 'status' => 'done', 'start_date' => '2027-01-07']))->assertCreated();
+        $this->postJson('/api/awp/activities', $this->row(['name' => 'Later', 'start_date' => '2027-03-01']))->assertCreated();
+
+        $this->getJson('/api/awp/alerts')->assertOk()->assertJsonCount(2, 'data.calendar')
+            ->assertJsonPath('data.calendar.0.date', '2027-01-07')->assertJsonPath('data.calendar.0.type', 'start')
+            ->assertJsonPath('data.calendar.1.date', '2027-01-10')->assertJsonPath('data.calendar.1.type', 'due')
+            ->assertJsonPath('data.calendar.0.focal', 'Sok Dara');
+    }
+
     public function test_the_daily_alert_names_what_is_overdue_and_due_soon(): void
     {
         $base = ['year' => 2027, 'unit' => 1];

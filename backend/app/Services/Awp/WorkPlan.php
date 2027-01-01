@@ -115,6 +115,28 @@ class WorkPlan
     }
 
     /**
+     * For the calendar in the sign-in pop-up: every day from the start of this month to `$days` ahead (or the
+     * month's end, if later) on which an open activity starts or is due, with the unit's focal person.
+     */
+    public function calendar(string $today, ?array $units, int $days): array
+    {
+        $now = now()->parse($today);
+        $from = $now->copy()->startOfMonth()->toDateString();
+        $until = max($now->copy()->endOfMonth()->toDateString(), $now->copy()->addDays($days)->toDateString());
+        $open = AwpActivity::query()->whereNotIn('status', ['done', 'on_hold'])
+            ->where(fn ($q) => $q->whereBetween('start_date', [$from, $until])->orWhereBetween('due_date', [$from, $until]))
+            ->when($units, fn ($q) => $q->whereIn('unit', $units))->orderBy('id')->get()->filter->isCounted();
+        $focals = AwpFocal::query()->pluck('name', 'unit');
+
+        return $open->flatMap(fn (AwpActivity $a) => collect(['start' => $a->start_date, 'due' => $a->due_date])
+            ->filter(fn ($date) => $date !== null && $date >= $from && $date <= $until)
+            ->map(fn ($date, $type) => [
+                'id' => $a->id, 'date' => $date, 'type' => $type, 'unit' => $a->unit, 'wbs' => $a->wbs, 'name' => $a->name,
+                'person' => $a->person, 'focal' => $focals[$a->unit] ?? null,
+            ])->values())->sortBy([['date', 'asc'], ['unit', 'asc'], ['wbs', 'asc']])->values()->all();
+    }
+
+    /**
      * What the person in charge has to act on: overdue, due within a few days, a start date that has arrived
      * with nothing started, or a High priority activity not started.
      */

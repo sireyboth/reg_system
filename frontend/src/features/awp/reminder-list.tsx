@@ -1,5 +1,5 @@
 import { cn } from "@/lib/cn";
-import { STATUSES, type MyActivity, type UnitAlert } from "./api";
+import { STATUSES, type MyActivity, type PlanDate, type UnitAlert } from "./api";
 import { shortDate, unitStyle } from "./ui";
 
 /** The work plan part of the sign-in reminder: per unit, what is due soon or overdue. */
@@ -30,6 +30,36 @@ export function WorkPlanReminderList({ units, onUnit }: { units: UnitAlert[]; on
           </button>
         ))}
       </div>
+    </section>
+  );
+}
+
+/** The coming start and due days of the work plan, in date order, with who is responsible. */
+export function PlanDateList({ items, onUnit }: { items: PlanDate[]; onUnit: (unit: number) => void }) {
+  return (
+    <section aria-label="Work plan dates">
+      <p className="mb-2 font-bold">REG-AWP activities</p>
+      <ul className="max-h-80 space-y-2 overflow-auto">
+        {items.map((a) => (
+          <li key={`${a.id}-${a.type}`}>
+            <button type="button" onClick={() => onUnit(a.unit)} style={unitStyle(a.unit)} className="flex w-full items-start gap-3 rounded-xl border border-l-[6px] border-border border-l-(--unit) p-2.5 text-left hover:border-(--unit)">
+              <span className="w-14 shrink-0 text-center">
+                <span className="block text-sm font-bold tabular-nums">{shortDate(a.date)}</span>
+                <span className={cn("block text-xs font-semibold uppercase", a.type === "due" ? "text-danger" : "text-success")}>{a.type}</span>
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-semibold">
+                  {a.wbs} {a.name}
+                </span>
+                <span className="block text-xs text-fg-muted">
+                  Focal: {a.focal ?? "not set"}
+                  {a.person && a.person !== a.focal && ` · In charge: ${a.person}`}
+                </span>
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
