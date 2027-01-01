@@ -1,29 +1,20 @@
 import { cn } from "@/lib/cn";
 import { dateText, daysBetween } from "@/features/calendar/events";
-import { STATUSES, UNITS, type MyActivity, type PlanDate, type UnitAlert } from "./api";
+import { STATUSES, UNITS, type MyActivity, type PlanNote } from "./api";
 import { shortDate, unitStyle } from "./ui";
-
-type Note = { key: string; unit: number; wbs: string; name: string; date: string; type: "start" | "due" | "overdue"; focal: string | null; person: string | null };
 
 /** Due or starting within this many days is marked urgent, as for the academic dates. */
 const URGENT_DAYS = 3;
 
 /**
- * The work plan part of the sign-in reminder, as large notes so it is not missed: what is overdue first,
- * then the coming start and due days, with who is responsible.
+ * The work plan part of the sign-in reminder, as large notes so it is not missed, in the order the server
+ * sends them (closest date first), with who is responsible. No plan numbers: the names are enough here.
  */
-export function WorkPlanNotes({ units, dates, today, onUnit }: { units: UnitAlert[]; dates: PlanDate[]; today: string; onUnit: (unit: number) => void }) {
-  const overdue: Note[] = units.flatMap((u) =>
-    u.items.filter((a) => a.overdue).map((a) => ({ key: `o-${u.unit}-${a.wbs}`, unit: u.unit, wbs: a.wbs, name: a.name, date: a.due_date, type: "overdue" as const, focal: a.focal, person: a.person })),
-  );
-  // The server sends only a few per unit: say how many are not listed.
-  const hidden = units.reduce((sum, u) => sum + u.overdue, 0) - overdue.length;
-  const notes: Note[] = [...overdue, ...dates.map((a) => ({ ...a, key: `${a.type}-${a.id}` }))];
-
+export function WorkPlanNotes({ notes, older, today, onUnit }: { notes: PlanNote[]; older: number; today: string; onUnit: (unit: number) => void }) {
   return (
     <section aria-label="Work plan reminder" className="mt-5">
       <p className="mb-2 text-lg font-bold">
-        REG-AWP work plan <span className="text-sm font-semibold text-fg-muted">({notes.length + hidden})</span>
+        REG-AWP work plan <span className="text-sm font-semibold text-fg-muted">({notes.length})</span>
       </p>
       <ul className="space-y-3 p-0.5">
         {notes.map((a) => {
@@ -31,7 +22,7 @@ export function WorkPlanNotes({ units, dates, today, onUnit }: { units: UnitAler
           const late = a.type === "overdue";
           const urgent = late || days <= URGENT_DAYS;
           return (
-            <li key={a.key}>
+            <li key={a.id}>
               <button
                 type="button"
                 onClick={() => onUnit(a.unit)}
@@ -52,7 +43,8 @@ export function WorkPlanNotes({ units, dates, today, onUnit }: { units: UnitAler
                     {late ? "Overdue since" : a.type === "due" ? "Due" : "Starts"} · {dateText(a.date, "en", { weekday: "long", day: "numeric", month: "long" })}
                   </span>
                   <span className="mt-1 block text-lg font-bold leading-snug">
-                    {a.wbs} {a.name}
+                    {a.priority === "High" && <span className="mr-2 rounded bg-cal-exam px-1.5 align-middle text-xs text-white">HIGH</span>}
+                    {a.name}
                   </span>
                   <span className="mt-1 block text-sm font-semibold">
                     Focal: {a.focal ?? "not set"}
@@ -65,7 +57,7 @@ export function WorkPlanNotes({ units, dates, today, onUnit }: { units: UnitAler
           );
         })}
       </ul>
-      {hidden > 0 && <p className="mt-1 text-sm font-semibold text-danger">{hidden} more overdue: open the work plan to see them.</p>}
+      {older > 0 && <p className="mt-1 text-sm font-semibold text-danger">{older} overdue for more than a month: open the work plan to see them.</p>}
     </section>
   );
 }
@@ -82,9 +74,7 @@ export function MyActivitiesAlert({ items, onUnit }: { items: MyActivity[]; onUn
           <li key={a.id}>
             <button type="button" onClick={() => onUnit(a.unit)} className="flex w-full flex-wrap items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-white/10">
               {a.priority === "High" && <span className="rounded bg-white px-1.5 text-xs font-bold text-[#7f1d1d]">HIGH</span>}
-              <span className="min-w-0 flex-1 font-semibold">
-                {a.wbs} {a.name}
-              </span>
+              <span className="min-w-0 flex-1 font-semibold">{a.name}</span>
               <span className="text-xs">
                 {STATUSES.find((s) => s.id === a.status)?.label}
                 {a.due_date && ` · ${a.overdue ? "overdue since" : "due"} ${shortDate(a.due_date)}`}

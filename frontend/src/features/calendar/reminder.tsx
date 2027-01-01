@@ -9,7 +9,7 @@ import { cn } from "@/lib/cn";
 import { CALENDAR_SEEN_KEY } from "@/lib/auth/redirect";
 import { useAuth } from "@/providers/auth-provider";
 import { calendarApi } from "./api";
-import { awpApi, type UnitAlert } from "@/features/awp/api";
+import { awpApi } from "@/features/awp/api";
 import { MyActivitiesAlert, WorkPlanNotes } from "@/features/awp/reminder-list";
 import { dateText, daysBetween, eventName, groupText, holidayEvent, KINDS, todayIso, whenText } from "./events";
 import { DayList, MonthGrid } from "./month-view";
@@ -56,7 +56,8 @@ function Reminder({ calendar, plan }: { calendar: boolean; plan: boolean }) {
   // Wait for both, so the window does not change under the reader.
   if (!open || request.loading || alerts.loading) return null;
 
-  const units: UnitAlert[] = alerts.data?.units ?? [];
+  const notes = alerts.data?.notes.items ?? [];
+  const older = alerts.data?.notes.older_overdue ?? 0;
   const mine = alerts.data?.mine ?? [];
   const planDates = alerts.data?.calendar ?? [];
   const { data, holidays, batches } = request.data ?? { data: [], holidays: [], batches: [] };
@@ -64,14 +65,13 @@ function Reminder({ calendar, plan }: { calendar: boolean; plan: boolean }) {
   const events = [...data, ...holidays.map(holidayEvent)];
   const byDay = Map.groupBy(events, (e) => e.date);
   const coming = [...byDay.keys()].filter((date) => date >= today).sort();
-  if (!coming.length && !units.length && !mine.length && !planDates.length) return null; // nothing to remind about
+  if (!coming.length && !notes.length && !older && !mine.length && !planDates.length) return null; // nothing to remind about
 
   const soon = coming.filter((date) => daysBetween(today, date) <= DAYS_AHEAD);
   const codes = new Map(batches.map((b) => [b.id, b.code]));
   const next: string | undefined = coming[0];
   const left = next ? daysBetween(today, next) : 0;
   // The grid marks the whole month; the list keeps to what is still ahead.
-  const comingPlan = planDates.filter((a) => a.date >= today && daysBetween(today, a.date) <= DAYS_AHEAD);
   const marked = new Set(planDates.map((a) => a.date));
   const urgent = !!next && left <= 3; // the same 3 days ahead as the Telegram reminder
   const season = seasonOf(Number((next ?? today).slice(5, 7)));
@@ -119,7 +119,7 @@ function Reminder({ calendar, plan }: { calendar: boolean; plan: boolean }) {
       footer={
         <>
           <Button variant="outline" onClick={close}>Close</Button>
-          {(units.length > 0 || mine.length > 0 || planDates.length > 0) && (
+          {(notes.length > 0 || older > 0 || mine.length > 0 || planDates.length > 0) && (
             <Button variant={next ? "outline" : "primary"} onClick={() => goTo("/awp")}>
               Open work plan
             </Button>
@@ -192,8 +192,8 @@ function Reminder({ calendar, plan }: { calendar: boolean; plan: boolean }) {
           </div>
         </div>
       )}
-      {(comingPlan.length > 0 || units.some((u) => u.overdue > 0)) && (
-        <WorkPlanNotes units={units} dates={comingPlan} today={today} onUnit={(unit) => goTo(`/awp/unit/${unit}`)} />
+      {(notes.length > 0 || older > 0) && (
+        <WorkPlanNotes notes={notes} older={older} today={today} onUnit={(unit) => goTo(`/awp/unit/${unit}`)} />
       )}
     </Modal>
   );

@@ -116,6 +116,41 @@ class WorkPlan
     }
 
     /**
+     * The notes of the sign-in pop-up: one per open activity that starts or is due within `$days`, or is
+     * overdue by no more than that. Closest date first, then by priority. Older overdue ones are only
+     * counted, so that they are not forgotten.
+     */
+    public function notes(string $today, ?array $units, int $days): array
+    {
+        $from = now()->parse($today)->subDays($days)->toDateString();
+        $until = now()->parse($today)->addDays($days)->toDateString();
+        $open = AwpActivity::query()->whereNotIn('status', ['done', 'on_hold'])
+            ->when($units, fn ($q) => $q->whereIn('unit', $units))->get()->filter->isCounted();
+        $focals = AwpFocal::query()->pluck('name', 'unit');
+        $rank = array_flip(config('awp.priorities'));
+
+        $items = $open->map(function (AwpActivity $a) use ($today, $from, $until, $focals) {
+            [$date, $type] = match (true) {
+                $a->start_date !== null && $a->start_date >= $today && $a->start_date <= $until => [$a->start_date, 'start'],
+                $a->due_date !== null && $a->due_date >= $today && $a->due_date <= $until => [$a->due_date, 'due'],
+                $a->due_date !== null && $a->due_date < $today && $a->due_date >= $from => [$a->due_date, 'overdue'],
+                default => [null, null],
+            };
+
+            return $date === null ? null : [
+                'id' => $a->id, 'unit' => $a->unit, 'name' => $a->name, 'priority' => $a->priority, 'date' => $date, 'type' => $type,
+                'person' => $a->person, 'focal' => $focals[$a->unit] ?? null,
+            ];
+        })->filter()->sortBy([
+            fn ($a, $b) => abs(now()->parse($today)->diffInDays($a['date'])) <=> abs(now()->parse($today)->diffInDays($b['date'])),
+            fn ($a, $b) => ($rank[$a['priority']] ?? 9) <=> ($rank[$b['priority']] ?? 9),
+            fn ($a, $b) => [$a['unit'], $a['id']] <=> [$b['unit'], $b['id']],
+        ])->values()->all();
+
+        return ['items' => $items, 'older_overdue' => $open->filter(fn ($a) => $a->due_date !== null && $a->due_date < $from)->count()];
+    }
+
+    /**
      * For the calendar in the sign-in pop-up: every day from the start of this month to `$days` ahead (or the
      * month's end, if later) on which an open activity starts or is due, with the unit's focal person.
      */

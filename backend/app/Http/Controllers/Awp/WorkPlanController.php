@@ -82,7 +82,8 @@ class WorkPlanController extends Controller
 
         return response()->json(['data' => [
             'mine' => $this->plan->mine($user->id, $this->today()),
-            'calendar' => $this->plan->calendar($this->today(), $units, 14),
+            'calendar' => $this->plan->calendar($this->today(), $units, config('awp.popup_days')),
+            'notes' => $this->plan->notes($this->today(), $units, config('awp.popup_days')),
             'units' => $this->plan->alerts($this->today(), $units, 14),
         ]]);
     }

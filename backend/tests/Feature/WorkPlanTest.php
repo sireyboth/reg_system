@@ -166,6 +166,25 @@ class WorkPlanTest extends TestCase
             ->assertJsonPath('data.calendar.0.focal', 'Sok Dara');
     }
 
+    public function test_the_pop_up_lists_one_month_closest_date_first(): void
+    {
+        $this->travelTo('2027-03-15 09:00');
+        $this->headings('1.1');
+        $this->actingAs(User::where('email', 'admin@example.com')->firstOrFail());
+        $add = fn (string $name, string $start, int $days, string $priority = 'Medium') => $this->postJson('/api/awp/activities',
+            $this->row(['name' => $name, 'start_date' => $start, 'duration_days' => $days, 'priority' => $priority]))->assertCreated();
+        $add('Next week', '2027-03-22', 1);
+        $add('Tomorrow low', '2027-03-16', 1, 'Low');
+        $add('Tomorrow high', '2027-03-16', 1, 'High');
+        $add('Late', '2027-03-01', 9);
+        $add('Long ago', '2027-01-01', 5);
+        $add('Far ahead', '2027-06-01', 5);
+
+        $notes = $this->getJson('/api/awp/alerts')->assertOk()->assertJsonPath('data.notes.older_overdue', 1)->json('data.notes.items');
+        $this->assertSame(['Tomorrow high', 'Tomorrow low', 'Late', 'Next week'], array_column($notes, 'name'));
+        $this->assertSame(['start', 'start', 'overdue', 'start'], array_column($notes, 'type'));
+    }
+
     public function test_the_daily_alert_names_what_is_overdue_and_due_soon(): void
     {
         $base = ['year' => 2027, 'unit' => 1];
