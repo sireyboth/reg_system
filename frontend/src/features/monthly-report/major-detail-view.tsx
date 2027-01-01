@@ -470,13 +470,16 @@ function MajorTable({ data, palette }: Props) {
   const [splitOn, setSplit] = useState(true);
   const [totalsOnly, setTotalsOnly] = useState(false);
   const [byCode, setByCode] = useState(false);
-  const split = splitOn && !totalsOnly && data.shifts.length > 0;
+  const [byShift, setByShift] = useState(true);
+  const split = splitOn && !totalsOnly;
   const cells = data.cells ?? [];
   const femaleCells = female(cells);
   const majors = data.majors ?? [];
   const degrees = [...(data.degrees ?? [])];
   if (cells.some((c) => c.degree_type_id === null)) degrees.push({ id: 0, label: "No degree" });
-  const shifts = data.shifts;
+  // Without shifts each degree and each total is a single column.
+  const shifts = byShift ? data.shifts : [];
+  const degreeShifts = shifts.length > 0 ? shifts : [null];
   const faculties = new Map((data.faculties ?? []).map((f) => [f.id, f]));
 
   const v = (major: number | null, degree: number | null, shift: number | null, metric: MetricKey, from = cells) =>
@@ -487,14 +490,16 @@ function MajorTable({ data, palette }: Props) {
   const available = data.metrics.filter((m) => GROUPS[m.key]);
   const shown: MetricKey[] = totalsOnly ? ["active", "drop"] : available.filter((m) => groups.includes(m.key)).map((m) => m.key);
   const toggle = (key: MetricKey) => setGroups((g) => (g.includes(key) ? g.filter((x) => x !== key) : [...g, key]));
-  const span = (split ? degrees.length * shifts.length : 0) + shifts.length + 1;
+  const span = (split ? degrees.length * degreeShifts.length : 0) + shifts.length + 1;
 
   const row = (major: number | null) =>
     shown.map((g) => (
       <Fragment key={g}>
         {split &&
           degrees.map((d) =>
-            shifts.map((s) => <Num key={`${d.id}-${s.id}`} value={v(major, d.id, s.id, g)} female={f(major, d.id, s.id, g)} style={cellTone(GROUPS[g]!.head, 4)} />),
+            degreeShifts.map((s) => (
+              <Num key={`${d.id}-${s?.id ?? "all"}`} value={v(major, d.id, s?.id ?? null, g)} female={f(major, d.id, s?.id ?? null, g)} style={cellTone(GROUPS[g]!.head, 4)} />
+            )),
           )}
         {shifts.map((s) => (
           <Num key={`t-${s.id}`} value={v(major, null, s.id, g)} female={f(major, null, s.id, g)} style={cellTone(GROUPS[g]!.head, 10)} />
@@ -512,6 +517,7 @@ function MajorTable({ data, palette }: Props) {
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <Switch label="Active & drop only" checked={totalsOnly} onChange={setTotalsOnly} />
           <Switch label="Code only" checked={byCode} onChange={setByCode} />
+          {data.shifts.length > 0 && <Switch label="By shift" checked={byShift} onChange={setByShift} />}
           {!totalsOnly && <Switch label="Split by degree" checked={splitOn} onChange={setSplit} />}
         </div>
       }
@@ -560,7 +566,7 @@ function MajorTable({ data, palette }: Props) {
                   <Fragment key={g}>
                     {split &&
                       degrees.map((d, i) => (
-                        <th key={d.id} colSpan={shifts.length} className={grid.th} style={headTone(DEGREE_COLORS[i % DEGREE_COLORS.length])}>
+                        <th key={d.id} colSpan={degreeShifts.length} className={grid.th} style={headTone(DEGREE_COLORS[i % DEGREE_COLORS.length])}>
                           {d.label}
                         </th>
                       ))}
@@ -575,9 +581,9 @@ function MajorTable({ data, palette }: Props) {
                   <Fragment key={g}>
                     {split &&
                       degrees.map((d) =>
-                        shifts.map((s) => (
-                          <th key={`${d.id}-${s.id}`} className={cn(grid.th, "px-1.5")} title={`${d.label}, ${s.label}`}>
-                            {s.label.charAt(0)}
+                        degreeShifts.map((s) => (
+                          <th key={`${d.id}-${s?.id ?? "all"}`} className={cn(grid.th, "px-1.5")} title={s ? `${d.label}, ${s.label}` : d.label}>
+                            {s ? s.label.charAt(0) : "All"}
                           </th>
                         )),
                       )}
@@ -616,7 +622,7 @@ function MajorTable({ data, palette }: Props) {
                 </td>
                 {shown.map((g) => (
                   <Fragment key={g}>
-                    {split && degrees.map((d) => shifts.map((s) => <FootNum key={`${d.id}-${s.id}`} value={v(null, d.id, s.id, g)} female={f(null, d.id, s.id, g)} />))}
+                    {split && degrees.map((d) => degreeShifts.map((s) => <FootNum key={`${d.id}-${s?.id ?? "all"}`} value={v(null, d.id, s?.id ?? null, g)} female={f(null, d.id, s?.id ?? null, g)} />))}
                     {shifts.map((s) => (
                       <FootNum key={s.id} value={v(null, null, s.id, g)} female={f(null, null, s.id, g)} />
                     ))}

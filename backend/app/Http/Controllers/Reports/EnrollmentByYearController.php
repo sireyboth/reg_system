@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Reports;
 
 use App\Http\Controllers\Controller;
 use App\Services\Reports\EnrollmentByYear;
+use App\Services\Reports\FacultyMajorSheet;
 use App\Services\Reports\FacultyMonths;
 use App\Services\Reports\FacultyReportExporter;
 use Illuminate\Http\JsonResponse;
@@ -24,6 +25,12 @@ class EnrollmentByYearController extends Controller
         $filters = $this->filters($request) + $request->validate(['degree_type_id' => ['nullable', 'integer']]);
 
         return response()->json($months->toArray($filters, $request->user()->campusIds()));
+    }
+
+    /** The printed "Students by Faculty and Major" pages. */
+    public function sheet(Request $request): JsonResponse
+    {
+        return response()->json((new FacultyMajorSheet($this->filters($request)))->toArray());
     }
 
     /** The "Faculty Report" workbook: the same figures, to take away and analyse. */

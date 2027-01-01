@@ -36,33 +36,7 @@ class EnrollmentByYear
         $active = array_flip((array) $config['active']);
         $drop = array_flip((array) $config['drop']);
         $degreeIds = MonthlyReport::degreeIds();
-
-        // Student::query() limits the list to the user's campuses and leaves class-only records out.
-        $students = Student::query()
-            ->when($degreeIds, fn ($q, $ids) => $q->where(fn ($w) => $w->whereIn('degree_type_id', $ids)->orWhereNull('degree_type_id')))
-            ->get(['id', 'gender', 'campus_id', 'major_id', 'shift_id', 'batch_id', 'degree_type_id', 'current_year_level', 'current_semester']);
-
-        // A student's faculty is their major's.
-        $facultyOf = Major::query()->pluck('faculty_id', 'id');
-        foreach ($students as $s) {
-            $s->faculty_id = $facultyOf[$s->major_id] ?? null;
-        }
-
-        // Options come from the unfiltered list, so a chosen filter does not hide the other choices.
-        $names = $this->names($students);
-        foreach (self::GROUPS as $column) {
-            if (! empty($this->filters[$column])) {
-                $students = $students->where($column, (int) $this->filters[$column]);
-            }
-        }
-
-        $records = [];
-        foreach ($students->pluck('id')->chunk(1000) as $ids) {
-            // Oldest first, so the newest record of a semester wins.
-            foreach (DB::table('student_term_records')->whereIn('student_id', $ids->all())->orderBy('id')->get(['student_id', 'year_level', 'semester', 'status']) as $r) {
-                $records[$r->student_id]["{$r->year_level}-{$r->semester}"] = $r->status;
-            }
-        }
+        ['students' => $students, 'records' => $records, 'names' => $names, 'facultyOf' => $facultyOf] = $this->load();
 
         $years = (int) config('students.sheet_year_levels', 5);
         $semesters = (int) config('students.semesters_per_year', 2);
@@ -91,6 +65,46 @@ class EnrollmentByYear
                 })->values()->all())->all(),
             'sections' => $sections,
         ];
+    }
+
+    /**
+     * The students the filters leave, their semester records ("year-semester" => status), and the names of
+     * every group. Shared with the printed Faculty and Major sheet, so both count the same people.
+     *
+     * @return array{students: Collection, records: array<int, array<string, string>>, names: array<string, array<int, string>>, facultyOf: Collection}
+     */
+    public function load(): array
+    {
+        $degreeIds = MonthlyReport::degreeIds();
+
+        // Student::query() limits the list to the user's campuses and leaves class-only records out.
+        $students = Student::query()
+            ->when($degreeIds, fn ($q, $ids) => $q->where(fn ($w) => $w->whereIn('degree_type_id', $ids)->orWhereNull('degree_type_id')))
+            ->get(['id', 'gender', 'campus_id', 'major_id', 'shift_id', 'batch_id', 'degree_type_id', 'current_year_level', 'current_semester']);
+
+        // A student's faculty is their major's.
+        $facultyOf = Major::query()->pluck('faculty_id', 'id');
+        foreach ($students as $s) {
+            $s->faculty_id = $facultyOf[$s->major_id] ?? null;
+        }
+
+        // Options come from the unfiltered list, so a chosen filter does not hide the other choices.
+        $names = $this->names($students);
+        foreach (self::GROUPS as $column) {
+            if (! empty($this->filters[$column])) {
+                $students = $students->where($column, (int) $this->filters[$column]);
+            }
+        }
+
+        $records = [];
+        foreach ($students->pluck('id')->chunk(1000) as $ids) {
+            // Oldest first, so the newest record of a semester wins.
+            foreach (DB::table('student_term_records')->whereIn('student_id', $ids->all())->orderBy('id')->get(['student_id', 'year_level', 'semester', 'status']) as $r) {
+                $records[$r->student_id]["{$r->year_level}-{$r->semester}"] = $r->status;
+            }
+        }
+
+        return ['students' => $students, 'records' => $records, 'names' => $names, 'facultyOf' => $facultyOf];
     }
 
     /** One degree (or all of them): studying now per group, and each batch semester by semester. */
@@ -150,7 +164,7 @@ class EnrollmentByYear
     }
 
     /**
-     * For a dean: each major per campus and for all campuses together. Studying now by year level, those
+     * For a dean: each major for all together, per campus and per shift. Studying now by year level, those
      * whose current semester has a drop status, and how many registered in each batch (whatever happened to
      * them since).
      */
@@ -183,7 +197,13 @@ class EnrollmentByYear
                     $campuses[] = ['id' => $campus, 'label' => $name, ...$figures($here, $studying->where('campus_id', $campus), $left->where('campus_id', $campus))];
                 }
             }
-            $rows[] = ['id' => $id, 'label' => $label, 'code' => $codes[$id] ?: MajorDetailReport::initials($label), 'faculty_id' => $all->first()->faculty_id, 'campuses' => $campuses, ...$figures($all, $studying, $left)];
+            $shifts = [];
+            foreach ($names['shift'] as $shift => $name) {
+                if (($here = $all->where('shift_id', $shift))->isNotEmpty()) {
+                    $shifts[] = ['id' => $shift, 'label' => $name, ...$figures($here, $studying->where('shift_id', $shift), $left->where('shift_id', $shift))];
+                }
+            }
+            $rows[] = ['id' => $id, 'label' => $label, 'code' => $codes[$id] ?: MajorDetailReport::initials($label), 'faculty_id' => $all->first()->faculty_id, 'campuses' => $campuses, 'shifts' => $shifts, ...$figures($all, $studying, $left)];
         }
 
         // Majors of one faculty sit together, faculties in the Academic Setup order, majors without one last.
