@@ -15,6 +15,7 @@ import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
+import { MonthCard } from "./month-card";
 
 const nf = new Intl.NumberFormat("en-US");
 const yearColor = (y: number) => BAND_COLORS[y % BAND_COLORS.length];
@@ -276,12 +277,14 @@ export function FacultyReportView() {
         ) : !data || !section ? (
           <Skeleton className="h-[500px] rounded-xl" />
         ) : (
-          <div className={cn("flex flex-col gap-5 transition-opacity", loading && "opacity-60")}>
+          <div className={cn("flex flex-col gap-5 transition-opacity [&_table]:text-base [&_table_.text-xs]:text-[13px] [&_table_span[class*=leading-tight]]:text-[13px]", loading && "opacity-60")}>
             <div className="max-w-full overflow-x-auto">
               <SegmentedTabs items={data.sections.map((s) => ({ id: s.key, label: s.label }))} value={section.key} onChange={setDegree} />
             </div>
             <Summary section={section} />
             <FacultyCards section={section} faculties={data.options.faculty} selected={filters.faculty_id} onSelect={(id) => setFilters({ ...filters, faculty_id: id, major_id: undefined })} />
+
+            <MonthCard filters={{ ...filters, degree_type_id: section.key === "all" ? undefined : section.key }} options={data.options} />
 
             <Card flush title="Majors by study year" description={data.options.campus.length > 1 ? "All campuses, then each campus." : undefined}>
               <div className="flex flex-wrap gap-2 p-3">
@@ -404,8 +407,8 @@ function FacultyCards({ section, faculties, selected, onSelect }: { section: Sec
             style={{ ...cellTone(g.color, 12), borderTop: `4px solid ${g.color}` }}
           >
             <span className="block min-h-8 text-xs font-bold leading-4">{g.label}</span>
-            <span className="mt-1 block text-xl font-bold tabular-nums">{nf.format(studying[0])}</span>
-            <span className="block text-xs text-fg-muted">
+            <span className="mt-1 block text-3xl font-bold tabular-nums">{nf.format(studying[0])}</span>
+            <span className="block text-sm text-fg-muted">
               ♀ {nf.format(studying[1])} · {nf.format(dropped[0])} dropped
             </span>
           </button>
@@ -433,7 +436,7 @@ function Summary({ section }: { section: Section }) {
       {cards.map((c) => (
         <div key={c.label} className="rounded-xl border border-border p-4 shadow-xs" style={cellTone(c.color, 10)}>
           <p className="text-xs font-medium text-fg-muted">{c.label}</p>
-          <p className="mt-1 text-2xl font-bold tabular-nums">{c.value}</p>
+          <p className="mt-1 text-3xl font-bold tabular-nums">{c.value}</p>
           <p className="truncate text-xs text-fg-muted" title={c.sub}>
             {c.sub}
           </p>

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Reports;
 
 use App\Http\Controllers\Controller;
 use App\Services\Reports\EnrollmentByYear;
+use App\Services\Reports\FacultyMonths;
 use App\Services\Reports\FacultyReportExporter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -15,6 +16,14 @@ class EnrollmentByYearController extends Controller
     public function show(Request $request): JsonResponse
     {
         return response()->json($this->report($request));
+    }
+
+    /** The Faculty Report's "By month" table. */
+    public function months(Request $request, FacultyMonths $months): JsonResponse
+    {
+        $filters = $this->filters($request) + $request->validate(['degree_type_id' => ['nullable', 'integer']]);
+
+        return response()->json($months->toArray($filters, $request->user()->campusIds()));
     }
 
     /** The "Faculty Report" workbook: the same figures, to take away and analyse. */

@@ -36,7 +36,14 @@ export type ByYear = {
   sections: Section[];
 };
 
+/** GET /reports/faculty-report/months: studying and dropped per faculty and major in each saved month. */
+export type FacultyMonths = {
+  months: { month: string; label: string }[];
+  rows: { month: string; faculty_id: number | null; major_id: number | null; studying: Pair; dropped: Pair }[];
+};
+
 export const byYearApi = {
+  months: (filters: ByYearFilters & { degree_type_id?: string }, signal?: AbortSignal) => api.get<FacultyMonths>("/reports/faculty-report/months", { query: filters, signal }),
   get: (filters: ByYearFilters, signal?: AbortSignal) => api.get<ByYear>("/reports/enrollment-by-year", { query: filters, signal }),
   export: (filters: ByYearFilters) => downloadFile("/reports/faculty-report/export", filters, "faculty-report.xlsx"),
 };
