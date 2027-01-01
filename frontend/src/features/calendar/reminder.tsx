@@ -170,9 +170,6 @@ function Reminder({ calendar, plan }: { calendar: boolean; plan: boolean }) {
       </button>
         </>
       )}
-      {(comingPlan.length > 0 || units.some((u) => u.overdue > 0)) && (
-        <WorkPlanNotes units={units} dates={comingPlan} today={today} onUnit={(unit) => goTo(`/awp/unit/${unit}`)} />
-      )}
       {(next || planDates.length > 0) && (
         <div className="reminder-list grid items-start gap-5 md:grid-cols-[18rem_minmax(0,1fr)]">
           <div className="hidden md:block">
@@ -181,7 +178,8 @@ function Reminder({ calendar, plan }: { calendar: boolean; plan: boolean }) {
             <MonthGrid month={today.slice(0, 7)} today={today} byDay={byDay} marked={marked} onDay={calendar ? openCalendar : () => goTo("/awp")} />
             {marked.size > 0 && <p className="mt-2 text-xs text-fg-muted">■ Work plan start or due date</p>}
           </div>
-          <div className="min-w-0 space-y-4">
+          {/* Short, with its own scroll bar, so the work plan below shows as soon as the window opens. */}
+          <div className="max-h-72 min-w-0 overflow-y-auto">
             {next && (
               <DayList
                 days={soon.length ? soon : coming.slice(0, 1)}
@@ -193,6 +191,9 @@ function Reminder({ calendar, plan }: { calendar: boolean; plan: boolean }) {
             )}
           </div>
         </div>
+      )}
+      {(comingPlan.length > 0 || units.some((u) => u.overdue > 0)) && (
+        <WorkPlanNotes units={units} dates={comingPlan} today={today} onUnit={(unit) => goTo(`/awp/unit/${unit}`)} />
       )}
     </Modal>
   );
