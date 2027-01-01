@@ -33,6 +33,14 @@ class EnrollmentByYearController extends Controller
         return response()->json((new FacultyMajorSheet($this->filters($request)))->toArray());
     }
 
+    /** The printed pages for a saved month, beside the month it is compared with. */
+    public function compare(Request $request, FacultyMonths $months): JsonResponse
+    {
+        $picked = $request->validate(['month' => ['nullable', 'date_format:Y-m'], 'base' => ['nullable', 'date_format:Y-m']]);
+
+        return response()->json($months->compare($this->filters($request), $request->user()->campusIds(), $picked['month'] ?? null, $picked['base'] ?? null));
+    }
+
     /** The "Faculty Report" workbook: the same figures, to take away and analyse. */
     public function export(Request $request, FacultyReportExporter $exporter): BinaryFileResponse
     {
@@ -40,7 +48,8 @@ class EnrollmentByYearController extends Controller
 
         $path = tempnam(sys_get_temp_dir(), 'faculty-report').'.xlsx';
         $majorSheet = (new FacultyMajorSheet($this->filters($request)))->toArray();
-        $exporter->write($report, $majorSheet, $this->filterNames($report), $path);
+        $months = app(FacultyMonths::class)->toArray($this->filters($request), $request->user()->campusIds());
+        $exporter->write($report, $majorSheet, $months, $this->filterNames($report), $path);
 
         return response()->download($path, 'faculty-report-'.now()->format('Y-m-d').'.xlsx', [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

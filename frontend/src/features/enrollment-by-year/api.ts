@@ -61,7 +61,18 @@ export type FacultySheet = {
   now: (SheetKey & { kind: "active" | "drop" | "unpaid" })[];
 };
 
+type MonthRow = { month: string; batch_id: number; major_id: number; active: Pair; drop: Pair; unpaid: Pair };
+
+/** GET /reports/faculty-report/compare: one saved month and, optionally, the one it is compared with. */
+export type FacultyCompare = Pick<FacultySheet, "majors" | "faculties" | "batches"> & {
+  months: { month: string; label: string }[];
+  month: string | null;
+  base: string | null;
+  rows: MonthRow[];
+};
+
 export const byYearApi = {
+  compare: (query: ByYearFilters & { month?: string; base?: string }, signal?: AbortSignal) => api.get<FacultyCompare>("/reports/faculty-report/compare", { query, signal }),
   sheet: (filters: ByYearFilters, signal?: AbortSignal) => api.get<FacultySheet>("/reports/faculty-report/sheet", { query: filters, signal }),
   months: (filters: ByYearFilters & { degree_type_id?: string }, signal?: AbortSignal) => api.get<FacultyMonths>("/reports/faculty-report/months", { query: filters, signal }),
   get: (filters: ByYearFilters, signal?: AbortSignal) => api.get<ByYear>("/reports/enrollment-by-year", { query: filters, signal }),

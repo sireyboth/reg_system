@@ -14,8 +14,9 @@ class FacultyReportExporter
     /**
      * @param  array<string, mixed>  $report  EnrollmentByYear::toArray()
      * @param  array<string, mixed>  $majorSheet  FacultyMajorSheet::toArray(), the first pages
+     * @param  array<string, mixed>  $months  FacultyMonths::toArray()
      */
-    public function write(array $report, array $majorSheet, string $scope, string $path): void
+    public function write(array $report, array $majorSheet, array $months, string $scope, string $path): void
     {
         $writer = ExcelFormat::writer();
         $writer->openToFile($path);
@@ -28,6 +29,8 @@ class FacultyReportExporter
         $batches = array_column($all['batches'], 'label', 'id');
 
         (new FacultyMajorExcel)->write($writer, $majorSheet, $title);
+
+        $this->byMonth(ExcelSheet::next($writer, 'By month'), $title, $months, $report, $faculties);
 
         $sheet = ExcelSheet::next($writer, 'Major by year')->title($title)
             ->note('Active now = current semester is active. Dropped = current semester has a drop status. F = female.');
@@ -79,6 +82,41 @@ class FacultyReportExporter
         $sheet->finish();
 
         $writer->close();
+    }
+
+    /** Each major's Active and Dropped in every saved month side by side, with the change since the month before. */
+    private function byMonth(ExcelSheet $sheet, string $title, array $data, array $report, array $faculties): void
+    {
+        $months = array_slice($data['months'], -12);
+        $sheet->title($title)->note('From the saved months, as on the Monthly Report. Change = the last month less the one before it.');
+        $sheet->blank()->header([
+            'Faculty', 'Major',
+            ...array_map(fn ($m) => "Active {$m['label']}", $months), 'Active change',
+            ...array_map(fn ($m) => "Dropped {$m['label']}", $months), 'Dropped change',
+        ]);
+
+        $majors = array_column($report['options']['major'], 'label', 'id');
+        $cells = function (array $rows) use ($months) {
+            $out = [];
+            foreach (['studying', 'dropped'] as $figure) {
+                $values = array_map(fn ($m) => array_sum(array_map(fn ($r) => $r['month'] === $m['month'] ? $r[$figure][0] : 0, $rows)), $months);
+                $n = count($values);
+                array_push($out, ...$values, ...[$n > 1 ? $values[$n - 1] - $values[$n - 2] : '']);
+            }
+
+            return $out;
+        };
+
+        $byMajor = collect($data['rows'])->groupBy(fn ($r) => (int) $r['major_id'])->sortBy(fn ($rows) => $faculties[$rows[0]['faculty_id']] ?? '');
+        foreach ($byMajor as $id => $rows) {
+            // Nobody active or dropped in any month: nothing to compare.
+            if ($rows->sum(fn ($r) => $r['studying'][0] + $r['dropped'][0]) === 0) {
+                continue;
+            }
+            $sheet->row([$faculties[$rows[0]['faculty_id']] ?? '—', $majors[$id] ?? 'No major', ...$cells($rows->all())]);
+        }
+        $sheet->total(['', 'TOTAL', ...$cells($data['rows'])]);
+        $sheet->finish();
     }
 
     private function yearRow(string $major, string $campus, array $figures): array

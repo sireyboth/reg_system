@@ -145,6 +145,16 @@ class EnrollmentByYearTest extends TestCase
         // Active then dropped in the same year is one student who started, not two.
         $this->assertSame(2, $sum('history', 'start', 1));
 
+        // A saved month can be picked and compared with another.
+        $this->postJson('/api/monthly-report/snapshots', ['month' => '2026-11'])->assertCreated();
+        $this->postJson('/api/monthly-report/snapshots', ['month' => '2026-12'])->assertCreated();
+        $months = $this->getJson('/api/reports/faculty-report/compare?month=2026-12&base=2026-11')->assertOk()->json();
+        $this->assertSame(['2026-12', '2026-11'], [$months['month'], $months['base']]);
+        $this->assertSame([1, 1], [
+            collect($months['rows'])->where('month', '2026-11')->sum('active.0'),
+            collect($months['rows'])->where('month', '2026-12')->sum('active.0'),
+        ]);
+
         // The workbook opens with the registrar's layout.
         $file = $this->get('/api/reports/faculty-report/export')->assertOk()->baseResponse->getFile()->getPathname();
         $reader = new \OpenSpout\Reader\XLSX\Reader;

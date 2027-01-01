@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { Fragment, useEffect, useState } from "react";
 import { Printer } from "@/components/icons";
 import { Button, ErrorState, Skeleton, Switch } from "@/components/ui";
-import { byYearApi, type ByYearFilters, type FacultySheet } from "@/features/enrollment-by-year/api";
+import { byYearApi, type ByYearFilters, type FacultyCompare, type FacultySheet, type Pair } from "@/features/enrollment-by-year/api";
 import { ChoiceSelect } from "@/features/students/shared";
 import { useRequest } from "@/hooks/use-request";
 import { cn } from "@/lib/cn";
@@ -55,7 +55,9 @@ function Num({ value, red, strong, className }: { value: Figure; red?: boolean; 
 }
 
 /** The majors that have a figure, under their faculty, numbered through. */
-function groups(data: FacultySheet, rows: Row[]) {
+type Names = Pick<FacultySheet, "majors" | "faculties">;
+
+function groups(data: Names, rows: { major_id: number }[]) {
   const used = new Set(rows.map((r) => r.major_id));
   const majors = data.majors.filter((m) => used.has(m.id)) as { id: number; label: string; code: string; faculty_id: number | null }[];
   if (used.has(0)) majors.push({ id: 0, label: "No major", code: "—", faculty_id: null });
@@ -89,7 +91,7 @@ function Letterhead({ title, subtitle }: { title: string; subtitle: string }) {
 }
 
 /** The major rows of a table: number, name (or code only), then the caller's figures. */
-function MajorRows({ data, rows, codeOnly, columns, figures }: { data: FacultySheet; rows: Row[]; codeOnly: boolean; columns: number; figures: (majorId: number | null) => React.ReactNode }) {
+function MajorRows({ data, rows, codeOnly, columns, figures }: { data: Names; rows: { major_id: number }[]; codeOnly: boolean; columns: number; figures: (majorId: number | null) => React.ReactNode }) {
   return (
     <>
       {groups(data, rows).map((group) => (
@@ -324,6 +326,82 @@ function NowPage({ data, codeOnly, subtitle }: { data: FacultySheet; codeOnly: b
   );
 }
 
+/** How far a figure moved: green when that is good news, red when it is bad. */
+function Change({ from, to, upIsGood }: { from: number; to: number; upIsGood: boolean }) {
+  const diff = to - from;
+  if (diff === 0) return <td className={cn(cell, "text-[#aaa]")}>–</td>;
+  return (
+    <td className={cn(cell, "text-[13px] font-bold", diff > 0 === upIsGood ? "text-[#15803d]" : "text-[#c00000]")}>
+      {diff > 0 ? "▲" : "▼"} {nf.format(Math.abs(diff))}
+    </td>
+  );
+}
+
+/** Rows with somebody active or dropped; a major or batch with neither is left off. */
+const counted = (r: FacultyCompare["rows"][number]) => r.active[0] + r.drop[0] > 0;
+
+/** One saved month for one batch (or all of them), beside the month it is compared with. */
+function MonthPage({ data, batch, codeOnly, subtitle }: { data: FacultyCompare; batch?: { id: number; label: string }; codeOnly: boolean; subtitle: string }) {
+  const rows = (batch ? data.rows.filter((r) => r.batch_id === batch.id) : data.rows).filter(counted);
+  const name = (month: string | null) => data.months.find((m) => m.month === month)?.label ?? "";
+  const of = (month: string | null, figure: "active" | "drop" | "unpaid", major: number | null): Pair =>
+    rows.reduce<Pair>((t, r) => (r.month === month && (major === null || r.major_id === major) ? [t[0] + r[figure][0], t[1] + r[figure][1]] : t), [0, 0]);
+  const { month, base } = data;
+  const groupsOf = base ? 3 : 1;
+
+  return (
+    <section className="sheet-page">
+      <Letterhead title={`${base ? `${name(base)} → ${name(month)}` : name(month)} · ${batch?.label ?? "All batches"}`} subtitle={subtitle} />
+      <table className="w-full border-collapse text-[12px]">
+        <thead>
+          <tr>
+            <MajorHead codeOnly={codeOnly} rowSpan={2} />
+            <th colSpan={groupsOf} className={band}>Active</th>
+            <th colSpan={groupsOf} className={cn(band, "!bg-[#c00000]")}>Dropped</th>
+            {!base && <th rowSpan={2} className={head}>Unpaid</th>}
+          </tr>
+          <tr>
+            {["active", "drop"].map((figure) =>
+              base ? (
+                <Fragment key={figure}>
+                  <th className={head}>{name(base)}</th>
+                  <th className={head}>{name(month)}</th>
+                  <th className={head}>Change</th>
+                </Fragment>
+              ) : (
+                <th key={figure} className={head}>
+                  {name(month)}
+                </th>
+              ),
+            )}
+          </tr>
+        </thead>
+        <tbody>
+          <MajorRows
+            data={data}
+            rows={rows}
+            codeOnly={codeOnly}
+            columns={(codeOnly ? 2 : 3) + groupsOf * 2 + (base ? 0 : 1)}
+            figures={(major) => (
+              <>
+                {base && <Num value={of(base, "active", major)} />}
+                <Num value={of(month, "active", major)} strong />
+                {base && <Change from={of(base, "active", major)[0]} to={of(month, "active", major)[0]} upIsGood />}
+                {base && <Num value={of(base, "drop", major)} red />}
+                <Num value={of(month, "drop", major)} red strong />
+                {base ? <Change from={of(base, "drop", major)[0]} to={of(month, "drop", major)[0]} upIsGood={false} /> : <Num value={of(month, "unpaid", major)} />}
+              </>
+            )}
+          />
+        </tbody>
+      </table>
+      <p className="mt-2 text-[10px] text-[#555]">
+        Saved monthly figures, as on the Monthly Report. ♀ = female students.{base && " ▲▼ = change between the two months: green is better, red is worse."}
+      </p>
+    </section>
+  );
+}
+
 export function FacultyPrintView() {
   const params = useSearchParams();
   const [filters, setFilters] = useState<ByYearFilters>(() => {
@@ -333,6 +411,13 @@ export function FacultyPrintView() {
   const [codeOnly, setCodeOnly] = useState(false);
   const [showOlder, setShowOlder] = useState(false);
   const { data, error, refetch } = useRequest((signal) => byYearApi.sheet(filters, signal), filters);
+  // "" = the live list; otherwise a saved month, optionally beside another one.
+  const [month, setMonth] = useState(params.get("month") ?? "");
+  const [base, setBase] = useState(params.get("base") ?? "");
+  const compareQuery = { ...filters, month: month || undefined, base: base || undefined };
+  const compare = useRequest((signal) => byYearApi.compare(compareQuery, signal), compareQuery);
+  const saved = compare.data?.months ?? [];
+  const monthOptions = [...saved].reverse().map((m) => ({ value: m.month, label: m.label }));
 
   // Filtering narrows what the lists hold, so each keeps the choices it had before anything was picked.
   const [choices, setChoices] = useState<Pick<FacultySheet, "campuses" | "shifts">>();
@@ -368,7 +453,7 @@ export function FacultyPrintView() {
     picked(data?.majors, filters.major_id),
     picked(choices?.campuses, filters.campus_id) ?? "All campuses",
     filters.shift_id ? `${picked(choices?.shifts, filters.shift_id)} shift` : "All shifts",
-    data ? `As of ${data.generated_on.split("-").reverse().join("/")}` : undefined,
+    data && !month ? `As of ${data.generated_on.split("-").reverse().join("/")}` : undefined,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -377,6 +462,21 @@ export function FacultyPrintView() {
     <div className="min-h-dvh bg-[#e5e5e5] text-[#111] print:bg-white">
       <style>{`.sheet-page { width: 1060px; margin: 0 auto 16px; background: #fff; padding: 24px; box-sizing: content-box; } .sheet-page tr, .keep { break-inside: avoid; } @media print { @page { size: A4 landscape; margin: 8mm; } :root, html, body { background: #fff !important; color-scheme: light !important; } * { -webkit-print-color-adjust: exact; print-color-adjust: exact; } .sheet-page { width: 1060px; margin: 0 auto; padding: 0; box-shadow: none; } .sheet-page + .sheet-page { break-before: page; } }`}</style>
       <div className="sticky top-0 z-10 flex flex-wrap items-end gap-3 bg-[#1e4fa3] px-4 py-2.5 text-white print:hidden [&_label]:text-white">
+        <div className="w-40">
+          <ChoiceSelect id="fp-month" label="Month" emptyLabel="Today (live)" value={month} onChange={setMonth} options={monthOptions} />
+        </div>
+        {month && (
+          <div className="w-48">
+            <ChoiceSelect
+              id="fp-base"
+              label="Compare with"
+              emptyLabel={saved.length > 1 ? "No comparison" : "No other month saved"}
+              value={base}
+              onChange={setBase}
+              options={monthOptions.filter((m) => m.value !== month)}
+            />
+          </div>
+        )}
         <div className="w-48">
           <ChoiceSelect id="fp-campus" label="Campus" emptyLabel="All campuses" value={filters.campus_id ?? ""} onChange={set("campus_id")} options={options(choices?.campuses)} />
         </div>
@@ -397,6 +497,14 @@ export function FacultyPrintView() {
           <ErrorState error={error} onRetry={refetch} />
         ) : !data ? (
           <Skeleton className="mx-auto h-[700px] max-w-[1060px]" />
+        ) : month ? (
+          !compare.data || compare.data.month !== month ? (
+            <Skeleton className="mx-auto h-[700px] max-w-[1060px]" />
+          ) : (
+            [undefined, ...compare.data.batches.filter((b) => compare.data!.rows.some((r) => r.batch_id === b.id && counted(r))).filter((b) => showOlder || filters.batch_id !== undefined || number(b.label) === 0 || number(b.label) >= number(data.detail_from_batch))].map((b) => (
+              <MonthPage key={b?.id ?? "all"} data={compare.data!} batch={b} codeOnly={codeOnly} subtitle={subtitle} />
+            ))
+          )
         ) : data.history.length === 0 ? (
           <p className="text-center">No students match.</p>
         ) : (
