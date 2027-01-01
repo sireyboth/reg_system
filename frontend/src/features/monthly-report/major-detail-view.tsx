@@ -66,6 +66,8 @@ export function MajorDetailView() {
   const [shift, setShift] = useState("");
   const shown = useMemo(() => {
     if (!data || !shift) return data;
+    // No shift columns at all: every total is still added from all shifts.
+    if (shift === "total") return { ...data, shifts: [] };
     const only = <T extends { shift_id: number | null }>(rows: T[] | undefined) => rows?.filter((r) => String(r.shift_id) === shift);
     return { ...data, shifts: data.shifts.filter((s) => String(s.id) === shift), cells: only(data.cells), batch_cells: only(data.batch_cells), term_cells: only(data.term_cells) };
   }, [data, shift]);
@@ -117,7 +119,7 @@ export function MajorDetailView() {
               <ReportExportMenu
                 month={data.month}
                 campusId={filters.campus_id}
-                excelFilters={{ target: data.month, campus_id: filters.campus_id, batch_id: filters.batch_id, shift_id: shift || undefined, year_level: filters.year_level, semester: filters.semester }}
+                excelFilters={{ target: data.month, campus_id: filters.campus_id, batch_id: filters.batch_id, shift_id: shift && shift !== "total" ? shift : undefined, year_level: filters.year_level, semester: filters.semester }}
               />
               {can("monthly-report.update") && (
                 <Button variant="outline" leftIcon={PaletteIcon} onClick={() => setColorsOpen(true)}>
@@ -135,7 +137,7 @@ export function MajorDetailView() {
             <ChoiceSelect id="md-month" label="Month" required value={filters.month ?? data?.month ?? ""} onChange={set("month")} options={(data?.months ?? []).map((m) => ({ value: m.month, label: m.label }))} />
             <ChoiceSelect id="md-campus" label="Campus" emptyLabel="All campuses" value={filters.campus_id ?? ""} onChange={set("campus_id")} options={(data?.campuses ?? []).map((c) => ({ value: String(c.id), label: c.label }))} />
             <ChoiceSelect id="md-batch" label="Batch" emptyLabel="All batches" value={filters.batch_id ?? ""} onChange={set("batch_id")} options={(data?.batches ?? []).map((b) => ({ value: String(b.id), label: b.label }))} />
-            <ChoiceSelect id="md-shift" label="Shift" emptyLabel="All shifts" value={shift} onChange={setShift} options={(data?.shifts ?? []).map((s) => ({ value: String(s.id), label: s.label }))} />
+            <ChoiceSelect id="md-shift" label="Shift" emptyLabel="All shifts" value={shift} onChange={setShift} options={[{ value: "total", label: "Total only" }, ...(data?.shifts ?? []).map((s) => ({ value: String(s.id), label: s.label }))]} />
             <ChoiceSelect id="md-term" label="Year / Semester" emptyLabel="All years" value={termValue} onChange={setTerm} options={termOptions(data)} />
             <ChoiceSelect
               id="md-chart"
@@ -169,7 +171,7 @@ export function MajorDetailView() {
             <div className="rounded-xl bg-primary px-5 py-4 text-primary-fg shadow-sm">
               <p className="text-xs font-medium uppercase tracking-wide text-white/75">Showing</p>
               <p className="text-xl font-bold">
-                {campusLabel} · {batchLabel} · {shift ? `${shown!.shifts[0]?.label} · ` : ""}{termLabel} · {data.month_label}
+                {campusLabel} · {batchLabel} · {shift ? `${shift === "total" ? "All shifts together" : shown!.shifts[0]?.label} · ` : ""}{termLabel} · {data.month_label}
               </p>
             </div>
             <TermOverview data={shown!} palette={palette} selected={termValue} onSelect={setTerm} />
@@ -468,7 +470,7 @@ function MajorTable({ data, palette }: Props) {
   const [splitOn, setSplit] = useState(true);
   const [totalsOnly, setTotalsOnly] = useState(false);
   const [byCode, setByCode] = useState(false);
-  const split = splitOn && !totalsOnly;
+  const split = splitOn && !totalsOnly && data.shifts.length > 0;
   const cells = data.cells ?? [];
   const femaleCells = female(cells);
   const majors = data.majors ?? [];

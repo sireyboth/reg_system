@@ -1,6 +1,7 @@
 "use client";
 
 import { Female } from "@/components/female";
+import { ShiftViewTabs, type ShiftView } from "@/components/shift-view";
 import { useState } from "react";
 import { BAND_COLORS, cellTone, reportTable as t, SHIFT_COLORS } from "@/components/report-table";
 import { Button, Card } from "@/components/ui";
@@ -89,18 +90,22 @@ function columnColor(table: StatTable, j: number): string {
   return BAND_COLORS[(year ? Number(year) - 1 : j) % BAND_COLORS.length];
 }
 
+const isShiftColumn = (column: string) => SHIFT_COLUMNS.some((s) => column.toUpperCase().startsWith(s));
+
 const batchNumber = (label: string) => /^B(\d+)$/i.exec(label)?.[1];
 
 /** The same figures as the printed sheet, laid out for reading on screen. */
 export function StatisticsTables({ data }: { data: MonthlyStatistics }) {
   const [topic, setTopic] = useState<Topic>("summary");
   const [showOlder, setShowOlder] = useState(false);
+  const [shiftView, setShiftView] = useState<ShiftView>("all");
   const from = Number(batchNumber(data.detail_from_batch ?? "") ?? 0);
   const isOlder = (label: string) => {
     const n = batchNumber(label);
     return n !== undefined && Number(n) < from;
   };
   const tables = TOPICS[topic].tables.filter(([key]) => data.tables[key]);
+  const shiftColumns = [...new Set(tables.flatMap(([key]) => data.tables[key].columns.filter(isShiftColumn)))];
   const hasOlder = tables.some(([key]) => data.tables[key].rows.some((r) => isOlder(r.label)));
 
   return (
@@ -115,10 +120,11 @@ export function StatisticsTables({ data }: { data: MonthlyStatistics }) {
           </Button>
         )}
       </div>
+      {shiftColumns.length > 0 && <ShiftViewTabs shifts={shiftColumns.map((c) => ({ id: c, label: c }))} value={shiftView} onChange={setShiftView} />}
       <div className={cn("grid gap-4", topic !== "summary" && "xl:grid-cols-2")}>
         {tables.map(([key, title, hint]) => (
           <Card key={key} flush title={title} description={hint} className="min-w-0">
-            <ModernTable table={data.tables[key]} hidden={showOlder ? () => false : isOlder} />
+            <ModernTable table={data.tables[key]} hidden={showOlder ? () => false : isOlder} shiftView={shiftView} />
           </Card>
         ))}
       </div>
@@ -129,7 +135,13 @@ export function StatisticsTables({ data }: { data: MonthlyStatistics }) {
 const value = (v: number | string | null) => (v === null ? "–" : typeof v === "number" ? nf.format(v) : v);
 
 /** `hidden` folds away rows; the totals always count every batch. */
-function ModernTable({ table, hidden }: { table: StatTable; hidden: (batch: string) => boolean }) {
+function ModernTable({ table, hidden, shiftView }: { table: StatTable; hidden: (batch: string) => boolean; shiftView: ShiftView }) {
+  // Which columns are drawn. Only tables split by shift are narrowed.
+  const byShift = table.columns.some(isShiftColumn);
+  const visible = table.columns.map((_, j) => j).filter((j) => {
+    if (!byShift || shiftView === "all") return true;
+    return shiftView === "total" ? !isShiftColumn(table.columns[j]) : table.columns[j] === shiftView;
+  });
   const isRooms = table.rows.some((r) => r.year === "Rooms");
   const hasYear = !isRooms && table.rows.some((r) => r.year !== null);
   const changes = new Set(table.change_columns ?? []);
@@ -170,9 +182,9 @@ function ModernTable({ table, hidden }: { table: StatTable; hidden: (batch: stri
           <tr>
             <th className={t.th}>Batch</th>
             {(hasYear || isRooms) && <th className={t.th}>{isRooms ? "" : "Year"}</th>}
-            {table.columns.map((c, j) => (
+            {visible.map((j) => (
               <th key={j} className={t.th} style={cellTone(columnColor(table, j), 14)}>
-                {c}
+                {table.columns[j]}
               </th>
             ))}
           </tr>
@@ -180,7 +192,7 @@ function ModernTable({ table, hidden }: { table: StatTable; hidden: (batch: stri
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td className={t.td} colSpan={table.columns.length + 2}>
+              <td className={t.td} colSpan={visible.length + 2}>
                 No students
               </td>
             </tr>
@@ -189,7 +201,7 @@ function ModernTable({ table, hidden }: { table: StatTable; hidden: (batch: stri
             <tr key={`${r.label}-${r.year}-${i}`} className={t.tr}>
               <td className={t.td}>{r.label}</td>
               {(hasYear || isRooms) && <td className={cn(t.td, "text-fg-muted")}>{r.year}</td>}
-              {r.values.map((v, j) => (
+              {visible.map((j) => [r.values[j], j] as const).map(([v, j]) => (
                 <td key={j} className={cn(t.td, strong.has(j) && "font-semibold")} style={cellTone(columnColor(table, j), strong.has(j) ? 15 : 6)}>
                   {cell(v, j)}
                   {girls(r.female, v, j)}
@@ -201,7 +213,7 @@ function ModernTable({ table, hidden }: { table: StatTable; hidden: (batch: stri
             <tr key={row.label} className={t.total}>
               <td className={t.td}>{row.label}</td>
               {(hasYear || isRooms) && <td className={t.td} />}
-              {row.values.map((v, j) => (
+              {visible.map((j) => [row.values[j], j] as const).map(([v, j]) => (
                 <td key={j} className={t.td} style={cellTone(columnColor(table, j), 15)}>
                   {cell(v, j)}
                   {girls(row.female, v, j)}

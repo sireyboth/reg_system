@@ -1,6 +1,7 @@
 "use client";
 
 import { Female } from "@/components/female";
+import { ShiftViewTabs, type ShiftView } from "@/components/shift-view";
 import { Fragment, useMemo, useState } from "react";
 import { Card, Tabs } from "@/components/ui";
 import { cn } from "@/lib/cn";
@@ -50,6 +51,11 @@ export function SheetTable({ data, grid, target, base }: { data: MonthlyReport; 
     const ids = new Set(grid.rows.map((r) => r.campus_id));
     return data.filters.campuses.filter((c) => ids.has(c.id));
   }, [grid.rows, data.filters.campuses]);
+
+  const [shiftView, setShiftView] = useState<ShiftView>("all");
+  // The figures still add up every shift (grid.shifts); this only picks the columns drawn.
+  const shifts = grid.shifts.filter((s) => shiftView === "all" || String(s.id) === shiftView);
+  const showTotal = shiftView === "all" || shiftView === "total";
 
   // month|batch|shift => values, for the chosen campus (or every campus together, each student once).
   const { cells, femaleCells } = useMemo(() => {
@@ -105,6 +111,9 @@ export function SheetTable({ data, grid, target, base }: { data: MonthlyReport; 
           />
         </div>
       )}
+      <div className="px-4 pt-3">
+        <ShiftViewTabs shifts={grid.shifts.map((s) => ({ id: String(s.id), label: s.label }))} value={shiftView} onChange={setShiftView} />
+      </div>
       <div className="flex flex-wrap items-center gap-1.5 px-4 py-3">
         <span className="mr-1 text-xs font-medium text-fg-muted">Columns:</span>
         {data.metrics.map((m) => {
@@ -132,7 +141,7 @@ export function SheetTable({ data, grid, target, base }: { data: MonthlyReport; 
       ) : (
         <div className="flex flex-col gap-6 overflow-x-auto px-4 pb-5">
           {blocks.map((block) => (
-            <table key={block.label} className={cn(tbl.table, "border-l border-t")}>
+            <table key={block.label} className={cn(tbl.table, "min-w-full border-l border-t")}>
               {/* Says which month and campus this is, without a column repeating it down the side. */}
               <caption className="mb-2 text-left text-sm font-semibold">
                 <span className="sticky left-0">
@@ -145,7 +154,7 @@ export function SheetTable({ data, grid, target, base }: { data: MonthlyReport; 
                     BATCH
                   </th>
                   {groups.map((g) => (
-                    <th key={g} colSpan={grid.shifts.length + 1} className={cn(tbl.th, "tracking-wide")} style={headTone(GROUPS[g].color)} title={metricLabel[g]}>
+                    <th key={g} colSpan={shifts.length + (showTotal ? 1 : 0)} className={cn(tbl.th, "tracking-wide")} style={headTone(GROUPS[g].color)} title={metricLabel[g]}>
                       {GROUPS[g].title}
                     </th>
                   ))}
@@ -153,12 +162,12 @@ export function SheetTable({ data, grid, target, base }: { data: MonthlyReport; 
                 <tr>
                   {groups.map((g) => (
                     <Fragment key={g}>
-                      {grid.shifts.map((s) => (
+                      {shifts.map((s) => (
                         <th key={s.id} className={tbl.th} title={s.label}>
                           {s.short}
                         </th>
                       ))}
-                      <th className={cn(tbl.th, "text-fg")}>TOTAL</th>
+                      {showTotal && <th className={cn(tbl.th, "text-fg")}>TOTAL</th>}
                     </Fragment>
                   ))}
                 </tr>
@@ -169,10 +178,10 @@ export function SheetTable({ data, grid, target, base }: { data: MonthlyReport; 
                     <td className={cn(tbl.td, "px-3 font-semibold")}>{b.label}</td>
                     {groups.map((g) => (
                       <Fragment key={g}>
-                        {grid.shifts.map((s) => (
+                        {shifts.map((s) => (
                           <Cell key={s.id} block={block} metric={g} now={get(target.month, b.id, s.id, g)} before={base ? get(base.month, b.id, s.id, g) : 0} get={(m) => get(m, b.id, s.id, g)} female={(m) => get(m, b.id, s.id, g, femaleCells)} />
                         ))}
-                        <Cell block={block} metric={g} total now={get(target.month, b.id, null, g)} before={base ? get(base.month, b.id, null, g) : 0} get={(m) => get(m, b.id, null, g)} female={(m) => get(m, b.id, null, g, femaleCells)} />
+                        {showTotal && <Cell block={block} metric={g} total now={get(target.month, b.id, null, g)} before={base ? get(base.month, b.id, null, g) : 0} get={(m) => get(m, b.id, null, g)} female={(m) => get(m, b.id, null, g, femaleCells)} />}
                       </Fragment>
                     ))}
                   </tr>
@@ -183,10 +192,10 @@ export function SheetTable({ data, grid, target, base }: { data: MonthlyReport; 
                   </td>
                   {groups.map((g) => (
                     <Fragment key={g}>
-                      {grid.shifts.map((s) => (
+                      {shifts.map((s) => (
                         <Cell key={s.id} block={block} metric={g} footer now={get(target.month, null, s.id, g)} before={base ? get(base.month, null, s.id, g) : 0} get={(m) => get(m, null, s.id, g)} female={(m) => get(m, null, s.id, g, femaleCells)} />
                       ))}
-                      <Cell block={block} metric={g} footer total now={get(target.month, null, null, g)} before={base ? get(base.month, null, null, g) : 0} get={(m) => get(m, null, null, g)} female={(m) => get(m, null, null, g, femaleCells)} />
+                      {showTotal && <Cell block={block} metric={g} footer total now={get(target.month, null, null, g)} before={base ? get(base.month, null, null, g) : 0} get={(m) => get(m, null, null, g)} female={(m) => get(m, null, null, g, femaleCells)} />}
                     </Fragment>
                   ))}
                 </tr>
