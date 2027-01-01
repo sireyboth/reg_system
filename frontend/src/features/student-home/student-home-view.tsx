@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
-import { ArrowRight, ArrowUpRight, Award, BookOpen, CalendarDays, ChartColumn, ChevronRight, Icon, IdCard, PenLine, RefreshCw, Send, type IconComponent } from "@/components/icons";
+import { useState, type ReactNode } from "react";
+import { ArrowRight, ArrowUpRight, Award, BookOpen, CalendarDays, ChartColumn, ChevronRight, Icon, LogOut, PenLine, RefreshCw, Send, User, type IconComponent } from "@/components/icons";
 import { studentPass, useOfficeTelegram, usePublicLang, useStudentPass } from "@/components/public";
-import { STUDENT_NAV_SPACE, STUDENT_WIDTH, StudentHeaderTools } from "@/components/student";
-import { Skeleton } from "@/components/ui";
+import { STUDENT_BUTTON_OUTLINE, STUDENT_NAV_SPACE, STUDENT_WIDTH, SignOutDialog, StudentHeaderTools } from "@/components/student";
+import { Button, Skeleton } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import type { MyCalendar } from "@/features/calendar/api";
 import { todayIso } from "@/features/calendar/events";
@@ -37,7 +37,7 @@ const lookOf = (step: Step) => LOOK[step.kind] ?? { icon: CalendarDays, tint: "b
 
 /**
  * /home opens after the ID card sign-in (registrar, 2026-12-31), once per phone (student-pass.ts). It is a front door, not
- * protection: nothing on this page is private, and the calendar, report and card keep their own sign-in.
+ * protection: nothing on this page is private. It opens the ID card page too; the calendar and report ask for their own sign-in.
  */
 export function StudentHomeView() {
   const { t } = usePublicLang();
@@ -77,6 +77,7 @@ function StudentHome() {
   const { t } = usePublicLang();
   const telegram = useOfficeTelegram();
   const { saved, state, signOut } = useStudentCalendar();
+  const [leaving, setLeaving] = useState(false);
   const loading = state.status === "loading";
   // Without an answer (no internet) the page still works: only the parts the office fills in are missing.
   const { data: info } = useRequest((signal) => studentHomeApi.show(signal), "student-home");
@@ -104,7 +105,7 @@ function StudentHome() {
           <h1 className="truncate text-[17px] leading-[1.6] font-bold lg:text-2xl">{t("Registrar Office", "ការិយាល័យសិក្សា")}</h1>
           <p className="truncate text-[13px] leading-[1.6] text-fg-muted lg:text-[15px]">{t("Western University", "សាកលវិទ្យាល័យវេស្ទើន")}</p>
         </div>
-        <StudentHeaderTools />
+        <StudentHeaderTools onSignOut={() => setLeaving(true)} />
       </header>
 
       <main className={cn(STUDENT_WIDTH, "grid flex-1 grid-cols-[minmax(0,1fr)] content-start gap-6 px-4 pt-3 lg:grid-cols-2 lg:gap-x-10 lg:gap-y-10 lg:px-8 lg:pt-8 lg:pb-14", STUDENT_NAV_SPACE)}>
@@ -125,7 +126,7 @@ function StudentHome() {
             >
               <ReportArt className="mx-auto mt-auto w-full max-w-[150px] pt-3 lg:max-w-[190px]" />
             </ServiceCard>
-            <ServiceCard href="/id-photo" icon={IdCard} title={t("ID card photo", "រូបថតកាតនិស្សិត")} text={t("Upload a photo, get the card", "ដាក់រូបថត និងយកកាត")} className="bg-(--app-butter)" />
+            <ServiceCard href="/id-photo" icon={User} title={t("My profile", "ប្រវត្តិរូប")} text={t("Photo, ID card, study details", "រូបថត កាត និងព័ត៌មានសិក្សា")} className="bg-(--app-butter)" />
             <ServiceCard href={telegram.url} icon={Send} title={t("Contact us", "ទំនាក់ទំនង")} text={`Telegram ${telegram.display}`} className="bg-(--app-peach)" />
           </div>
         </Section>
@@ -149,19 +150,22 @@ function StudentHome() {
         {info?.office && <OfficeVisit office={info.office} className={later.length > 0 ? "lg:col-span-2" : undefined} />}
 
         {/* For a shared phone. The phone's link to its class check-in stays: only the office or a lecturer changes that. */}
-        <button
-          type="button"
-          className="mx-auto min-h-11 rounded-full px-5 text-[15px] font-semibold text-fg-muted underline underline-offset-4 lg:col-span-2"
-          onClick={() => {
-            signOut();
-            portalSession.clear();
-            studentPass.clear();
-            window.scrollTo({ top: 0 });
-          }}
-        >
+        <Button type="button" variant="outline" className={cn(STUDENT_BUTTON_OUTLINE, "text-base lg:col-span-2 lg:mx-auto lg:max-w-[400px]")} onClick={() => setLeaving(true)}>
+          <LogOut size={19} aria-hidden="true" />
           {t("Sign out", "ចាកចេញ")}
-        </button>
+        </Button>
       </main>
+
+      <SignOutDialog
+        open={leaving}
+        onClose={() => setLeaving(false)}
+        onSignOut={() => {
+          signOut();
+          portalSession.clear();
+          studentPass.clear();
+          window.scrollTo({ top: 0 });
+        }}
+      />
     </>
   );
 }

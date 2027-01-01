@@ -26,7 +26,7 @@ export function GanttChart({ year }: { year: number }) {
         <h2 className="text-lg font-bold">
           Gantt chart {year} <span className="text-sm font-normal text-fg-muted">· activities with a start date and days</span>
         </h2>
-        <Select aria-label="Team" className="w-full sm:w-80" value={unit} onValueChange={setUnit} options={UNIT_ORDER.map((n) => ({ value: String(n), label: UNITS[n] }))} />
+        <Select aria-label="Team" className="w-full md:w-80" value={unit} onValueChange={setUnit} options={UNIT_ORDER.map((n) => ({ value: String(n), label: UNITS[n] }))} />
       </div>
       {request.error ? (
         <ErrorState onRetry={request.refetch} />
@@ -38,9 +38,9 @@ export function GanttChart({ year }: { year: number }) {
         <Card flush>
           <p className="border-b border-border px-3 py-2 text-xs text-fg-muted">Solid band: main activity · Coloured bar: activity · Faded with ✓: done · Red outline: overdue</p>
           <div className="max-h-[70dvh] overflow-auto" style={unitStyle(Number(unit))}>
-            <div className="min-w-[980px] text-sm">
+            <div className="min-w-[980px] text-sm max-sm:min-w-[760px]">
               <div className="sticky top-0 z-10 flex bg-surface-muted text-xs font-semibold uppercase text-fg-muted">
-                <div className="w-80 shrink-0 px-3 py-2">Activity</div>
+                <div className="sticky left-0 z-10 w-80 shrink-0 bg-surface-muted px-3 py-2 max-sm:w-36">Activity</div>
                 <div className="grid flex-1 grid-cols-12">
                   {MONTHS.map((m) => (
                     <div key={m} className="border-l border-border py-2 text-center">{m}</div>
@@ -49,7 +49,7 @@ export function GanttChart({ year }: { year: number }) {
               </div>
               {rows.map((r) => (
                 <div key={r.id} className={cn("flex border-t border-border", r.heading ? "border-t-4 border-t-surface bg-(--unit) font-bold text-white" : "even:bg-[color-mix(in_srgb,var(--unit)_9%,transparent)]")}>
-                  <div className={cn("w-80 shrink-0 truncate border-l-[6px] border-l-(--unit) px-3 py-1.5", r.heading && "py-2 text-[15px]")} title={`${r.wbs} ${r.name}`}>
+                  <div className={cn("sticky left-0 z-[1] w-80 shrink-0 truncate border-l-[6px] border-l-(--unit) px-3 py-1.5 max-sm:w-36 max-sm:px-2 max-sm:text-xs", r.heading ? "bg-(--unit) py-2 text-[15px]" : "bg-surface")} title={`${r.wbs} ${r.name}`}>
                     {r.status === "done" && !r.heading && "✓ "}
                     {r.wbs} {r.name}
                   </div>

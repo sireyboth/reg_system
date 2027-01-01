@@ -7,13 +7,13 @@ import { StudentField, StudentPasswordField } from "@/features/student-sign-in/f
 import { Refused, SIGN_IN_BUTTON } from "@/features/student-sign-in/form-parts";
 import { SignInFrame } from "@/features/student-sign-in/sign-in-frame";
 
-const CARD_TITLE = { en: "Student ID Card System", km: "ប្រព័ន្ធគ្រប់គ្រងកាតនិស្សិត" };
+const PROFILE_TITLE = { en: "Student profile", km: "ប្រវត្តិរូបនិស្សិត" };
 
 /**
- * Sign-in of the ID card page, also used to open /home (registrar, 2026-12-31). Not StudentSignIn: this password is the same for every student, so there is nothing to
+ * Sign-in of the profile (ID card) page, also used to open /home (registrar, 2026-12-31). Not StudentSignIn: this password is the same for every student, so there is nothing to
  * change or forget, and the page may have a reason to show (session ended, sign-in limit reached).
  */
-export function PortalSignIn({ notice = null, title = CARD_TITLE, description, contact = true, onSignIn }: { notice?: string | null; title?: { en: string; km: string }; description?: string; /** The office's Telegram under the form. */ contact?: boolean; onSignIn: (code: string, password: string) => Promise<void> }) {
+export function PortalSignIn({ notice = null, title = PROFILE_TITLE, description, contact = true, onSignIn }: { notice?: string | null; title?: { en: string; km: string }; description?: string; /** The office's Telegram under the form. */ contact?: boolean; onSignIn: (code: string, password: string) => Promise<void> }) {
   const { t } = usePublicLang();
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");

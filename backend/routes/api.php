@@ -548,6 +548,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
 
         // Audit log: read only. Lines are written by the app itself and cannot be changed here.
         Route::get('/audit-logs', [AuditLogController::class, 'index'])->middleware('permission:audit-log.view');
+        Route::get('/audit-logs/export', [AuditLogController::class, 'export'])->middleware('permission:audit-log.export');
         Route::get('/audit-logs/summary', [AuditLogController::class, 'summary'])->middleware('permission:audit-log.view');
     });
 });

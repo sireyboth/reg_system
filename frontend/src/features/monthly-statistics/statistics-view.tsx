@@ -90,6 +90,7 @@ export function StatisticsView() {
     <PageContainer width="full">
       <PageHeader
         title="Monthly Statistics"
+        titleInTabs
         description="Students by batch for one month, live from the main list."
         actions={<ExportMenu filters={filters} />}
       />

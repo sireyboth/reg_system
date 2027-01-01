@@ -35,15 +35,19 @@ import {
   SearchInput,
   Select,
   Skeleton,
+  Tabs,
   type BadgeTone,
+  FilterPanel,
 } from "@/components/ui";
 import { useRequest } from "@/hooks/use-request";
 import { cn } from "@/lib/cn";
 import { dayStart } from "@/lib/utils";
 import type { Lookups } from "@/features/students/api";
 import { useLookups } from "@/features/students/shared";
+import { ExportButton } from "@/features/digital-docs/export-button";
+import { useAuth } from "@/providers/auth-provider";
 import { Chip, ExamHero, StatCard, ToneIcon, type Tone } from "@/features/exams/ui";
-import { auditLogApi, type AuditEntry, type AuditEvent, type AuditFilters } from "./api";
+import { auditLogApi, type AuditCategory, type AuditEntry, type AuditEvent, type AuditFilters } from "./api";
 import { HIDDEN_VALUE, RECORD_NAMES, fieldName, formatValue, listChanges } from "./labels";
 
 /** Radix Select cannot hold "" as a value, so "all" stands for "no filter". */
@@ -58,6 +62,30 @@ const AREA_OPTIONS = [
   { value: "student-home", label: "Student home page" },
   { value: "sign-ins", label: "Sign-ins" },
 ];
+
+/** One tab per kind of student change staff look for. "All" also has exams, setup, users and sign-ins. */
+const TABS: { value: AuditCategory | typeof ALL; label: string; about: string }[] = [
+  { value: ALL, label: "All", about: "Everything that was changed, by anyone." },
+  { value: "enrollment", label: "Enrollment", about: "Students added or restored, by form or by Excel import." },
+  { value: "shift", label: "Change Shift", about: "Students whose shift was changed." },
+  { value: "major", label: "Change Major", about: "Students whose major was changed." },
+  { value: "batch", label: "Change Batch", about: "Students whose batch was changed." },
+  { value: "campus", label: "Change Campus", about: "Campus transfers, and campuses corrected by hand." },
+  { value: "status", label: "Status", about: "Semester status set or changed: active, unpaid, dropped out…" },
+  { value: "scholarship", label: "Scholarship", about: "Scholarships added, changed or removed." },
+  { value: "deleted", label: "Deleted", about: "Students who were deleted." },
+];
+
+/** What an enrollment line says at once, in this order. */
+const PLACEMENT = ["major_id", "batch_id", "campus_id", "shift_id", "current_year_level", "current_semester"];
+
+/** What was downloaded, by the record type the backend writes. */
+const EXPORTS: Record<string, string> = {
+  IdCardExport: "ID cards",
+  CampusTransferExport: "the campus transfers",
+  HomeNoticeExport: "the office notices",
+  AuditLogExport: "the audit log",
+};
 
 /** How each kind of line looks: the verb in the sentence, its icon, colour and badge. */
 const EVENTS: Record<AuditEvent, { label: string; verb: string; icon: IconComponent; tone: Tone; badge: BadgeTone }> = {
@@ -78,7 +106,7 @@ const EVENT_OPTIONS = [
   ...Object.entries(EVENTS).map(([value, e]) => ({ value, label: e.label })),
 ];
 
-const EMPTY_FILTERS: AuditFilters = { search: "", user_id: "", area: "", event: "", from: "", to: "", page: 1 };
+const EMPTY_FILTERS: AuditFilters = { category: "", search: "", user_id: "", area: "", event: "", from: "", to: "", page: 1 };
 
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 const dayFormat = new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
@@ -95,6 +123,7 @@ function dayHeading(iso: string): string {
 }
 
 export function AuditLogView() {
+  const { can } = useAuth();
   // Picked days stay as typed ("2026-12-19"); the API gets exact instants in the user's time zone.
   const [days, setDays] = useState({ from: "", to: "" });
   // ?user_id= comes from the "History" action on the Users page: open already filtered to that person.
@@ -118,9 +147,13 @@ export function AuditLogView() {
     setDays((d) => ({ ...d, [key]: value }));
     setFilters((f) => ({ ...f, page: 1 }));
   };
-  const filtered = Object.entries(filters).some(([k, v]) => k !== "page" && v !== "") || days.from !== "" || days.to !== "";
+  // A tab already says which records and actions it shows, so Area and Action are only offered under "All".
+  const openTab = (value: AuditCategory | typeof ALL) =>
+    setFilters((f) => ({ ...f, category: value === ALL ? "" : value, area: "", event: "", page: 1 }));
+  const tab = TABS.find((t) => t.value === (filters.category || ALL)) ?? TABS[0];
+  const filtered = Object.entries(filters).some(([k, v]) => k !== "page" && k !== "category" && v !== "") || days.from !== "" || days.to !== "";
   const clearFilters = () => {
-    setFilters(EMPTY_FILTERS);
+    setFilters((f) => ({ ...EMPTY_FILTERS, category: f.category })); // stay on the open tab
     setDays({ from: "", to: "" });
     setSearchReset((n) => n + 1);
   };
@@ -145,13 +178,16 @@ export function AuditLogView() {
           </>
         }
         actions={
-          <Button variant="secondary" leftIcon={RefreshCw} onClick={refresh} loading={list.loading && !!list.data}>
-            Refresh
-          </Button>
+          <>
+            <Button variant="secondary" size="sm" leftIcon={RefreshCw} onClick={refresh} loading={list.loading && !!list.data}>
+              Refresh
+            </Button>
+            {can("audit-log.export") && <ExportButton disabled={!list.data?.meta.total} onExport={() => auditLogApi.export(query)} />}
+          </>
         }
       />
 
-      <div className="mb-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="mb-5 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         {stats ? (
           <>
             <StatCard icon={Activity} tone="blue" label="Changes · last 24 hours" value={stats.day_total} hint={`${stats.week_total.toLocaleString()} in the last 7 days`} />
@@ -164,8 +200,10 @@ export function AuditLogView() {
         )}
       </div>
 
+      <Tabs items={TABS} value={tab.value} onChange={openTab} label="Kind of change" className="mb-4" />
+
       <Card className="mb-5">
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-[minmax(220px,1.4fr)_repeat(3,minmax(150px,1fr))_repeat(2,minmax(140px,0.9fr))]">
+        <div className={cn("grid gap-3 md:grid-cols-2", filters.category ? "lg:grid-cols-4" : "lg:grid-cols-3 2xl:grid-cols-[minmax(220px,1.4fr)_repeat(3,minmax(150px,1fr))_repeat(2,minmax(140px,0.9fr))]")}>
           <div className="flex flex-col gap-1.5">
             {/* SearchInput's own label is for screen readers only; this one lines it up with the other filters. */}
             <span aria-hidden className="text-[13px] font-semibold text-fg">Search</span>
@@ -177,11 +215,17 @@ export function AuditLogView() {
               loading={list.loading && !!filters.search}
             />
           </div>
+          <FilterPanel active={[filters.user_id, filters.area, filters.event, days.from, days.to].filter(Boolean).length}>
           <Select label="User" options={userOptions} value={filters.user_id || ALL} onValueChange={(v) => setFilter("user_id", v)} />
-          <Select label="Area" options={AREA_OPTIONS} value={filters.area || ALL} onValueChange={(v) => setFilter("area", v)} />
-          <Select label="Action" options={EVENT_OPTIONS} value={filters.event || ALL} onValueChange={(v) => setFilter("event", v)} />
+          {!filters.category && (
+            <>
+              <Select label="Area" options={AREA_OPTIONS} value={filters.area || ALL} onValueChange={(v) => setFilter("area", v)} />
+              <Select label="Action" options={EVENT_OPTIONS} value={filters.event || ALL} onValueChange={(v) => setFilter("event", v)} />
+            </>
+          )}
           <Input label="From" type="date" value={days.from} max={days.to || undefined} onChange={(e) => setDay("from", e.target.value)} />
           <Input label="To" type="date" value={days.to} min={days.from || undefined} onChange={(e) => setDay("to", e.target.value)} />
+          </FilterPanel>
         </div>
         {filtered && (
           <div className="mt-3 flex items-center justify-between gap-3 border-t border-border pt-3 text-sm">
@@ -193,7 +237,7 @@ export function AuditLogView() {
         )}
       </Card>
 
-      <Card flush title="Activity" description="Newest first. Times are in your time zone.">
+      <Card flush title={filters.category ? tab.label : "Activity"} description={`${tab.about} Newest first, in your time zone.`}>
         {list.error ? (
           <div className="p-4">
             <ErrorState error={list.error} onRetry={list.refetch} compact />
@@ -203,7 +247,7 @@ export function AuditLogView() {
         ) : entries.length === 0 ? (
           <EmptyState
             icon={ScrollText}
-            title={filtered ? "Nothing matches these filters" : "Nothing logged yet"}
+            title={filtered ? "Nothing matches these filters" : filters.category ? "No changes of this kind yet" : "Nothing logged yet"}
             description={filtered ? "Try a wider date range or another user." : "Changes appear here as soon as someone saves something."}
             action={filtered ? <Button variant="secondary" onClick={clearFilters}>Clear filters</Button> : undefined}
           />
@@ -291,6 +335,17 @@ function AuditRow({ entry, lookups }: { entry: AuditEntry; lookups?: Lookups }) 
           {entry.ip_address && <span className="font-mono text-[11px]">IP {entry.ip_address}</span>}
         </div>
 
+        {entry.placement && (
+          <p className="mt-2 text-[13px]">
+            {PLACEMENT.filter((field) => entry.placement?.[field]).map((field, i) => (
+              <span key={field}>
+                {i > 0 && <span className="text-fg-subtle"> · </span>}
+                <span className="text-fg-muted">{fieldName(field)}:</span> <span className="font-medium">{formatValue(field, entry.placement?.[field], lookups)}</span>
+              </span>
+            ))}
+          </p>
+        )}
+
         {changes.length > 0 && (
           <ul className="mt-2 flex flex-col gap-1 rounded-lg border border-border bg-surface-muted/60 px-3 py-2 text-[13px]">
             {changes.map((field) => (
@@ -348,17 +403,17 @@ function Sentence({ entry, who, verb, record }: { entry: AuditEntry; who: string
     case "login_failed":
       return <>Failed sign-in to {subject}</>;
     case "exported":
-      return <>{actor} exported <strong className="font-semibold">{entry.record_type === "IdCardExport" ? "ID cards" : "the student list"}</strong></>;
+      return <>{actor} exported <strong className="font-semibold">{EXPORTS[entry.record_type] ?? "the student list"}</strong></>;
     case "pruned":
       return <>{actor} removed <strong className="font-semibold">old audit log lines</strong></>;
     case "imported":
       return <>{actor} imported a <strong className="font-semibold">student file</strong></>;
   }
 
-  // "changed Major Computer Science", but "added Semester of 0022909 · Sok Dara" for a related row.
+  // "changed Major Computer Science", but "changed Year 2 Semester 1 of 0022909 · Sok Dara" for a related row.
   return (
     <>
-      {actor} {verb} <span className="text-fg-muted">{record}</span> {entry.subject.is_record ? subject : <>of {subject}</>}
+      {actor} {verb} {entry.term ? <strong className="font-semibold">Year {entry.term.year_level} Semester {entry.term.semester}</strong> : <span className="text-fg-muted">{record}</span>} {entry.subject.is_record ? subject : <>of {subject}</>}
     </>
   );
 }

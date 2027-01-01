@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { ChevronLeft } from "@/components/icons";
+import { ChevronLeft, LogOut } from "@/components/icons";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { PublicLanguageButton, usePublicLang } from "@/components/public/public-language";
 import { cn } from "@/lib/cn";
@@ -26,13 +26,18 @@ export function StudentShell({ children }: { children: ReactNode }) {
 
 const ROUND = "grid size-[46px] shrink-0 place-items-center rounded-full border border-border bg-surface text-[15px] font-bold text-fg hover:bg-surface-hover";
 
-/** Light / dark and language, on the right of every student header. */
-export function StudentHeaderTools({ className }: { className?: string }) {
+/** Light / dark and language, on the right of every student header. `onSignOut` adds a Sign out button (no room on the smallest phones). */
+export function StudentHeaderTools({ className, onSignOut }: { className?: string; onSignOut?: () => void }) {
   const { t } = usePublicLang();
   return (
     <div className="ml-auto flex shrink-0 gap-2">
       <ThemeToggle label={t("Change light or dark", "ប្តូរពណ៌ភ្លឺ ឬងងឹត")} hint={t("Light or dark", "ភ្លឺ ឬងងឹត")} size={22} className={cn(ROUND, className)} />
       <PublicLanguageButton className={cn(ROUND, className)} />
+      {onSignOut && (
+        <button type="button" onClick={onSignOut} aria-label={t("Sign out", "ចាកចេញ")} title={t("Sign out", "ចាកចេញ")} className={cn(ROUND, className, "max-[359px]:hidden")}>
+          <LogOut size={21} aria-hidden="true" />
+        </button>
+      )}
     </div>
   );
 }

@@ -177,7 +177,7 @@ function FilterBar({
       </div>
       <div className="flex flex-wrap items-end gap-3 sm:rounded-xl sm:border sm:border-border sm:bg-surface sm:p-4 sm:shadow-sm">
       <FilterPanel active={active}>
-      <div className="grid w-full grid-cols-2 gap-3 sm:flex sm:w-auto sm:items-end">
+      <div className="grid w-full grid-cols-2 gap-3 sm:flex sm:w-auto sm:flex-wrap sm:items-end">
         <ChoiceSelect id="dash-batch" label="Batch" emptyLabel="All batches" value={filters.batch_id ?? ""} onChange={set("batch_id")} options={options(f?.batches)} containerClassName="sm:w-36" />
         {(f?.campuses.length ?? 0) > 1 && (
           <ChoiceSelect id="dash-campus" label="Campus" emptyLabel="All campuses" value={filters.campus_id ?? ""} onChange={set("campus_id")} options={options(f?.campuses)} containerClassName="sm:w-40" />
@@ -406,7 +406,7 @@ function MiniStats({ data }: { data: StudentDashboard }) {
           <p className="text-sm font-medium text-fg-muted">{s.label}</p>
           <p className={cn("mt-1 text-3xl font-semibold tracking-tight tabular-nums", s.value === 0 && "text-fg-subtle")}>{nf.format(s.value)}</p>
         </div>
-        <Badge className="mt-auto self-start">{s.period}</Badge>
+        <Badge className="mt-auto h-auto max-w-full self-start rounded-xl py-0.5 whitespace-normal">{s.period}</Badge>
       </div>
     </Card>
   ));
@@ -510,7 +510,7 @@ function ActiveStudentsCard({ data, listHref }: SectionProps) {
           <caption className="sr-only">Active students per batch, major, shift and degree</caption>
           <thead className="sticky top-0 z-10 bg-surface-muted text-xs font-semibold text-fg-muted">
             <tr className="[&>th]:h-10 [&>th]:border-b [&>th]:border-border">
-              <th scope="col" className="pl-5 pr-3 text-left">Major</th>
+              <th scope="col" className="left-0 z-10 bg-surface-muted pl-5 pr-3 text-left max-sm:sticky max-sm:pl-3">Major</th>
               <th scope="col" className="px-3 text-left">Shift</th>
               <th scope="col" className="px-3 text-left">Degree</th>
               {statuses.map((s) => (
@@ -522,7 +522,7 @@ function ActiveStudentsCard({ data, listHref }: SectionProps) {
           {groups.map((g) => (
             <tbody key={g.key}>
               <tr className="bg-surface-hover/60 font-semibold [&>*]:h-10 [&>*]:border-b [&>*]:border-border">
-                <th scope="rowgroup" colSpan={3} className="pl-5 pr-3 text-left">
+                <th scope="rowgroup" colSpan={3} className="pl-5 pr-3 text-left max-sm:pl-3">
                   <MaybeLink href={hrefFor({ batch_id: g.batchId })} className="inline-flex items-center gap-2 rounded hover:underline">
                     <Badge tone="neutral">{g.label}</Badge>
                     <span className="text-xs font-normal text-fg-muted">{g.rows.length} group{g.rows.length > 1 ? "s" : ""}</span>
@@ -541,7 +541,7 @@ function ActiveStudentsCard({ data, listHref }: SectionProps) {
                     onClick={href ? () => router.push(href) : undefined}
                     className={cn("[&>*]:h-10 [&>*]:border-b [&>*]:border-border", href && "cursor-pointer transition-colors hover:bg-surface-hover")}
                   >
-                    <td className="max-w-[280px] truncate pl-5 pr-3" title={r.major ?? undefined}>
+                    <td className="left-0 max-w-[280px] truncate bg-surface pl-5 pr-3 max-sm:sticky max-sm:max-w-36 max-sm:pl-3" title={r.major ?? undefined}>
                       {href ? <Link href={href} onClick={(e) => e.stopPropagation()} className="outline-none focus-visible:underline">{r.major ?? "No major"}</Link> : r.major ?? "No major"}
                     </td>
                     <td className="px-3 text-fg-muted">{r.shift ?? "—"}</td>

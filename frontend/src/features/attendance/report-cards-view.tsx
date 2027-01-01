@@ -225,7 +225,7 @@ function CardTable({ card }: { card: ReportCardData }) {
       <table className="w-full border-separate border-spacing-0 text-sm">
         <thead>
           <tr>
-            <th className={cn(th, "min-w-52 text-left")}>Subject</th>
+            <th className={cn(th, "sticky left-0 z-10 bg-surface text-left sm:min-w-52")}>Subject</th>
             {["P", "L", "E", "U", "Att.", "Homework", "Assign.", "Mid-Term", "Final"].map((h) => (
               <th key={h} className={th}>{h}</th>
             ))}
@@ -239,7 +239,7 @@ function CardTable({ card }: { card: ReportCardData }) {
         <tbody>
           {card.subjects.map((s) => (
             <tr key={s.class_id}>
-              <td className="border-b border-border px-2.5 py-2.5">
+              <td className="sticky left-0 z-10 border-b border-border bg-surface px-2.5 py-2.5 max-sm:max-w-36">
                 <p className="font-medium leading-tight">{s.subject}</p>
                 <p className="text-xs text-fg-muted">{s.lecturer ?? "No lecturer"}</p>
               </td>

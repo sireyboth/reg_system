@@ -125,7 +125,7 @@ export function AttendanceClassView({ id, initialTab, initialPicking = false }: 
 
   return (
     <AttendancePage>
-      <ButtonLink href="/attendance" variant="outline" size="sm" leftIcon={ChevronLeft} className="mb-3">
+      <ButtonLink href="/attendance" variant="outline" size="sm" leftIcon={ChevronLeft} className="mb-3 max-md:hidden">
         All classes
       </ButtonLink>
 
@@ -354,7 +354,7 @@ function RecordGrid({ data, shown, onStudent }: { data: ClassDetail; shown: (s: 
         <thead>
           <tr>
             <th rowSpan={2} className={cn(th, sticky, "left-0 w-10 min-w-10 text-right")}>Nº</th>
-            <th rowSpan={2} className={cn(th, sticky, "left-10 min-w-48 border-r text-left")}>Name</th>
+            <th rowSpan={2} className={cn(th, sticky, "left-10 min-w-32 border-r text-left sm:min-w-48")}>Name</th>
             <th rowSpan={2} className={cn(th, "text-center")}>Sex</th>
             <th rowSpan={2} className={cn(th, "text-left")}>ID</th>
             <th rowSpan={2} className={cn(th, "text-left")}>Major</th>

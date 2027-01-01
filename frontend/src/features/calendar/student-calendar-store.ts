@@ -26,6 +26,9 @@ const store = {
   },
 };
 
+/** Sign out from another page (the profile): the calendar asks again when it is opened. */
+export const forgetStudentCalendar = () => store.save(null);
+
 type State = { status: "loading" } | { status: "signed-out" } | { status: "error" } | { status: "ready"; data: MyCalendar };
 
 /**

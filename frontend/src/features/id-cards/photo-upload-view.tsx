@@ -9,6 +9,7 @@ import {
   Clock,
   Download,
   Lock,
+  LogOut,
   RotateCcw,
   Send,
   TriangleExclamationPoint,
@@ -16,22 +17,24 @@ import {
   type IconComponent,
 } from "@/components/icons";
 import { firstErrorMessage, studentPass, useOfficeTelegram, usePublicLang } from "@/components/public";
-import { STUDENT_BUTTON, STUDENT_BUTTON_OUTLINE, STUDENT_CARD, StudentBody, StudentHeader, StudentNote } from "@/components/student";
+import { STUDENT_BUTTON, STUDENT_BUTTON_OUTLINE, STUDENT_CARD, SignOutDialog, StudentBody, StudentHeader, StudentNote } from "@/components/student";
 import { Button, LoadingSpinner, Skeleton } from "@/components/ui";
+import { forgetStudentCalendar } from "@/features/calendar/student-calendar-store";
+import { Section } from "@/features/student-home/home-section";
 import { ApiError } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
 import { checkPhoto, preloadPhotoCheck, prepareCardPhoto } from "./check-photo";
 import { portalSession, publicPhotoApi, type PortalCredentials, type PublicStudent } from "./api";
 import { CardImageRenderer, saveImage } from "./card-image";
 import { CardPreview } from "./card-preview";
-import { formatCardId } from "./id-card";
 import { PortalSignIn } from "./portal-sign-in";
+import { StudyDetails } from "./profile-parts";
 import { PhotoError } from "./shrink-photo";
 
 type Session = { student: PublicStudent; credentials: PortalCredentials };
 
 /**
- * /id-photo, the student ID card page (no accounts): the student signs in with their student ID and the
+ * /id-photo, the student's Profile with their ID card (no accounts; the address stays, it is on printed links): the student signs in with their student ID and the
  * shared password, checks their card, uploads a photo and saves the card as an image on their phone.
  * One of the student pages (src/app/(student)/): same look and bottom bar as the calendar and report, with its own sign-in.
  */
@@ -92,7 +95,11 @@ export function PhotoUploadView() {
   const signOut = useCallback((reason?: string) => {
     open.current = null;
     portalSession.clear();
-    if (!reason) studentPass.clear(); // the student chose to leave: /home asks to sign in again too
+    if (!reason) {
+      // The student chose to leave: /home and the calendar ask to sign in again too, as with Sign out on /home.
+      studentPass.clear();
+      forgetStudentCalendar();
+    }
     setSession(null);
     setNotice(reason ?? null);
     setLeft(!reason); // no reason: the student chose to leave
@@ -142,8 +149,8 @@ function useNoZoom() {
 /* ───────────────────────────── Signed in ───────────────────────────── */
 
 /**
- * The signed-in screen. Phone and tablet: the card with its download button, then the photo, the photo rules and
- * the office. Computer (lg+): the card on the left, the rest on the right.
+ * The signed-in screen, a profile (registrar, 2027-01-01): the ID card first with its download button, then the photo and its rules,
+ * the study details, the office and Sign out. Computer (lg+): the card on the left, the rest on the right.
  */
 function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStudent; credentials: PortalCredentials; onSignOut: (reason?: string) => void }) {
   const { t, lang } = usePublicLang();
@@ -186,6 +193,7 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
   const [prepareError, setPrepareError] = useState<{ photo: string; error: unknown } | null>(null);
   // The same photo fetched through the API (for the card image): shown when its own link does not load.
   const [apiPhoto, setApiPhoto] = useState<{ photo: string; data: string } | null>(null);
+  const [leaving, setLeaving] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const onPhotoData = useCallback((photo: string, data: string) => setApiPhoto({ photo, data }), []);
@@ -304,42 +312,41 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
 
   return (
     <>
-      <StudentHeader title={t("ID card photo", "រូបថតកាតនិស្សិត")} />
+      <StudentHeader title={t("Profile", "ប្រវត្តិរូប")} />
       <StudentBody nav>
-        <div className="touch-pan-y space-y-4 lg:grid lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:items-start lg:gap-8 lg:space-y-0">
-          <CardPanel student={student} uploading={!!file}>
-            {/* The official card, exactly as printed; the chosen photo shows on it while it uploads. */}
-            <CardPreview
-              key={attempt}
-              card={{ ...student, photo_url: shownPhoto }}
-              onPhotoError={setBrokenPhoto}
-              maxScale={2}
-              className="drop-shadow-[0_12px_20px_rgb(28_29_25/0.22)]"
-              invalidLabel={t("Not valid", "មិនមានសុពលភាព")}
-            />
-            {canDownload && (
-              <Button
-                type="button"
-                // Not the theme's button colours: this panel is pastel in dark mode too, so the button stays black.
-                className={cn(STUDENT_BUTTON, "mt-3.5 bg-(--app-on) text-white hover:bg-(--app-on-muted)")}
-                leftIcon={cardFailed ? undefined : Download}
-                loading={saving || preparing}
-                loadingText={saving ? t("Saving…", "កំពុងរក្សាទុក…") : t("Preparing your card…", "កំពុងរៀបចំកាត…")}
-                disabled={!png || busy || saving}
-                onClick={() => void download()}
-              >
-                {t("Download card", "ទាញយកកាត")}
-              </Button>
-            )}
-            {hasCard && student.card_downloaded && (
-              <p role="status" className="mt-3.5 flex items-start gap-2.5 rounded-[18px] bg-white/60 px-3.5 py-2.5 text-sm leading-[1.7]">
-                <CircleCheck size={20} className="mt-0.5 shrink-0" aria-hidden="true" />
-                {t("You downloaded your card. Upload a new photo to download it again.", "អ្នកបានទាញយកកាតរបស់អ្នករួចហើយ។ សូមបញ្ចូលរូបថតថ្មី ដើម្បីទាញយកម្តងទៀត។")}
-              </p>
-            )}
-          </CardPanel>
-
+        <div className="touch-pan-y space-y-6 lg:grid lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:items-start lg:gap-8 lg:space-y-0">
           <div className="min-w-0 space-y-4">
+            <section aria-label={t("My ID card", "កាតនិស្សិតរបស់ខ្ញុំ")} className={cn(STUDENT_CARD, "exam-rise p-3.5 lg:p-5")}>
+              {/* The official card, exactly as printed; the chosen photo shows on it while it uploads. */}
+              <CardPreview
+                key={attempt}
+                card={{ ...student, photo_url: shownPhoto }}
+                onPhotoError={setBrokenPhoto}
+                maxScale={2}
+                className="drop-shadow-[0_12px_20px_rgb(28_29_25/0.22)]"
+                invalidLabel={t("Not valid", "មិនមានសុពលភាព")}
+              />
+              {canDownload && (
+                <Button
+                  type="button"
+                  className={cn(STUDENT_BUTTON, "mt-3.5")}
+                  leftIcon={cardFailed ? undefined : Download}
+                  loading={saving || preparing}
+                  loadingText={saving ? t("Saving…", "កំពុងរក្សាទុក…") : t("Preparing your card…", "កំពុងរៀបចំកាត…")}
+                  disabled={!png || busy || saving}
+                  onClick={() => void download()}
+                >
+                  {t("Download card", "ទាញយកកាត")}
+                </Button>
+              )}
+              {hasCard && student.card_downloaded && (
+                <p role="status" className="mt-3.5 flex items-start gap-2.5 rounded-[18px] bg-surface-muted px-3.5 py-2.5 text-sm leading-[1.7]">
+                  <CircleCheck size={20} className="mt-0.5 shrink-0" aria-hidden="true" />
+                  {t("You downloaded your card. Upload a new photo to download it again.", "អ្នកបានទាញយកកាតរបស់អ្នករួចហើយ។ សូមបញ្ចូលរូបថតថ្មី ដើម្បីទាញយកម្តងទៀត។")}
+                </p>
+              )}
+            </section>
+
             {/* Problems come first, right under the card. Success shows in the upload button. */}
             {error && <Notice title={error.title}>{error.message}</Notice>}
 
@@ -353,39 +360,50 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
 
             {/* An invalid card: the office is the only way on, so it comes before the photo. */}
             {!student.card_valid && <OfficeLink cardInvalid />}
+          </div>
 
-            {/* Special case: an admin let this student upload one photo outside the normal rules. */}
-            {student.special_upload && !busy && (
-              <p role="status" className="flex items-center gap-2.5 px-1 text-[15px] leading-[1.7] font-semibold">
-                <CircleCheck size={20} aria-hidden="true" className="shrink-0 text-(--st-link)" />
-                {t("You can upload a new photo now.", "អ្នកអាចដាក់បញ្ចូលរូបថតថ្មី")}
-              </p>
-            )}
-
-            {!student.can_upload_photo ? (
-              <UploadNotice tone="warning" icon={Lock} title={t("Photo upload is not available", "មិនអាចបញ្ចូលរូបថតបានទេ")}>
-                {t(
-                  "Only students who are studying this semester can upload a photo. Please contact the Registrar's Office.",
-                  "មានតែនិស្សិតដែលកំពុងសិក្សាក្នុងឆមាសនេះប៉ុណ្ណោះ ដែលអាចបញ្ចូលរូបថតបាន។ សូមទាក់ទងការិយាល័យសិក្សា។",
+          <div className="min-w-0 space-y-6">
+            <Section title={t("My photo", "រូបថតរបស់ខ្ញុំ")}>
+              <div className="space-y-4">
+                {/* Special case: an admin let this student upload one photo outside the normal rules. */}
+                {student.special_upload && !busy && (
+                  <p role="status" className="flex items-center gap-2.5 px-1 text-[15px] leading-[1.7] font-semibold">
+                    <CircleCheck size={20} aria-hidden="true" className="shrink-0 text-(--st-link)" />
+                    {t("You can upload a new photo now.", "អ្នកអាចដាក់បញ្ចូលរូបថតថ្មី")}
+                  </p>
                 )}
-              </UploadNotice>
-            ) : !student.uploads_open && done ? (
-              // Just uploaded with a special pass while uploads are closed: confirm it rather than say "closed".
-              <UploadNotice tone="success" icon={CircleCheck} title={t("Photo uploaded", "បានបញ្ចូលរូបថតរួចរាល់")}>
-                {t("Your new photo is on your card.", "រូបថតថ្មីរបស់អ្នកមាននៅលើកាតហើយ។")}
-              </UploadNotice>
-            ) : !student.uploads_open ? (
-              <UploadsClosed opensAt={student.uploads_opens_at} />
-            ) : waitUntil ? (
-              <UploadWait until={waitUntil} justUploaded={done} />
-            ) : (
-              <UploadZone hasPhoto={!!student.photo_url} shrinking={shrinking} uploading={uploading} done={done} onFile={(picked) => void choose(picked)} />
-            )}
 
-            <PhotoRules />
+                {!student.can_upload_photo ? (
+                  <UploadNotice tone="warning" icon={Lock} title={t("Photo upload is not available", "មិនអាចបញ្ចូលរូបថតបានទេ")}>
+                    {t(
+                      "Only students who are studying this semester can upload a photo. Please contact the Registrar's Office.",
+                      "មានតែនិស្សិតដែលកំពុងសិក្សាក្នុងឆមាសនេះប៉ុណ្ណោះ ដែលអាចបញ្ចូលរូបថតបាន។ សូមទាក់ទងការិយាល័យសិក្សា។",
+                    )}
+                  </UploadNotice>
+                ) : !student.uploads_open && done ? (
+                  // Just uploaded with a special pass while uploads are closed: confirm it rather than say "closed".
+                  <UploadNotice tone="success" icon={CircleCheck} title={t("Photo uploaded", "បានបញ្ចូលរូបថតរួចរាល់")}>
+                    {t("Your new photo is on your card.", "រូបថតថ្មីរបស់អ្នកមាននៅលើកាតហើយ។")}
+                  </UploadNotice>
+                ) : !student.uploads_open ? (
+                  <UploadsClosed opensAt={student.uploads_opens_at} />
+                ) : waitUntil ? (
+                  <UploadWait until={waitUntil} justUploaded={done} />
+                ) : (
+                  <UploadZone hasPhoto={!!student.photo_url} shrinking={shrinking} uploading={uploading} done={done} onFile={(picked) => void choose(picked)} />
+                )}
+
+                <PhotoRules />
+              </div>
+            </Section>
+
+            <Section title={t("Study details", "ព័ត៌មានសិក្សា")}>
+              <StudyDetails student={student} />
+            </Section>
+
             {student.card_valid && <OfficeLink />}
 
-            <Button type="button" variant="outline" className={cn(STUDENT_BUTTON_OUTLINE, "text-base")} onClick={() => onSignOut()} disabled={uploading}>
+            <Button type="button" variant="outline" leftIcon={LogOut} className={cn(STUDENT_BUTTON_OUTLINE, "text-base")} onClick={() => setLeaving(true)} disabled={uploading}>
               {t("Sign out", "ចាកចេញ")}
             </Button>
           </div>
@@ -393,6 +411,7 @@ function CardPortal({ initial, credentials, onSignOut }: { initial: PublicStuden
 
         {preparing && <CardImagePreparer key={student.photo_url} student={student} credentials={credentials} onPhoto={onPhotoData} onReady={onCardReady} onBadPhoto={onBadPhoto} onError={onPrepareError} />}
       </StudentBody>
+      <SignOutDialog open={leaving} onClose={() => setLeaving(false)} onSignOut={() => onSignOut()} />
     </>
   );
 }
@@ -432,34 +451,6 @@ function LoadProblem({ error, retrying, onRetry }: { error: unknown; retrying: b
         </Button>
       )}
     </Notice>
-  );
-}
-
-/** The green panel around the card: is the card valid, its number, a greeting, then the card. Pink when the card is not valid. */
-function CardPanel({ student, uploading, children }: { student: PublicStudent; uploading: boolean; children: ReactNode }) {
-  const { t } = usePublicLang();
-  const valid = student.card_valid;
-  const chip = "inline-flex min-h-8 items-center gap-2 rounded-full bg-white/60 px-3 text-sm leading-[1.7] font-semibold";
-  return (
-    <section aria-labelledby="student-name" className={cn("exam-rise min-w-0 rounded-[28px] p-3.5 text-(--app-on) lg:p-6", valid ? "app-hero" : "bg-(--app-pink)")}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span role="status" className={chip}>
-          {uploading ? <LoadingSpinner size={14} label={null} /> : <span aria-hidden="true" className={cn("size-2.5 rounded-full", valid ? "bg-(--app-go)" : "bg-(--app-alert)")} />}
-          {uploading ? t("Uploading…", "កំពុងបញ្ចូល…") : valid ? t("Card valid", "កាតមានសុពលភាព") : t("Card not valid", "កាតមិនមានសុពលភាព")}
-        </span>
-        <span className={cn(chip, "tracking-wide tabular-nums")}>
-          <span className="sr-only">{t("Student ID", "អត្តលេខនិស្សិត")}</span>
-          {formatCardId(student.student_code)}
-        </span>
-      </div>
-      <div className="mt-2.5 mb-3 px-1">
-        <p className="text-sm leading-[1.7] text-(--app-on-muted)">{t("Hello,", "សួស្តី,")}</p>
-        <h2 id="student-name" className="truncate text-[21px] leading-[1.6] font-bold text-(--app-on) lg:text-2xl">
-          {t(student.name_en, student.name_kh || student.name_en)}
-        </h2>
-      </div>
-      {children}
-    </section>
   );
 }
 
@@ -777,9 +768,9 @@ function PortalSkeleton() {
   const { t } = usePublicLang();
   return (
     <>
-      <StudentHeader title={t("ID card photo", "រូបថតកាតនិស្សិត")} />
+      <StudentHeader title={t("Profile", "ប្រវត្តិរូប")} />
       <StudentBody nav>
-        <div className="space-y-4" role="status" aria-label={t("Loading your card…", "កំពុងផ្ទុកកាតរបស់អ្នក…")}>
+        <div className="space-y-4" role="status" aria-label={t("Loading your profile…", "កំពុងផ្ទុកប្រវត្តិរូប…")}>
           <Skeleton className="h-[360px] rounded-[28px]" />
           <Skeleton className="h-[84px] rounded-[24px]" />
         </div>
@@ -793,7 +784,7 @@ function SignedOut({ onSignIn }: { onSignIn: () => void }) {
   const { t } = usePublicLang();
   return (
     <>
-      <StudentHeader title={t("ID card photo", "រូបថតកាតនិស្សិត")} />
+      <StudentHeader title={t("Profile", "ប្រវត្តិរូប")} />
       <StudentBody nav>
         <StudentNote
           icon={CircleCheck}

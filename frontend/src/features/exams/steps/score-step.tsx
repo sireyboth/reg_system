@@ -259,12 +259,12 @@ function ScoreSheet({
           <EmptyState icon={PenLine} title="No paid students in this room" description="Only students who paid for this subject are scored." />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[560px] text-sm">
+            <table className="dt-stack w-full text-sm sm:min-w-[560px]">
               <thead className="text-left text-xs text-fg-muted">
                 <tr className="border-b border-border">
-                  <th className="px-4 py-2 font-medium">Seat</th>
-                  <th className="px-4 py-2 font-medium">Student</th>
-                  <th className="px-4 py-2 font-medium">Score / {data.max_score}</th>
+                  <th data-plain className="px-4 py-2 font-medium">Seat</th>
+                  <th data-plain className="px-4 py-2 font-medium">Student</th>
+                  <th data-plain className="px-4 py-2 font-medium">Score / {data.max_score}</th>
                 </tr>
               </thead>
               <tbody>
@@ -278,7 +278,7 @@ function ScoreSheet({
                         key={s.assignment_id}
                         className={cn("border-b border-border transition-colors last:border-0", s.can_score ? "hover:bg-surface-hover" : "bg-danger-soft/40")}
                       >
-                        <td className="px-4 py-2">
+                        <td className="px-4 py-2 max-sm:absolute max-sm:top-3.5 max-sm:right-3.5">
                           <span className="grid size-8 place-items-center rounded-lg bg-surface-active text-sm font-bold tabular-nums">{s.seat}</span>
                         </td>
                         <td className="px-4 py-2">
@@ -294,7 +294,7 @@ function ScoreSheet({
                             </div>
                           </div>
                         </td>
-                        <td className="px-4 py-2 align-top">
+                        <td data-label={`Score / ${data.max_score}`} className="px-4 py-2 align-top">
                           {s.can_score ? (
                             <Input
                               data-score-box

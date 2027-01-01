@@ -65,7 +65,7 @@ export function StatisticsCharts({ data }: { data: MonthlyStatistics }) {
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3 max-sm:[&>:first-child]:col-span-2 sm:grid-cols-3">
         <StatCard icon={Users} tone="green" label="Active" value={now.active} hint={change("active")} />
         <StatCard icon={UserPlus} tone="blue" label="Came in (part of Active)" value={now.came_in} hint={change("came_in")} />
         <StatCard icon={TrendingUp} tone="rose" label="Drop" value={now.drop} hint={change("drop")} />

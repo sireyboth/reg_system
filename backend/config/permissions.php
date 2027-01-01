@@ -154,7 +154,7 @@ return [
         'audit-log' => [
             'label' => 'Audit Log',
             'group' => 'Administration',
-            'actions' => ['view'],
+            'actions' => ['view', 'export'],
         ],
         'ui-library' => [
             'label' => 'UI Library',

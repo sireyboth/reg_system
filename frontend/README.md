@@ -139,8 +139,8 @@ group in `backend/routes/api.php`, under `/api/public/...`, and **always rate li
 
 | Page             | What the student does                                     | Backend                                    | Staff share button          |
 | ---------------- | --------------------------------------------------------- | ------------------------------------------ | --------------------------- |
-| `/home`          | Opens after the ID card sign-in (ID + shared password), once per phone (`student-pass.ts`); this does not count toward the 3 ID card sign-ins. Start page for students and parents: attendance report, ID card photo, office Telegram, and the student's next dates once they have opened their calendar on this phone. Also the office's notices, absence rules (`config/attendance.php`), common questions (`home-info.tsx`), and opening hours and place (hidden until filled in) | `PublicAcademicCalendarController` (`mine`), `PublicStudentHomeController`, `PublicPhotoController` (`check`) | (none). Staff write the notices, hours and place on `/student-home` |
-| `/id-photo`      | Signs in (student ID + portal password), checks their card, uploads a photo, downloads the card | `PublicPhotoController`                    | ID Cards screen             |
+| `/home`          | Opens after the ID card sign-in (ID + shared password), once per phone (`student-pass.ts`), until Sign out; the ID card page then opens without asking again; this does not count toward the 3 ID card sign-ins. Start page for students and parents: attendance report, ID card photo, office Telegram, and the student's next dates once they have opened their calendar on this phone. Also the office's notices, absence rules (`config/attendance.php`), common questions (`home-info.tsx`), and opening hours and place (hidden until filled in) | `PublicAcademicCalendarController` (`mine`), `PublicStudentHomeController`, `PublicPhotoController` (`check`) | (none). Staff write the notices, hours and place on `/student-home` |
+| `/id-photo`      | The student's Profile. Opens with the sign-in of `/home`, or signs in (student ID + portal password); remembered on the phone until Sign out. Shows study details, checks their card, uploads a photo, downloads the card | `PublicPhotoController`                    | ID Cards screen             |
 | `/card/{token}` | Opened by scanning an ID card's QR code: university logo, the student's current photo, a green "VALID" seal and the student's details, or red "Not valid" for a dropped-out / deferred student (`CardValidity`) | `PublicCardController` | Printed on every card (QR) |
 | `/exam-schedule/{code}` | One exam period only (each term has its own link): day, time, room, seat | `PublicExamScheduleController` → `StudentExamSchedule` service | "Copy student link" on the exam period screen |
 | `/exam-schedule`  | Fallback: every recent published period for their ID       | same                                       | (none, share only if needed) |
@@ -307,6 +307,13 @@ keeps the UI tidy; **the backend must still authorize the request.**
 The layout is driven by CSS from `html[data-sidebar]` and `[data-open]`, so the correct width renders
 on first paint without JavaScript. `useShell()` exposes `collapsed`, `toggleSidebar`, `mobileOpen`,
 `isRail` and `requestLogout`.
+
+### On phones (below 768px)
+
+- `components/layout/tab-bar.tsx`: the bottom bar. It shows up to four pages the user may open (`getTabLinks` in `config/navigation.ts`) and Menu. A page with its own bottom buttons calls `useTabBarHidden()`.
+- The top bar shows the page name and a back arrow on inner pages, so `PageHeader` and `ExamHero` hide the same title. Pass `titleInTabs` when tabs already name the page.
+- Put filters in `FilterPanel`, give tab rows the `tab-strip` class, and use `dt-stack` with `data-label` so table rows become cards (below 640px).
+- The styles are in `globals.css`, section 5a.
 
 ### Routing and page transitions
 

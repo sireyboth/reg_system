@@ -7,6 +7,7 @@ import { CalendarDays, ClipboardList, GraduationCap, Icon, Lock, Settings, UserC
 import { ButtonLink, EmptyState, PageContainer, PageHeader } from "@/components/ui";
 import { LECTURER_PORTAL } from "@/config/navigation";
 import { useExamAccent } from "@/features/exams/ui";
+import { useActiveInView } from "@/hooks/use-active-in-view";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
 
@@ -40,15 +41,16 @@ export function AttendanceShell({ description, actions, children }: { descriptio
   const pathname = usePathname();
   const { can, user } = useAuth();
   const sections = SECTIONS.filter((s) => can(s.permission));
+  const strip = useActiveInView<HTMLElement>(pathname);
   // The route guard only knows /attendance; office sections typed in the address bar are stopped here.
   const allowed = can(SECTIONS.find((s) => s.href === pathname)?.permission);
 
   return (
     <AttendancePage>
-        <PageHeader title={user?.is_lecturer ? LECTURER_PORTAL : "Attendance Management"} description={allowed && description ? <span className="max-sm:hidden">{description}</span> : undefined} actions={allowed ? actions : undefined} />
+        <PageHeader titleInTabs={sections.length > 1} title={user?.is_lecturer ? LECTURER_PORTAL : "Attendance Management"} description={allowed && description ? <span className="max-sm:hidden">{description}</span> : undefined} actions={allowed ? actions : undefined} />
         {/* A lecturer has one section only, so there is nothing to switch to. */}
         {sections.length > 1 && (
-          <nav aria-label="Attendance sections" className="mb-5 flex gap-1 overflow-x-auto border-b border-border">
+          <nav ref={strip} aria-label="Attendance sections" className="tab-strip mb-5 flex max-md:-mx-3 max-md:px-3 gap-1 overflow-x-auto border-b border-border">
             {sections.map((s) => {
               const on = pathname === s.href;
               return (

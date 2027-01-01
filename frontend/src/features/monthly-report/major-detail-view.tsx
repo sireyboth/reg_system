@@ -3,7 +3,7 @@
 import { Female } from "@/components/female";
 import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Palette as PaletteIcon, RefreshCw, Table } from "@/components/icons";
-import { Button, Card, EmptyState, ErrorState, IconButton, PageContainer, PageHeader, Skeleton, Switch, Tabs, useToast } from "@/components/ui";
+import { Button, Card, EmptyState, ErrorState, FilterPanel, IconButton, PageContainer, PageHeader, Skeleton, Switch, Tabs, useToast } from "@/components/ui";
 import { getErrorMessage } from "@/lib/api";
 import { cellTone, headTone, sheetGrid as grid } from "@/components/report-table";
 import { useRequest } from "@/hooks/use-request";
@@ -112,6 +112,7 @@ export function MajorDetailView() {
     <PageContainer>
       <PageHeader
         title="Detail by Major"
+        titleInTabs
         description="Majors by degree and shift."
         actions={
           data?.month ? (
@@ -133,6 +134,7 @@ export function MajorDetailView() {
 
       <div className="flex flex-col gap-5">
         <Card>
+          <FilterPanel active={Object.values(filters).filter(Boolean).length}>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-7">
             <ChoiceSelect id="md-month" label="Month" required value={filters.month ?? data?.month ?? ""} onChange={set("month")} options={(data?.months ?? []).map((m) => ({ value: m.month, label: m.label }))} />
             <ChoiceSelect id="md-campus" label="Campus" emptyLabel="All campuses" value={filters.campus_id ?? ""} onChange={set("campus_id")} options={(data?.campuses ?? []).map((c) => ({ value: String(c.id), label: c.label }))} />
@@ -151,6 +153,7 @@ export function MajorDetailView() {
               <IconButton icon={RefreshCw} label="Refresh" variant="outline" onClick={refetch} disabled={loading} />
             </div>
           </div>
+          </FilterPanel>
         </Card>
 
         {error && !data ? (

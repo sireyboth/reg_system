@@ -28,6 +28,7 @@ import {
   Wallet,
   type IconComponent,
 } from "@/components/icons";
+import { useTabBarHidden } from "@/components/layout/tab-bar";
 import {
   Badge,
   Button,
@@ -292,6 +293,7 @@ function QuickAction({ icon, label, href, onClick }: { icon: IconComponent; labe
 
 /** Bar fixed to the bottom of the screen on phones, so the main actions stay under the thumb. */
 function MobileActionBar({ children }: { children: ReactNode }) {
+  useTabBarHidden();
   return (
     <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface/90 backdrop-blur-lg md:hidden print:hidden">
       <div className="flex items-center gap-2 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">{children}</div>

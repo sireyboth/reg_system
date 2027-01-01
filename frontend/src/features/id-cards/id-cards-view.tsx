@@ -765,7 +765,7 @@ function CardBrowser({
             {data ? `${total.toLocaleString()} student${total === 1 ? "" : "s"}` : "Loading students…"}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 max-w-full items-center gap-2">
           {view === "cards" && (
             <ChoiceSelect
               aria-label="Sort cards by"

@@ -43,7 +43,7 @@ export function Kpi({ icon, tone, label, hint, data, figure, sex, inverse }: { i
         <p className="text-[13px] font-medium text-fg-muted">{label}</p>
         <ToneIcon icon={icon} tone={tone} />
       </div>
-      <p className="-mt-1 text-[30px] font-bold leading-none tracking-tight tabular-nums">{show(now)}</p>
+      <p className="text-[26px] max-sm:mt-1 sm:-mt-1 sm:text-[30px] font-bold leading-none tracking-tight tabular-nums">{show(now)}</p>
       <p className="mt-2">
         <Delta now={now} before={value(data.previous, figure, sex)} inverse={inverse} percent />
       </p>

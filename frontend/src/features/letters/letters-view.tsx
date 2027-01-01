@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 import { Download, FileText, Pencil, Plus, TriangleExclamationPoint, Upload } from "@/components/icons";
-import { Button, Card, Input, Modal, PageContainer, PageHeader, Pagination, SearchInput, useToast } from "@/components/ui";
+import { Button, Card, FilterPanel, Input, Modal, PageContainer, PageHeader, Pagination, SearchInput, useToast } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
+import { useActiveInView } from "@/hooks/use-active-in-view";
 import { useRequest } from "@/hooks/use-request";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
 import { downloadFile } from "@/features/students/api";
@@ -22,6 +23,7 @@ export function LettersView() {
   const lookups = useLookups();
   const L = lookups.data;
   const [filters, setFilters] = useState<LetterFilters>({});
+  const strip = useActiveInView<HTMLDivElement>(filters.document);
   const [page, setPage] = useState(1);
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -92,7 +94,7 @@ export function LettersView() {
         )}
 
         {/* The important documents get a tab; each tab also lists that document's copies. */}
-        <div role="tablist" aria-label="Document" className="flex gap-1 overflow-x-auto border-b border-border px-4 pt-2">
+        <div ref={strip} role="tablist" aria-label="Document" className="tab-strip flex gap-1 overflow-x-auto border-b border-border px-4 pt-2">
           {[{ value: "", label: "All" }, ...CERTIFICATE_TYPES.map((code) => ({ value: code, label: L?.options.letter_type.find((o) => o.code === code)?.name_en ?? code }))].map((tab) => {
             const active = (filters.document ?? "") === tab.value;
             return (
@@ -112,6 +114,7 @@ export function LettersView() {
 
         <div className="grid gap-3 border-b border-border p-4 sm:grid-cols-2 lg:grid-cols-4">
           <SearchInput className="sm:col-span-2" placeholder="Search number, name or ID…" onSearch={setFilter("search")} debounceMs={300} />
+          <FilterPanel active={[filters.status, filters.campus_id, filters.urgent].filter(Boolean).length}>
           <ChoiceSelect
             aria-label="Status"
             emptyLabel="Any status"
@@ -129,6 +132,7 @@ export function LettersView() {
             />
             <ChoiceSelect aria-label="Urgent" emptyLabel="Urgent?" value={filters.urgent ?? ""} onChange={setFilter("urgent")} options={[{ value: "1", label: "Urgent only" }, { value: "0", label: "Not urgent" }]} />
           </div>
+          </FilterPanel>
         </div>
 
         <LetterTable

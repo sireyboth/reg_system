@@ -5,7 +5,7 @@ import { useSyncExternalStore } from "react";
 /**
  * Remembers on this phone that a student signed in with the ID card sign-in, which opens /home, and their campus,
  * which decides the office's Telegram number. No student ID, name or password is kept, and it opens nothing on the
- * server: the card, calendar and report still ask for their own sign-in. Kept until the student signs out.
+ * server: the card has its own saved sign-in (portalSession), and the calendar and report ask for theirs. Kept until Sign out.
  */
 export type StudentPass = { campus: string | null };
 

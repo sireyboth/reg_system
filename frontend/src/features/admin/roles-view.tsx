@@ -301,15 +301,15 @@ function RoleFormModal({
         </div>
 
         <div className="overflow-x-auto rounded-xl border border-border">
-          <table className="w-full min-w-[640px] text-sm">
+          <table className="dt-stack w-full text-sm sm:min-w-[640px]">
             <caption className="sr-only">Menu permissions</caption>
             <thead>
               <tr className="border-b border-border bg-surface-muted text-left text-xs text-fg-muted">
-                <th scope="col" className="px-4 py-2.5 font-medium">
+                <th scope="col" data-plain className="px-4 py-2.5 font-medium">
                   Menu
                 </th>
                 {ACTION_ORDER.map((action) => (
-                  <th key={action} scope="col" className="w-20 px-2 py-2.5 text-center font-medium">
+                  <th key={action} scope="col" data-plain className="w-20 px-2 py-2.5 text-center font-medium">
                     {catalog.action_labels[action] ?? action}
                   </th>
                 ))}
@@ -319,7 +319,7 @@ function RoleFormModal({
               {groups.map(([group, menus]) => (
                 <Fragment key={group}>
                   <tr>
-                    <th colSpan={ACTION_ORDER.length + 1} scope="colgroup" className="px-4 pb-1 pt-3 text-left text-xs font-medium text-fg-subtle">
+                    <th colSpan={ACTION_ORDER.length + 1} scope="colgroup" className="sm:px-4 sm:pb-1 sm:pt-3 text-left text-xs font-medium text-fg-subtle">
                       {group}
                     </th>
                   </tr>
@@ -341,7 +341,7 @@ function RoleFormModal({
                           const key = `${menu.key}.${action}`;
                           const exists = menu.actions.includes(action);
                           return (
-                            <td key={action} className={cn("px-2 py-2", !exists && "text-center text-fg-subtle")}>
+                            <td key={action} data-label={exists ? catalog.action_labels[action] ?? action : undefined} className={cn("px-2 py-2", !exists && "dt-skip text-center text-fg-subtle")}>
                               {exists ? (
                                 <div className="flex justify-center">
                                   <Checkbox

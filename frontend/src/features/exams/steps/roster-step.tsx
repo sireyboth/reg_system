@@ -205,7 +205,7 @@ function AttendanceSummaryCard({ periodId, dayId, q }: { periodId: number; dayId
       )}
       {data.by_subject.length > 0 && (
         <div className="overflow-x-auto border-t border-border">
-          <table className="w-full min-w-[640px] text-sm">
+          <table className="w-full min-w-[520px] text-sm sm:min-w-[640px] max-sm:[&_:is(td,th):first-child]:sticky max-sm:[&_:is(td,th):first-child]:left-0 max-sm:[&_:is(td,th):first-child]:max-w-36 max-sm:[&_:is(td,th):first-child]:bg-surface max-sm:[&_:is(td,th)]:px-3">
             <thead className="text-left text-xs text-fg-muted">
               <tr className="border-b border-border">
                 <th className="px-4 py-2 font-medium">By subject</th>
@@ -252,15 +252,15 @@ function AttendanceSummaryCard({ periodId, dayId, q }: { periodId: number; dayId
           <p className="px-4 py-6 text-center text-sm text-fg-muted">Nobody was marked absent{data.not_recorded > 0 ? " in the saved rooms" : ""}.</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-sm">
+            <table className="dt-stack w-full text-sm sm:min-w-[760px]">
               <thead className="text-left text-xs text-fg-muted">
                 <tr className="border-b border-border">
-                  <th className="px-4 py-2 font-medium">Student</th>
-                  <th className="px-4 py-2 font-medium">Phone</th>
-                  <th className="px-4 py-2 font-medium">Subject</th>
-                  <th className="px-4 py-2 font-medium">Lecturer</th>
-                  <th className="px-4 py-2 font-medium">Day &amp; time</th>
-                  <th className="px-4 py-2 font-medium">Room · Seat</th>
+                  <th data-plain className="px-4 py-2 font-medium">Student</th>
+                  <th data-plain className="px-4 py-2 font-medium">Phone</th>
+                  <th data-plain className="px-4 py-2 font-medium">Subject</th>
+                  <th data-plain className="px-4 py-2 font-medium">Lecturer</th>
+                  <th data-plain className="px-4 py-2 font-medium">Day &amp; time</th>
+                  <th data-plain className="px-4 py-2 font-medium">Room · Seat</th>
                 </tr>
               </thead>
               <tbody>
@@ -274,14 +274,16 @@ function AttendanceSummaryCard({ periodId, dayId, q }: { periodId: number; dayId
                         {a.major && ` · ${a.major}`}
                       </p>
                     </td>
-                    <td className="px-4 py-2 tabular-nums">{a.phone ?? "—"}</td>
-                    <td className="px-4 py-2">{a.subject}</td>
-                    <td className="px-4 py-2">{a.lecturer ?? "—"}</td>
-                    <td className="px-4 py-2 whitespace-nowrap">
-                      {formatDay(a.date)}
-                      <span className="block text-xs text-fg-muted">{a.time}</span>
+                    <td data-label="Phone" className="px-4 py-2 tabular-nums">{a.phone ?? "—"}</td>
+                    <td data-label="Subject" className="px-4 py-2">{a.subject}</td>
+                    <td data-label="Lecturer" className="px-4 py-2">{a.lecturer ?? "—"}</td>
+                    <td data-label="Day" className="px-4 py-2 whitespace-nowrap">
+                      <div className="max-sm:text-right">
+                        {formatDay(a.date)}
+                        <span className="block text-xs text-fg-muted">{a.time}</span>
+                      </div>
                     </td>
-                    <td className="px-4 py-2 tabular-nums">
+                    <td data-label="Room · Seat" className="px-4 py-2 tabular-nums">
                       {a.room} · {a.seat}
                     </td>
                   </tr>

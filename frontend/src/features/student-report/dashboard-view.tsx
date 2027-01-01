@@ -6,7 +6,7 @@ import {
   ArrowRight, Award, BookOpen, Building, CalendarDays, ChartColumn, Clock, DollarSign, FileSpreadsheet, FileText, GraduationCap,
   Hourglass, Layers, LayoutDashboard, LogIn, LogOut, MapPin, Printer, RotateCcw, Sun, TrendingUp, UserCheck, UserPlus, Users, UserX, Wallet,
 } from "@/components/icons";
-import { Button, Card, EmptyState, ErrorState, PageContainer, Skeleton, Tabs, useToast } from "@/components/ui";
+import { Button, Card, EmptyState, ErrorState, FilterPanel, PageContainer, Skeleton, Tabs, useToast } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api";
@@ -75,6 +75,7 @@ export function StudentReportView() {
       <ExamHero
         eyebrow={<Chip icon={GraduationCap} tone="indigo">Registrar&apos;s Office</Chip>}
         title="Student Report"
+        titleInTabs
         chips={
           data?.month ? (
             <>
@@ -175,7 +176,8 @@ function Filters({ data, filters, sex, view, set, onSex, onClear }: { data: Dash
             )}
           </div>
         )}
-        <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-4">
+        <FilterPanel active={["batch_id", "major_id", "shift_id"].filter((k) => filters[k as keyof DashboardFilters] !== undefined).length}>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
           <ChoiceSelect
             id="sr-month"
             label="Month"
@@ -197,6 +199,7 @@ function Filters({ data, filters, sex, view, set, onSex, onClear }: { data: Dash
               />
             ))}
         </div>
+        </FilterPanel>
       </div>
     </Card>
   );
@@ -221,7 +224,7 @@ function Overview({ data, sex, onSelect }: { data: DashboardData; sex: Sex; onSe
           Changes appear once an earlier {data.period === "year" ? "academic year" : data.period} has a month saved on the Monthly Report page.
         </Callout>
       )}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-5">
         <Kpi icon={Users} tone="indigo" label="Active (incl. unpaid)" hint="Studying" data={data} figure="active" sex={sex} />
         <Kpi icon={Wallet} tone="green" label="Paid" hint="Active, not unpaid" data={data} figure="paid" sex={sex} />
         <Kpi icon={DollarSign} tone="orange" label="Unpaid" hint="Part of Active" data={data} figure="unpaid" sex={sex} inverse />

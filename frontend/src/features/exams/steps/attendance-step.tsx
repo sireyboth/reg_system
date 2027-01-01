@@ -190,12 +190,12 @@ function AttendanceSheet({ periodId, sectionId, onSaved }: { periodId: number; s
           <SearchInput className="sm:max-w-xs" placeholder="Search student ID or name…" onSearch={setQ} />
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[560px] text-sm">
+          <table className="dt-stack w-full text-sm sm:min-w-[560px]">
             <thead className="text-left text-xs text-fg-muted">
               <tr className="border-b border-border">
-                <th className="px-4 py-2 font-medium">Seat</th>
-                <th className="px-4 py-2 font-medium">Student</th>
-                <th className="px-4 py-2 font-medium">Attendance</th>
+                <th data-plain className="px-4 py-2 font-medium">Seat</th>
+                <th data-plain className="px-4 py-2 font-medium">Student</th>
+                <th data-plain className="px-4 py-2 font-medium">Attendance</th>
               </tr>
             </thead>
             <tbody>
@@ -210,7 +210,7 @@ function AttendanceSheet({ periodId, sectionId, onSaved }: { periodId: number; s
                       current === "delay" && "bg-info-soft/40",
                     )}
                   >
-                    <td className="px-4 py-2">
+                    <td className="px-4 py-2 max-sm:absolute max-sm:top-3.5 max-sm:right-3.5">
                       <span className="grid size-8 place-items-center rounded-lg bg-surface-active text-sm font-bold tabular-nums">{s.seat}</span>
                     </td>
                     <td className="px-4 py-2">
@@ -227,7 +227,7 @@ function AttendanceSheet({ periodId, sectionId, onSaved }: { periodId: number; s
                       </div>
                     </td>
                     <td className="px-4 py-2">
-                      <div role="group" aria-label={`Attendance for ${s.full_name}`} className="inline-flex gap-0.5 rounded-lg border border-border bg-surface-muted p-0.5">
+                      <div role="group" aria-label={`Attendance for ${s.full_name}`} className="inline-flex gap-0.5 max-sm:flex max-sm:[&>button]:flex-1 max-sm:[&>button]:min-h-10 rounded-lg border border-border bg-surface-muted p-0.5">
                         {OPTIONS.map((o) => (
                           <button
                             key={o.value}

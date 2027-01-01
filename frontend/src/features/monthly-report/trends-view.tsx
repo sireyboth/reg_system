@@ -3,7 +3,7 @@
 import { Female } from "@/components/female";
 import { useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, CalendarDays, ChartColumn, Minus, RefreshCw, TrendingUp, UserPlus } from "@/components/icons";
-import { Card, EmptyState, ErrorState, IconButton, IconTile, Input, PageContainer, PageHeader, Skeleton, Tabs } from "@/components/ui";
+import { Card, EmptyState, ErrorState, FilterPanel, IconButton, IconTile, Input, PageContainer, PageHeader, Skeleton, Tabs } from "@/components/ui";
 import { useRequest } from "@/hooks/use-request";
 import { cn } from "@/lib/cn";
 import { ChoiceSelect } from "@/features/students/shared";
@@ -66,6 +66,7 @@ export function TrendsView() {
     <PageContainer>
       <PageHeader
         title="Enrollment Trends"
+        titleInTabs
         description="Enrollment over months and years."
         actions={
           data && data.snapshots.length > 0 ? (
@@ -141,6 +142,7 @@ function FilterCard({
   const majors = (f?.majors ?? []).filter((m) => !filters.faculty_id || String(m.faculty_id) === filters.faculty_id);
   return (
     <Card>
+      <FilterPanel active={Object.values(filters).filter(Boolean).length}>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-7">
         <ChoiceSelect id="tr-campus" label="Campus" emptyLabel="All campuses" value={filters.campus_id ?? ""} onChange={set("campus_id")} options={options(f?.campuses)} />
         <ChoiceSelect id="tr-batch" label="Batch" emptyLabel="All batches" value={filters.batch_id ?? ""} onChange={set("batch_id")} options={options(f?.batches)} />
@@ -152,6 +154,7 @@ function FilterCard({
           <IconButton icon={RefreshCw} label="Refresh" variant="outline" onClick={onRefresh} disabled={loading} />
         </div>
       </div>
+      </FilterPanel>
     </Card>
   );
 }
@@ -221,8 +224,8 @@ function CompareCard({ data }: { data: EnrollmentTrends }) {
     b = sb ? { label: sb.label + scope, values: valuesOf(sb, studyYear, metrics), female: femaleOf(sb, studyYear, metrics) } : null;
     pickers = (
       <SelectRow>
-        <ChoiceSelect id="cmp-ma" label="From month" required value={monthA} onChange={setMonthA} options={monthOptions} containerClassName="w-36" />
-        <ChoiceSelect id="cmp-mb" label="To month" required value={monthB} onChange={setMonthB} options={monthOptions} containerClassName="w-36" />
+        <ChoiceSelect id="cmp-ma" label="From month" required value={monthA} onChange={setMonthA} options={monthOptions} containerClassName="min-w-28 flex-1 sm:w-36 sm:flex-none" />
+        <ChoiceSelect id="cmp-mb" label="To month" required value={monthB} onChange={setMonthB} options={monthOptions} containerClassName="min-w-28 flex-1 sm:w-36 sm:flex-none" />
         <ChoiceSelect id="cmp-sy" label="Study year" emptyLabel="All years" value={studyYear} onChange={setStudyYear} options={levelOptions} containerClassName="w-32" />
       </SelectRow>
     );
@@ -234,8 +237,8 @@ function CompareCard({ data }: { data: EnrollmentTrends }) {
     const yearOptions = yearEnds.map((s) => ({ value: s.month.slice(0, 4), label: s.month.slice(0, 4) }));
     pickers = (
       <SelectRow>
-        <ChoiceSelect id="cmp-ya" label="From year" required value={yearA} onChange={setYearA} options={yearOptions} containerClassName="w-28" />
-        <ChoiceSelect id="cmp-yb" label="To year" required value={yearB} onChange={setYearB} options={yearOptions} containerClassName="w-28" />
+        <ChoiceSelect id="cmp-ya" label="From year" required value={yearA} onChange={setYearA} options={yearOptions} containerClassName="min-w-28 flex-1 sm:w-28 sm:flex-none" />
+        <ChoiceSelect id="cmp-yb" label="To year" required value={yearB} onChange={setYearB} options={yearOptions} containerClassName="min-w-28 flex-1 sm:w-28 sm:flex-none" />
       </SelectRow>
     );
   } else {
@@ -244,9 +247,9 @@ function CompareCard({ data }: { data: EnrollmentTrends }) {
     b = s ? { label: `Year ${levelB} · ${s.label}`, values: valuesOf(s, levelB, metrics), female: femaleOf(s, levelB, metrics) } : null;
     pickers = (
       <SelectRow>
-        <ChoiceSelect id="cmp-sm" label="Month" required value={studyMonth} onChange={setStudyMonth} options={monthOptions} containerClassName="w-36" />
-        <ChoiceSelect id="cmp-la" label="Compare" required value={levelA} onChange={setLevelA} options={levelOptions} containerClassName="w-28" />
-        <ChoiceSelect id="cmp-lb" label="With" required value={levelB} onChange={setLevelB} options={levelOptions} containerClassName="w-28" />
+        <ChoiceSelect id="cmp-sm" label="Month" required value={studyMonth} onChange={setStudyMonth} options={monthOptions} containerClassName="min-w-28 flex-1 sm:w-36 sm:flex-none" />
+        <ChoiceSelect id="cmp-la" label="Compare" required value={levelA} onChange={setLevelA} options={levelOptions} containerClassName="min-w-28 flex-1 sm:w-28 sm:flex-none" />
+        <ChoiceSelect id="cmp-lb" label="With" required value={levelB} onChange={setLevelB} options={levelOptions} containerClassName="min-w-28 flex-1 sm:w-28 sm:flex-none" />
       </SelectRow>
     );
   }
@@ -397,7 +400,7 @@ function StudyYearCard({ data }: { data: EnrollmentTrends }) {
   return (
     <Card title="By study year" description={`${label} in Year 1 to Year 5, each compared with the year before it`}>
       <SelectRow>
-        <ChoiceSelect id="sy-month" label="Month" required value={s?.month ?? ""} onChange={setMonth} options={snaps.map((x) => ({ value: x.month, label: x.label }))} containerClassName="w-36" />
+        <ChoiceSelect id="sy-month" label="Month" required value={s?.month ?? ""} onChange={setMonth} options={snaps.map((x) => ({ value: x.month, label: x.label }))} containerClassName="min-w-28 flex-1 sm:w-36 sm:flex-none" />
         <ChoiceSelect id="sy-metric" label="Figure" required value={metric} onChange={(v) => setMetric(v as MetricKey)} options={data.metrics.map((m) => ({ value: m.key, label: m.label }))} containerClassName="w-44" />
       </SelectRow>
       <ul className="mt-5 flex flex-col gap-3">

@@ -20,7 +20,7 @@ function FiguresTable({ lead, columns, rows, total, paper }: { lead: string; col
   const line = paper ? "border-[#cfcfcf]" : "border-border";
   const muted = paper ? "text-[#555]" : "text-fg-muted";
   // On a phone the table scrolls sideways; the first column stays in view.
-  const first = cn("sticky left-0 py-2 pl-4 pr-4 text-left", paper ? "bg-white" : "bg-card");
+  const first = cn("sticky left-0 py-2 pl-4 pr-4 text-left max-sm:pr-2", paper ? "bg-white" : "bg-card");
   const cell = "px-3 py-2 text-right tabular-nums";
 
   return (

@@ -104,7 +104,7 @@ export function AwpReportView() {
               <table className="w-full min-w-[820px] border-separate border-spacing-1 text-sm">
                 <thead>
                   <tr>
-                    <th className="px-2 py-1 text-left font-semibold">Name</th>
+                    <th className="sticky left-0 z-10 bg-surface px-2 py-1 text-left font-semibold">Name</th>
                     {MONTHS.map((m) => (
                       <th key={m} className="rounded-md bg-[#334155] px-1 py-1 text-xs font-semibold text-white">{m}</th>
                     ))}
@@ -113,7 +113,7 @@ export function AwpReportView() {
                 <tbody>
                   {data.units.map((u) => (
                     <tr key={u.unit} style={unitStyle(u.unit)}>
-                      <th className="rounded-md bg-(--unit) px-2 py-1.5 text-left font-medium text-white">{u.name}</th>
+                      <th className="sticky left-0 z-10 rounded-md bg-(--unit) px-2 py-1.5 text-left font-medium text-white max-sm:max-w-28 max-sm:text-xs">{u.name}</th>
                       {u.months[status].map((count, i) => {
                         const share = count ? 18 + Math.round((82 * count) / busiest) : 0;
                         return (

@@ -43,6 +43,7 @@ import {
 } from "@/components/ui";
 import { PublicLinkQr, SharePublicLink } from "@/components/public";
 import { useAsyncAction } from "@/hooks/use-async-action";
+import { useActiveInView } from "@/hooks/use-active-in-view";
 import { useRequest } from "@/hooks/use-request";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
@@ -170,7 +171,7 @@ export function ExamPeriodView({ id }: { id: number }) {
       <ExamHero
         eyebrow={
           <>
-            <ButtonLink href="/exams" variant="ghost" size="sm" leftIcon={ChevronLeft} className="-ml-2">
+            <ButtonLink href="/exams" variant="ghost" size="sm" leftIcon={ChevronLeft} className="-ml-2 max-md:hidden">
               All exams
             </ButtonLink>
             <StatusBadge status={current.status} />
@@ -234,7 +235,7 @@ export function ExamPeriodView({ id }: { id: number }) {
         aside={
           <div className="flex items-center gap-5">
             <ProgressRing value={milestones} max={MILESTONES.length} label={`${milestones}/${MILESTONES.length}`} sublabel="steps ready" />
-            <ul className="hidden flex-col gap-2 text-xs sm:flex">
+            <ul className="flex flex-col gap-2 text-xs">
               {MILESTONES.map((s) => (
                 <li key={s} className="flex items-center gap-2">
                   <span
@@ -346,8 +347,9 @@ export function ExamPeriodView({ id }: { id: number }) {
 
 /** Icon stepper: each step has its own colour; finished steps get a green check. */
 function Stepper({ step, info, onSelect }: { step: StepId; info: Record<StepId, { state: StepState; note: string }>; onSelect: (s: StepId) => void }) {
+  const strip = useActiveInView<HTMLElement>(step);
   return (
-    <nav aria-label="Exam steps" className="mb-5 overflow-x-auto rounded-2xl border border-border bg-surface p-2">
+    <nav ref={strip} aria-label="Exam steps" className="tab-strip mb-5 overflow-x-auto rounded-2xl border border-border bg-surface p-2">
       <ol className="flex min-w-max items-center">
         {STEPS.map((s, i) => {
           const active = s.id === step;

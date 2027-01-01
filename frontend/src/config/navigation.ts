@@ -274,6 +274,47 @@ export function getFirstAllowedHref(user: User | null): string | null {
   return null;
 }
 
+/** Menus for the bottom bar on phones, most used first, with a name short enough for it. */
+const TAB_NAMES: Record<string, string> = {
+  dashboard: "Home",
+  students: "Students",
+  attendance: "Attendance",
+  "monthly-report": "Reports",
+  "id-cards": "ID Cards",
+  "exam-periods": "Exams",
+  letters: "Letters",
+  certificates: "Certificates",
+  "academic-calendar": "Calendar",
+  "awp-dashboard": "Work Plan",
+  contracts: "Contracts",
+  "student-problems": "Problems",
+  retakes: "Retake",
+  users: "Users",
+  settings: "Settings",
+};
+
+/** The first 4 of TAB_NAMES the user may open; the bar's fifth button is the whole menu. */
+export function getTabLinks(user: User | null): (NavLinkItem & { tabLabel: string })[] {
+  const links = filterNavigation(navigation, user).flatMap((section) => section.items).filter((item) => item.type === "link");
+  return Object.entries(TAB_NAMES)
+    .flatMap(([id, name]) => {
+      const link = links.find((item) => item.id === id);
+      return link ? [{ ...link, tabLabel: name }] : [];
+    })
+    .slice(0, 4);
+}
+
+/**
+ * Where the back arrow of a phone goes: from one record or a form (/students/12, /students/new) to its
+ * list, from editing a student to the student. Null on a page that has its own menu entry.
+ */
+export function getBackHref(pathname: string): string | null {
+  const student = pathname.match(/^\/students\/\d+(?=\/edit$)/);
+  if (student) return student[0];
+  const list = getBreadcrumbs(pathname).at(-1)?.href;
+  return list && list !== pathname && /\/(\d+|new|edit)$/.test(pathname) ? list : null;
+}
+
 /** Breadcrumb trail for a pathname, derived from the navigation tree. */
 export function getBreadcrumbs(pathname: string, user: User | null = null): { label: string; href?: string }[] {
   for (const section of navigation) {

@@ -6,5 +6,6 @@
 export { STUDENT_NAV_SPACE, STUDENT_WIDTH, StudentBody, StudentHeader, StudentHeaderTools, StudentShell } from "./student-shell";
 export { useStudentNavHidden } from "./student-nav";
 export { StudentFrameTransition, StudentPage } from "./student-page";
+export { SignOutDialog } from "./sign-out-dialog";
 export { StudentSheet } from "./student-sheet";
 export { Segments, STUDENT_BUTTON, STUDENT_CARD, STUDENT_BUTTON_OUTLINE, StudentError, StudentNote } from "./student-parts";

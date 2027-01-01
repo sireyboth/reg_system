@@ -151,6 +151,7 @@ export function MonthlyReportView() {
     <PageContainer>
       <PageHeader
         title="Monthly Report"
+        titleInTabs
         description="Active, unpaid and dropped students by month."
         actions={
           <>

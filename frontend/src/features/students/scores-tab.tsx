@@ -152,17 +152,17 @@ export function ScoresTab({ student, onChanged }: { student: StudentDetail; onCh
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-sm">
+            <table className="dt-stack w-full text-sm sm:min-w-[720px]">
               <thead className="bg-surface-muted text-left text-xs text-fg-muted">
                 <tr>
-                  <th className="w-10 px-3 py-2 font-medium">#</th>
-                  <th className="px-3 py-2 font-medium">Subject</th>
-                  <th className="w-20 px-3 py-2 text-right font-medium">Credits</th>
-                  <th className="w-28 px-3 py-2 font-medium">Score</th>
-                  <th className="w-32 px-3 py-2 font-medium">Or code</th>
-                  <th className="w-16 px-3 py-2 font-medium">Letter</th>
-                  <th className="w-16 px-3 py-2 text-right font-medium">Points</th>
-                  <th className="w-24 px-3 py-2" />
+                  <th data-plain className="w-10 px-3 py-2 font-medium">#</th>
+                  <th data-plain className="px-3 py-2 font-medium">Subject</th>
+                  <th data-plain className="w-20 px-3 py-2 text-right font-medium">Credits</th>
+                  <th data-plain className="w-28 px-3 py-2 font-medium">Score</th>
+                  <th data-plain className="w-32 px-3 py-2 font-medium">Or code</th>
+                  <th data-plain className="w-16 px-3 py-2 font-medium">Letter</th>
+                  <th data-plain className="w-16 px-3 py-2 text-right font-medium">Points</th>
+                  <th data-plain className="w-24 px-3 py-2" />
                 </tr>
               </thead>
               <tbody>
@@ -296,7 +296,7 @@ function ScoreRow({
 
   return (
     <tr className={cn("border-t border-border align-middle", failed && !typed && "bg-danger-soft/30")}>
-      <td className="px-3 py-2 tabular-nums text-fg-muted">{index}</td>
+      <td className="dt-skip px-3 py-2 tabular-nums text-fg-muted">{index}</td>
       <td className="px-3 py-2">
         <p className="font-medium">
           {subject.name_en} {subject.is_special && <Badge tone="warning">Special</Badge>}
@@ -306,7 +306,7 @@ function ScoreRow({
           {subject.name_kh ? ` · ${subject.name_kh}` : ""}
         </p>
       </td>
-      <td className="px-3 py-2 text-right tabular-nums">
+      <td data-label="Credits" className="px-3 py-2 text-right tabular-nums">
         {subject.is_special && !readOnly ? (
           <input
             aria-label={`Credits for ${subject.code}`}
@@ -320,7 +320,7 @@ function ScoreRow({
           credits
         )}
       </td>
-      <td className="px-3 py-2">
+      <td data-label="Score" className="px-3 py-2">
         <input
           aria-label={`Score for ${subject.code}`}
           inputMode="decimal"
@@ -331,7 +331,7 @@ function ScoreRow({
           placeholder="0–100"
         />
       </td>
-      <td className="px-3 py-2">
+      <td data-label="Or code" className="px-3 py-2">
         <ChoiceSelect
           aria-label={`Special code for ${subject.code}`}
           value={draft.code}
@@ -341,9 +341,9 @@ function ScoreRow({
           options={codes.map((c) => ({ value: c, label: c }))}
         />
       </td>
-      <td className="px-3 py-2">{letter ? <Badge tone={STATUS_TONE[live ? "none" : (r?.status ?? "none")]}>{letter}</Badge> : <span className="text-fg-subtle">—</span>}</td>
-      <td className="px-3 py-2 text-right tabular-nums">{fmt(points)}</td>
-      <td className="px-3 py-2">
+      <td data-label="Letter" className="px-3 py-2">{letter ? <Badge tone={STATUS_TONE[live ? "none" : (r?.status ?? "none")]}>{letter}</Badge> : <span className="text-fg-subtle">—</span>}</td>
+      <td data-label="Points" className="px-3 py-2 text-right tabular-nums">{fmt(points)}</td>
+      <td data-actions className="px-3 py-2">
         <div className="flex justify-end gap-1">
           {subject.attempts.length > 1 && (
             <Button size="sm" variant="ghost" leftIcon={History} onClick={onHistory} aria-label={`History of ${subject.code}`}>

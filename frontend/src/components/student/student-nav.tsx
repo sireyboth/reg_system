@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useLayoutEffect } from "react";
-import { CalendarDays, ChartColumn, House, Icon, IdCard } from "@/components/icons";
+import { CalendarDays, ChartColumn, House, Icon, User } from "@/components/icons";
 import { usePublicLang } from "@/components/public/public-language";
 import { cn } from "@/lib/cn";
 
@@ -19,7 +19,7 @@ export function StudentNav() {
     { href: "/home", icon: House, name: t("Home", "ទំព័រដើម") },
     { href: "/my-calendar", icon: CalendarDays, name: t("Calendar", "ប្រតិទិន") },
     { href: "/attendance-report", icon: ChartColumn, name: t("Report", "របាយការណ៍") },
-    { href: "/id-photo", icon: IdCard, name: t("ID card", "កាតនិស្សិត") },
+    { href: "/id-photo", icon: User, name: t("Profile", "ប្រវត្តិរូប") },
   ];
   const open = links.findIndex((l) => l.href === pathname);
 

@@ -69,7 +69,7 @@ export function RequestsView({ type }: { type: RequestType }) {
         }
       />
 
-      <div className="mb-5 grid gap-3 sm:grid-cols-3">
+      <div className="mb-5 grid grid-cols-2 gap-3 max-sm:[&>:first-child]:col-span-2 sm:grid-cols-3">
         <StatCard icon={Hourglass} tone="orange" label="Waiting for review" value={counts?.pending ?? 0} />
         <StatCard icon={CircleCheck} tone="green" label="Approved" value={counts?.approved ?? 0} delay={40} />
         <StatCard icon={CircleX} tone="rose" label="Rejected" value={counts?.rejected ?? 0} delay={80} />

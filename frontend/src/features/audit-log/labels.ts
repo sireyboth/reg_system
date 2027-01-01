@@ -55,6 +55,7 @@ export const RECORD_NAMES: Record<string, string> = {
   OfficeInfo: "Office hours and place",
   Session: "Sign-in",
   AuditLog: "Audit log",
+  AuditLogExport: "Audit log export",
 };
 
 /** Field names that read better than the column name. Others are humanized ("start_date" → "Start date"). */
@@ -64,7 +65,7 @@ const FIELD_NAMES: Record<string, string> = {
   intake_id: "Intake", class_group_id: "Group", faculty_id: "Faculty", status: "Status", registered_at: "Registered",
   phone: "Phone", father_phone: "Father's phone", mother_phone: "Mother's phone", absent_option_id: "Absent",
   paid_option_id: "PAID From ACC", account_approval_option_id: "Account Approved", account_approved_at: "Account approved date",
-  year_level: "Year", semester: "Semester", academic_year_id: "Academic year", note: "Note",
+  current_year_level: "Year", current_semester: "Semester", category: "Tab", year_level: "Year", semester: "Semester", academic_year_id: "Academic year", note: "Note",
   is_active: "Active", is_paid: "Paid", exam_subject_id: "Subject", is_current: "Current year",
   given_name: "Given name", surname: "Surname", score: "Score", special_code: "Code", letter: "Letter",
   grade_point: "Grade point", credits: "Credits", attempt_no: "Attempt",

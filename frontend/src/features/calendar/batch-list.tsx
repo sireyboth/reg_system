@@ -44,7 +44,7 @@ export function BatchList({ code, events, holidays, kind, today, onOpen, onCalen
   return (
     <div className="space-y-4">
       <Card title={`${code} dates`} actions={<Button variant="outline" size="sm" leftIcon={CalendarDays} onClick={onCalendar}>Calendar</Button>}>
-        <div className="flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Semester">
+        <div className="tab-strip flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Semester">
           <button type="button" aria-pressed={!shown} className={pill(!shown)} onClick={() => setChosen("")}>All semesters</button>
           {terms.map((term) => (
             <button key={term} type="button" aria-pressed={term === shown} className={pill(term === shown)} onClick={() => setChosen(term)}>{termName(term)}</button>

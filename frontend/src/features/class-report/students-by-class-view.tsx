@@ -44,6 +44,7 @@ export function StudentsByClassView() {
     <PageContainer width="full">
       <PageHeader
         title="Students by Class"
+        titleInTabs
         description="Students and rooms by major and shift."
         actions={
           canEdit && data && data.blocks.length > 0 ? (

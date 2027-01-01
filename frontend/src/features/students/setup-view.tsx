@@ -21,6 +21,7 @@ import {
   type DataTableColumn,
 } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
+import { useActiveInView } from "@/hooks/use-active-in-view";
 import { useRequest } from "@/hooks/use-request";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
@@ -100,6 +101,7 @@ type ExportFormat = "xlsx" | "csv" | "json";
 export function SetupView() {
   const { can } = useAuth();
   const [active, setActive] = useState(LISTS[0].id);
+  const strip = useActiveInView<HTMLElement>(active);
   const [importing, setImporting] = useState(false);
   const [version, setVersion] = useState(0);
   const list = LISTS.find((l) => l.id === active) ?? LISTS[0];
@@ -142,7 +144,7 @@ export function SetupView() {
         }
       />
       <div className="grid gap-5 lg:grid-cols-[180px_minmax(0,1fr)]">
-        <nav aria-label="Setup lists" className="flex gap-1 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible">
+        <nav ref={strip} aria-label="Setup lists" className="tab-strip flex gap-1 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible">
           {LISTS.map((l) => (
             <button
               key={l.id}
@@ -217,7 +219,7 @@ function SetupList({ list, lookups, onChanged }: { list: ListDef; lookups: Looku
   };
 
   const columns: DataTableColumn<SetupItem>[] = [
-    { key: "code", header: "Code", className: "w-28", cell: (i) => <span className="font-mono text-[13px]">{i.code ?? "—"}</span> },
+    { key: "code", header: "Code", className: "w-28", cell: (i) => <span className={i.code ? "font-mono text-[13px]" : "max-sm:hidden"}>{i.code ?? "—"}</span> },
     {
       key: "name",
       header: "Name",

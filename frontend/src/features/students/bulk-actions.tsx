@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { Download, Pencil, RefreshCw, Trash, X } from "@/components/icons";
+import { useTabBarHidden } from "@/components/layout/tab-bar";
 import { Button, ConfirmationDialog, IconButton, Input, Modal, useToast } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { getErrorMessage } from "@/lib/api/errors";
@@ -25,6 +26,7 @@ type BulkActionBarProps = {
  * delete or restore them in one go. Each action reports what was done and what was skipped.
  */
 export function BulkActionBar({ ids, deletedView, can, lookups, onClear, onDone }: BulkActionBarProps) {
+  useTabBarHidden();
   const toast = useToast();
   const [dialog, setDialog] = useState<"status" | "delete" | "restore" | null>(null);
   const count = ids.length;

@@ -8,6 +8,7 @@ import { DevAuthBanner } from "./dev-auth-banner";
 import { RouteGuard } from "./route-guard";
 import { ShellProvider, useShell } from "./shell-context";
 import { Sidebar } from "./sidebar";
+import { TabBar } from "./tab-bar";
 import { Topbar } from "./topbar";
 
 /**
@@ -33,6 +34,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </main>
         </div>
       </div>
+      <TabBar />
       <LogoutDialog />
       <CalendarReminder />
     </ShellProvider>

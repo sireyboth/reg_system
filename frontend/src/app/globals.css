@@ -297,6 +297,11 @@
    ================================================================================================= */
 
 @layer base {
+  /* Hidden words for screen readers are placed absolutely: without this, those inside a wide table count
+     towards the width of the page and a phone shows the whole page zoomed out. */
+  .overflow-x-auto {
+    position: relative;
+  }
   html {
     font-family: var(--font-poppins), var(--font-google-sans), sans-serif;
     -webkit-text-size-adjust: 100%;
@@ -970,15 +975,18 @@
   animation: none;
 }
 ::view-transition-group(app-sidebar),
+::view-transition-group(app-tabbar),
 ::view-transition-group(app-topbar) {
   animation: none;
   z-index: 50;
 }
 ::view-transition-old(app-sidebar),
+::view-transition-old(app-tabbar),
 ::view-transition-old(app-topbar) {
   display: none;
 }
 ::view-transition-new(app-sidebar),
+::view-transition-new(app-tabbar),
 ::view-transition-new(app-topbar) {
   animation: none;
 }
@@ -1032,8 +1040,12 @@ html[data-theme-transition]::view-transition-new(root) {
 @media screen and (width < 40rem) {
   .dt-stack,
   .dt-stack thead,
-  .dt-stack tbody {
+  .dt-stack tbody,
+  .dt-stack tfoot {
     display: block;
+  }
+  .dt-stack {
+    min-width: 0;
   }
   /* The header row stays only for what can be tapped: sorting and "tick all". */
   .dt-stack thead tr {
@@ -1106,6 +1118,207 @@ html[data-theme-transition]::view-transition-new(root) {
     position: static;
     display: flex;
     justify-content: flex-end;
+  }
+  /* Only small icons (RowActions): in the corner beside the title, not on a line of their own. */
+  .dt-stack tbody tr:not(:has(.dt-check)) td[data-actions]:has(> .dt-value > .row-actions:only-child) {
+    position: absolute;
+    top: 0.5rem;
+    right: 0.5rem;
+  }
+  .dt-stack tbody tr:not(:has(.dt-check)):has(.dt-value > .row-actions:only-child) td:not([data-label], [data-actions]) {
+    padding-right: 5.5rem;
+  }
+}
+
+/* =================================================================================================
+   5a. STAFF PAGES ON PHONES: AN APP, NOT A SMALL WEBSITE
+   Bottom bar instead of the sidebar (components/layout/tab-bar.tsx), controls big enough for a thumb, and
+   strips of tabs that slide. Only below 768px, and only inside the staff frame (.app-main): the student
+   pages have their own design. Unlayered so it wins over the size utilities of the shared controls.
+   ================================================================================================= */
+
+:root {
+  /* Room the bottom bar takes. 0 where there is no bar, so anything stuck to the bottom can always use it. */
+  --tabbar-height: 0px;
+}
+.app-tabbar {
+  display: none;
+}
+
+@media screen and (width < 48rem) {
+  :root {
+    --tabbar-height: calc(3.75rem + env(safe-area-inset-bottom));
+  }
+  /* The page has its own bar at the bottom (useTabBarHidden). */
+  :root[data-tabbar="off"] {
+    --tabbar-height: 0px;
+  }
+  :root[data-tabbar="off"] .app-tabbar {
+    display: none;
+  }
+
+  .app-main {
+    padding-bottom: var(--tabbar-height);
+  }
+  .app-tabbar {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 30;
+    display: flex;
+    height: var(--tabbar-height);
+    padding: 0 0.25rem env(safe-area-inset-bottom);
+    border-top: 1px solid var(--border);
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
+    backdrop-filter: blur(14px);
+    view-transition-name: app-tabbar;
+  }
+  .app-tab {
+    display: flex;
+    flex: 1 1 0;
+    min-width: 0;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.125rem;
+    color: var(--fg-muted);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.3;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .app-tab-icon {
+    display: grid;
+    place-items: center;
+    width: 3.25rem;
+    height: 1.75rem;
+    border-radius: 999px;
+    transition:
+      background-color var(--duration-base) var(--ease-out),
+      scale 160ms var(--ease-out);
+  }
+  .app-tab:active .app-tab-icon {
+    scale: 0.88;
+  }
+  .app-tab-name {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .app-tab[aria-current],
+  .app-tab[data-active] {
+    color: var(--primary-soft-fg);
+    font-weight: 600;
+  }
+  .app-tab[aria-current] .app-tab-icon,
+  .app-tab[data-active] .app-tab-icon {
+    background: var(--nav-active);
+  }
+
+  /* The whole menu, opened from the bar: wider, with lines a thumb can hit. */
+  .app-sidebar {
+    width: min(20rem, 86vw);
+  }
+  .app-sidebar .nav-item {
+    height: 2.875rem;
+    font-size: 0.9375rem;
+  }
+  .app-sidebar .nav-subitem {
+    height: 2.625rem;
+  }
+
+  /* An iPhone zooms the page into any box whose letters are smaller than 16px. */
+  body:has(.app-main) :is(input:not([type="checkbox"], [type="radio"]), textarea, [data-slot="select-trigger"]) {
+    font-size: 16px;
+  }
+  body:has(.app-main) :is(input:not([type="checkbox"], [type="radio"], [type="file"], [type="color"], [type="range"]), [data-slot="select-trigger"]) {
+    min-height: 2.75rem;
+  }
+  body:has(.app-main) [data-slot="button"][data-size="default"] {
+    min-height: 2.75rem;
+  }
+  body:has(.app-main) [data-slot="button"][data-size="sm"] {
+    min-height: 2.375rem;
+  }
+  body:has(.app-main) [data-slot="button"]:is([data-size="icon"], [data-size="icon-sm"]) {
+    min-width: 2.5rem;
+    min-height: 2.5rem;
+  }
+  body:has(.app-main) :is([data-slot="select-item"], [data-slot="dropdown-menu-item"]) {
+    min-height: 2.75rem;
+  }
+
+  /* Page buttons fill the line they are on, so they make a tidy block instead of a ragged edge. */
+  .page-actions,
+  .page-actions > div {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+  .page-actions > *,
+  .page-actions > div > * {
+    flex: 1 1 auto;
+  }
+  /* One height for the whole line, whatever size each button was given. */
+  .page-actions :is(button, a) {
+    min-height: 2.75rem;
+  }
+
+  /* Strips of tabs slide under the finger; the fade says there is more on that side. */
+  .tab-strip {
+    scrollbar-width: none;
+  }
+  .tab-strip::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* A card that holds nothing but the closed "Filters" button: the button alone is enough. */
+  .app-main [data-slot="card"]:has(> [data-slot="card-content"] > .filter-panel[data-closed]:only-child) {
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+  .app-main [data-slot="card-content"]:has(> .filter-panel[data-closed]:only-child) {
+    padding: 0;
+  }
+}
+
+/* The fade shows only while there is something past that edge: a strip or table that fits has no scroll timeline. */
+@supports (animation-timeline: scroll()) {
+  @media screen and (width < 48rem) {
+    .app-main :is(.tab-strip, .overflow-x-auto) {
+      mask-image: linear-gradient(to right, transparent, #000 var(--fade-left), #000 calc(100% - var(--fade-right)), transparent);
+      animation: strip-fade linear both;
+      animation-timeline: scroll(self inline);
+    }
+    /* The first column of a table stays in place, so only the right side fades. */
+    .app-main .overflow-x-auto:has(> table) {
+      mask-image: linear-gradient(to right, #000 calc(100% - var(--fade-right)), transparent);
+    }
+  }
+}
+@property --fade-left {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --fade-right {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes strip-fade {
+  from {
+    --fade-left: 0px;
+    --fade-right: 28px;
+  }
+  10%,
+  90% {
+    --fade-left: 28px;
+    --fade-right: 28px;
+  }
+  to {
+    --fade-left: 28px;
+    --fade-right: 0px;
   }
 }
 

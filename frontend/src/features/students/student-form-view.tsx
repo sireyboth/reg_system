@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Camera, CalendarDays, CircleExclamationPoint, GraduationCap, ImageOff, MapPin, User, type IconComponent } from "@/components/icons";
+import { useTabBarHidden } from "@/components/layout/tab-bar";
 import { Button, Card, Checkbox, ErrorState, Input, PageContainer, PageHeader, PageSkeleton, useToast } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { useAsyncAction } from "@/hooks/use-async-action";
@@ -158,6 +159,7 @@ export function StudentFormView({ id }: { id?: number }) {
 }
 
 function StudentForm({ lookups, student }: { lookups: Lookups; student: StudentDetail | null }) {
+  useTabBarHidden(); // the Save bar takes its place
   const router = useRouter();
   const toast = useToast();
   const isEdit = !!student;
@@ -488,7 +490,7 @@ function StudentForm({ lookups, student }: { lookups: Lookups; student: StudentD
       </Section>
 
       <div className="sticky bottom-0 z-20 -mx-3 border-t border-border bg-surface/95 backdrop-blur sm:-mx-6">
-        <div className="flex items-center justify-end gap-3 px-4 py-3 sm:px-6">
+        <div className="flex flex-wrap items-center justify-end gap-3 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] max-sm:[&>button]:flex-1 max-sm:[&>p]:w-full sm:px-6">
           {errorCount > 0 && <p className="mr-auto text-sm text-danger">Check {errorCount} highlighted field{errorCount > 1 ? "s" : ""}.</p>}
           <Button variant="outline" type="button" onClick={() => router.back()} disabled={pending}>
             Cancel

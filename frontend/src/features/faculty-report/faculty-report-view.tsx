@@ -264,6 +264,7 @@ export function FacultyReportView() {
     <PageContainer width="full">
       <PageHeader
         title="Faculty Report"
+        titleInTabs
         description="Each major by study year and campus, for the Dean's Office."
         actions={
           <>

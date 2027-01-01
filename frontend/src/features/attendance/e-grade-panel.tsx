@@ -111,7 +111,7 @@ function GradeTable({ classId, max, students, canUpdate, shown }: { classId: num
         <thead>
           <tr>
             <th className={cn(th, "w-10")}>Nº</th>
-            <th className={cn(th, "sticky left-0 z-10 min-w-40 border-r bg-surface text-left sm:min-w-52")}>Name</th>
+            <th className={cn(th, "sticky left-0 z-10 min-w-32 border-r bg-surface text-left sm:min-w-52")}>Name</th>
             <th className={cn(th, "text-left")}>ID</th>
             {COLUMNS.flatMap((c) => [
               <th key={c.field} className={th} title={c.title}>

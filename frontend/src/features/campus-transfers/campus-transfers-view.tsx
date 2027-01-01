@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ArrowLeftRight, ArrowRight, CalendarDays, Hourglass, Icon, Plus, RotateCcw, UserCheck } from "@/components/icons";
-import { Badge, Button, Card, ConfirmationDialog, Drawer, EmptyState, ErrorState, Input, PageContainer, Pagination, SearchInput, Skeleton, useToast } from "@/components/ui";
+import { Badge, Button, Card, ConfirmationDialog, Drawer, EmptyState, ErrorState, FilterPanel, Input, PageContainer, Pagination, SearchInput, Skeleton, useToast } from "@/components/ui";
 import { ExportButton } from "@/features/digital-docs/export-button";
 import { ExamHero, SegmentedTabs, StatCard, useExamAccent } from "@/features/exams/ui";
 import { ChoiceSelect, DetailItem, formatDate, optionName, StatusBadge, toOptions, useLookups } from "@/features/students/shared";
@@ -89,10 +89,12 @@ export function CampusTransfersView() {
         </div>
         <div className="grid grid-cols-2 gap-3 border-b border-border p-4 lg:grid-cols-[minmax(0,1.6fr)_repeat(4,minmax(0,1fr))] lg:items-end">
           <SearchInput className="col-span-2 lg:col-span-1" placeholder="Search ID or name…" loading={loading && !!filters.search} onSearch={set("search")} />
+          <FilterPanel active={[filters.from_campus_id, filters.to_campus_id, filters.from, filters.to].filter(Boolean).length}>
           <ChoiceSelect id="ct-from-campus" label="From campus" emptyLabel="Any campus" options={campuses} value={filters.from_campus_id} onChange={set("from_campus_id")} />
           <ChoiceSelect id="ct-to-campus" label="To campus" emptyLabel="Any campus" options={campuses} value={filters.to_campus_id} onChange={set("to_campus_id")} />
           <Input id="ct-from" label="Moved out from" type="date" max={filters.to || undefined} value={filters.from} onChange={(e) => set("from")(e.target.value)} />
           <Input id="ct-to" label="Moved out until" type="date" min={filters.from || undefined} value={filters.to} onChange={(e) => set("to")(e.target.value)} />
+          </FilterPanel>
         </div>
 
         {loading && !rows && (
