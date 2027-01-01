@@ -144,5 +144,16 @@ class EnrollmentByYearTest extends TestCase
         $this->assertSame(0, $sum('now', 'active', 1));
         // Active then dropped in the same year is one student who started, not two.
         $this->assertSame(2, $sum('history', 'start', 1));
+
+        // The workbook opens with the registrar's layout.
+        $file = $this->get('/api/reports/faculty-report/export')->assertOk()->baseResponse->getFile()->getPathname();
+        $reader = new \OpenSpout\Reader\XLSX\Reader;
+        $reader->open($file);
+        $names = [];
+        foreach ($reader->getSheetIterator() as $page) {
+            $names[] = $page->getName();
+        }
+        $reader->close();
+        $this->assertSame(['Current students', 'All campuses by batch'], array_slice($names, 0, 2));
     }
 }

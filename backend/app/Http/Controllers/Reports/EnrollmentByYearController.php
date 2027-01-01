@@ -39,7 +39,8 @@ class EnrollmentByYearController extends Controller
         $report = $this->report($request);
 
         $path = tempnam(sys_get_temp_dir(), 'faculty-report').'.xlsx';
-        $exporter->write($report, $this->filterNames($report), $path);
+        $majorSheet = (new FacultyMajorSheet($this->filters($request)))->toArray();
+        $exporter->write($report, $majorSheet, $this->filterNames($report), $path);
 
         return response()->download($path, 'faculty-report-'.now()->format('Y-m-d').'.xlsx', [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

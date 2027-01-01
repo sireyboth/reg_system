@@ -11,8 +11,11 @@ use App\Services\Exports\ExcelSheet;
  */
 class FacultyReportExporter
 {
-    /** @param  array<string, mixed>  $report  EnrollmentByYear::toArray() */
-    public function write(array $report, string $scope, string $path): void
+    /**
+     * @param  array<string, mixed>  $report  EnrollmentByYear::toArray()
+     * @param  array<string, mixed>  $majorSheet  FacultyMajorSheet::toArray(), the first pages
+     */
+    public function write(array $report, array $majorSheet, string $scope, string $path): void
     {
         $writer = ExcelFormat::writer();
         $writer->openToFile($path);
@@ -24,7 +27,9 @@ class FacultyReportExporter
         // The ids of the batches in the report, newest first.
         $batches = array_column($all['batches'], 'label', 'id');
 
-        $sheet = ExcelSheet::first($writer, 'Major by year')->title($title)
+        (new FacultyMajorExcel)->write($writer, $majorSheet, $title);
+
+        $sheet = ExcelSheet::next($writer, 'Major by year')->title($title)
             ->note('Active now = current semester is active. Dropped = current semester has a drop status. F = female.');
         foreach ($report['sections'] as $section) {
             $sheet->blank()->section(mb_strtoupper($section['label']));
