@@ -360,6 +360,24 @@ export type LecturerImportReport = {
 
 export type ClassFilters = { campus_id?: string; batch_id?: string; shift_id?: string; lecturer_id?: string; today?: 1; search?: string; page?: number; per_page?: number };
 
+/** What importing one lecturer's attendance file does (dry_run: would do). */
+export type SheetImportReport = {
+  /** skipped: not an attendance file, or a copy. refused: nothing of it can be imported, `reason` says why. */
+  status: "ready" | "refused" | "skipped";
+  reason: string | null;
+  class: string | null;
+  new_class: boolean;
+  students: number;
+  added: number;
+  same: number;
+  /** Marks that are different in the system. The system's stay. */
+  kept: number;
+  days: number;
+  makeup: number;
+  fixed: string[];
+  problems: string[];
+};
+
 export const attendanceApi = {
   summary: (signal?: AbortSignal) => api.get<{ data: AttendanceSummary }>("/attendance/summary", { signal }).then((r) => r.data),
   classes: (query: ClassFilters, signal?: AbortSignal) => api.get<Paginated<AttendanceClass>>("/attendance/classes", { query, signal }),
@@ -421,6 +439,14 @@ export const attendanceApi = {
   /** The class sheet in the registrar's layout (.xlsx). Google Sheets opens it via File → Import. */
   /** One Excel file: the attendance list and the E-Grade, a sheet each. */
   export: (id: number) => downloadFile(`/attendance/classes/${id}/export`, {}, `attendance-e-grade-${id}.xlsx`),
+
+  /** One lecturer's own attendance file, as downloaded from Google Sheets. */
+  importSheet: (file: File, dryRun: boolean) => {
+    const body = new FormData();
+    body.append("file", file);
+    body.append("dry_run", dryRun ? "1" : "0");
+    return api.post<SheetImportReport>("/attendance/sheets/import", body, { timeoutMs: 2 * 60_000 });
+  },
 
   /** On a day outside the schedule, `day` says whether it is a make-up or a substitute class. */
   openToday: (classId: number, day?: DayInput) => api.post<{ data: SessionDetail }>(`/attendance/classes/${classId}/sessions`, day).then((r) => r.data),

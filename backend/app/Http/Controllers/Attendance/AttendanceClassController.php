@@ -17,6 +17,7 @@ use App\Services\Attendance\ClassStudentImporter;
 use App\Services\Attendance\ClassWorkbook;
 use App\Services\Attendance\EGrade;
 use App\Services\Attendance\ManualUnlocks;
+use App\Services\Attendance\LecturerSheetImporter;
 use App\Services\Attendance\OldCampusAttendance;
 use App\Services\Attendance\ScheduleClashes;
 use App\Services\Attendance\UnpaidStudents;
@@ -227,6 +228,15 @@ class AttendanceClassController extends Controller
         $name = 'attendance-e-grade-'.(preg_replace('/[^A-Za-z0-9]+/', '-', $class->subject) ?: 'class').'-'.$class->id.'.xlsx';
 
         return response()->download($path, $name, ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'])->deleteFileAfterSend();
+    }
+
+    /** One lecturer's own attendance workbook. The screen sends many files one by one: no request becomes too long. */
+    public function importSheet(Request $request, LecturerSheetImporter $importer): JsonResponse
+    {
+        $request->validate(['file' => ['required', 'file', 'max:10240', 'mimes:xlsx'], 'dry_run' => ['required', 'boolean']]);
+        $file = $request->file('file');
+
+        return response()->json($importer->import($file->getRealPath(), $request->user(), $request->boolean('dry_run'), $file->getClientOriginalName()));
     }
 
     /** Bring the list up to date with the main list now (it also happens whenever the class is opened). */

@@ -113,6 +113,16 @@ return [
     'lecturer_default_password' => env('LECTURER_DEFAULT_PASSWORD', '123'),
     'lecturer_max_failed_sign_ins' => 5,
 
+    // Lecturers whose name is spelled another way on their attendance sheet: sheet => system. Each one was confirmed
+    // by the registrar as the same person (2027-01-01); never add a name only because it looks alike.
+    'lecturer_spellings' => [
+        'KEO BANDITH' => 'KEO BUNDITH',
+        'PEICH SEIHA' => 'PEICH SIHA',
+        'SENG SIPHAVATEY' => 'SENH SIPHAVATEY',
+        'GALANG JAY-AR' => 'JAY AR BUENAVENTURA GALANG',
+        'MOHAMED MAHMOOD' => 'AHMED ALMHBOOB MOHAMED MAHMOOD',
+    ],
+
     // Students of this shift follow the weekend (WK) dates of the academic calendar; all others the weekday (WD) ones.
     'weekend_shift_code' => 'WKD',
 ];

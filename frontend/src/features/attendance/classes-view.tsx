@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CalendarDays, ClipboardCheck, ClipboardList, Plus, QrCode, TriangleExclamationPoint, Users, type IconComponent } from "@/components/icons";
+import { CalendarDays, ClipboardCheck, ClipboardList, Plus, QrCode, TriangleExclamationPoint, Upload, Users, type IconComponent } from "@/components/icons";
 import { Badge, Button, Card, ConfirmationDialog, DataTable, EmptyState, ErrorState, Pagination, SearchInput, Select, Skeleton, useToast, type DataTableColumn } from "@/components/ui";
 import { SegmentedTabs, ToneIcon, subjectTone, toneStyle, type Tone } from "@/features/exams/ui";
 import { toOptions, useLookups } from "@/features/students/shared";
@@ -13,6 +13,7 @@ import { useAuth } from "@/providers/auth-provider";
 import { attendanceApi, type AttendanceClass, type AttendanceSummary } from "./api";
 import { ClassActions } from "./class-actions";
 import { ClassFormModal } from "./class-form";
+import { ImportSheetsModal } from "./import-sheets-modal";
 import { AttendanceShell } from "./shell";
 import { classLine, classPath, timeRange, weekdayText } from "./ui";
 
@@ -39,6 +40,7 @@ export function AttendanceClassesView() {
   const [shift, setShift] = useState("");
   const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [toggling, setToggling] = useState<AttendanceClass | null>(null);
 
   // Start on today's classes; on a day without classes (or if the totals fail) start on the full list.
@@ -125,9 +127,14 @@ export function AttendanceClassesView() {
       description={user?.is_lecturer ? "Choose a class, then show the QR code or mark by hand." : "Open a class session, show the QR code, and students scan it with their own phone."}
       actions={
         canAdd && (
-          <Button leftIcon={Plus} onClick={() => setCreating(true)}>
-            New class
-          </Button>
+          <>
+            <Button variant="outline" leftIcon={Upload} onClick={() => setImporting(true)}>
+              Import attendance
+            </Button>
+            <Button leftIcon={Plus} onClick={() => setCreating(true)}>
+              New class
+            </Button>
+          </>
         )
       }
     >
@@ -237,6 +244,16 @@ export function AttendanceClassesView() {
           refetch();
         }}
       />
+
+      {importing && (
+        <ImportSheetsModal
+          onClose={() => setImporting(false)}
+          onImported={() => {
+            summary.refetch();
+            refetch();
+          }}
+        />
+      )}
 
       {creating && (
         <ClassFormModal

@@ -1,5 +1,6 @@
 <?php
 
+use App\Services\Attendance\LecturerSheetImporter;
 use App\Models\ActivityLog;
 use App\Models\Batch;
 use App\Models\Permission;
@@ -1068,3 +1069,55 @@ Schedule::command('calendar:remind')->dailyAt('08:00')->timezone('Asia/Phnom_Pen
 // A month nobody saved with "Update" is lost for good, so it is saved on its last evening. A month the
 // office saved itself is never replaced.
 Schedule::command('reports:snapshot --if-missing')->lastDayOfMonth('23:00')->timezone('Asia/Phnom_Penh');
+
+// Lecturers' own attendance workbooks (registrar's Google Sheets), a whole folder at once. Rules: LecturerSheetImporter.
+// Local or one-off use: it reads files on this computer.
+Artisan::command('attendance:import-sheets {folder : Folder with the lecturers\' .xlsx files (subfolders too)} {--dry-run : Show what would happen and save nothing} {--report= : Write every problem and correction to this .csv file}', function (LecturerSheetImporter $importer) {
+    $folder = (string) $this->argument('folder');
+    if (! is_dir($folder)) {
+        $this->error("Folder not found: {$folder}");
+
+        return 1;
+    }
+    $user = User::query()->whereHas('roles', fn ($q) => $q->where('is_super', true))->orderBy('id')->firstOrFail();
+    $files = collect(new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, FilesystemIterator::SKIP_DOTS)))
+        ->map(fn ($f) => $f->getPathname())->filter(fn ($f) => preg_match('/\.xlsx$/i', $f) && ! str_starts_with(basename($f), '~$'))->sort()->values();
+    $lines = [['File', 'Class', 'Result', 'Detail']];
+    $total = ['ready' => 0, 'refused' => 0, 'skipped' => 0, 'new_class' => 0, 'added' => 0, 'same' => 0, 'kept' => 0, 'days' => 0, 'makeup' => 0];
+    foreach ($files as $file) {
+        $r = $importer->import($file, $user, (bool) $this->option('dry-run'));
+        $total[$r['status']]++;
+        foreach (['new_class', 'added', 'same', 'kept', 'days', 'makeup'] as $key) {
+            $total[$key] += (int) $r[$key];
+        }
+        $short = ltrim(substr($file, strlen($folder)), '\\/');
+        if ($r['status'] === 'skipped') {
+            continue;
+        }
+        $this->line(($r['status'] === 'ready' ? '<info>OK</info>      ' : '<error>REFUSED</error> ').$r['class']
+            .($r['reason'] ? " | {$r['reason']}" : " | {$r['days']} days, {$r['added']} marks, {$r['students']} in the sheet, {$r['listed']} on the list, ".count($r['fixed']).' corrected, '.count($r['problems']).' problems'));
+        if ($r['reason']) {
+            $lines[] = [$short, $r['class'], 'Refused', $r['reason']];
+        }
+        foreach (['fixed' => 'Corrected', 'problems' => 'Not imported'] as $key => $label) {
+            foreach ($r[$key] as $detail) {
+                $lines[] = [$short, $r['class'], $label, $detail];
+            }
+        }
+    }
+    if ($path = $this->option('report')) {
+        $out = fopen($path, 'w');
+        fwrite($out, "\xEF\xBB\xBF"); // so Excel reads Khmer
+        foreach ($lines as $line) {
+            fputcsv($out, $line, escape: '');
+        }
+        fclose($out);
+    }
+    $this->newLine();
+    $this->table(array_keys($total), [array_values($total)]);
+    if ($this->option('dry-run')) {
+        $this->warn('Dry run: nothing was saved.');
+    }
+
+    return 0;
+})->purpose("Import a folder of lecturers' attendance sheets: classes and marks (try --dry-run first)");

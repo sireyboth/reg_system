@@ -301,6 +301,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::delete('/attendance/classes/{class}/unlocks', [AttendanceClassController::class, 'removeUnlock'])->middleware('permission:attendance.create');
     Route::put('/attendance/classes/{class}/students/{student}/note', [AttendanceClassController::class, 'studentNote'])->whereNumber('student')->middleware('permission:attendance.create');
     Route::post('/attendance/classes/{class}/sessions/by-hand', [AttendanceSessionController::class, 'addByHand'])->middleware('permission:attendance.update');
+    Route::post('/attendance/sheets/import', [AttendanceClassController::class, 'importSheet'])->middleware('permission:attendance.create');
     Route::put('/attendance/sessions/{session}/rest', [AttendanceSessionController::class, 'markRest'])->middleware('permission:attendance.update');
     // E-Grade: lecturers for their own classes. Report cards show every subject of a student: office only.
     Route::get('/attendance/classes/{class}/grades', [GradeController::class, 'index'])->middleware('permission:attendance.view');
