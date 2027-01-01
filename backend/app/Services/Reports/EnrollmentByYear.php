@@ -169,6 +169,7 @@ class EnrollmentByYear
         ];
 
         $rows = [];
+        $codes = Major::query()->pluck('code', 'id');
         foreach ($names['major'] as $id => $label) {
             $all = $students->where('major_id', $id);
             if ($all->isEmpty()) {
@@ -182,7 +183,7 @@ class EnrollmentByYear
                     $campuses[] = ['id' => $campus, 'label' => $name, ...$figures($here, $studying->where('campus_id', $campus), $left->where('campus_id', $campus))];
                 }
             }
-            $rows[] = ['id' => $id, 'label' => $label, 'faculty_id' => $all->first()->faculty_id, 'campuses' => $campuses, ...$figures($all, $studying, $left)];
+            $rows[] = ['id' => $id, 'label' => $label, 'code' => $codes[$id] ?: MajorDetailReport::initials($label), 'faculty_id' => $all->first()->faculty_id, 'campuses' => $campuses, ...$figures($all, $studying, $left)];
         }
 
         // Majors of one faculty sit together, faculties in the Academic Setup order, majors without one last.

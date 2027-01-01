@@ -9,7 +9,7 @@ export type Pair = [number, number];
 export type YearCounts = { years: Pair[]; total: Pair };
 /** One major (all campuses, or one of them): studying now, dropped now, and who registered per batch id. */
 export type MajorFigures = YearCounts & { id: number; label: string; dropped: Pair; intake: Record<string, Pair> };
-export type MajorRow = MajorFigures & { faculty_id: number | null; campuses: MajorFigures[] };
+export type MajorRow = MajorFigures & { code: string; faculty_id: number | null; campuses: MajorFigures[] };
 
 /** [studying, female, dropped, female dropped]; null = nothing recorded for that semester. */
 export type TermCell = [number, number, number, number] | null;
