@@ -10,7 +10,7 @@ const URGENT_DAYS = 3;
 
 /**
  * The work plan part of the sign-in reminder, as large notes so it is not missed: what is overdue first,
- * then the coming start and due days, with who is responsible.
+ * then the coming start and due days, with who is responsible. Scrolls when the list is long.
  */
 export function WorkPlanNotes({ units, dates, today, onUnit }: { units: UnitAlert[]; dates: PlanDate[]; today: string; onUnit: (unit: number) => void }) {
   const overdue: Note[] = units.flatMap((u) =>
@@ -21,11 +21,11 @@ export function WorkPlanNotes({ units, dates, today, onUnit }: { units: UnitAler
   const notes: Note[] = [...overdue, ...dates.map((a) => ({ ...a, key: `${a.type}-${a.id}` }))];
 
   return (
-    <section aria-label="Work plan reminder" className="mt-5">
+    <section aria-label="Work plan reminder" className="mb-5">
       <p className="mb-2 text-lg font-bold">
         REG-AWP work plan <span className="text-sm font-semibold text-fg-muted">({notes.length + hidden})</span>
       </p>
-      <ul className="space-y-3 p-0.5">
+      <ul className="max-h-[26rem] space-y-3 overflow-y-auto p-0.5">
         {notes.map((a) => {
           const days = Math.abs(daysBetween(today, a.date));
           const late = a.type === "overdue";

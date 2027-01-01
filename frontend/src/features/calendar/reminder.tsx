@@ -170,6 +170,9 @@ function Reminder({ calendar, plan }: { calendar: boolean; plan: boolean }) {
       </button>
         </>
       )}
+      {(comingPlan.length > 0 || units.some((u) => u.overdue > 0)) && (
+        <WorkPlanNotes units={units} dates={comingPlan} today={today} onUnit={(unit) => goTo(`/awp/unit/${unit}`)} />
+      )}
       {(next || planDates.length > 0) && (
         <div className="reminder-list grid items-start gap-5 md:grid-cols-[18rem_minmax(0,1fr)]">
           <div className="hidden md:block">
@@ -190,9 +193,6 @@ function Reminder({ calendar, plan }: { calendar: boolean; plan: boolean }) {
             )}
           </div>
         </div>
-      )}
-      {(comingPlan.length > 0 || units.some((u) => u.overdue > 0)) && (
-        <WorkPlanNotes units={units} dates={comingPlan} today={today} onUnit={(unit) => goTo(`/awp/unit/${unit}`)} />
       )}
     </Modal>
   );
