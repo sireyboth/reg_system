@@ -62,6 +62,15 @@ export function MajorDetailView() {
   const [chartMetric, setChartMetric] = useState<MetricKey>("active");
   const [colorsOpen, setColorsOpen] = useState(false);
   const { data, loading, error, refetch } = useRequest((signal) => majorDetailApi.get(filters, signal), filters);
+  // The saved figures are already split by shift, so one shift is picked here without asking the server again.
+  const [shift, setShift] = useState("");
+  const shown = useMemo(() => {
+    if (!data || !shift) return data;
+    // No shift columns at all: every total is still added from all shifts.
+    if (shift === "total") return { ...data, shifts: [] };
+    const only = <T extends { shift_id: number | null }>(rows: T[] | undefined) => rows?.filter((r) => String(r.shift_id) === shift);
+    return { ...data, shifts: data.shifts.filter((s) => String(s.id) === shift), cells: only(data.cells), batch_cells: only(data.batch_cells), term_cells: only(data.term_cells) };
+  }, [data, shift]);
   const { can } = useAuth();
   const toast = useToast();
 
@@ -110,7 +119,7 @@ export function MajorDetailView() {
               <ReportExportMenu
                 month={data.month}
                 campusId={filters.campus_id}
-                excelFilters={{ target: data.month, campus_id: filters.campus_id, batch_id: filters.batch_id, year_level: filters.year_level, semester: filters.semester }}
+                excelFilters={{ target: data.month, campus_id: filters.campus_id, batch_id: filters.batch_id, shift_id: shift && shift !== "total" ? shift : undefined, year_level: filters.year_level, semester: filters.semester }}
               />
               {can("monthly-report.update") && (
                 <Button variant="outline" leftIcon={PaletteIcon} onClick={() => setColorsOpen(true)}>
@@ -124,10 +133,11 @@ export function MajorDetailView() {
 
       <div className="flex flex-col gap-5">
         <Card>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-7">
             <ChoiceSelect id="md-month" label="Month" required value={filters.month ?? data?.month ?? ""} onChange={set("month")} options={(data?.months ?? []).map((m) => ({ value: m.month, label: m.label }))} />
             <ChoiceSelect id="md-campus" label="Campus" emptyLabel="All campuses" value={filters.campus_id ?? ""} onChange={set("campus_id")} options={(data?.campuses ?? []).map((c) => ({ value: String(c.id), label: c.label }))} />
             <ChoiceSelect id="md-batch" label="Batch" emptyLabel="All batches" value={filters.batch_id ?? ""} onChange={set("batch_id")} options={(data?.batches ?? []).map((b) => ({ value: String(b.id), label: b.label }))} />
+            <ChoiceSelect id="md-shift" label="Shift" emptyLabel="All shifts" value={shift} onChange={setShift} options={[{ value: "total", label: "Total only" }, ...(data?.shifts ?? []).map((s) => ({ value: String(s.id), label: s.label }))]} />
             <ChoiceSelect id="md-term" label="Year / Semester" emptyLabel="All years" value={termValue} onChange={setTerm} options={termOptions(data)} />
             <ChoiceSelect
               id="md-chart"
@@ -161,14 +171,14 @@ export function MajorDetailView() {
             <div className="rounded-xl bg-primary px-5 py-4 text-primary-fg shadow-sm">
               <p className="text-xs font-medium uppercase tracking-wide text-white/75">Showing</p>
               <p className="text-xl font-bold">
-                {campusLabel} · {batchLabel} · {termLabel} · {data.month_label}
+                {campusLabel} · {batchLabel} · {shift ? `${shift === "total" ? "All shifts together" : shown!.shifts[0]?.label} · ` : ""}{termLabel} · {data.month_label}
               </p>
             </div>
-            <TermOverview data={data} palette={palette} selected={termValue} onSelect={setTerm} />
-            <BatchOverview data={data} palette={palette} selected={filters.batch_id} />
-            <MajorTable data={data} palette={palette} />
+            <TermOverview data={shown!} palette={palette} selected={termValue} onSelect={setTerm} />
+            <BatchOverview data={shown!} palette={palette} selected={filters.batch_id} />
+            <MajorTable data={shown!} palette={palette} />
             <Charts
-              data={data}
+              data={shown!}
               palette={palette}
               metric={chartMetric}
               canEditColors={can("monthly-report.update")}
@@ -457,13 +467,19 @@ function Num({ value, female: girls, className, style }: { value: number; female
 
 function MajorTable({ data, palette }: Props) {
   const [groups, setGroups] = useState<MetricKey[]>(DEFAULT_GROUPS);
-  const [split, setSplit] = useState(true);
+  const [splitOn, setSplit] = useState(true);
+  const [totalsOnly, setTotalsOnly] = useState(false);
+  const [byCode, setByCode] = useState(false);
+  const [byShift, setByShift] = useState(true);
+  const split = splitOn && !totalsOnly;
   const cells = data.cells ?? [];
   const femaleCells = female(cells);
   const majors = data.majors ?? [];
   const degrees = [...(data.degrees ?? [])];
   if (cells.some((c) => c.degree_type_id === null)) degrees.push({ id: 0, label: "No degree" });
-  const shifts = data.shifts;
+  // Without shifts each degree and each total is a single column.
+  const shifts = byShift ? data.shifts : [];
+  const degreeShifts = shifts.length > 0 ? shifts : [null];
   const faculties = new Map((data.faculties ?? []).map((f) => [f.id, f]));
 
   const v = (major: number | null, degree: number | null, shift: number | null, metric: MetricKey, from = cells) =>
@@ -472,16 +488,18 @@ function MajorTable({ data, palette }: Props) {
   const f = (major: number | null, degree: number | null, shift: number | null, metric: MetricKey) => v(major, degree, shift, metric, femaleCells);
 
   const available = data.metrics.filter((m) => GROUPS[m.key]);
-  const shown = available.filter((m) => groups.includes(m.key)).map((m) => m.key);
+  const shown: MetricKey[] = totalsOnly ? ["active", "drop"] : available.filter((m) => groups.includes(m.key)).map((m) => m.key);
   const toggle = (key: MetricKey) => setGroups((g) => (g.includes(key) ? g.filter((x) => x !== key) : [...g, key]));
-  const span = (split ? degrees.length * shifts.length : 0) + shifts.length + 1;
+  const span = (split ? degrees.length * degreeShifts.length : 0) + shifts.length + 1;
 
   const row = (major: number | null) =>
     shown.map((g) => (
       <Fragment key={g}>
         {split &&
           degrees.map((d) =>
-            shifts.map((s) => <Num key={`${d.id}-${s.id}`} value={v(major, d.id, s.id, g)} female={f(major, d.id, s.id, g)} style={cellTone(GROUPS[g]!.head, 4)} />),
+            degreeShifts.map((s) => (
+              <Num key={`${d.id}-${s?.id ?? "all"}`} value={v(major, d.id, s?.id ?? null, g)} female={f(major, d.id, s?.id ?? null, g)} style={cellTone(GROUPS[g]!.head, 4)} />
+            )),
           )}
         {shifts.map((s) => (
           <Num key={`t-${s.id}`} value={v(major, null, s.id, g)} female={f(major, null, s.id, g)} style={cellTone(GROUPS[g]!.head, 10)} />
@@ -495,9 +513,16 @@ function MajorTable({ data, palette }: Props) {
       title="All majors"
       description="Active includes transferred and unpaid. Drop = move out + deferred + dropout."
       flush
-      actions={<Switch label="Split by degree" checked={split} onChange={setSplit} />}
+      actions={
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Switch label="Active & drop only" checked={totalsOnly} onChange={setTotalsOnly} />
+          <Switch label="Code only" checked={byCode} onChange={setByCode} />
+          {data.shifts.length > 0 && <Switch label="By shift" checked={byShift} onChange={setByShift} />}
+          {!totalsOnly && <Switch label="Split by degree" checked={splitOn} onChange={setSplit} />}
+        </div>
+      }
     >
-      <div className="flex flex-wrap items-center gap-1.5 px-4 py-3">
+      <div className={cn("flex flex-wrap items-center gap-1.5 px-4 py-3", totalsOnly && "hidden")}>
         <span className="mr-1 text-xs font-medium text-fg-muted">Columns:</span>
         {available.map((m) => {
           const on = groups.includes(m.key);
@@ -524,10 +549,12 @@ function MajorTable({ data, palette }: Props) {
             <thead className="sticky top-0 z-10">
               <tr>
                 <th rowSpan={3} className={cn(grid.th, "sticky left-0 z-20 w-10 min-w-10")}>No</th>
-                <th rowSpan={3} className={cn(grid.th, "sticky left-10 z-20 min-w-48 px-3 text-left")}>
-                  Major · មុខជំនាញ
-                </th>
-                <th rowSpan={3} className={grid.th}>Code</th>
+                {!byCode && (
+                  <th rowSpan={3} className={cn(grid.th, "sticky left-10 z-20 min-w-36 px-3 text-left")}>
+                    Major · មុខជំនាញ
+                  </th>
+                )}
+                <th rowSpan={3} className={cn(grid.th, byCode && "sticky left-10 z-20")}>Code</th>
                 {shown.map((g) => (
                   <th key={g} colSpan={span} className={cn(grid.th, "text-[13px]")} style={headTone(GROUPS[g]!.head)}>
                     {GROUPS[g]!.title}
@@ -539,7 +566,7 @@ function MajorTable({ data, palette }: Props) {
                   <Fragment key={g}>
                     {split &&
                       degrees.map((d, i) => (
-                        <th key={d.id} colSpan={shifts.length} className={grid.th} style={headTone(DEGREE_COLORS[i % DEGREE_COLORS.length])}>
+                        <th key={d.id} colSpan={degreeShifts.length} className={grid.th} style={headTone(DEGREE_COLORS[i % DEGREE_COLORS.length])}>
                           {d.label}
                         </th>
                       ))}
@@ -554,9 +581,9 @@ function MajorTable({ data, palette }: Props) {
                   <Fragment key={g}>
                     {split &&
                       degrees.map((d) =>
-                        shifts.map((s) => (
-                          <th key={`${d.id}-${s.id}`} className={cn(grid.th, "px-1.5")} title={`${d.label}, ${s.label}`}>
-                            {s.label.charAt(0)}
+                        degreeShifts.map((s) => (
+                          <th key={`${d.id}-${s?.id ?? "all"}`} className={cn(grid.th, "px-1.5")} title={s ? `${d.label}, ${s.label}` : d.label}>
+                            {s ? s.label.charAt(0) : "All"}
                           </th>
                         )),
                       )}
@@ -578,8 +605,9 @@ function MajorTable({ data, palette }: Props) {
                     <td className={cn(grid.td, "sticky left-0 bg-card text-fg-muted")} style={{ boxShadow: `inset 3px 0 0 ${palette.faculty(m.faculty_id)}` }}>
                       {i + 1}
                     </td>
-                    <td className={cn(grid.td, "sticky left-10 bg-card px-3 text-left font-semibold")}>{m.label}</td>
-                    <td className={cn(grid.td, "font-semibold")} style={cellTone(palette.faculty(m.faculty_id), 12)}>
+                    {/* Wraps: a long name must not push the figures off the screen. */}
+                    {!byCode && <td className={cn(grid.td, "sticky left-10 w-52 max-w-52 bg-card px-3 text-left font-semibold max-sm:w-36 max-sm:max-w-36")}>{m.label}</td>}
+                    <td className={cn(grid.td, "font-semibold", byCode && "sticky left-10")} style={cellTone(palette.faculty(m.faculty_id), 12)} title={m.label}>
                       {m.code}
                     </td>
                     {row(m.id)}
@@ -589,12 +617,12 @@ function MajorTable({ data, palette }: Props) {
             </tbody>
             <tfoot className="sticky bottom-0 z-10">
               <tr className={grid.total}>
-                <td colSpan={3} className={cn(grid.td, "sticky left-0 bg-surface-muted px-3 text-left")}>
+                <td colSpan={byCode ? 2 : 3} className={cn(grid.td, "sticky left-0 bg-surface-muted px-3 text-left")}>
                   TOTAL · សរុបរួម
                 </td>
                 {shown.map((g) => (
                   <Fragment key={g}>
-                    {split && degrees.map((d) => shifts.map((s) => <FootNum key={`${d.id}-${s.id}`} value={v(null, d.id, s.id, g)} female={f(null, d.id, s.id, g)} />))}
+                    {split && degrees.map((d) => degreeShifts.map((s) => <FootNum key={`${d.id}-${s?.id ?? "all"}`} value={v(null, d.id, s?.id ?? null, g)} female={f(null, d.id, s?.id ?? null, g)} />))}
                     {shifts.map((s) => (
                       <FootNum key={s.id} value={v(null, null, s.id, g)} female={f(null, null, s.id, g)} />
                     ))}

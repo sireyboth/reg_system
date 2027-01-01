@@ -101,6 +101,7 @@ class WorkPlan
             ->when($units, fn ($q) => $q->whereIn('unit', $units))->orderBy('due_date')->orderBy('id')->get()->filter->isCounted();
 
         $position = array_flip(array_keys(config('awp.units')));
+        $focals = AwpFocal::query()->pluck('name', 'unit');
 
         return $open->groupBy('unit')->sortBy(fn ($list, int $unit) => $position[$unit] ?? 99)->map(fn (Collection $list, int $unit) => [
             'unit' => $unit,
@@ -110,8 +111,65 @@ class WorkPlan
             // What is still ahead first, then the most recently missed.
             'items' => $list->where('due_date', '>=', $today)->concat($list->where('due_date', '<', $today)->reverse())
                 ->take((int) config('awp.remind_list_limit'))
-                ->map(fn ($a) => ['wbs' => $a->wbs, 'name' => $a->name, 'person' => $a->person, 'due_date' => $a->due_date, 'overdue' => $a->due_date < $today])->values()->all(),
+                ->map(fn ($a) => ['wbs' => $a->wbs, 'name' => $a->name, 'person' => $a->person, 'focal' => $focals[$a->unit] ?? null, 'due_date' => $a->due_date, 'overdue' => $a->due_date < $today])->values()->all(),
         ])->values()->all();
+    }
+
+    /**
+     * The notes of the sign-in pop-up: one per open activity that starts or is due within `$days`, or is
+     * overdue by no more than that. Closest date first, then by priority. Older overdue ones are only
+     * counted, so that they are not forgotten.
+     */
+    public function notes(string $today, ?array $units, int $days): array
+    {
+        $from = now()->parse($today)->subDays($days)->toDateString();
+        $until = now()->parse($today)->addDays($days)->toDateString();
+        $open = AwpActivity::query()->whereNotIn('status', ['done', 'on_hold'])
+            ->when($units, fn ($q) => $q->whereIn('unit', $units))->get()->filter->isCounted();
+        $focals = AwpFocal::query()->pluck('name', 'unit');
+        $rank = array_flip(config('awp.priorities'));
+
+        $items = $open->map(function (AwpActivity $a) use ($today, $from, $until, $focals) {
+            [$date, $type] = match (true) {
+                $a->start_date !== null && $a->start_date >= $today && $a->start_date <= $until => [$a->start_date, 'start'],
+                $a->due_date !== null && $a->due_date >= $today && $a->due_date <= $until => [$a->due_date, 'due'],
+                $a->due_date !== null && $a->due_date < $today && $a->due_date >= $from => [$a->due_date, 'overdue'],
+                default => [null, null],
+            };
+
+            return $date === null ? null : [
+                'id' => $a->id, 'unit' => $a->unit, 'name' => $a->name, 'priority' => $a->priority, 'date' => $date, 'type' => $type,
+                'person' => $a->person, 'focal' => $focals[$a->unit] ?? null,
+            ];
+        })->filter()->sortBy([
+            fn ($a, $b) => abs(now()->parse($today)->diffInDays($a['date'])) <=> abs(now()->parse($today)->diffInDays($b['date'])),
+            fn ($a, $b) => ($rank[$a['priority']] ?? 9) <=> ($rank[$b['priority']] ?? 9),
+            fn ($a, $b) => [$a['unit'], $a['id']] <=> [$b['unit'], $b['id']],
+        ])->values()->all();
+
+        return ['items' => $items, 'older_overdue' => $open->filter(fn ($a) => $a->due_date !== null && $a->due_date < $from)->count()];
+    }
+
+    /**
+     * For the calendar in the sign-in pop-up: every day from the start of this month to `$days` ahead (or the
+     * month's end, if later) on which an open activity starts or is due, with the unit's focal person.
+     */
+    public function calendar(string $today, ?array $units, int $days): array
+    {
+        $now = now()->parse($today);
+        $from = $now->copy()->startOfMonth()->toDateString();
+        $until = max($now->copy()->endOfMonth()->toDateString(), $now->copy()->addDays($days)->toDateString());
+        $open = AwpActivity::query()->whereNotIn('status', ['done', 'on_hold'])
+            ->where(fn ($q) => $q->whereBetween('start_date', [$from, $until])->orWhereBetween('due_date', [$from, $until]))
+            ->when($units, fn ($q) => $q->whereIn('unit', $units))->orderBy('id')->get()->filter->isCounted();
+        $focals = AwpFocal::query()->pluck('name', 'unit');
+
+        return $open->flatMap(fn (AwpActivity $a) => collect(['start' => $a->start_date, 'due' => $a->due_date])
+            ->filter(fn ($date) => $date !== null && $date >= $from && $date <= $until)
+            ->map(fn ($date, $type) => [
+                'id' => $a->id, 'date' => $date, 'type' => $type, 'unit' => $a->unit, 'wbs' => $a->wbs, 'name' => $a->name,
+                'person' => $a->person, 'focal' => $focals[$a->unit] ?? null,
+            ])->values())->sortBy([['date', 'asc'], ['unit', 'asc'], ['wbs', 'asc']])->values()->all();
     }
 
     /**

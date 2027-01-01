@@ -2,9 +2,9 @@
 
 import { Fragment, useState } from "react";
 import { Female } from "@/components/female";
-import { FileSpreadsheet } from "@/components/icons";
+import { FileSpreadsheet, Printer } from "@/components/icons";
 import { BAND_COLORS, cellTone, headTone, reportTable as t } from "@/components/report-table";
-import { Button, Card, EmptyState, ErrorState, FilterPanel, PageContainer, PageHeader, Skeleton, useToast } from "@/components/ui";
+import { Button, ButtonLink, Card, EmptyState, ErrorState, FilterPanel, PageContainer, PageHeader, Skeleton, useToast } from "@/components/ui";
 import { byYearApi, type ByYear, type ByYearFilters, type MajorFigures, type MajorRow, type Pair, type Section } from "@/features/enrollment-by-year/api";
 import { NowTable, ProgressTable, type Step } from "@/features/enrollment-by-year/tables";
 import { SegmentedTabs } from "@/features/exams/ui";
@@ -15,6 +15,7 @@ import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
+import { MonthCard } from "./month-card";
 
 const nf = new Intl.NumberFormat("en-US");
 const yearColor = (y: number) => BAND_COLORS[y % BAND_COLORS.length];
@@ -51,14 +52,17 @@ function byFaculty(majors: MajorRow[], faculties: Faculty[]): FacultyGroup[] {
   return groups;
 }
 
+/** Long major names wrap onto a second line, so the figures stay on the screen. */
+const NAME_CELL = "!whitespace-normal min-w-36 max-w-60";
+
 /** The row that opens a faculty's block, in its colour. */
 function FacultyRow({ group, columns }: { group: FacultyGroup; columns: number }) {
   return (
     <tr>
-      <td className="sticky left-0 whitespace-nowrap border-b border-border px-3 py-2 text-left text-sm font-bold" style={headTone(group.color)}>
-        {group.label}
+      {/* Across the whole table, so a long faculty name does not widen the major column. */}
+      <td colSpan={columns + 1} className="border-b border-border px-3 py-2 text-left text-sm font-bold" style={headTone(group.color)}>
+        <span className="sticky left-3">{group.label}</span>
       </td>
-      <td colSpan={columns} className="border-b border-border" style={headTone(group.color)} />
     </tr>
   );
 }
@@ -71,9 +75,13 @@ const totalsOf = (rows: MajorRow[], years: number[]) => ({
   dropped: add(rows.map((m) => m.dropped)),
 });
 
-/** Each major for all campuses together, then campus by campus, under its faculty. */
-function MajorTable({ majors, faculties, years, splitCampus }: { majors: MajorRow[]; faculties: Faculty[]; years: number; splitCampus: boolean }) {
-  const columns = Array.from({ length: years }, (_, i) => i);
+/** What is listed under each major. */
+type Split = "campus" | "shift" | "none";
+
+/** Each major for all together, then campus by campus or shift by shift, under its faculty. */
+function MajorTable({ majors, faculties, years, split, byCode, totalsOnly }: { majors: MajorRow[]; faculties: Faculty[]; years: number; split: Split; byCode: boolean; totalsOnly: boolean }) {
+  const all = Array.from({ length: years }, (_, i) => i);
+  const columns = totalsOnly ? [] : all;
   const rows = majors.filter((m) => m.total[0] + m.dropped[0] > 0);
   if (rows.length === 0) return <EmptyState title="No students match" description="Clear a filter." />;
 
@@ -94,6 +102,7 @@ function MajorTable({ majors, faculties, years, splitCampus }: { majors: MajorRo
     </>
   );
   const total = totalsOf(rows, columns);
+  const span = columns.length + 3;
 
   return (
     <div className={t.wrap}>
@@ -107,7 +116,7 @@ function MajorTable({ majors, faculties, years, splitCampus }: { majors: MajorRo
               </th>
             ))}
             <th className={t.th} style={cellTone("#2563eb", 20)}>
-              Studying
+              Active
             </th>
             <th className={t.th} style={cellTone("#e11d48", 18)}>
               Dropped
@@ -118,17 +127,17 @@ function MajorTable({ majors, faculties, years, splitCampus }: { majors: MajorRo
         <tbody>
           {byFaculty(rows, faculties).map((group) => (
             <Fragment key={group.id ?? "none"}>
-              <FacultyRow group={group} columns={years + 3} />
+              <FacultyRow group={group} columns={span} />
               {group.majors.map((m) => (
                 <Fragment key={m.id}>
-                  <tr className={cn(t.tr, splitCampus && "font-bold")}>
-                    <td className={cn(t.td, "!pl-5")} style={nameTone(group.color)}>
-                      {m.label}
+                  <tr className={cn(t.tr, split !== "none" && "font-bold")}>
+                    <td className={cn(t.td, "!pl-5", !byCode && NAME_CELL)} style={nameTone(group.color)} title={m.label}>
+                      {byCode ? m.code : m.label}
                     </td>
-                    {cells(m, splitCampus)}
+                    {cells(m, split !== "none")}
                   </tr>
-                  {splitCampus &&
-                    m.campuses
+                  {split !== "none" &&
+                    (split === "shift" ? m.shifts : m.campuses)
                       .filter((c) => c.total[0] + c.dropped[0] > 0)
                       .map((c) => (
                         <tr key={c.id} className={t.tr}>
@@ -162,7 +171,7 @@ function MajorTable({ majors, faculties, years, splitCampus }: { majors: MajorRo
 const MIN_FOR_PERCENT = 10;
 
 /** How many registered in each batch: is a major drawing more or fewer students than the batch before? */
-function IntakeTable({ section, faculties, showOlder }: { section: Section; faculties: Faculty[]; showOlder: boolean }) {
+function IntakeTable({ section, faculties, showOlder, byCode }: { section: Section; faculties: Faculty[]; showOlder: boolean; byCode: boolean }) {
   const shown = section.batches.filter((b) => showOlder || !b.older);
   // Oldest on the left, so the trend reads forwards. A batch with no student is left out.
   const batches = [...shown].reverse().filter((b) => section.majors.some((m) => m.intake[b.id]));
@@ -189,8 +198,8 @@ function IntakeTable({ section, faculties, showOlder }: { section: Section; facu
               <FacultyRow group={group} columns={batches.length} />
               {group.majors.map((m) => (
             <tr key={m.id} className={t.tr}>
-              <td className={cn(t.td, "!pl-5")} style={nameTone(group.color)}>
-                {m.label}
+              <td className={cn(t.td, "!pl-5", !byCode && NAME_CELL)} style={nameTone(group.color)} title={m.label}>
+                {byCode ? m.code : m.label}
               </td>
               {batches.map((b, i) => {
                 const now = of(m, b.id);
@@ -226,6 +235,12 @@ function IntakeTable({ section, faculties, showOlder }: { section: Section; facu
   );
 }
 
+/** The printable pages, with the same filters as the screen. */
+function printHref(filters: ByYearFilters) {
+  const query = new URLSearchParams(Object.entries(filters).filter((e): e is [string, string] => Boolean(e[1]))).toString();
+  return `/monthly-report/faculty/print${query ? `?${query}` : ""}`;
+}
+
 /** For the Dean's Office: a faculty or major by study year and campus, to plan marketing and development. */
 export function FacultyReportView() {
   const { can } = useAuth();
@@ -234,7 +249,10 @@ export function FacultyReportView() {
   const [degree, setDegree] = useState("all");
   const [step, setStep] = useState<Step>("year");
   const [showOlder, setShowOlder] = useState(false);
+  const [names, setNames] = useState<"name" | "code">("name");
+  const [columns, setColumns] = useState<"years" | "totals">("years");
   const [group, setGroup] = useState<"campus" | "shift" | "batch">("campus");
+  const [rows, setRows] = useState<Split>("campus");
   const [sex, setSex] = useState<"all" | "female">("all");
   const { data, loading, error, refetch } = useRequest((signal) => byYearApi.get(filters, signal), filters);
   const section = data?.sections.find((s) => s.key === degree) ?? data?.sections[0];
@@ -248,11 +266,16 @@ export function FacultyReportView() {
         title="Faculty Report"
         description="Each major by study year and campus, for the Dean's Office."
         actions={
-          can("monthly-report.export") ? (
-            <Button leftIcon={FileSpreadsheet} loading={excel.pending} loadingText="Exporting…" disabled={!data} onClick={() => void excel.run()}>
-              Excel
-            </Button>
-          ) : undefined
+          <>
+            <ButtonLink href={printHref(filters)} variant="outline" leftIcon={Printer}>
+              Print report
+            </ButtonLink>
+            {can("monthly-report.export") && (
+              <Button leftIcon={FileSpreadsheet} loading={excel.pending} loadingText="Exporting…" disabled={!data} onClick={() => void excel.run()}>
+                Excel
+              </Button>
+            )}
+          </>
         }
       />
       <div className="flex flex-col gap-5">
@@ -269,20 +292,49 @@ export function FacultyReportView() {
         ) : !data || !section ? (
           <Skeleton className="h-[500px] rounded-xl" />
         ) : (
-          <div className={cn("flex flex-col gap-5 transition-opacity", loading && "opacity-60")}>
+          <div className={cn("flex flex-col gap-5 transition-opacity [&_table]:text-base [&_table_.text-xs]:text-[13px] [&_table_span[class*=leading-tight]]:text-[13px]", loading && "opacity-60")}>
             <div className="max-w-full overflow-x-auto">
               <SegmentedTabs items={data.sections.map((s) => ({ id: s.key, label: s.label }))} value={section.key} onChange={setDegree} />
             </div>
             <Summary section={section} />
             <FacultyCards section={section} faculties={data.options.faculty} selected={filters.faculty_id} onSelect={(id) => setFilters({ ...filters, faculty_id: id, major_id: undefined })} />
 
-            <Card flush title="Majors by study year" description={data.options.campus.length > 1 ? "All campuses, then each campus." : undefined}>
-              <MajorTable majors={section.majors} faculties={data.options.faculty} years={data.year_levels} splitCampus={!filters.campus_id && data.options.campus.length > 1} />
+            <MonthCard filters={{ ...filters, degree_type_id: section.key === "all" ? undefined : section.key }} options={data.options} />
+
+            <Card flush title="Majors by study year" description={rows === "shift" ? "All shifts, then each shift." : rows === "campus" && data.options.campus.length > 1 ? "All campuses, then each campus." : undefined}>
+              <div className="flex flex-wrap gap-2 p-3">
+                <SegmentedTabs<"years" | "totals">
+                  items={[
+                    { id: "years", label: "By year" },
+                    { id: "totals", label: "Active & dropped only" },
+                  ]}
+                  value={columns}
+                  onChange={setColumns}
+                />
+                <SegmentedTabs<"name" | "code">
+                  items={[
+                    { id: "name", label: "Major name" },
+                    { id: "code", label: "Code only" },
+                  ]}
+                  value={names}
+                  onChange={setNames}
+                />
+                <SegmentedTabs<Split>
+                  items={[
+                    { id: "campus", label: "By campus" },
+                    { id: "shift", label: "By shift" },
+                    { id: "none", label: "Major only" },
+                  ]}
+                  value={rows}
+                  onChange={setRows}
+                />
+              </div>
+              <MajorTable majors={section.majors} faculties={data.options.faculty} years={data.year_levels} split={rows === "campus" && (filters.campus_id || data.options.campus.length < 2) ? "none" : rows} byCode={names === "code"} totalsOnly={columns === "totals"} />
             </Card>
 
             <Card
               flush
-              title="Studying now"
+              title="Active now"
               actions={
                 <SegmentedTabs
                   items={[
@@ -299,7 +351,7 @@ export function FacultyReportView() {
             </Card>
 
             <Card flush title="New students by batch" description="Everyone registered in the batch, with the change from the batch before.">
-              <IntakeTable section={section} faculties={data.options.faculty} showOlder={showOlder} />
+              <IntakeTable section={section} faculties={data.options.faculty} showOlder={showOlder} byCode={names === "code"} />
               {section.batches.some((b) => b.older) && (
                 <div className="p-3">
                   <Button variant="ghost" size="sm" onClick={() => setShowOlder(!showOlder)}>
@@ -379,8 +431,8 @@ function FacultyCards({ section, faculties, selected, onSelect }: { section: Sec
             style={{ ...cellTone(g.color, 12), borderTop: `4px solid ${g.color}` }}
           >
             <span className="block min-h-8 text-xs font-bold leading-4">{g.label}</span>
-            <span className="mt-1 block text-xl font-bold tabular-nums">{nf.format(studying[0])}</span>
-            <span className="block text-xs text-fg-muted">
+            <span className="mt-1 block text-3xl font-bold tabular-nums">{nf.format(studying[0])}</span>
+            <span className="block text-sm text-fg-muted">
               ♀ {nf.format(studying[1])} · {nf.format(dropped[0])} dropped
             </span>
           </button>
@@ -398,8 +450,8 @@ function Summary({ section }: { section: Section }) {
   const largest = bySize[0];
   const smallest = bySize.length > 1 ? bySize[bySize.length - 1] : undefined;
   const cards = [
-    { label: "Studying now", value: nf.format(studying), sub: `♀ ${nf.format(female)} (${studying ? Math.round((female / studying) * 100) : 0}%)`, color: "#2563eb" },
-    { label: "Dropped", value: nf.format(dropped[0]), sub: `♀ ${nf.format(dropped[1])} · ${dropRate(dropped[0], studying)} of studying`, color: "#e11d48" },
+    { label: "Active now", value: nf.format(studying), sub: `♀ ${nf.format(female)} (${studying ? Math.round((female / studying) * 100) : 0}%)`, color: "#2563eb" },
+    { label: "Dropped", value: nf.format(dropped[0]), sub: `♀ ${nf.format(dropped[1])} · ${dropRate(dropped[0], studying)} of active`, color: "#e11d48" },
     { label: "Largest major", value: largest ? nf.format(largest.total[0]) : "—", sub: largest?.label ?? "No students", color: "#16a34a" },
     { label: "Smallest major", value: smallest ? nf.format(smallest.total[0]) : "—", sub: smallest?.label ?? "Only one major", color: "#d97706" },
   ];
@@ -408,7 +460,7 @@ function Summary({ section }: { section: Section }) {
       {cards.map((c) => (
         <div key={c.label} className="rounded-xl border border-border p-4 shadow-xs" style={cellTone(c.color, 10)}>
           <p className="text-xs font-medium text-fg-muted">{c.label}</p>
-          <p className="mt-1 text-2xl font-bold tabular-nums">{c.value}</p>
+          <p className="mt-1 text-3xl font-bold tabular-nums">{c.value}</p>
           <p className="truncate text-xs text-fg-muted" title={c.sub}>
             {c.sub}
           </p>

@@ -47,6 +47,30 @@ class MonthlyReportTest extends TestCase
         $this->actingAs($this->admin)->postJson('/api/monthly-report/snapshots', ['month' => $month])->assertCreated();
     }
 
+    public function test_automatic_save_never_replaces_a_saved_month(): void
+    {
+        $this->student($this->main);
+        $this->artisan('reports:snapshot 2026-11 --if-missing')->assertSuccessful();
+        $this->student($this->main);
+        $this->artisan('reports:snapshot 2026-11 --if-missing')->assertSuccessful();
+
+        $this->assertSame(1, StudentSnapshot::where('month', '2026-11')->value('row_count'));
+    }
+
+    public function test_faculty_report_by_month_counts_each_saved_month(): void
+    {
+        $this->student($this->main);
+        $this->saveMonth('2026-11');
+        $this->student($this->main, 'dropout');
+        $this->saveMonth('2026-12');
+
+        $response = $this->actingAs($this->admin)->getJson('/api/reports/faculty-report/months')->assertOk()->assertJsonCount(2, 'months');
+        $rows = collect($response->json('rows'));
+        $this->assertSame(1, $rows->where('month', '2026-11')->sum('studying.0'));
+        $this->assertSame(0, $rows->where('month', '2026-11')->sum('dropped.0'));
+        $this->assertSame(1, $rows->where('month', '2026-12')->sum('dropped.0'));
+    }
+
     public function test_unpaid_is_the_unpaid_semester_status_not_a_blank_paid_from_acc(): void
     {
         $paid = LookupOption::where('type', 'paid_from_acc')->value('id');

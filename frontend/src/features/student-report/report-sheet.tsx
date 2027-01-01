@@ -47,7 +47,7 @@ function BlockTable({ title, color, rows, groups, months }: { title: string; col
   const empty = PER_TABLE - groups.length;
 
   return (
-    <table className="keep w-full table-fixed border-collapse text-right text-[11px] leading-tight tabular-nums">
+    <table className="w-full table-fixed border-collapse text-right text-[11px] leading-tight tabular-nums">
       <colgroup>
         <col style={{ width: "19%" }} />
         {Array.from({ length: PER_TABLE * 3 }, (_, i) => (
@@ -138,9 +138,12 @@ export function ReportSheet({ data }: { data: SavedStudentReport }) {
         <p className="text-right text-[10px] text-[#555]">{reported.toLocaleString("en-US")}</p>
       </header>
 
-      <div className="mt-1 flex flex-col gap-4">
+      {/* Plain blocks, not flex: browsers ignore "do not split" on the children of a flex column when printing. */}
+      <div className="mt-1 space-y-4">
         {tables.map((t) => (
-          <BlockTable key={t.key} title={t.title} color={t.color} rows={data.rows} groups={t.groups} months={months} />
+          <div key={t.key} className="keep">
+            <BlockTable title={t.title} color={t.color} rows={data.rows} groups={t.groups} months={months} />
+          </div>
         ))}
       </div>
 
@@ -149,7 +152,7 @@ export function ReportSheet({ data }: { data: SavedStudentReport }) {
           <p className="flex items-center gap-4">
             Note: <span className="text-[#15803d]">▼ 1</span> Good change <span className="text-[#b91c1c]">▲ 2</span> Bad change
           </p>
-          <table className="mt-2 border-collapse text-right tabular-nums">
+          <table className="mt-2 border-collapse whitespace-nowrap text-right tabular-nums">
             <thead className="text-white" style={{ background: LABEL_HEAD }}>
               <tr>
                 <th className="border border-white/30 px-2 py-1 text-left">Optional (this month)</th>

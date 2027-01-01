@@ -27,8 +27,9 @@ function Change({ now, before, upIsBad }: { now?: number; before?: number; upIsB
 }
 
 /** Active, Unpaid and Dropped of every campus, month by month. The page's filters (campus, batch...) apply. */
-export function OverviewSection({ data }: { data: MonthlyReport }) {
-  const months = [...data.months].reverse(); // newest first
+export function OverviewSection({ data, upTo }: { data: MonthlyReport; upTo?: string }) {
+  // Newest first, ending at the month picked in the filters.
+  const months = data.months.filter((m) => !upTo || m.month <= upTo).reverse();
   const latest = months[0];
   if (!latest) return <Card>No saved months in this range.</Card>;
 

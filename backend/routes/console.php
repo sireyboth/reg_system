@@ -5,6 +5,7 @@ use App\Models\Batch;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\Student;
+use App\Models\StudentSnapshot;
 use App\Models\User;
 use App\Services\Attendance\CalendarReminder;
 use App\Services\Attendance\ParentBot;
@@ -785,12 +786,19 @@ Artisan::command('setup:import {--path= : JSON file to load (default: database/d
         collect($stats)->map(fn ($s, $list) => [$list, $s['created'], $s['updated'], $s['skipped']])->values()->all());
 })->purpose('Load Academic Setup lists from the JSON written by setup:export');
 
-Artisan::command('reports:snapshot {month? : Month to save, as YYYY-MM (default: this month)}', function () {
+Artisan::command('reports:snapshot
+    {month? : Month to save, as YYYY-MM (default: this month)}
+    {--if-missing : Leave a month that is already saved as it is}', function () {
     $month = $this->argument('month') ?: now()->format('Y-m');
     if (! preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $month)) {
         $this->error('Month must look like 2026-12.');
 
         return 1;
+    }
+    if ($this->option('if-missing') && StudentSnapshot::query()->where('month', $month)->exists()) {
+        $this->info("{$month} is already saved.");
+
+        return 0;
     }
 
     $snapshot = (new MonthlySnapshotTaker)->take($month);
@@ -1056,3 +1064,7 @@ Artisan::command('awp:remind {--show : Print the message instead of sending it}'
 Schedule::command('awp:remind')->dailyAt('08:00')->timezone('Asia/Phnom_Penh');
 
 Schedule::command('calendar:remind')->dailyAt('08:00')->timezone('Asia/Phnom_Penh');
+
+// A month nobody saved with "Update" is lost for good, so it is saved on its last evening. A month the
+// office saved itself is never replaced.
+Schedule::command('reports:snapshot --if-missing')->lastDayOfMonth('23:00')->timezone('Asia/Phnom_Penh');

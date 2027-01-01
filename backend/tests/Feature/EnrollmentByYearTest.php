@@ -117,4 +117,30 @@ class EnrollmentByYearTest extends TestCase
     {
         $this->getJson('/api/reports/enrollment-by-year')->assertUnauthorized();
     }
+
+    public function test_the_printed_sheet_counts_each_study_year_and_the_current_semester(): void
+    {
+        $admin = User::where('email', 'admin@example.com')->firstOrFail();
+        $campus = Campus::create(['code' => 'MAIN', 'name_en' => 'Main']);
+        $bachelor = DegreeType::firstOrCreate(['code' => 'BACH'], ['name_en' => 'Bachelor'])->id;
+        $batch = Batch::create(['code' => 'B24', 'name_en' => 'B24']);
+        // Studied Y1, dropped in its second semester; another is Unpaid in Y2.
+        foreach ([['F', ['1-1' => 'active', '1-2' => 'dropout'], 1, 2], ['M', ['1-1' => 'active', '2-1' => 'unpaid'], 2, 1]] as [$gender, $terms, $year, $semester]) {
+            $student = Student::factory()->create([
+                'campus_id' => $campus->id, 'batch_id' => $batch->id, 'degree_type_id' => $bachelor, 'gender' => $gender,
+                'current_year_level' => $year, 'current_semester' => $semester,
+            ]);
+            foreach ($terms as $term => $status) {
+                [$y, $s] = explode('-', $term);
+                $student->termRecords()->create(['year_level' => $y, 'semester' => $s, 'status' => $status]);
+            }
+        }
+
+        $sheet = $this->actingAs($admin)->getJson('/api/reports/faculty-report/sheet')->assertOk()->json();
+
+        $sum = fn (string $from, string $kind, int $year) => collect($sheet[$from])->where('kind', $kind)->where('year', $year)->sum('n');
+        $this->assertSame([2, 1, 1], [$sum('history', 'active', 1), $sum('history', 'drop', 1), $sum('history', 'active', 2)]);
+        $this->assertSame([1, 1, 1], [$sum('now', 'drop', 1), $sum('now', 'active', 2), $sum('now', 'unpaid', 2)]);
+        $this->assertSame(0, $sum('now', 'active', 1));
+    }
 }

@@ -62,7 +62,6 @@ class StudentDashboard
             ],
             'high_school' => $this->highSchool(),
             'scholarships' => $this->scholarships(),
-            'account_approvals' => $this->accountApprovals(),
             'recent' => $this->recent(),
         ];
     }
@@ -97,8 +96,29 @@ class StudentDashboard
             'status_new' => $this->base()->where('status', 'new')->count(),
             'scholarship_students' => $this->base()->whereHas('scholarships')->count(),
             'absent' => $this->base()->whereNotNull('absent_option_id')->count(),
-            'account_approved' => $this->base()->whereNotNull('account_approval_option_id')->count(),
+            // The Monthly Report's status codes: Unpaid is the semester status, never "PAID From ACC".
+            'active' => $this->withCurrentStatus($this->base(), config('students.monthly_report.active'))->count(),
+            'dropped' => $this->withCurrentStatus($this->base(), config('students.monthly_report.drop'))->count(),
+            'unpaid' => $this->withCurrentStatus($this->base(), config('students.monthly_report.unpaid'))->count(),
+            'transferred' => $this->transferredIn(),
         ];
+    }
+
+    /** Registrations whose current semester has one of these statuses. */
+    private function withCurrentStatus(Builder $query, array $codes): Builder
+    {
+        return $query->whereHas('termRecords', fn (Builder $q) => $q->whereIn('status', $codes)
+            ->whereColumn('student_term_records.year_level', 'students.current_year_level')
+            ->whereColumn('student_term_records.semester', 'students.current_semester'));
+    }
+
+    /** Active students who came from another school: the Transferred status, or transfer details. */
+    private function transferredIn(): int
+    {
+        return $this->withCurrentStatus($this->base(), config('students.monthly_report.active'))
+            ->where(fn (Builder $q) => $q->whereHas('transfer')
+                ->orWhere(fn (Builder $w) => $this->withCurrentStatus($w, config('students.monthly_report.transferred'))))
+            ->count();
     }
 
     /** The latest batches (by code), with how many registrations are status "New". */
@@ -327,24 +347,6 @@ class StudentDashboard
         return collect(config('students.scholarship_sources'))
             ->map(fn ($labels, $code) => ['code' => $code, 'label' => $labels['en'], 'label_kh' => $labels['kh'], 'total' => (int) ($rows[$code] ?? 0)])
             ->values()->all();
-    }
-
-    /** Latest decisions from accounting on dropouts, deferrals, moves and graduations. */
-    private function accountApprovals(): array
-    {
-        return $this->base()->whereNotNull('account_approval_option_id')
-            ->with(['accountApprovalOption', 'major'])
-            ->orderByRaw('account_approved_at is null')->orderByDesc('account_approved_at')->orderByDesc('updated_at')
-            ->limit(6)->get()
-            ->map(fn (Student $s) => [
-                'id' => $s->id,
-                'student_code' => $s->student_code,
-                'name_en' => $s->name_en,
-                'major' => $s->major?->name_en,
-                'approval_code' => $s->accountApprovalOption?->code,
-                'approval' => $s->accountApprovalOption?->name_en,
-                'approved_at' => $s->account_approved_at?->toDateString(),
-            ])->all();
     }
 
     private function recent(): array
