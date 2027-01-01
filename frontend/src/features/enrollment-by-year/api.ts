@@ -55,8 +55,8 @@ export type FacultySheet = {
   batches: Named[];
   degrees: (Named & { code: string })[];
   detail_from_batch: string;
-  /** Each batch by study year. */
-  history: (SheetKey & { kind: "active" | "drop" })[];
+  /** Each batch by study year; start = active or dropped, each student once. */
+  history: (SheetKey & { kind: "active" | "drop" | "start" })[];
   /** The current semester; unpaid is part of active. */
   now: (SheetKey & { kind: "active" | "drop" | "unpaid" })[];
 };

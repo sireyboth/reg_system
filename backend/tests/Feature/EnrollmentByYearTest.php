@@ -142,5 +142,7 @@ class EnrollmentByYearTest extends TestCase
         $this->assertSame([2, 1, 1], [$sum('history', 'active', 1), $sum('history', 'drop', 1), $sum('history', 'active', 2)]);
         $this->assertSame([1, 1, 1], [$sum('now', 'drop', 1), $sum('now', 'active', 2), $sum('now', 'unpaid', 2)]);
         $this->assertSame(0, $sum('now', 'active', 1));
+        // Active then dropped in the same year is one student who started, not two.
+        $this->assertSame(2, $sum('history', 'start', 1));
     }
 }

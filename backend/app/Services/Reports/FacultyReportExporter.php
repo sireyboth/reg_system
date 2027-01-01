@@ -86,8 +86,8 @@ class FacultyReportExporter
             ...collect($figures['years'])->flatten()->all(),
             ...$figures['total'],
             ...$figures['dropped'],
-            // Drop % = dropped ÷ studying, as on Detail by Major.
-            $studying > 0 ? round($figures['dropped'][0] / $studying * 100, 2).'%' : '',
+            // Drop % = dropped ÷ everyone who started (active + dropped), as on the registrar's sheet.
+            $studying + $figures['dropped'][0] > 0 ? round($figures['dropped'][0] / ($studying + $figures['dropped'][0]) * 100, 2).'%' : '',
         ];
     }
 }

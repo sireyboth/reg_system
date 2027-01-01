@@ -467,7 +467,7 @@ function FigureRow({ label, values, strong, change }: { label: ReactNode; values
           )}
         </td>
       ))}
-      <td className={`${cell} text-right tabular-nums`}>{values.active > 0 ? `${((values.drop / values.active) * 100).toFixed(1)}%` : "—"}</td>
+      <td className={`${cell} text-right tabular-nums`}>{values.active + values.drop > 0 ? `${((values.drop / (values.active + values.drop)) * 100).toFixed(1)}%` : "—"}</td>
     </tr>
   );
 }

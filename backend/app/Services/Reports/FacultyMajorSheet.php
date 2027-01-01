@@ -10,7 +10,8 @@ use App\Models\Major;
  * leave here, never a student; the page adds them up.
  *
  *  - history: each batch by study year. Studying: the status of the year's first recorded semester is an
- *    active one. Dropped: a semester of that year has a drop status (counted once for the year).
+ *    active one. Dropped: a semester of that year has a drop status (counted once for the year). Start: either
+ *    of the two, each student once; Drop % is worked out from it.
  *  - now: the current semester only. Unpaid is part of Studying.
  */
 class FacultyMajorSheet
@@ -52,11 +53,16 @@ class FacultyMajorSheet
                 if ($semesters === []) {
                     continue;
                 }
-                if (isset($active[$semesters[0]])) {
+                $studied = isset($active[$semesters[0]]);
+                $left = array_intersect_key(array_flip($semesters), $drop) !== [];
+                if ($studied) {
                     $count($history, [...$who, 'year' => $year, 'kind' => 'active'], $female);
                 }
-                if (array_intersect_key(array_flip($semesters), $drop) !== []) {
+                if ($left) {
                     $count($history, [...$who, 'year' => $year, 'kind' => 'drop'], $female);
+                }
+                if ($studied || $left) {
+                    $count($history, [...$who, 'year' => $year, 'kind' => 'start'], $female);
                 }
             }
 

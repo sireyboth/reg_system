@@ -31,7 +31,8 @@ function sum(rows: Row[], match: (r: Row) => boolean): Figure {
   return total;
 }
 
-const percent = (dropped: number, studying: number) => (studying > 0 ? `${Math.round((dropped / studying) * 1000) / 10}%` : "—");
+/** Dropped ÷ everyone who started that year, as on the registrar's sheet. */
+const percent = (dropped: number, started: number) => (started > 0 ? `${Math.round((dropped / started) * 1000) / 10}%` : "—");
 
 const cell = "border border-[#93acd6] px-1.5 py-[2px] text-center leading-4 whitespace-nowrap";
 const head = "border border-[#93acd6] bg-[#dbe7fb] px-1.5 py-1 text-center font-bold";
@@ -133,7 +134,7 @@ function BatchPage({ data, batch, codeOnly, subtitle }: { data: FacultySheet; ba
   const history = data.history.filter((r) => r.batch_id === batch.id);
   const now = data.now.filter((r) => r.batch_id === batch.id);
   const years = Array.from({ length: Math.max(...history.map((r) => r.year)) }, (_, i) => i + 1);
-  const of = (rows: Row[], kind: Row["kind"], year: number | null, match: (r: Row) => boolean = () => true) =>
+  const of = (rows: Row[], kind: Row["kind"] | "start", year: number | null, match: (r: Row) => boolean = () => true) =>
     sum(rows, (r) => r.kind === kind && (year === null || r.year === year) && match(r));
   const studying = of(now, "active", null);
   const dropped = of(now, "drop", null);
@@ -219,7 +220,7 @@ function BatchPage({ data, batch, codeOnly, subtitle }: { data: FacultySheet; ba
                 <Num key={c.label} value={of(history, "active", y, c.match)} strong={c.strong} />
               ))}
               <Num value={of(history, "drop", y)} red strong />
-              <td className={cn(cell, "text-[13px] font-semibold text-[#c00000]")}>{percent(of(history, "drop", y)[0], of(history, "active", y)[0])}</td>
+              <td className={cn(cell, "text-[13px] font-semibold text-[#c00000]")}>{percent(of(history, "drop", y)[0], of(history, "start", y)[0])}</td>
             </tr>
           ))}
         </tbody>
@@ -317,7 +318,7 @@ function NowPage({ data, codeOnly, subtitle }: { data: FacultySheet; codeOnly: b
 
       <p className="mt-2 text-[10px] text-[#555]">
         ♀ = female students. Active in a year = active in that year&apos;s first semester; dropped in a year = moved out, deferred or dropped out in either semester. Active
-        and dropped now = the current semester. Unpaid students are counted as active. Add Subject and Retake Subject are not counted. Drop % = dropped ÷ active.
+        and dropped now = the current semester. Unpaid students are counted as active. Add Subject and Retake Subject are not counted. Drop % = dropped ÷ everyone who started that year (active or dropped).
       </p>
     </section>
   );

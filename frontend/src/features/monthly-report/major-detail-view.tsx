@@ -247,7 +247,8 @@ function TermOverview({ data, palette, selected, onSelect }: Props & { selected:
         (none ? r.year_level === null : year === null || r.year_level === year) && (semester === null || r.semester === semester) && (shift === null || r.shift_id === shift),
       metric,
     );
-  const pct = (drop: number, active: number) => (active > 0 ? `${((drop / active) * 100).toFixed(2)}%` : "—");
+  // Drop % = drop ÷ everyone who started (active + drop), as on the registrar's sheet.
+  const pct = (drop: number, active: number) => (active + drop > 0 ? `${((drop / (active + drop)) * 100).toFixed(2)}%` : "—");
   const f = (year: number | null, semester: number | null, shift: number | null, metric: MetricKey) => v(year, semester, shift, metric, false, femaleRows);
   const withoutTerm = v(null, null, null, "total", true);
 
@@ -347,8 +348,9 @@ function BatchOverview({ data, palette, selected }: Props & { selected?: string 
   // A batch with no studying and no dropped student this month is left out.
   const batches = (data.batches ?? []).filter((b) => v(b.id, null, "active") + v(b.id, null, "drop") > 0);
   const dropPct = (batch: number | null) => {
-    const active = v(batch, null, "active");
-    return active > 0 ? `${((v(batch, null, "drop") / active) * 100).toFixed(2)}%` : "—";
+    const drop = v(batch, null, "drop");
+    const all = v(batch, null, "active") + drop;
+    return all > 0 ? `${((drop / all) * 100).toFixed(2)}%` : "—";
   };
 
   if (batches.length === 0) return null;
@@ -408,7 +410,7 @@ function BatchOverview({ data, palette, selected }: Props & { selected?: string 
         </div>
       </Card>
 
-      <Card title="Active and dropout" description="Drop = move out + deferred + dropout. Drop % = drop ÷ active." flush>
+      <Card title="Active and dropout" description="Drop = move out + deferred + dropout. Drop % = drop ÷ (active + drop)." flush>
         <div className="overflow-x-auto">
           <table className={grid.table}>
             <thead>

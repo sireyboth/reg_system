@@ -19,8 +19,8 @@ import { MonthCard } from "./month-card";
 
 const nf = new Intl.NumberFormat("en-US");
 const yearColor = (y: number) => BAND_COLORS[y % BAND_COLORS.length];
-/** Dropped ÷ studying, as on Detail by Major. */
-const dropRate = (dropped: number, studying: number) => (studying > 0 ? `${Math.round((dropped / studying) * 1000) / 10}%` : "—");
+/** Dropped ÷ everyone who started (active + dropped), as on the registrar's sheet. */
+const dropRate = (dropped: number, active: number) => (active + dropped > 0 ? `${Math.round((dropped / (active + dropped)) * 1000) / 10}%` : "—");
 
 function Count({ value }: { value: Pair }) {
   if (value[0] === 0) return <span className="text-fg-subtle">–</span>;
@@ -451,7 +451,7 @@ function Summary({ section }: { section: Section }) {
   const smallest = bySize.length > 1 ? bySize[bySize.length - 1] : undefined;
   const cards = [
     { label: "Active now", value: nf.format(studying), sub: `♀ ${nf.format(female)} (${studying ? Math.round((female / studying) * 100) : 0}%)`, color: "#2563eb" },
-    { label: "Dropped", value: nf.format(dropped[0]), sub: `♀ ${nf.format(dropped[1])} · ${dropRate(dropped[0], studying)} of active`, color: "#e11d48" },
+    { label: "Dropped", value: nf.format(dropped[0]), sub: `♀ ${nf.format(dropped[1])} · ${dropRate(dropped[0], studying)} of all who started`, color: "#e11d48" },
     { label: "Largest major", value: largest ? nf.format(largest.total[0]) : "—", sub: largest?.label ?? "No students", color: "#16a34a" },
     { label: "Smallest major", value: smallest ? nf.format(smallest.total[0]) : "—", sub: smallest?.label ?? "Only one major", color: "#d97706" },
   ];
