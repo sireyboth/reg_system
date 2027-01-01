@@ -10,7 +10,7 @@ import { CALENDAR_SEEN_KEY } from "@/lib/auth/redirect";
 import { useAuth } from "@/providers/auth-provider";
 import { calendarApi } from "./api";
 import { awpApi, type UnitAlert } from "@/features/awp/api";
-import { MyActivitiesAlert, PlanDateList, WorkPlanReminderList } from "@/features/awp/reminder-list";
+import { MyActivitiesAlert, WorkPlanNotes } from "@/features/awp/reminder-list";
 import { dateText, daysBetween, eventName, groupText, holidayEvent, KINDS, todayIso, whenText } from "./events";
 import { DayList, MonthGrid } from "./month-view";
 
@@ -170,6 +170,9 @@ function Reminder({ calendar, plan }: { calendar: boolean; plan: boolean }) {
       </button>
         </>
       )}
+      {(comingPlan.length > 0 || units.some((u) => u.overdue > 0)) && (
+        <WorkPlanNotes units={units} dates={comingPlan} today={today} onUnit={(unit) => goTo(`/awp/unit/${unit}`)} />
+      )}
       {(next || planDates.length > 0) && (
         <div className="reminder-list grid items-start gap-5 md:grid-cols-[18rem_minmax(0,1fr)]">
           <div className="hidden md:block">
@@ -188,13 +191,7 @@ function Reminder({ calendar, plan }: { calendar: boolean; plan: boolean }) {
                 onDay={openCalendar}
               />
             )}
-            {comingPlan.length > 0 && <PlanDateList items={comingPlan} onUnit={(unit) => goTo(`/awp/unit/${unit}`)} />}
           </div>
-        </div>
-      )}
-      {units.length > 0 && (
-        <div className="mt-5">
-          <WorkPlanReminderList units={units} onUnit={(unit) => goTo(`/awp/unit/${unit}`)} />
         </div>
       )}
     </Modal>

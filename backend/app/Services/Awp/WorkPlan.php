@@ -101,6 +101,7 @@ class WorkPlan
             ->when($units, fn ($q) => $q->whereIn('unit', $units))->orderBy('due_date')->orderBy('id')->get()->filter->isCounted();
 
         $position = array_flip(array_keys(config('awp.units')));
+        $focals = AwpFocal::query()->pluck('name', 'unit');
 
         return $open->groupBy('unit')->sortBy(fn ($list, int $unit) => $position[$unit] ?? 99)->map(fn (Collection $list, int $unit) => [
             'unit' => $unit,
@@ -110,7 +111,7 @@ class WorkPlan
             // What is still ahead first, then the most recently missed.
             'items' => $list->where('due_date', '>=', $today)->concat($list->where('due_date', '<', $today)->reverse())
                 ->take((int) config('awp.remind_list_limit'))
-                ->map(fn ($a) => ['wbs' => $a->wbs, 'name' => $a->name, 'person' => $a->person, 'due_date' => $a->due_date, 'overdue' => $a->due_date < $today])->values()->all(),
+                ->map(fn ($a) => ['wbs' => $a->wbs, 'name' => $a->name, 'person' => $a->person, 'focal' => $focals[$a->unit] ?? null, 'due_date' => $a->due_date, 'overdue' => $a->due_date < $today])->values()->all(),
         ])->values()->all();
     }
 

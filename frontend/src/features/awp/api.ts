@@ -76,7 +76,7 @@ export type UnitAlert = {
   name: string;
   overdue: number;
   due_soon: number;
-  items: { wbs: string; name: string; person: string | null; due_date: string; overdue: boolean }[];
+  items: { wbs: string; name: string; person: string | null; focal: string | null; due_date: string; overdue: boolean }[];
 };
 
 /** One day of the sign-in pop-up's calendar: an activity starting or due on it. */
