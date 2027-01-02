@@ -1,4 +1,3 @@
-import { Fragment } from "react";
 import { cn } from "@/lib/cn";
 import type { Board } from "./api";
 import { monthName, shortDate } from "./format";
@@ -89,19 +88,20 @@ export function BoardSheet({ board, onPick }: { board: Board; onPick?: (date: st
         ))}
         <div className="grid flex-1 grid-cols-2 gap-2 @xl:grid-cols-4 @2xl:gap-3 @3xl:grid-cols-2 @5xl:grid-cols-4">
           {campuses.map((c) => (
-            <article key={c.key} className="rounded-xl border border-[#d5d9e4] p-3 text-center" style={{ borderTop: `6px solid ${c.colour}` }}>
-              <h3 className="truncate text-sm font-bold leading-relaxed">{c.name}</h3>
-              <p className="text-[56px] font-bold leading-none tabular-nums" style={{ color: c.today ? c.colour : "#aab1c2" }}>
+            <article key={c.key} className="flex flex-col gap-3 rounded-xl border border-[#d5d9e4] p-3 text-center" style={{ borderTop: `6px solid ${c.colour}` }}>
+              {/* Two lines high for every campus, so a long name wraps and the figures stay level. */}
+              <h3 className="flex min-h-12 items-center justify-center text-lg font-bold leading-tight">{c.name}</h3>
+              <p className="text-[72px] font-bold leading-none tabular-nums @2xl:text-[92px]" style={{ color: c.today ? c.colour : "#aab1c2" }}>
                 {number(c.today)}
               </p>
-              <p className="min-h-5 font-semibold text-[#5a6478]">{female(c.femaleToday)}</p>
-              <div className="mt-2 border-t border-[#e3e6ee] pt-2">
-                <p className="text-[11px] font-semibold uppercase text-[#7a8299]">Total since start</p>
-                <p className="text-[28px] font-bold leading-tight tabular-nums">{number(c.paid)}</p>
-                <p className="min-h-5 text-[#5a6478]">{female(c.female)}</p>
+              <p className="min-h-6 text-base font-semibold text-[#5a6478]">{female(c.femaleToday)}</p>
+              <div className="border-t border-[#e3e6ee] pt-3">
+                <p className="text-xs font-semibold uppercase text-[#7a8299]">Total since start</p>
+                <p className="text-[40px] font-bold leading-tight tabular-nums @2xl:text-[46px]">{number(c.paid)}</p>
+                <p className="min-h-6 text-base text-[#5a6478]">{female(c.female)}</p>
                 <Intakes rows={c.intakes} />
               </div>
-              <div className="mt-2 border-t border-[#e3e6ee] pt-2">
+              <div className="mt-auto border-t border-[#e3e6ee] pt-3">
                 <Plan plan={c.plan} percent={c.percent} colour={c.colour} />
               </div>
             </article>
@@ -136,55 +136,15 @@ export function BoardSheet({ board, onPick }: { board: Board; onPick?: (date: st
         </div>
       </section>
 
-      <section className="mt-5">
-        <h3 className="mb-1.5 text-sm font-bold">Day by day: Year 1 paid, all campuses · {monthName(board.date.slice(0, 7))}</h3>
-        <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-xs @2xl:text-[13px]">
-          <Head first="Date" board={board} last="Total" extra="Plan reached" />
-          <tbody>
-            {board.days.map((day) => (
-              <Fragment key={day.date}>
-              <tr
-                onClick={onPick ? () => onPick(day.date) : undefined}
-                className={cn(onPick && "cursor-pointer hover:bg-[#f3f5fa]", day.date === board.date && "bg-[#fff6d8] hover:bg-[#fff6d8]")}
-              >
-                <th scope="row" className={cn(cell, "text-left font-semibold")}>
-                  {onPick ? (
-                    <button type="button" className="font-semibold" onClick={() => onPick(day.date)}>
-                      {shortDate(day.date)}
-                    </button>
-                  ) : (
-                    shortDate(day.date)
-                  )}
-                  <span className="ml-1.5 text-[11px] font-normal text-[#7a8299]">{weekday(day.date)}</span>
-                  {day.source === "calculated" && <span className="ml-0.5 text-[#b7791f]">*</span>}
-                </th>
-                {board.campuses.map((c) => (
-                  <td key={c.id} className={cell}>
-                    {number(day.values[c.id])}
-                    <Change value={day.change[c.id] ?? 0} />
-                  </td>
-                ))}
-                <td className={cn(cell, "font-bold")}>
-                  {number(day.total)}
-                  <Change value={day.total_change} />
-                </td>
-                <td className={cell}>{percent(day.percent)}</td>
-              </tr>
-              {day.registered.length > 0 && (
-                <tr>
-                  <td colSpan={board.campuses.length + 3} className="border-b border-[#e3e6ee] bg-[#f8f9fc] px-2 pb-2 pt-1">
-                    <Registered rows={day.registered} campuses={board.campuses} />
-                  </td>
-                </tr>
-              )}
-              </Fragment>
-            ))}
-          </tbody>
-        </table>
-        </div>
+      <section className="mt-6">
+        <h3 className="mb-2 text-base font-bold">Day by day: Year 1 paid, all campuses · {monthName(board.date.slice(0, 7))}</h3>
+        <ol className="flex flex-col gap-3">
+          {board.days.map((day) => (
+            <Day key={day.date} day={day} campuses={board.campuses} chosen={day.date === board.date} onPick={onPick} />
+          ))}
+        </ol>
         {board.days.some((d) => d.source === "calculated") && (
-          <p className="mt-1 text-[11px] text-[#7a8299]">* No record was saved that day: counted from Date Register with today&apos;s student statuses.</p>
+          <p className="mt-1.5 text-xs text-[#7a8299]">* No record was saved that day: counted from Date Register with today&apos;s student statuses.</p>
         )}
       </section>
 
@@ -214,23 +174,79 @@ export function BoardSheet({ board, onPick }: { board: Board; onPick?: (date: st
 
 function Bar({ value, colour }: { value: number | null; colour: string }) {
   return (
-    <div className="mt-1 h-2 overflow-hidden rounded-full bg-[#e3e6ee]">
+    <div className="mt-1 h-3 overflow-hidden rounded-full bg-[#e3e6ee]">
       <div className="h-full rounded-full" style={{ width: `${Math.min(value ?? 0, 100)}%`, background: colour }} />
     </div>
   );
 }
 
-/** That day's new students: how many in each campus, shift and major. */
-function Registered({ rows, campuses }: { rows: Board["days"][number]["registered"]; campuses: Board["campuses"] }) {
+/** One day: how many registered, each campus's total that evening, and who they are by campus, shift and major. */
+function Day({ day, campuses, chosen, onPick }: { day: Board["days"][number]; campuses: Board["campuses"]; chosen: boolean; onPick?: (date: string) => void }) {
+  const added = day.registered.reduce((sum, row) => sum + row.total, 0);
+  const title = (
+    <>
+      {shortDate(day.date)} <span className="text-sm font-semibold text-[#7a8299]">{weekday(day.date)}</span>
+      {day.source === "calculated" && <span className="text-[#b7791f]">*</span>}
+    </>
+  );
+
   return (
-    <ul className="flex flex-wrap gap-1.5 text-xs">
-      {rows.map((row) => (
-        <li key={`${row.campus_id}-${row.shift}-${row.major}`} className="rounded-md border border-[#d5d9e4] bg-white px-2 py-0.5">
-          <b className="text-[#8c1c13]">{row.total}</b> {campuses.find((c) => c.id === row.campus_id)?.label} · {row.shift} · {row.major}
-          {row.female > 0 && <span className="text-[#7a8299]"> (female {row.female})</span>}
-        </li>
-      ))}
-    </ul>
+    <li className={cn("keep overflow-hidden rounded-xl border", chosen ? "border-[#d9a400]" : "border-[#d5d9e4]")}>
+      <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2", chosen ? "bg-[#fff6d8]" : "bg-[#f3f5fa]")}>
+        {onPick ? (
+          <button type="button" className="text-lg font-bold" onClick={() => onPick(day.date)}>
+            {title}
+          </button>
+        ) : (
+          <p className="text-lg font-bold">{title}</p>
+        )}
+        <p className={cn("rounded-full px-3 py-0.5 text-sm font-bold", added ? "bg-[#8c1c13] text-white" : "bg-[#e3e6ee] text-[#7a8299]")}>
+          {added ? `${number(added)} new` : "No new student"}
+        </p>
+        <p className="ml-auto text-sm text-[#5a6478]">
+          Total <b className="text-lg tabular-nums text-[#17365f]">{number(day.total)}</b>
+          <Change value={day.total_change} />
+          {day.percent !== null && <span className="ml-2">{percent(day.percent)} of plan</span>}
+        </p>
+      </div>
+      <dl className="grid grid-cols-[repeat(auto-fit,minmax(130px,1fr))] gap-px bg-[#e3e6ee]">
+        {campuses.map((c) => (
+          <div key={c.id} className="bg-white px-3 py-1.5">
+            <dt className="truncate text-xs font-semibold text-[#5a6478]">{c.label}</dt>
+            <dd className="text-lg font-bold tabular-nums">
+              {number(day.values[c.id])}
+              <Change value={day.change[c.id] ?? 0} />
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {day.registered.length > 0 && (
+        <div className="overflow-x-auto border-t border-[#e3e6ee]">
+          <table className="w-full border-collapse text-sm">
+            <thead>
+              <tr className="text-left text-xs uppercase text-[#7a8299]">
+                <th scope="col" className="px-3 py-1 font-semibold">Campus</th>
+                <th scope="col" className="px-3 py-1 font-semibold">Shift</th>
+                <th scope="col" className="px-3 py-1 font-semibold">Major</th>
+                <th scope="col" className="w-16 px-3 py-1 text-center font-semibold">New</th>
+                <th scope="col" className="w-16 px-3 py-1 text-center font-semibold">Female</th>
+              </tr>
+            </thead>
+            <tbody>
+              {day.registered.map((row) => (
+                <tr key={`${row.campus_id}-${row.shift}-${row.major}`} className="border-t border-[#eef0f5]">
+                  <td className="whitespace-nowrap px-3 py-1.5 font-semibold">{campuses.find((c) => c.id === row.campus_id)?.label}</td>
+                  <td className="whitespace-nowrap px-3 py-1.5">{row.shift}</td>
+                  <td className="px-3 py-1.5">{row.major}</td>
+                  <td className="px-3 py-1.5 text-center text-base font-bold tabular-nums text-[#8c1c13]">{row.total}</td>
+                  <td className="px-3 py-1.5 text-center tabular-nums">{row.female || "–"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </li>
   );
 }
 
@@ -238,14 +254,12 @@ function Registered({ rows, campuses }: { rows: Board["days"][number]["registere
 function Plan({ plan, percent: reached, colour }: { plan: number | null; percent: number | null; colour: string }) {
   return (
     <>
-      <p className="flex justify-between gap-2">
+      <p className="flex items-baseline justify-between gap-2 text-base">
         <span>Plan</span>
-        <b className="tabular-nums">{number(plan)}</b>
+        <b className="text-2xl tabular-nums">{number(plan)}</b>
       </p>
-      <p className="flex justify-between gap-2">
-        <span>Reached</span>
-        <b className="text-base tabular-nums">{percent(reached)}</b>
-      </p>
+      <p className="mt-2 text-[34px] font-bold leading-none tabular-nums">{percent(reached)}</p>
+      <p className="mb-1 text-xs font-semibold uppercase opacity-70">of plan reached</p>
       <Bar value={reached} colour={colour} />
     </>
   );
@@ -257,7 +271,7 @@ function Intakes({ rows: all }: { rows: { label: string; value: number | null | 
   const rows = all.filter((row) => (row.value ?? 0) > 0);
   if (rows.length === 0) return null;
   return (
-    <dl className="mt-1.5 flex flex-wrap justify-center gap-x-3 text-xs">
+    <dl className="mt-1.5 flex flex-wrap justify-center gap-x-3 text-[15px]">
       {rows.map((row) => (
         <div key={row.label} className="flex gap-1">
           <dt className="opacity-75">{row.label}</dt>
@@ -268,7 +282,7 @@ function Intakes({ rows: all }: { rows: { label: string; value: number | null | 
   );
 }
 
-function Head({ first, board, last, extra }: { first: string; board: Board; last: string; extra?: string }) {
+function Head({ first, board, last }: { first: string; board: Board; last: string }) {
   return (
     <thead>
       <tr className="bg-[#17365f] text-white">
@@ -283,11 +297,6 @@ function Head({ first, board, last, extra }: { first: string; board: Board; last
         <th scope="col" className="px-2 py-1.5 text-center font-semibold">
           {last}
         </th>
-        {extra && (
-          <th scope="col" className="px-2 py-1.5 text-center font-semibold @2xl:w-28">
-            {extra}
-          </th>
-        )}
       </tr>
     </thead>
   );
