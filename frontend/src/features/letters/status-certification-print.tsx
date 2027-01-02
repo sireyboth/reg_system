@@ -191,7 +191,7 @@ export function StatusCertificationSheet({ data }: { data: StatusCertificationDa
           <p className="kh-bold sc-head-kh">សាកលវិទ្យាល័យវេស្ទើន បញ្ជាក់ថា:</p>
           <Row label="ឈ្មោះ:" bold>{p.name_kh}</Row>
           <Row label="ភេទ:">{p.sex_kh}</Row>
-          <Row label="អត្តលេខ:">{p.student_code}</Row>
+          <Row label="អត្តលេខ:"><span className="en sc-id">{p.student_code}</span></Row>
           <Row label="សញ្ជាតិ:">{khmerNationality}</Row>
           <Row label="ថ្ងៃខែឆ្នាំកំណើត:">{l.kh_dob}</Row>
           <Row label="ទីកន្លែងកំណើត:">{p.place_of_birth_kh}</Row>
@@ -257,6 +257,8 @@ const SHEET_CSS = `
   .sc-columns { display: grid; grid-template-columns: var(--left-col) var(--right-col); column-gap: var(--col-gap); align-items: start; margin-top: 2.4mm; }
   .sc-kh { font-size: 11.2pt; line-height: var(--kh-row); }
   .sc-en { font-size: 12.5pt; line-height: var(--en-row); }
+  /* The ID in the Khmer column looks like the English one. line-height 1 keeps the Khmer row height. */
+  .sc-kh .sc-id { font-size: 12.5pt; line-height: 1; }
   .sc-row { display: grid; overflow-wrap: break-word; }
   .sc-kh .sc-row { grid-template-columns: var(--kh-label) 1fr; }
   .sc-en .sc-row { grid-template-columns: var(--en-label) 1fr; }
