@@ -6,6 +6,7 @@ use App\Models\Batch;
 use App\Models\Campus;
 use App\Models\Province;
 use App\Models\Student;
+use App\Models\StudentScholarship;
 use App\Services\Certificates\ProvinceMatcher;
 use Illuminate\Support\Collection;
 
@@ -215,7 +216,7 @@ class SegmentationReport
         foreach ($students as $student) {
             $labels = $student->scholarships->map(fn ($s) => $field === 'scholarship_type'
                 ? $this->category($s->scholarship_type)
-                : (trim((string) $s->discount) ?: $blank));
+                : ($this->discount($s) ?: $blank));
             // "Staff" and "STAFF" are one type, printed as first seen.
             foreach (($labels->isEmpty() ? collect([$none]) : $labels)->unique(fn ($l) => mb_strtolower($l)) as $label) {
                 $key = mb_strtolower($label);
@@ -238,7 +239,8 @@ class SegmentationReport
     /** The group a scholarship type belongs to; the numbered types (N1, N2, ...) are one line. */
     private function category(?string $type): string
     {
-        $text = trim((string) $type);
+        // A fraction typed in the type box ("0.15") is the discount, not a type: see discount().
+        $text = $this->fraction($type) === null ? trim((string) $type) : '';
         $plain = fn (string $v) => mb_strtolower(preg_replace('/[\s.]+/u', '', $v));
 
         foreach ((array) config('students.segmentation.scholarship_categories') as $name => $words) {
@@ -251,9 +253,36 @@ class SegmentationReport
 
         return match (true) {
             $text === '' => 'No type written',
-            preg_match('/^N\d+$/i', $text) === 1 => 'Numbered (N1, N2, …)',
+            // N1, N2, ... are the numbers given at the scholarship exam.
+            preg_match('/^N\d+$/i', $text) === 1 => 'Scholarship Exam (N1, N2, …)',
             default => $text,
         };
+    }
+
+    /**
+     * One percentage however it was typed (asked for 2027-01-02): "15%", "15%%", "15% (680$)", "0.15" and
+     * "15$" are all 15%. A "$" figure of 100 or more is money and stays as written, as do words ("SHIFT").
+     */
+    private function discount(StudentScholarship $line): string
+    {
+        $text = mb_strtoupper(trim((string) $line->discount));
+        if ($text === '') {
+            return (string) $this->fraction($line->scholarship_type);
+        }
+
+        return match (true) {
+            preg_match('/(\d+(?:\.\d+)?)\s*%/', $text, $found) === 1 => (float) $found[1].'%',
+            preg_match('/^(\d{1,2})\s*\$$/', $text, $found) === 1 => (int) $found[1].'%',
+            default => $this->fraction($text) ?? $text,
+        };
+    }
+
+    /** "0.15" => "15%"; anything that is not a part of one => null. */
+    private function fraction(?string $value): ?string
+    {
+        $text = trim((string) $value);
+
+        return preg_match('/^0?\.\d+$/', $text) === 1 ? round((float) $text * 100, 2).'%' : null;
     }
 
     /**
@@ -263,8 +292,8 @@ class SegmentationReport
      */
     private function matrix(Collection $students): array
     {
-        $offer = function (?string $discount): string {
-            $text = mb_strtoupper(trim((string) $discount));
+        $offer = function (StudentScholarship $line): string {
+            $text = $this->discount($line);
 
             return match (true) {
                 $text === '' => 'Not written',
@@ -273,7 +302,7 @@ class SegmentationReport
             };
         };
         $lines = $students->flatMap(fn (Student $s) => $s->scholarships->map(fn ($line) => [
-            'student' => $s->id, 'group' => $this->category($line->scholarship_type), 'offer' => $offer($line->discount),
+            'student' => $s->id, 'group' => $this->category($line->scholarship_type), 'offer' => $offer($line),
         ]));
 
         // Percentages from small to big, then the others, with "Not written" at the end.

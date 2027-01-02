@@ -87,7 +87,7 @@ class SegmentationReportTest extends TestCase
         $all = $this->getJson('/api/reports/segmentation?batches=all&total_only=1')->json('sheets.0');
         $this->assertSame(['Grade A', 'Grade B', 'Not recorded'], array_column($all['grades'], 'label'));
         $this->assertSame([1, 0], $all['grades'][0]['per_batch']);
-        $this->assertSame(['Numbered (N1, N2, …)', 'Chairman', 'No scholarship recorded'], array_column($all['scholarship_types'], 'label'));
+        $this->assertSame(['Scholarship Exam (N1, N2, …)', 'Chairman', 'No scholarship recorded'], array_column($all['scholarship_types'], 'label'));
         $this->assertSame([2, 1, 3], array_column($all['scholarship_types'], 'total'));
         $this->assertSame(3, $all['scholarship_discounts'][0]['total']);
         $this->assertSame(['15%'], $all['scholarship_matrix']['columns']);
@@ -100,6 +100,16 @@ class SegmentationReportTest extends TestCase
         $types = collect($again['scholarship_types'])->pluck('total', 'label');
         $this->assertSame([2, 1], [$types['Chairman'], $types['Board']]);
         $this->assertSame(['15%', '100%', '$ amount'], $again['scholarship_matrix']['columns']);
+
+        // 15% however it was typed is one group; a fraction in the type box is a discount, not a type.
+        foreach (['0.15', '15$', '15%%', '15% (680$)'] as $i => $typed) {
+            $mine[$i + 1]->scholarships()->create(['source' => 'school', 'discount' => $typed]);
+        }
+        $mine[0]->scholarships()->create(['source' => 'school', 'scholarship_type' => '0.15']);
+        $last = $this->getJson('/api/reports/segmentation?batches=all&total_only=1')->json('sheets.0');
+        $this->assertSame(['15%', '100%', '$ amount'], $last['scholarship_matrix']['columns']);
+        $this->assertSame(5, collect($last['scholarship_discounts'])->firstWhere('label', '15%')['total']);
+        $this->assertNotContains('0.15', array_column($last['scholarship_types'], 'label'));
     }
 
     public function test_one_high_school_typed_several_ways_has_one_key(): void
