@@ -33,6 +33,9 @@ class ManagementSummaryTest extends TestCase
         };
         $save = fn (string $month) => $this->actingAs($admin)->postJson('/api/monthly-report/snapshots', ['month' => $month])->assertCreated();
 
+        // A batch with nobody studying: left off, although it has a record.
+        $old = Batch::create(['code' => 'B20', 'name_en' => 'B20']);
+        $student('retake_subject')->update(['batch_id' => $old->id]);
         $leaver = $student('active');
         $student('active');
         $save('2026-11');
@@ -55,6 +58,7 @@ class ManagementSummaryTest extends TestCase
         $this->assertSame(1, $total('movement_shift', 'New drop'));
         $this->assertSame(3, $total('current', 'Total'));
         $this->assertSame(1, $total('dropped_status', 'Total'));
+        $this->assertSame(['B24', 'Total'], $rows('statistics')->keys()->all());
         // All, Out, In, Current, % Active, % Drop
         $this->assertSame(['B24', 4, 1, 1, 3, '75%', '25%'], $rows('statistics')['B24']['cells']);
 

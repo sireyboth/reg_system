@@ -116,7 +116,7 @@ export function StatisticsSheet({ data }: { data: MonthlyStatistics }) {
 export function Stamp() {
   return (
     <div aria-label="Registrar's Office stamp" className="rounded-[2px] border-[3px] border-double border-[#b91c1c] px-4 py-1.5 text-center text-[#b91c1c]">
-      <p className="text-[19px] font-bold leading-tight">ការិយាល័យសិក្សា</p>
+      <p className="font-[family-name:var(--font-moul)] text-[16px] font-normal leading-[1.9]">ការិយាល័យសិក្សា</p>
       <p className="text-[11px] font-bold tracking-[0.12em]" style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}>
         REGISTRAR&apos;S OFFICE
       </p>

@@ -19,6 +19,8 @@ use Illuminate\Support\Facades\DB;
  * With no campus chosen there is one sheet for each campus that has students, then one for all campuses
  * together. With a campus chosen there is only its sheet.
  *
+ *  - A batch with nobody studying this month or last month is not running: it is left off the whole sheet,
+ *    totals too, even when it still has retake or "other" records.
  *  - Current: studying this month (Unpaid included).
  *  - New / New drop: this month's movements. Graduated is not a drop here, as on the registrar's sample.
  *  - Dropped to date: everyone whose current semester has a drop status.
@@ -58,6 +60,11 @@ class ManagementSummary
         $all = $this->rows($target->id);
         $last = $previous->get(0) ? $this->rows($previous->get(0)->id) : null;
         $earlier = $previous->get(1) ? $this->rows($previous->get(1)->id) : null;
+
+        // Last month counts too, so a batch whose last students left this month still shows them leaving.
+        $running = $this->active($all->concat($last ?? []))->pluck('batch_id')->unique()->flip();
+        $keep = fn (?Collection $rows) => $rows?->filter(fn ($r) => $r->batch_id === null || $running->has($r->batch_id))->values();
+        [$all, $last, $earlier] = [$keep($all), $keep($last), $keep($earlier)];
 
         $this->shifts = Shift::query()->ordered()->get()->mapWithKeys(fn (Shift $s) => [$s->id => $s->name_en])->all();
         $this->batches = Batch::query()->get()

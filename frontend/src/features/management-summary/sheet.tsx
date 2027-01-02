@@ -1,3 +1,4 @@
+import { Stamp } from "@/features/monthly-statistics/statistics-sheet";
 import { cn } from "@/lib/cn";
 import type { Headline, SavedSummary, SummaryPage, SummaryTable } from "./api";
 
@@ -96,14 +97,16 @@ export function SummarySheet({ data, page }: { data: SavedSummary; page: Summary
           {t.campuses && <Table table={t.campuses} color={NAVY} />}
           <p className="mt-2 text-[10px] leading-snug text-[#555]">
             Saved monthly figures. Current = studying (Unpaid included). New = Transferred, Re-enrolled and Campus move in since last month; New drop = Campus move out,
-            Deferred and Dropout since last month. Out = has a drop status now. % Active = Current ÷ All; % Drop = Out ÷ (Current + Out).
+            Deferred and Dropout since last month. Out = has a drop status now. % Active = Current ÷ All; % Drop = Out ÷ (Current + Out). A batch with nobody studying this month or last month is not shown or counted.
           </p>
         </div>
         <div className="w-72 text-center text-[11px]">
           <p>Phnom Penh, Date: {date}</p>
           <p className="text-[13px] font-bold">Registrar&apos;s Office</p>
-          <div className="h-16" />
-          <p className="border-t border-[#555] pt-1 text-[#555]">Signature and stamp</p>
+          <div className="mt-1 flex h-20 items-center justify-center">
+            <Stamp />
+          </div>
+          <p className="border-t border-[#555] pt-1 text-[#555]">Signature</p>
         </div>
       </div>
     </article>
