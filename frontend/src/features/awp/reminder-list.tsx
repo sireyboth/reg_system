@@ -1,35 +1,63 @@
 import { cn } from "@/lib/cn";
-import { STATUSES, type MyActivity, type UnitAlert } from "./api";
+import { dateText, daysBetween } from "@/features/calendar/events";
+import { STATUSES, UNITS, type MyActivity, type PlanNote } from "./api";
 import { shortDate, unitStyle } from "./ui";
 
-/** The work plan part of the sign-in reminder: per unit, what is due soon or overdue. */
-export function WorkPlanReminderList({ units, onUnit }: { units: UnitAlert[]; onUnit: (unit: number) => void }) {
+/** Due or starting within this many days is marked urgent, as for the academic dates. */
+const URGENT_DAYS = 3;
+
+/**
+ * The work plan part of the sign-in reminder, as large notes so it is not missed, in the order the server
+ * sends them (closest date first), with who is responsible. No plan numbers: the names are enough here.
+ */
+export function WorkPlanNotes({ notes, older, today, onUnit }: { notes: PlanNote[]; older: number; today: string; onUnit: (unit: number) => void }) {
   return (
-    <section aria-label="Work plan reminder">
-      <p className="mb-2 font-bold">REG-AWP work plan</p>
-      <div className="grid gap-3 md:grid-cols-2">
-        {units.map((u) => (
-          <button key={u.unit} type="button" onClick={() => onUnit(u.unit)} style={unitStyle(u.unit)} className="flex flex-col items-stretch justify-start rounded-xl border border-l-[6px] border-border border-l-(--unit) bg-[color-mix(in_srgb,var(--unit)_10%,var(--surface))] p-3 text-left hover:border-(--unit)">
-            <span className="block text-sm font-bold">
-              {u.name}
-            </span>
-            <span className="block text-xs">
-              {u.overdue > 0 && <span className="font-semibold text-danger">{u.overdue} overdue</span>}
-              {u.overdue > 0 && u.due_soon > 0 && " · "}
-              {u.due_soon > 0 && <span className="font-semibold text-warning-soft-fg">{u.due_soon} due in 14 days</span>}
-            </span>
-            {u.items.map((a) => (
-              <span key={a.wbs} className="mt-1 flex gap-2 text-sm">
-                <span className={cn("w-20 shrink-0 text-xs tabular-nums leading-5", a.overdue ? "text-danger" : "text-fg-muted")}>{shortDate(a.due_date)}</span>
-                <span className="min-w-0">
-                  {a.wbs} {a.name}
-                  {a.person && <span className="text-fg-muted"> · {a.person}</span>}
+    <section aria-label="Work plan reminder" className="mt-5">
+      <p className="mb-2 text-lg font-bold">
+        REG-AWP work plan <span className="text-sm font-semibold text-fg-muted">({notes.length})</span>
+      </p>
+      <ul className="space-y-3 p-0.5">
+        {notes.map((a) => {
+          const days = Math.abs(daysBetween(today, a.date));
+          const late = a.type === "overdue";
+          const urgent = late || days <= URGENT_DAYS;
+          return (
+            <li key={a.id}>
+              <button
+                type="button"
+                onClick={() => onUnit(a.unit)}
+                style={unitStyle(a.unit)}
+                className={cn(
+                  "flex w-full items-center gap-4 rounded-2xl border border-border bg-[color-mix(in_srgb,var(--unit)_12%,var(--surface))] p-4 text-left hover:border-(--unit)",
+                  urgent && "ring-2 ring-cal-exam/60",
+                )}
+              >
+                <span className={cn("grid size-20 shrink-0 place-items-center rounded-2xl text-center shadow-md", urgent ? "bg-cal-exam text-white" : "bg-primary text-primary-fg")}>
+                  <span>
+                    <span className={cn("block font-bold leading-none tabular-nums", days ? "text-3xl" : "text-lg")}>{days || "Today"}</span>
+                    {days > 0 && <span className="text-xs font-semibold uppercase">{late ? "days late" : days === 1 ? "day left" : "days left"}</span>}
+                  </span>
                 </span>
-              </span>
-            ))}
-          </button>
-        ))}
-      </div>
+                <span className="min-w-0 flex-1">
+                  <span className={cn("block text-xs font-bold uppercase tracking-wide", late ? "text-danger" : "text-fg-muted")}>
+                    {late ? "Overdue since" : a.type === "due" ? "Due" : "Starts"} · {dateText(a.date, "en", { weekday: "long", day: "numeric", month: "long" })}
+                  </span>
+                  <span className="mt-1 block text-lg font-bold leading-snug">
+                    {a.priority === "High" && <span className="mr-2 rounded bg-cal-exam px-1.5 align-middle text-xs text-white">HIGH</span>}
+                    {a.name}
+                  </span>
+                  <span className="mt-1 block text-sm font-semibold">
+                    Focal: {a.focal ?? "not set"}
+                    {a.person && a.person !== a.focal && ` · In charge: ${a.person}`}
+                  </span>
+                  <span className="block text-xs text-fg-muted">{UNITS[a.unit]}</span>
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {older > 0 && <p className="mt-1 text-sm font-semibold text-danger">{older} overdue for more than a month: open the work plan to see them.</p>}
     </section>
   );
 }
@@ -46,9 +74,7 @@ export function MyActivitiesAlert({ items, onUnit }: { items: MyActivity[]; onUn
           <li key={a.id}>
             <button type="button" onClick={() => onUnit(a.unit)} className="flex w-full flex-wrap items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-white/10">
               {a.priority === "High" && <span className="rounded bg-white px-1.5 text-xs font-bold text-[#7f1d1d]">HIGH</span>}
-              <span className="min-w-0 flex-1 font-semibold">
-                {a.wbs} {a.name}
-              </span>
+              <span className="min-w-0 flex-1 font-semibold">{a.name}</span>
               <span className="text-xs">
                 {STATUSES.find((s) => s.id === a.status)?.label}
                 {a.due_date && ` · ${a.overdue ? "overdue since" : "due"} ${shortDate(a.due_date)}`}

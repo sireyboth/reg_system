@@ -97,11 +97,27 @@ class FoundationCoursesTest extends TestCase
         $this->putJson('/api/foundation-courses', ['major_id' => $major, 'items' => []])->assertStatus(422)->assertJsonValidationErrors('batch_id');
     }
 
+    public function test_lists_only_the_batches_and_majors_that_have_courses(): void
+    {
+        $major = Major::query()->firstOrFail();
+        $batch = Batch::query()->firstOrFail();
+        $this->actingAs($this->admin)->getJson('/api/foundation-courses/lists')->assertOk()->assertJsonCount(0, 'data');
+
+        $this->putJson('/api/foundation-courses', ['batch_id' => $batch->id, 'major_id' => $major->id, 'items' => [
+            ['course_id' => $this->course('AAA101')->id, 'semester_no' => 1], ['course_id' => $this->course('BBB101')->id, 'semester_no' => 2],
+        ]])->assertOk();
+
+        $this->getJson('/api/foundation-courses/lists')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.batch_id', $batch->id)->assertJsonPath('data.0.major_id', $major->id)
+            ->assertJsonPath('data.0.semester_1', 1)->assertJsonPath('data.0.semester_2', 1);
+    }
+
     public function test_requires_permission(): void
     {
         $user = User::where('email', 'staff@example.com')->firstOrFail();
 
         $this->actingAs($user)->getJson('/api/foundation-courses?major_id=1')->assertForbidden();
+        $this->getJson('/api/foundation-courses/lists')->assertForbidden();
         $this->actingAs($user)->putJson('/api/foundation-courses', ['major_id' => 1, 'items' => []])->assertForbidden();
     }
 }

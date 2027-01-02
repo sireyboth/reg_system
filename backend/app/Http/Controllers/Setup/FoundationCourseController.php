@@ -11,6 +11,34 @@ use Illuminate\Support\Facades\DB;
 /** Academic Setup > Foundation courses: /api/foundation-courses. One list per batch and major, always read and saved whole. */
 class FoundationCourseController extends Controller
 {
+    /** The batches and majors that already have courses, newest batch first. */
+    public function lists(): JsonResponse
+    {
+        $rows = FoundationCourse::with(['batch', 'major.faculty', 'course'])->get();
+        // Two faculties may share a major name: only then is the faculty added to it.
+        $shared = $rows->unique('major_id')->countBy(fn (FoundationCourse $f) => $f->major->name_en)->filter(fn (int $n) => $n > 1);
+
+        $lists = $rows->groupBy(fn (FoundationCourse $f) => "{$f->batch_id}-{$f->major_id}")->map(function ($items) use ($shared) {
+            ['batch' => $batch, 'major' => $major] = $items->first();
+
+            return [
+                'batch_id' => $batch->id,
+                'batch' => $batch->name_en ?: $batch->code,
+                'major_id' => $major->id,
+                'major' => $shared->has($major->name_en) ? "{$major->name_en} ({$major->faculty?->name_en})" : $major->name_en,
+                'major_kh' => $major->name_kh,
+                'semester_1' => $items->where('semester_no', 1)->count(),
+                'semester_2' => $items->where('semester_no', 2)->count(),
+                'credits' => $items->sum(fn (FoundationCourse $f) => $f->course->credits),
+            ];
+        });
+
+        return response()->json(['data' => $lists->sortBy([
+            fn (array $a, array $b) => strnatcasecmp($b['batch'], $a['batch']),
+            fn (array $a, array $b) => strnatcasecmp($a['major'], $b['major']),
+        ])->values()]);
+    }
+
     public function index(Request $request): JsonResponse
     {
         $data = $request->validate($this->listRules());

@@ -120,6 +120,7 @@ export function IdCard({
   className,
   background = true,
   print = false,
+  onPhotoError,
 }: {
   card: IdCardData;
   scale?: number;
@@ -127,7 +128,12 @@ export function IdCard({
   background?: boolean;
   /** Print-house text sizes (slightly larger), measured from the cards they already print. */
   print?: boolean;
+  /** The photo did not load (link expired, file missing, no connection); the card then says so in its place. */
+  onPhotoError?: (url: string) => void;
 }) {
+  // Remembered by address, so a new photo gets its own chance.
+  const [failedPhoto, setFailedPhoto] = useState<string | null>(null);
+  const photo = card.photo_url === failedPhoto ? null : card.photo_url;
   const qr = useQrDataUrl(card.qr_value);
   const mm = (n: number) => `${n * scale}mm`;
   const t = print ? PRINT_TEXT : SCREEN_TEXT;
@@ -156,13 +162,21 @@ export function IdCard({
         className="absolute overflow-hidden"
         style={{ left: mm(6.55), top: mm(9.75), width: mm(17.5), height: mm(22.1), background: C.tint }}
       >
-        {card.photo_url ? (
+        {photo ? (
           // eslint-disable-next-line @next/next/no-img-element -- a plain <img> so printing waits for it and no optimizer is involved
-          <img src={card.photo_url} alt={`Photo of ${card.name_en}`} className="h-full w-full object-cover" />
+          <img
+            src={photo}
+            alt={`Photo of ${card.name_en}`}
+            className="id-card-photo h-full w-full object-cover"
+            onError={() => {
+              setFailedPhoto(photo);
+              onPhotoError?.(photo);
+            }}
+          />
         ) : (
-          <div className="flex h-full w-full flex-col items-center justify-center" style={{ gap: mm(1), color: C.muted, fontSize: mm(1.8) }}>
+          <div className="flex h-full w-full flex-col items-center justify-center text-center" style={{ gap: mm(1), color: C.muted, fontSize: mm(1.8) }}>
             <ImageOff size={14 * scale} aria-hidden="true" />
-            No photo
+            {card.photo_url ? "Photo did not load" : "No photo"}
           </div>
         )}
       </div>
@@ -208,9 +222,10 @@ export function IdCard({
 /**
  * Renders the cards in a hidden sheet directly under <body>, waits for every image (photos, QR
  * codes) to load, then opens the browser's print dialog. The sheet is laid out two cards across on A4;
- * "Save as PDF" in the dialog gives a PDF.
+ * "Save as PDF" in the dialog gives a PDF. When a photo does not load nothing is printed (`onError`): a card
+ * without its photo would be wasted, and then marked as printed.
  */
-export function PrintSheet({ cards, onDone }: { cards: IdCardData[]; onDone: () => void }) {
+export function PrintSheet({ cards, onDone, onError }: { cards: IdCardData[]; onDone: () => void; onError: (error: unknown) => void }) {
   const [host] = useState(() => (typeof document === "undefined" ? null : document.body));
 
   useEffect(() => {
@@ -232,6 +247,12 @@ export function PrintSheet({ cards, onDone }: { cards: IdCardData[]; onDone: () 
     const timer = setTimeout(async () => {
       await imagesReady();
       if (cancelled) return;
+      const loaded = Array.from(sheet?.querySelectorAll<HTMLImageElement>(".id-card-photo") ?? []).filter((img) => img.naturalWidth > 0).length;
+      if (loaded < cards.length) {
+        const missing = cards.length - loaded;
+        onError(new Error(`${missing} photo${missing === 1 ? "" : "s"} did not load, so nothing was printed. Reload the page and try again.`));
+        return;
+      }
       window.addEventListener("afterprint", onDone, { once: true });
       window.print();
     }, 400);
@@ -241,7 +262,7 @@ export function PrintSheet({ cards, onDone }: { cards: IdCardData[]; onDone: () 
       clearTimeout(timer);
       window.removeEventListener("afterprint", onDone);
     };
-  }, [host, onDone]);
+  }, [host, cards, onDone, onError]);
 
   if (!host) return null;
   return createPortal(

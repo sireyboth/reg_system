@@ -33,6 +33,7 @@ import {
   type DataTableColumn,
 } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
+import { useActiveInView } from "@/hooks/use-active-in-view";
 import { useRequest } from "@/hooks/use-request";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/cn";
@@ -92,6 +93,7 @@ export function ExamSetupView() {
   const { can } = useAuth();
   const toast = useToast();
   const [active, setActive] = useState<ExamSetupType>("lecturers");
+  const strip = useActiveInView<HTMLElement>(active);
   const list = LISTS.find((l) => l.type === active) ?? LISTS[0];
   const exporting = useAsyncAction(
     (format: "xlsx" | "csv") =>
@@ -103,7 +105,7 @@ export function ExamSetupView() {
     <PageContainer>
       <PageHeader
         title="Exam Setup"
-        description="Lecturers and subjects shared by every exam period, and each campus's rooms."
+        description="Lecturers, subjects and rooms."
         actions={
           can("exam-setup.export") && (
             <Dropdown
@@ -122,7 +124,7 @@ export function ExamSetupView() {
         }
       />
       <div className="grid gap-5 lg:grid-cols-[180px_minmax(0,1fr)]">
-        <nav aria-label="Exam setup lists" className="flex gap-1 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible">
+        <nav ref={strip} aria-label="Exam setup lists" className="tab-strip flex gap-1 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible">
           {LISTS.map((l) => (
             <button
               key={l.type}

@@ -7,15 +7,15 @@ use App\Models\ActivityLog;
 use App\Models\Exam\ExamPeriod;
 use App\Models\Student;
 use App\Models\User;
+use App\Services\AuditLog\AuditLines;
+use App\Services\AuditLog\AuditLogExporter;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\Relation;
-use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 /**
  * Administration > Audit Log: every logged change across the system, newest first. Read only.
@@ -28,42 +28,35 @@ class AuditLogController extends Controller
 {
     /** record_type => area, for the Area filter. A type missing here still shows under "All areas". */
     private const AREAS = [
-        'students' => ['Student', 'StudentTermRecord', 'StudentScholarship', 'StudentPreviousEducation', 'StudentTransfer',
+        'students' => ['Student', 'StudentTermRecord', 'StudentScholarship', 'StudentPreviousEducation', 'StudentTransfer', 'CampusTransfer', 'CampusTransferExport',
             'StudentRetake', 'StudentProblem', 'StudentPhoto', 'StudentCardOutput', 'StudentImport', 'StudentExport', 'IdCardExport', 'IdCardSettings'],
         'exams' => ['ExamPeriod', 'ExamCandidate', 'ExamRegistration', 'ExamRoom', 'Lecturer', 'ExamSubject'],
         'setup' => ['AcademicYear', 'Batch', 'Campus', 'ClassGroup', 'DegreeType', 'Faculty', 'Intake', 'LookupOption', 'Major', 'Shift'],
-        'users' => ['User', 'UserAccess', 'Role', 'RolePermissions', 'AuditLog'],
+        'users' => ['User', 'UserAccess', 'Role', 'RolePermissions', 'AuditLog', 'AuditLogExport'],
+        'student-home' => ['HomeNotice', 'HomeNoticeExport', 'OfficeInfo'],
         'sign-ins' => ['Session'],
     ];
 
+    /** The tabs of the page that follow one field of the student: tab => the field that changed. */
+    private const FIELD_CATEGORIES = [
+        'shift' => 'shift_id',
+        'major' => 'major_id',
+        'batch' => 'batch_id',
+    ];
+
+    private const CATEGORIES = ['enrollment', 'shift', 'major', 'batch', 'campus', 'status', 'scholarship', 'deleted'];
+
     private const EVENTS = ['created', 'updated', 'deleted', 'restored', 'login', 'login_failed', 'logout', 'imported', 'exported', 'pruned'];
 
-    public function index(Request $request): JsonResponse
+    /** More lines than this would take too long to write in one request: the office picks dates instead. */
+    private const EXPORT_LIMIT = 50000;
+
+    public function index(Request $request, AuditLines $lines): JsonResponse
     {
-        $filters = $request->validate([
-            'search' => ['nullable', 'string', 'max:100'],
-            'user_id' => ['nullable', 'integer'],
-            'area' => ['nullable', Rule::in(array_keys(self::AREAS))],
-            'event' => ['nullable', Rule::in(self::EVENTS)],
-            // Exact instants: the page turns the picked local days into UTC bounds.
-            'from' => ['nullable', 'date'],
-            'to' => ['nullable', 'date'],
-            'page' => ['nullable', 'integer', 'min:1'],
-            'per_page' => ['nullable', 'integer', 'min:10', 'max:100'],
-        ]);
-
-        $logs = $this->visible($request)
-            ->with('causer:id,name')
-            ->when($filters['user_id'] ?? null, fn (Builder $q, $id) => $q->where('causer_id', (int) $id))
-            ->when($filters['area'] ?? null, fn (Builder $q, string $area) => $q->whereIn('record_type', self::AREAS[$area]))
-            ->when($filters['event'] ?? null, fn (Builder $q, string $event) => $q->where('event', $event))
-            ->when($filters['from'] ?? null, fn (Builder $q, string $from) => $q->where('created_at', '>=', Carbon::parse($from)->utc()))
-            ->when($filters['to'] ?? null, fn (Builder $q, string $to) => $q->where('created_at', '<', Carbon::parse($to)->utc()))
-            ->when($filters['search'] ?? null, fn (Builder $q, string $term) => $this->search($q, trim($term)))
-            ->latest('id')
-            ->paginate($filters['per_page'] ?? 30);
-
-        $subjects = $this->subjects($logs->getCollection());
+        $filters = $this->filters($request);
+        $logs = $this->filtered($request, $filters)->with('causer:id,name')->latest('id')->paginate($filters['per_page'] ?? 30);
+        $subjects = $lines->subjects($logs->getCollection());
+        $terms = $lines->terms($logs->getCollection());
 
         return response()->json([
             'data' => $logs->getCollection()->map(fn (ActivityLog $log) => [
@@ -72,9 +65,13 @@ class AuditLogController extends Controller
                 'record_type' => $log->record_type,
                 'record_id' => $log->record_id,
                 'area' => $this->areaOf($log->record_type),
-                'subject' => $this->subjectFor($log, $subjects),
+                'subject' => $lines->subjectFor($log, $subjects),
                 'old' => $log->properties['old'] ?? null,
                 'new' => $log->properties['new'] ?? null,
+                // For a semester line: which year and semester it is.
+                'term' => $terms[$log->id] ?? null,
+                // For a new or restored student: the major, batch, campus and shift they are in.
+                'placement' => $lines->placement($log, $subjects),
                 'causer' => $log->causer_id || $log->causer_name
                     ? ['id' => $log->causer_id, 'name' => $log->causer?->name ?? $log->causer_name, 'deleted' => ! $log->causer]
                     : null,
@@ -88,6 +85,57 @@ class AuditLogController extends Controller
                 'total' => $logs->total(),
             ],
         ]);
+    }
+
+    /** The open tab as .xlsx, with the same search and filters as on screen. */
+    public function export(Request $request, AuditLogExporter $exporter): BinaryFileResponse
+    {
+        $filters = $this->filters($request);
+        $query = $this->filtered($request, $filters);
+        $category = $filters['category'] ?? null;
+        $rows = (clone $query)->count();
+        abort_if($rows > self::EXPORT_LIMIT, 422, 'Too many lines for one file ('.number_format($rows).'). Choose a shorter From and To, at most '.number_format(self::EXPORT_LIMIT).' lines.');
+
+        @set_time_limit(280); // below the site's proxy timeout
+        $path = tempnam(sys_get_temp_dir(), 'audit-log').'.xlsx';
+        $exporter->write($query, $category, $path);
+        // Written after the file, so the export does not list itself.
+        ActivityLog::record($request->user(), 'AuditLogExport', null, 'exported', ['new' => [
+            'rows' => $rows, 'filters' => array_filter(Arr::except($filters, ['page', 'per_page'])),
+        ]]);
+
+        return response()->download($path, 'audit-log-'.($category ?? 'all').'-'.now(config('attendance.timezone'))->format('Y-m-d-His').'.xlsx', [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ])->deleteFileAfterSend();
+    }
+
+    private function filters(Request $request): array
+    {
+        return $request->validate([
+            'search' => ['nullable', 'string', 'max:100'],
+            'user_id' => ['nullable', 'integer'],
+            'area' => ['nullable', Rule::in(array_keys(self::AREAS))],
+            'event' => ['nullable', Rule::in(self::EVENTS)],
+            'category' => ['nullable', Rule::in(self::CATEGORIES)],
+            // Exact instants: the page turns the picked local days into UTC bounds.
+            'from' => ['nullable', 'date'],
+            'to' => ['nullable', 'date'],
+            'page' => ['nullable', 'integer', 'min:1'],
+            'per_page' => ['nullable', 'integer', 'min:10', 'max:100'],
+        ]);
+    }
+
+    /** The lines the user may read, narrowed to the tab and filters. */
+    private function filtered(Request $request, array $filters): Builder
+    {
+        return $this->visible($request)
+            ->when($filters['user_id'] ?? null, fn (Builder $q, $id) => $q->where('causer_id', (int) $id))
+            ->when($filters['area'] ?? null, fn (Builder $q, string $area) => $q->whereIn('record_type', self::AREAS[$area]))
+            ->when($filters['category'] ?? null, fn (Builder $q, string $category) => $this->inCategory($q, $category))
+            ->when($filters['event'] ?? null, fn (Builder $q, string $event) => $q->where('event', $event))
+            ->when($filters['from'] ?? null, fn (Builder $q, string $from) => $q->where('created_at', '>=', Carbon::parse($from)->utc()))
+            ->when($filters['to'] ?? null, fn (Builder $q, string $to) => $q->where('created_at', '<', Carbon::parse($to)->utc()))
+            ->when($filters['search'] ?? null, fn (Builder $q, string $term) => $this->search($q, trim($term)));
     }
 
     /** Counts for the cards at the top of the page, and the people for the User filter. */
@@ -137,6 +185,39 @@ class AuditLogController extends Controller
         return $query;
     }
 
+    /**
+     * Keeps the lines of one tab. The tabs read what the log already holds (which fields an edit changed),
+     * so they also work for lines written before the tabs existed. One edit that changes the shift and the
+     * major shows under both.
+     */
+    private function inCategory(Builder $query, string $category): void
+    {
+        if ($field = self::FIELD_CATEGORIES[$category] ?? null) {
+            $this->studentFieldChanged($query, $field);
+
+            return;
+        }
+
+        match ($category) {
+            // A student typed into one class only (class_only) is not registered at the school.
+            'enrollment' => $query->where('record_type', 'Student')->whereIn('event', ['created', 'restored'])
+                ->whereJsonDoesntContainKey('properties->new->class_only'),
+            // A move out keeps the campus until the new one registers the student, so the transfers count too.
+            'campus' => $query->where(fn (Builder $q) => $q->where('record_type', 'CampusTransfer')
+                ->orWhere(fn (Builder $s) => $this->studentFieldChanged($s, 'campus_id'))),
+            // Editing only a semester's date or group is not a status change.
+            'status' => $query->where('record_type', 'StudentTermRecord')->whereIn('event', ['created', 'updated'])
+                ->whereJsonContainsKey('properties->new->status'),
+            'scholarship' => $query->where('record_type', 'StudentScholarship'),
+            'deleted' => $query->where('record_type', 'Student')->where('event', 'deleted'),
+        };
+    }
+
+    private function studentFieldChanged(Builder $query, string $field): void
+    {
+        $query->where('record_type', 'Student')->where('event', 'updated')->whereJsonContainsKey("properties->new->{$field}");
+    }
+
     /** Matches the person who made the change, or the student the line is about (ID or name). */
     private function search(Builder $query, string $term): void
     {
@@ -152,61 +233,6 @@ class AuditLogController extends Controller
                         ->orWhere('name_en', 'like', $like)
                         ->orWhere('name_kh', 'like', $like))
                     ->select('students.id'))));
-    }
-
-    /**
-     * The records the page's lines are filed under, loaded with one query per type.
-     *
-     * @return array<string, Collection<int, Model>> morph type => records by id
-     */
-    private function subjects(Collection $logs): array
-    {
-        $loaded = [];
-        foreach ($logs->groupBy('subject_type') as $type => $lines) {
-            $class = Relation::getMorphedModel($type) ?? $type;
-            if (! is_subclass_of($class, Model::class)) {
-                continue;
-            }
-            $query = $class::query();
-            if (in_array(SoftDeletes::class, class_uses_recursive($class), true)) {
-                $query->withTrashed();
-            }
-            $loaded[$type] = $query->findMany($lines->pluck('subject_id')->unique()->values())->keyBy('id');
-        }
-
-        return $loaded;
-    }
-
-    /** What the line is about, as the page shows it. Falls back to the logged values once the record is gone. */
-    private function subjectFor(ActivityLog $log, array $subjects): array
-    {
-        $record = $subjects[$log->subject_type][$log->subject_id] ?? null;
-        $kind = match (class_basename(Relation::getMorphedModel($log->subject_type) ?? $log->subject_type)) {
-            'Student' => 'student',
-            'ExamPeriod' => 'exam_period',
-            'User' => 'user',
-            'Role' => 'role',
-            default => 'other',
-        };
-
-        // A deleted record's last values are in the line itself (RecordsActivity keeps them on delete),
-        // but only when the line is about the subject itself, not one of its related rows.
-        $isRecord = $log->record_type === class_basename($log->subject_type);
-        $own = $isRecord ? ($log->properties['old'] ?? $log->properties['new'] ?? []) : [];
-        $value = fn (string $key) => $record?->getAttribute($key) ?? ($own[$key] ?? null);
-
-        $name = $value('name_en') ?? $value('name') ?? $value('title') ?? $value('name_kh') ?? $value('full_name');
-
-        return [
-            'type' => $kind,
-            'id' => $log->subject_id,
-            'label' => $name ?? $value('code') ?? '#'.$log->subject_id,
-            'code' => $kind === 'student' ? $value('student_code') : null,
-            // True when the changed row is this record itself, false for one of its related rows (a semester...).
-            'is_record' => $isRecord,
-            // Only link to records that still exist (a soft-deleted student still has a page).
-            'exists' => $record !== null,
-        ];
     }
 
     private function areaOf(string $recordType): ?string

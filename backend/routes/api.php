@@ -32,7 +32,9 @@ use App\Http\Controllers\IdCards\IdCardController;
 use App\Http\Controllers\IdCards\PublicCardController;
 use App\Http\Controllers\IdCards\PublicPhotoController;
 use App\Http\Controllers\Letters\LetterController;
+use App\Http\Controllers\Reports\EnrollmentByYearController;
 use App\Http\Controllers\Reports\MonthlyReportController;
+use App\Http\Controllers\Reports\MonthlyLettersController;
 use App\Http\Controllers\Reports\MonthlyStatisticsController;
 use App\Http\Controllers\Reports\StudentReportController;
 use App\Http\Controllers\Reports\StudentsByClassController;
@@ -42,6 +44,10 @@ use App\Http\Controllers\Setup\FoundationCourseController;
 use App\Http\Controllers\Setup\LookupController;
 use App\Http\Controllers\Setup\SetupController;
 use App\Http\Controllers\Setup\SetupTransferController;
+use App\Http\Controllers\StudentHome\HomeNoticeController;
+use App\Http\Controllers\StudentHome\OfficeInfoController;
+use App\Http\Controllers\StudentHome\PublicStudentHomeController;
+use App\Http\Controllers\Students\CampusTransferController;
 use App\Http\Controllers\Students\StudentAccountController;
 use App\Http\Controllers\Students\StudentBulkController;
 use App\Http\Controllers\Students\StudentController;
@@ -69,6 +75,7 @@ Route::get('/health', function () {
 // and per IP (the `id-portal` limiter, AppServiceProvider).
 Route::prefix('public/id-photo')->middleware('throttle:id-portal')->group(function () {
     Route::post('/login', [PublicPhotoController::class, 'login']);
+    Route::post('/check', [PublicPhotoController::class, 'check']); // opens /home, does not count as a sign-in
     Route::post('/upload', [PublicPhotoController::class, 'upload']);
     Route::post('/photo', [PublicPhotoController::class, 'photo']);
     Route::post('/downloaded', [PublicPhotoController::class, 'downloaded']);
@@ -110,6 +117,12 @@ Route::middleware('throttle:id-portal')->prefix('public/academic-calendar')->gro
     Route::post('/lookup', [PublicAcademicCalendarController::class, 'lookup']);
     Route::post('/password', [PublicAcademicCalendarController::class, 'changePassword']);
 });
+// A phone that signed in before. Limited by phone (its key), not by student ID: the request carries none.
+Route::get('/public/academic-calendar/mine', [PublicAcademicCalendarController::class, 'mine'])->middleware('throttle:attendance');
+
+// The students' start page (/home): office notices, opening hours and the absence rules. The same for everyone.
+// A high limit: a whole campus can share one IP address.
+Route::get('/public/student-home', PublicStudentHomeController::class)->middleware('throttle:600,1');
 
 // Class attendance: the page the lecturer's QR code opens. The student signs in with their ID and the
 // portal password on their one linked phone, then scans. Rate limited per phone / ID and per IP.
@@ -156,7 +169,17 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
 
     // All dropdown values for the student form and filters.
     Route::get('/lookups', [LookupController::class, 'index'])
-        ->middleware('permission:students.view|students.create|students.update|academic-setup.view|exam-periods.create|exam-periods.update|users.create|users.update|retakes.view|student-problems.view|student-moves.view|audit-log.view|contracts.create');
+        ->middleware('permission:students.view|students.create|students.update|academic-setup.view|exam-periods.create|exam-periods.update|users.create|users.update|retakes.view|student-problems.view|student-moves.view|campus-transfers.view|audit-log.view|contracts.create');
+
+    // Campus Transfer: one student to another campus of the school, and the history of every move.
+    Route::get('/campus-transfers', [CampusTransferController::class, 'index'])->middleware('permission:campus-transfers.view');
+    Route::get('/campus-transfers/export', [CampusTransferController::class, 'export'])->middleware('permission:campus-transfers.export');
+    Route::get('/campus-transfers/student/{student}', [CampusTransferController::class, 'student'])->middleware('permission:campus-transfers.create');
+    Route::post('/campus-transfers', [CampusTransferController::class, 'store'])->middleware('permission:campus-transfers.create');
+    Route::get('/campus-transfers/{id}/registration', [CampusTransferController::class, 'registration'])->whereNumber('id')->middleware('permission:campus-transfers.create');
+    Route::post('/campus-transfers/{id}/register', [CampusTransferController::class, 'register'])->whereNumber('id')->middleware('permission:campus-transfers.create');
+    Route::delete('/campus-transfers/{id}/registration', [CampusTransferController::class, 'unregister'])->whereNumber('id')->middleware('permission:campus-transfers.delete');
+    Route::delete('/campus-transfers/{id}', [CampusTransferController::class, 'destroy'])->whereNumber('id')->middleware('permission:campus-transfers.delete');
 
     // "Move students": one batch + year + semester to the next semester, all at once.
     Route::get('/student-moves/preview', [StudentMoveController::class, 'preview'])->middleware('permission:student-moves.view');
@@ -213,10 +236,19 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/retakes', [StudentRetakeController::class, 'index'])->middleware('permission:retakes.view');
     Route::get('/retakes/subjects', [StudentRetakeController::class, 'subjects'])->middleware('permission:retakes.create|retakes.update');
     Route::post('/retakes/import', [StudentRetakeController::class, 'import'])->middleware('permission:retakes.create');
+    // Student Home Page: what the office writes for the students' start page (/home).
+    Route::get('/home-notices', [HomeNoticeController::class, 'index'])->middleware('permission:student-home.view');
+    Route::get('/home-notices/export', [HomeNoticeController::class, 'export'])->middleware('permission:student-home.export');
+    Route::post('/home-notices', [HomeNoticeController::class, 'store'])->middleware('permission:student-home.create');
+    Route::put('/home-notices/{notice}', [HomeNoticeController::class, 'update'])->whereNumber('notice')->middleware('permission:student-home.update');
+    Route::delete('/home-notices/{notice}', [HomeNoticeController::class, 'destroy'])->whereNumber('notice')->middleware('permission:student-home.delete');
+    Route::get('/office-info', [OfficeInfoController::class, 'show'])->middleware('permission:student-home.view');
+    Route::put('/office-info', [OfficeInfoController::class, 'update'])->middleware('permission:student-home.update');
+
     Route::get('/student-problems', [StudentProblemController::class, 'index'])->middleware('permission:student-problems.view');
     Route::post('/student-problems/import', [StudentProblemController::class, 'import'])->middleware('permission:student-problems.create');
     Route::get('/student-picker', [StudentPickerController::class, 'index'])
-        ->middleware('permission:retakes.create|retakes.update|student-problems.create|student-problems.update|contracts.create');
+        ->middleware('permission:retakes.create|retakes.update|student-problems.create|student-problems.update|contracts.create|campus-transfers.create');
 
     // ---- ID cards ----------------------------------------------------------------------------
     Route::get('/id-cards', [IdCardController::class, 'index'])->middleware('permission:id-cards.view');
@@ -269,6 +301,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::delete('/attendance/classes/{class}/unlocks', [AttendanceClassController::class, 'removeUnlock'])->middleware('permission:attendance.create');
     Route::put('/attendance/classes/{class}/students/{student}/note', [AttendanceClassController::class, 'studentNote'])->whereNumber('student')->middleware('permission:attendance.create');
     Route::post('/attendance/classes/{class}/sessions/by-hand', [AttendanceSessionController::class, 'addByHand'])->middleware('permission:attendance.update');
+    Route::post('/attendance/sheets/import', [AttendanceClassController::class, 'importSheet'])->middleware('permission:attendance.create');
     Route::put('/attendance/sessions/{session}/rest', [AttendanceSessionController::class, 'markRest'])->middleware('permission:attendance.update');
     // E-Grade: lecturers for their own classes. Report cards show every subject of a student: office only.
     Route::get('/attendance/classes/{class}/grades', [GradeController::class, 'index'])->middleware('permission:attendance.view');
@@ -314,6 +347,13 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/monthly-report/trends', [MonthlyReportController::class, 'trends'])->middleware('permission:monthly-report.view');
     Route::get('/reports/monthly-statistics', [MonthlyStatisticsController::class, 'show'])->middleware('permission:monthly-report.view');
     Route::get('/reports/monthly-statistics/export', [MonthlyStatisticsController::class, 'export'])->middleware('permission:monthly-report.export');
+    Route::get('/reports/monthly-letters', [MonthlyLettersController::class, 'show'])->middleware('permission:monthly-report.view');
+    Route::get('/reports/monthly-letters/export', [MonthlyLettersController::class, 'export'])->middleware('permission:monthly-report.export');
+    Route::get('/reports/enrollment-by-year', [EnrollmentByYearController::class, 'show'])->middleware('permission:monthly-report.view');
+    Route::get('/reports/faculty-report/months', [EnrollmentByYearController::class, 'months'])->middleware('permission:monthly-report.view');
+    Route::get('/reports/faculty-report/sheet', [EnrollmentByYearController::class, 'sheet'])->middleware('permission:monthly-report.view');
+    Route::get('/reports/faculty-report/compare', [EnrollmentByYearController::class, 'compare'])->middleware('permission:monthly-report.view');
+    Route::get('/reports/faculty-report/export', [EnrollmentByYearController::class, 'export'])->middleware('permission:monthly-report.export');
     Route::get('/reports/student-report', [StudentReportController::class, 'show'])->middleware('permission:monthly-report.view');
     Route::get('/reports/student-report/dashboard', [StudentReportController::class, 'dashboard'])->middleware('permission:monthly-report.view');
     Route::get('/reports/student-report/export', [StudentReportController::class, 'export'])->middleware('permission:monthly-report.export');
@@ -347,6 +387,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/courses/search', [CourseController::class, 'search'])->middleware('permission:certificates.create|certificates.update');
 
     // Academic Setup > Foundation courses: the courses of each major's Foundation Certificate.
+    Route::get('/foundation-courses/lists', [FoundationCourseController::class, 'lists'])->middleware('permission:academic-setup.view');
     Route::get('/foundation-courses', [FoundationCourseController::class, 'index'])->middleware('permission:academic-setup.view');
     Route::put('/foundation-courses', [FoundationCourseController::class, 'update'])->middleware('permission:academic-setup.update');
 
@@ -507,6 +548,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
 
         // Audit log: read only. Lines are written by the app itself and cannot be changed here.
         Route::get('/audit-logs', [AuditLogController::class, 'index'])->middleware('permission:audit-log.view');
+        Route::get('/audit-logs/export', [AuditLogController::class, 'export'])->middleware('permission:audit-log.export');
         Route::get('/audit-logs/summary', [AuditLogController::class, 'summary'])->middleware('permission:audit-log.view');
     });
 });

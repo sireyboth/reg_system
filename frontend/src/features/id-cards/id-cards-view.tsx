@@ -68,6 +68,13 @@ export function IdCardsView() {
     setAskPrinted(printCards);
     setPrintCards(null);
   }, [printCards]);
+  const printFailed = useCallback(
+    (err: unknown) => {
+      setPrintCards(null);
+      toast.error("Could not print the cards", { description: getErrorMessage(err) });
+    },
+    [toast],
+  );
   // Goes up when cards were marked, to reload the list and clear the ticks.
   const [marked, setMarked] = useState(0);
   const [pdfCards, setPdfCards] = useState<IdCardData[] | null>(null);
@@ -158,7 +165,7 @@ export function IdCardsView() {
       <div className="mx-auto w-full max-w-[1600px]">
         <PageHeader
           title="ID Cards"
-          description="Click a card to upload its photo, enable the student's own upload, edit or print it."
+          description="Click a card to manage it."
           actions={
             <SharePublicLink
               path={PUBLIC_PHOTO_PATH}
@@ -190,12 +197,12 @@ export function IdCardsView() {
           setMarked((n) => n + 1);
         }}
         title={askPrinted?.length === 1 ? "Did the card print?" : `Did the ${askPrinted?.length ?? 0} cards print?`}
-        description="Printed cards are marked and locked, so they are not printed twice. You can allow them again at any time."
+        description="Printed cards are locked. You can unlock them anytime."
         confirmLabel="Yes, mark as printed"
         pendingLabel="Saving…"
         cancelLabel="No, not printed"
       />
-      {printCards && <PrintSheet cards={printCards} onDone={donePrinting} />}
+      {printCards && <PrintSheet cards={printCards} onDone={donePrinting} onError={printFailed} />}
       {pdfCards && (
         <PdfExport cards={pdfCards} onDone={pdfDone} onError={pdfFailed} />
       )}
@@ -758,7 +765,7 @@ function CardBrowser({
             {data ? `${total.toLocaleString()} student${total === 1 ? "" : "s"}` : "Loading students…"}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 max-w-full items-center gap-2">
           {view === "cards" && (
             <ChoiceSelect
               aria-label="Sort cards by"

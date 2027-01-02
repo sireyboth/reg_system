@@ -38,7 +38,7 @@ export function RowActions({ subject, actions, inlineLimit = 2 }: RowActionsProp
 
   if (actions.length <= inlineLimit) {
     return (
-      <div className="flex justify-end gap-1">
+      <div className="row-actions flex justify-end gap-1">
         {actions.map((a) =>
           a.hidden ? (
             <span key={a.id} className="size-8 shrink-0" aria-hidden="true" />
@@ -63,7 +63,7 @@ export function RowActions({ subject, actions, inlineLimit = 2 }: RowActionsProp
   const safe = visible.filter((a) => !a.danger);
   const danger = visible.filter((a) => a.danger);
   return (
-    <div className="flex justify-end">
+    <div className="row-actions flex justify-end">
       <Dropdown
         align="end"
         items={[

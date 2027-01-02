@@ -27,7 +27,7 @@ export function StudentAccounts() {
   };
 
   return (
-    <Card title="Student sign-ins" description="Password 123 until the student changes it. 3 wrong tries lock the ID. Used for the calendar, attendance check-in and Digital Docs.">
+    <Card title="Student sign-ins" description="Default password 123. Locks after 3 wrong tries.">
       <form onSubmit={submit} className="mb-3 flex max-w-md items-end gap-2">
         <Input id="account-code" label="Student ID" value={typed} onChange={(e) => setTyped(e.target.value)} containerClassName="flex-1" />
         <Button type="submit" variant="outline" leftIcon={Search} loading={!!code && request.loading}>Look up</Button>

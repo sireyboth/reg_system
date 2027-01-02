@@ -87,11 +87,11 @@ class MajorDetailReport
                 ->sortByDesc(fn (Batch $b) => [str_starts_with((string) $b->code, 'B') ? 1 : 0, strlen((string) ($b->code ?? $b->name_en)), $b->code ?? $b->name_en])
                 ->map(fn (Batch $b) => ['id' => $b->id, 'label' => $b->code ?? $b->name_en])->values()->all(),
             'cells' => array_map(fn ($r) => [
-                'major_id' => $r['major_id'], 'degree_type_id' => $r['degree_type_id'], 'shift_id' => $r['shift_id'], 'values' => $r['values'],
+                'major_id' => $r['major_id'], 'degree_type_id' => $r['degree_type_id'], 'shift_id' => $r['shift_id'], 'values' => $r['values'], 'female' => $r['female'],
             ], $cells),
-            'batch_cells' => array_map(fn ($r) => ['batch_id' => $r['batch_id'], 'shift_id' => $r['shift_id'], 'values' => $r['values']], $batchRows),
+            'batch_cells' => array_map(fn ($r) => ['batch_id' => $r['batch_id'], 'shift_id' => $r['shift_id'], 'values' => $r['values'], 'female' => $r['female']], $batchRows),
             'term_cells' => array_map(fn ($r) => [
-                'year_level' => $r['year_level'], 'semester' => $r['semester'], 'shift_id' => $r['shift_id'], 'values' => $r['values'],
+                'year_level' => $r['year_level'], 'semester' => $r['semester'], 'shift_id' => $r['shift_id'], 'values' => $r['values'], 'female' => $r['female'],
             ], $termRows),
             'year_levels' => (int) config('students.sheet_year_levels'),
             'semesters_per_year' => (int) config('students.semesters_per_year'),

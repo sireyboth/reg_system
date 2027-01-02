@@ -3,6 +3,7 @@
 import type { MouseEvent } from "react";
 import { Icon, Moon, Sun } from "@/components/icons";
 import { Tooltip } from "@/components/ui/tooltip";
+import { cn } from "@/lib/cn";
 import { applyTheme, type ResolvedTheme } from "@/lib/preferences";
 import { useTheme } from "@/providers/theme-provider";
 
@@ -49,7 +50,7 @@ function switchThemeWithReveal(next: ResolvedTheme, origin: DOMRect, commit: () 
  * theme) are swapped by CSS on html[data-theme], so the correct icon shows on first paint (the boot
  * script sets data-theme before React hydrates) without a hydration mismatch.
  */
-export function ThemeToggle() {
+export function ThemeToggle({ label = "Toggle dark mode", hint = "Toggle theme", size = 17, className }: { label?: string; hint?: string; size?: number; className?: string }) {
   const { resolvedTheme, setPreference } = useTheme();
 
   const onClick = (event: MouseEvent<HTMLButtonElement>) => {
@@ -58,15 +59,15 @@ export function ThemeToggle() {
   };
 
   return (
-    <Tooltip content="Toggle theme" side="bottom">
+    <Tooltip content={hint} side="bottom">
       <button
         type="button"
         onClick={onClick}
-        aria-label="Toggle dark mode"
-        className="pressable relative inline-flex size-9 items-center justify-center rounded-lg text-fg hover:bg-surface-hover"
+        aria-label={label}
+        className={cn("pressable relative inline-flex size-9 items-center justify-center rounded-lg text-fg hover:bg-surface-hover", className)}
       >
-        <Icon icon={Moon} size={17} className={`${iconMotion} ${swapOut}`} />
-        <Icon icon={Sun} size={17} className={`${iconMotion} rotate-90 scale-50 opacity-0 ${swapIn}`} />
+        <Icon icon={Moon} size={size} className={`${iconMotion} ${swapOut}`} />
+        <Icon icon={Sun} size={size} className={`${iconMotion} rotate-90 scale-50 opacity-0 ${swapIn}`} />
       </button>
     </Tooltip>
   );

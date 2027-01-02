@@ -2,6 +2,8 @@
 
 import { useId, useLayoutEffect, type CSSProperties, type ReactNode } from "react";
 import { Icon, type IconComponent } from "@/components/icons";
+import { useActiveInView } from "@/hooks/use-active-in-view";
+import { useTitleInBar } from "@/hooks/use-title-in-bar";
 import { cn } from "@/lib/cn";
 
 /**
@@ -104,8 +106,8 @@ export function StatCard({
 }) {
   const pct = of ? Math.round((value / of) * 100) : null;
   return (
-    <div className="exam-stat exam-rise p-4 sm:p-5" style={{ ...toneStyle(tone), animationDelay: `${delay}ms` }}>
-      <div className="flex items-start justify-between gap-3">
+    <div className="exam-stat exam-rise p-3.5 sm:p-5" style={{ ...toneStyle(tone), animationDelay: `${delay}ms` }}>
+      <div className="flex items-start justify-between gap-2 sm:gap-3 max-sm:[&>span]:size-8 max-sm:[&>span]:rounded-lg">
         <div className="min-w-0">
           <p className="text-[13px] text-fg-muted">{label}</p>
           <p className="mt-1 flex items-baseline gap-1.5">
@@ -138,21 +140,25 @@ export function ExamHero({
   chips,
   actions,
   aside,
+  titleInTabs = false,
 }: {
   eyebrow?: ReactNode;
   title: ReactNode;
   chips?: ReactNode;
   actions?: ReactNode;
   aside?: ReactNode;
+  /** As in PageHeader: the tabs already name the page, so a phone does not show the title. */
+  titleInTabs?: boolean;
 }) {
+  const titleInBar = useTitleInBar(title) || titleInTabs;
   return (
     <header className="exam-rise mb-5 sm:mb-6">
       <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
         <div className="min-w-0">
           {eyebrow && <div className="mb-2 flex flex-wrap items-center gap-2">{eyebrow}</div>}
-          <h1 className="text-[22px] font-semibold leading-tight tracking-tight sm:text-[26px]">{title}</h1>
-          {chips && <div className="mt-2 flex flex-wrap gap-2">{chips}</div>}
-          {actions && <div className="mt-4 flex flex-wrap items-center gap-2">{actions}</div>}
+          <h1 className={cn("text-[22px] font-semibold leading-tight tracking-tight sm:text-[26px]", titleInBar && "max-md:sr-only")}>{title}</h1>
+          {chips && <div className={cn("flex flex-wrap gap-2", titleInBar ? "md:mt-2" : "mt-2")}>{chips}</div>}
+          {actions && <div className="page-actions mt-3 flex flex-wrap items-center gap-2 sm:mt-4">{actions}</div>}
         </div>
         {aside && <div className="shrink-0">{aside}</div>}
       </div>
@@ -275,8 +281,10 @@ export function DayTabs({
 
 /** Small segmented tabs (two or three options). */
 export function SegmentedTabs<T extends string>({ items, value, onChange }: { items: { id: T; label: ReactNode }[]; value: T; onChange: (id: T) => void }) {
+  const strip = useActiveInView<HTMLDivElement>(value);
   return (
-    <div className="inline-flex gap-1 rounded-xl border border-border bg-surface-muted p-1">
+    // Wider than the screen: the strip slides, each name stays on one line.
+    <div ref={strip} className="tab-strip inline-flex max-w-full gap-1 overflow-x-auto rounded-xl border border-border bg-surface-muted p-1 align-top">
       {items.map((t) => (
         <button
           key={t.id}
@@ -284,7 +292,7 @@ export function SegmentedTabs<T extends string>({ items, value, onChange }: { it
           aria-pressed={value === t.id}
           onClick={() => onChange(t.id)}
           className={cn(
-            "min-h-8 rounded-lg px-3 text-sm transition-all",
+            "min-h-8 shrink-0 rounded-lg px-3 text-sm whitespace-nowrap transition-all max-md:min-h-9 max-md:grow",
             value === t.id ? "bg-surface font-semibold text-fg shadow-sm ring-1 ring-border" : "text-fg-muted hover:text-fg",
           )}
         >

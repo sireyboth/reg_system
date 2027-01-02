@@ -119,6 +119,8 @@ export function UploadPassSwitch({ card, onSaved }: { card: IdCardData; onSaved:
 /** Whether the student used up their portal sign-ins (the portal then refuses to sign them in). */
 export const signInBlocked = (card: IdCardData) => !!card.portal_sign_ins && card.portal_sign_ins.used >= card.portal_sign_ins.limit;
 
+const resetFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
 /** Lets a student who used up their portal sign-ins sign in again, with a toast. */
 export function useResetSignIns(onSaved: (card: IdCardData) => void) {
   const toast = useToast();
@@ -147,12 +149,12 @@ export function useResetManySignIns(onSaved: () => void) {
 
 /**
  * On the student's card: how many of their portal sign-ins are used. Each student ID may sign in a few
- * times (3); then the portal shows a warning and refuses, until an admin allows it again here.
+ * times (3); then the portal refuses until 12 hours after the last sign-in, or until an admin allows it here.
  */
 export function SignInLimitPanel({ card, onSaved }: { card: IdCardData; onSaved: (card: IdCardData) => void }) {
   const reset = useResetSignIns(onSaved);
   if (!card.portal_sign_ins) return null;
-  const { used, limit } = card.portal_sign_ins;
+  const { used, limit, resets_at } = card.portal_sign_ins;
   const blocked = used >= limit;
 
   return (
@@ -166,8 +168,8 @@ export function SignInLimitPanel({ card, onSaved }: { card: IdCardData; onSaved:
         </p>
         <p className="text-xs text-fg-muted">
           {blocked
-            ? "Blocked: this student cannot sign in any more. Allow it again if they need to."
-            : `Each student ID can sign in ${limit} times. Refreshing the page does not count.`}
+            ? `Blocked${resets_at ? ` until ${resetFormat.format(new Date(resets_at))}, then it opens by itself` : ""}. Allow it now if they need it sooner.`
+            : `Each student ID can sign in ${limit} times. The count starts again 12 hours after the last sign-in. Refreshing the page does not count.`}
         </p>
       </div>
       {blocked && (

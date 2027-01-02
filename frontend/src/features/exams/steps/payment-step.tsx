@@ -94,7 +94,7 @@ export function PaymentStep({ period, onChanged }: { period: ExamPeriodDetail; o
         flush
         className="exam-accent-top"
         title={<CardHeading icon={Wallet} tone="green">Payment verification</CardHeading>}
-        description="Open a student to mark each subject from the Customer Service invoice. Only Paid subjects can be scheduled."
+        description="Only Paid subjects can be scheduled."
         actions={
           <div className="flex flex-wrap gap-2">
             {can("exam-periods.export") && (
@@ -189,7 +189,7 @@ export function PaymentStep({ period, onChanged }: { period: ExamPeriodDetail; o
         <SignersEditor
           signers={signers}
           labels={SIGNER_LABELS}
-          description="Printed under the Excel payment list. Leave a block empty to hide it. The right block also gets the export day's lunar and solar date."
+          description="Printed under the list. Empty blocks are hidden."
           editable={can("exam-periods.update")}
           save={(s) => examsApi.savePaymentSigners(period.id, s)}
           onSaved={setSigners}

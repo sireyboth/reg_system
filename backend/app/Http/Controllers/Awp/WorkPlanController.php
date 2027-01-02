@@ -78,10 +78,13 @@ class WorkPlanController extends Controller
     public function alerts(Request $request): JsonResponse
     {
         $user = $request->user();
+        $units = $user->isSuperAdmin() ? null : ($user->awpUnits() ?: null);
 
         return response()->json(['data' => [
             'mine' => $this->plan->mine($user->id, $this->today()),
-            'units' => $this->plan->alerts($this->today(), $user->isSuperAdmin() ? null : ($user->awpUnits() ?: null), 14),
+            'calendar' => $this->plan->calendar($this->today(), $units, config('awp.popup_days')),
+            'notes' => $this->plan->notes($this->today(), $units, config('awp.popup_days')),
+            'units' => $this->plan->alerts($this->today(), $units, 14),
         ]]);
     }
 

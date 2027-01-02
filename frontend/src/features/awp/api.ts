@@ -76,8 +76,14 @@ export type UnitAlert = {
   name: string;
   overdue: number;
   due_soon: number;
-  items: { wbs: string; name: string; person: string | null; due_date: string; overdue: boolean }[];
+  items: { wbs: string; name: string; person: string | null; focal: string | null; due_date: string; overdue: boolean }[];
 };
+
+/** One day of the sign-in pop-up's calendar: an activity starting or due on it. */
+export type PlanDate = { id: number; date: string; type: "start" | "due"; unit: number; wbs: string; name: string; person: string | null; focal: string | null };
+
+/** One big note of the sign-in pop-up. */
+export type PlanNote = { id: number; unit: number; name: string; priority: string | null; date: string; type: "start" | "due" | "overdue"; person: string | null; focal: string | null };
 
 export type Member = { id: number; name: string; email: string; unit: number | null };
 
@@ -106,7 +112,7 @@ export const awpApi = {
   people: (unit: number, signal?: AbortSignal) => api.get<{ data: { id: number; name: string; unit: number | null }[] }>("/awp/people", { query: { unit }, signal }).then((r) => r.data),
   update: (id: number, input: ActivityInput, allow_duplicate: boolean) => api.put(`/awp/activities/${id}`, { ...input, allow_duplicate }),
   remove: (id: number) => api.delete(`/awp/activities/${id}`),
-  alerts: (signal?: AbortSignal) => api.get<{ data: { mine: MyActivity[]; units: UnitAlert[] } }>("/awp/alerts", { signal }).then((r) => r.data),
+  alerts: (signal?: AbortSignal) => api.get<{ data: { mine: MyActivity[]; units: UnitAlert[]; calendar: PlanDate[]; notes: { items: PlanNote[]; older_overdue: number } } }>("/awp/alerts", { signal }).then((r) => r.data),
   members: (signal?: AbortSignal) => api.get<{ data: Member[] }>("/awp/members", { signal }).then((r) => r.data),
   assign: (userId: number, unit: number | null) => api.put(`/awp/members/${userId}`, { unit }),
 };

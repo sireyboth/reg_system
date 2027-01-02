@@ -148,7 +148,17 @@ export const GUIDE: { mark: string; meaning: string; count: number; action: stri
 
 const GUIDE_HEIGHT = 17;
 const SIGNATURES_TOP = PAGE.height - 36;
+/** The line about the old campus, only for a student who moved campus this semester. */
+const BEFORE_HEIGHT = 10.5;
 const MIN_ROWS = 5;
+
+/** "Before moving from SMC on 15-Dec-2026 ...: Accounting P 5, L 0, E 1, U 2; ...", or "" for a student who did not move. */
+function beforeTransferText({ before_transfer }: ReportCardData): string {
+  const [first] = before_transfer;
+  if (!first) return "";
+  const classes = before_transfer.map((c) => `${c.subject}: P ${c.totals.present}, L ${c.totals.late}, E ${c.totals.excused}, U ${c.totals.unexcused}`);
+  return `មុនពេលប្តូរសាខា / Before moving from ${first.campus?.name_en ?? "the old campus"} on ${dateText(first.left_on)} (absences in the same subject count in the remarks above): ${classes.join("; ")}`;
+}
 
 function page(pdf: jsPDF, card: ReportCardData, logo: Awaited<ReturnType<typeof loadLogo>>) {
   const { margin } = PAGE;
@@ -187,7 +197,8 @@ function page(pdf: jsPDF, card: ReportCardData, logo: Awaited<ReturnType<typeof 
 
   // The two tables fill the page: empty rows when there are few subjects, lower rows when there are many.
   const rows = Math.max(MIN_ROWS, card.subjects.length);
-  const rowHeight = (SIGNATURES_TOP - y - 9 - 9 - 11 - GUIDE_HEIGHT) / (2 * rows);
+  const before = beforeTransferText(card);
+  const rowHeight = (SIGNATURES_TOP - y - 9 - 9 - 11 - GUIDE_HEIGHT - (before ? BEFORE_HEIGHT : 0)) / (2 * rows);
   const blankRows = (columns: [number, number][]) => {
     for (let i = card.subjects.length; i < rows; i++) {
       columns.forEach(([a, b]) => put("", a, b, y, rowHeight));
@@ -249,11 +260,16 @@ function page(pdf: jsPDF, card: ReportCardData, logo: Awaited<ReturnType<typeof 
     at(fixed(s.attendance_score), 7, 7, { fill: SOFT });
     at(s.today ?? "No class", 8, 8, s.today ? undefined : { bold: false, italic: true, size: 7.5, ink: [130, 130, 130] });
     const alert = s.alert && ALERTS[s.alert.key];
-    const text = [s.alert && `${s.alert.key === "retake_course" ? "X  " : ""}${s.alert.en.toUpperCase()}`, s.attendance_remark, changedDaysText(s.changed_days).replace(" · ", "; ")].filter(Boolean).join("  -  ");
+    const text = [s.alert && `${s.alert.key === "retake_course" ? "X  " : ""}${s.alert.en.toUpperCase()}`, s.absences_before > 0 && `U + E = ${s.absences} with ${s.absences_before} at the old campus`, s.attendance_remark, changedDaysText(s.changed_days).replace(" · ", "; ")].filter(Boolean).join("  -  ");
     at(text, 9, 15, { align: "left", lines: 2, ...(alert ? { fill: alert.fill, ink: alert.ink } : { bold: false }) });
     y += rowHeight;
   });
   blankRows([[0, 0], [1, 1], [2, 2], [3, 3], [4, 4], [5, 5], [6, 6], [7, 7], [8, 8], [9, 15]]);
+
+  if (before) {
+    cell(pdf, before, margin, y + 1.5, full, BEFORE_HEIGHT - 1.5, { align: "left", size: 8, lines: 2, fill: SOFT });
+    y += BEFORE_HEIGHT;
+  }
 
   // The guide for parents: a highlighted note, the letters in one row and the absence limits under them.
   y += 2;

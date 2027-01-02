@@ -1,13 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowDown, ArrowRight, ArrowUp, BookOpen, Pencil, Plus, Trash, Upload } from "@/components/icons";
-import { Badge, Button, Card, Checkbox, ConfirmationDialog, EmptyState, ErrorState, RowActions, SearchInput, Skeleton, useToast } from "@/components/ui";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BookOpen, Pencil, Plus, Trash, Upload } from "@/components/icons";
+import { Badge, Button, Card, Checkbox, ConfirmationDialog, EmptyState, ErrorState, Modal, RowActions, SearchInput, Skeleton, useToast } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api/errors";
 import { useAuth } from "@/providers/auth-provider";
-import { studentsApi, type Course, type FoundationCourse, type FoundationItem } from "./api";
+import { studentsApi, type Course, type FoundationCourse, type FoundationItem, type FoundationList } from "./api";
 import { CourseModal } from "./courses-setup";
 import { SetupImportModal } from "./setup-import-modal";
 import { ChoiceSelect, toOptions, useLookups } from "./shared";
@@ -25,10 +25,12 @@ export function FoundationCoursesSetup() {
   const [importing, setImporting] = useState(false);
   // Bumped after an import, so the open list is read again.
   const [version, setVersion] = useState(0);
-  const [batchId, setBatchId] = useState("");
-  const [majorId, setMajorId] = useState("");
+  /** The batch and major being looked at; null = the overview of the lists that have courses. */
+  const [open, setOpen] = useState<{ batchId: number; majorId: number } | null>(null);
+  const [adding, setAdding] = useState(false);
   const batches = toOptions(lookups.data?.batches);
   const majors = toOptions(lookups.data?.majors, true);
+  const nameOf = (options: { value: string; label: string }[], id: number) => options.find((o) => o.value === String(id))?.label ?? "";
 
   return (
     <Card
@@ -36,21 +38,45 @@ export function FoundationCoursesSetup() {
       title="Foundation courses"
       description="The courses printed on the Foundation Certificate, in Khmer and English."
       actions={
-        can("academic-setup.create") && (
-          <Button size="sm" variant="outline" leftIcon={Upload} onClick={() => setImporting(true)}>
-            Import
-          </Button>
-        )
+        <div className="flex gap-2">
+          {can("academic-setup.create") && (
+            <Button size="sm" variant="outline" leftIcon={Upload} onClick={() => setImporting(true)}>
+              Import
+            </Button>
+          )}
+          {can("academic-setup.update") && (
+            <Button size="sm" leftIcon={Plus} onClick={() => setAdding(true)}>
+              Add
+            </Button>
+          )}
+        </div>
       }
     >
-      <div className="grid gap-3 border-b border-border p-4 sm:grid-cols-2">
-        <ChoiceSelect label="Batch" value={batchId} onChange={setBatchId} options={batches} emptyLabel="Choose a batch…" />
-        <ChoiceSelect label="Major" value={majorId} onChange={setMajorId} options={majors} disabled={!batchId} emptyLabel={batchId ? "Choose a major…" : "Choose a batch first"} />
-      </div>
-      {batchId && majorId ? (
-        <CourseList key={`${batchId}-${majorId}-${version}`} batchId={Number(batchId)} majorId={Number(majorId)} batches={batches} majors={majors} />
+      {open ? (
+        <>
+          <div className="flex flex-wrap items-center gap-3 border-b border-border p-4">
+            <Button size="sm" variant="outline" leftIcon={ArrowLeft} onClick={() => setOpen(null)}>
+              All lists
+            </Button>
+            <h3 className="text-sm font-semibold">
+              {nameOf(batches, open.batchId)} · {nameOf(majors, open.majorId)}
+            </h3>
+          </div>
+          <CourseList key={`${open.batchId}-${open.majorId}-${version}`} batchId={open.batchId} majorId={open.majorId} batches={batches} majors={majors} />
+        </>
       ) : (
-        <EmptyState compact icon={BookOpen} title={batchId ? "Choose a major" : "Choose a batch first"} description="Each batch and major has its own list." />
+        <ListOverview key={version} onOpen={setOpen} />
+      )}
+      {adding && (
+        <ChooseListModal
+          batches={batches}
+          majors={majors}
+          onClose={() => setAdding(false)}
+          onChosen={(chosen) => {
+            setOpen(chosen);
+            setAdding(false);
+          }}
+        />
       )}
       {importing && (
         <SetupImportModal
@@ -61,6 +87,89 @@ export function FoundationCoursesSetup() {
         />
       )}
     </Card>
+  );
+}
+
+/** Every batch and major that has courses, grouped by batch. */
+function ListOverview({ onOpen }: { onOpen: (list: { batchId: number; majorId: number }) => void }) {
+  const { data, error, refetch } = useRequest((signal) => studentsApi.foundationLists(signal), "foundation-lists");
+
+  if (error) return <ErrorState description={getErrorMessage(error)} onRetry={refetch} />;
+  if (!data) return <div className="p-4"><Skeleton className="h-32 w-full" /></div>;
+  if (data.length === 0) return <EmptyState compact icon={BookOpen} title="No foundation courses yet" description="Add a list for a batch and major, or import one." />;
+
+  const byBatch = new Map<number, FoundationList[]>();
+  data.forEach((list) => byBatch.set(list.batch_id, [...(byBatch.get(list.batch_id) ?? []), list]));
+
+  return (
+    <div className="flex flex-col gap-5 p-4">
+      {[...byBatch.values()].map((lists) => (
+        <section key={lists[0].batch_id} aria-label={lists[0].batch} className="overflow-hidden rounded-lg border border-border">
+          <h3 className="border-b border-border bg-surface-muted px-3 py-2 text-sm font-semibold">{lists[0].batch}</h3>
+          <ul>
+            {lists.map((list) => (
+              <li key={list.major_id} className="border-t border-border first:border-t-0">
+                <button
+                  type="button"
+                  onClick={() => onOpen({ batchId: list.batch_id, majorId: list.major_id })}
+                  className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-surface-hover"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm">{list.major}</span>
+                    {list.major_kh && <span lang="km" className="block text-xs text-fg-muted">{list.major_kh}</span>}
+                  </span>
+                  <span className="text-right text-xs tabular-nums text-fg-muted">
+                    <span className="block">Semester I: {list.semester_1} · Semester II: {list.semester_2}</span>
+                    <span className="block">{list.credits} credits</span>
+                  </span>
+                  <ArrowRight className="size-4 shrink-0 text-fg-subtle" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+/** "Add": picks the batch and major whose list to build. It appears in the overview once it has a course. */
+function ChooseListModal({
+  batches,
+  majors,
+  onClose,
+  onChosen,
+}: {
+  batches: { value: string; label: string }[];
+  majors: { value: string; label: string }[];
+  onClose: () => void;
+  onChosen: (list: { batchId: number; majorId: number }) => void;
+}) {
+  const [batchId, setBatchId] = useState("");
+  const [majorId, setMajorId] = useState("");
+
+  return (
+    <Modal
+      open
+      title="Add foundation courses"
+      description="Choose the batch and major, then add their courses."
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button disabled={!batchId || !majorId} onClick={() => onChosen({ batchId: Number(batchId), majorId: Number(majorId) })}>
+            Continue
+          </Button>
+        </>
+      }
+    >
+      <div className="grid gap-3">
+        <ChoiceSelect label="Batch" value={batchId} onChange={setBatchId} options={batches} emptyLabel="Choose a batch…" />
+        <ChoiceSelect label="Major" value={majorId} onChange={setMajorId} options={majors} emptyLabel="Choose a major…" />
+      </div>
+    </Modal>
   );
 }
 

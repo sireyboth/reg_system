@@ -128,7 +128,7 @@ export function ScoresSection({
       <Input
         id={`transfer-${year}`}
         label={`Year ${year}: transferred from`}
-        hint="Leave empty if the student studied this year here. When filled, the transcript prints “Transfer from …” and the scores below are disabled."
+        hint="Only for transfer students. Fills “Transfer from …” on the transcript."
         maxLength={150}
         value={transfers[String(year)] ?? ""}
         onChange={(e) => onTransferChange(year, e.target.value)}

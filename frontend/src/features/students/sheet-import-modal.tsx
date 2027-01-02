@@ -26,7 +26,7 @@ export function useRegisterStudentsOption(): { createStudents: boolean; option: 
         {canRegister && (
           <Checkbox
             label="Register students not in the student list"
-            description="A row whose ID is not registered becomes a new student (same checks as the student import). Untick to reject those rows instead."
+            description="Unknown IDs become new students. Untick to reject them."
             checked={checked}
             onCheckedChange={setChecked}
           />

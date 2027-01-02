@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Camera, CalendarDays, CircleExclamationPoint, GraduationCap, ImageOff, MapPin, User, type IconComponent } from "@/components/icons";
+import { useTabBarHidden } from "@/components/layout/tab-bar";
 import { Button, Card, Checkbox, ErrorState, Input, PageContainer, PageHeader, PageSkeleton, useToast } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { useAsyncAction } from "@/hooks/use-async-action";
@@ -10,8 +11,8 @@ import { useRequest } from "@/hooks/use-request";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
 import { useAuth } from "@/providers/auth-provider";
 import { idCardsApi } from "@/features/id-cards/api";
-import { checkPhoto } from "@/features/id-cards/check-photo";
-import { PhotoError, shrinkPhoto } from "@/features/id-cards/shrink-photo";
+import { prepareCardPhoto } from "@/features/id-cards/check-photo";
+import { PhotoError } from "@/features/id-cards/shrink-photo";
 import { studentsApi, type Lookups, type StudentDetail } from "./api";
 import { SECTION_ID, type CertificateSection } from "./certificate-fields";
 import { ChoiceSelect, codeOptions, fixedOptions, Textarea, toOptions, useLookups } from "./shared";
@@ -158,6 +159,7 @@ export function StudentFormView({ id }: { id?: number }) {
 }
 
 function StudentForm({ lookups, student }: { lookups: Lookups; student: StudentDetail | null }) {
+  useTabBarHidden(); // the Save bar takes its place
   const router = useRouter();
   const toast = useToast();
   const isEdit = !!student;
@@ -324,9 +326,7 @@ function StudentForm({ lookups, student }: { lookups: Lookups; student: StudentD
             setPhotoError(null);
             if (!picked) return;
             try {
-              const ready = await shrinkPhoto(picked);
-              await checkPhoto(ready);
-              setPhoto(ready);
+              setPhoto(await prepareCardPhoto(picked));
             } catch (err) {
               setPhoto(null);
               setPhotoError(err instanceof PhotoError ? err.message : "This photo could not be opened. Please choose a JPG or PNG image.");
@@ -411,7 +411,7 @@ function StudentForm({ lookups, student }: { lookups: Lookups; student: StudentD
       <Section title="Class and campus" description="The same ID, major and batch cannot be registered twice.">
         <ChoiceSelect id="f-faculty_id" label="Faculty" emptyLabel="Any faculty" hint="Narrows the majors in the Study section." options={toOptions(lookups.faculties)} {...select("faculty_id")} />
         <ChoiceSelect id="f-shift_id" label="Shift" required options={toOptions(lookups.shifts, true)} {...select("shift_id")} />
-        <ChoiceSelect id="f-campus_id" label="Campus" required options={toOptions(lookups.campuses)} {...select("campus_id")} />
+        <ChoiceSelect id="f-campus_id" label="Campus" required hint={isEdit ? "Only to correct a mistake. For a student who really moves, use Campus Transfer: it keeps the history." : undefined} options={toOptions(lookups.campuses)} {...select("campus_id")} />
         <ChoiceSelect id="f-intake_id" label="Intake" required options={toOptions(lookups.intakes)} {...select("intake_id")} />
         <ChoiceSelect id="f-class_group_id" label="Group" options={toOptions(lookups.class_groups)} {...select("class_group_id")} />
         {!isEdit && (
@@ -438,7 +438,7 @@ function StudentForm({ lookups, student }: { lookups: Lookups; student: StudentD
       </Section>
 
       {isEdit ? (
-        <Card title="Scholarships · អាហារូបករណ៍" description="A student can have several scholarships: add, edit or remove them on the profile's Scholarships tab." />
+        <Card title="Scholarships · អាហារូបករណ៍" description="Manage scholarships on the profile." />
       ) : (
         <Section title="Scholarship · អាហារូបករណ៍" description="Optional. Choose where it comes from to add one; more can be added later on the profile.">
           <ChoiceSelect id="f-sch-source" label="From" emptyLabel="— No scholarship —" options={fixedOptions(lookups.scholarship_sources)} value={scholarship.source} onChange={setSch("source")} />
@@ -489,8 +489,8 @@ function StudentForm({ lookups, student }: { lookups: Lookups; student: StudentD
         />
       </Section>
 
-      <div className="sticky bottom-0 z-20 -mx-4 border-t border-border bg-surface/95 backdrop-blur sm:-mx-6">
-        <div className="flex items-center justify-end gap-3 px-4 py-3 sm:px-6">
+      <div className="sticky bottom-0 z-20 -mx-3 border-t border-border bg-surface/95 backdrop-blur sm:-mx-6">
+        <div className="flex flex-wrap items-center justify-end gap-3 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] max-sm:[&>button]:flex-1 max-sm:[&>p]:w-full sm:px-6">
           {errorCount > 0 && <p className="mr-auto text-sm text-danger">Check {errorCount} highlighted field{errorCount > 1 ? "s" : ""}.</p>}
           <Button variant="outline" type="button" onClick={() => router.back()} disabled={pending}>
             Cancel

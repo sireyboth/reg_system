@@ -55,6 +55,13 @@ return [
             'group' => 'Student Management',
             'actions' => ['view', 'create'],
         ],
+        // A student moves to another campus of the school. view: the list and history, create: transfer a
+        // student, delete: undo a transfer made by mistake, export: Excel list
+        'campus-transfers' => [
+            'label' => 'Campus Transfer',
+            'group' => 'Student Management',
+            'actions' => ['view', 'create', 'delete', 'export'],
+        ],
         'retakes' => [
             'label' => 'Retake & Add Subject',
             'group' => 'Student Management',
@@ -64,6 +71,13 @@ return [
             'label' => "Student's Problem",
             'group' => 'Student Management',
             'actions' => ['view', 'create', 'update', 'delete'],
+        ],
+        // What the office writes for the students' start page (/home). view: open the page, create / update /
+        // delete: notices, update: also the opening hours and place, export: Excel list
+        'student-home' => [
+            'label' => 'Student Home Page',
+            'group' => 'Student Management',
+            'actions' => ['view', 'create', 'update', 'delete', 'export'],
         ],
         'monthly-report' => [
             'label' => 'Monthly Report',
@@ -140,7 +154,7 @@ return [
         'audit-log' => [
             'label' => 'Audit Log',
             'group' => 'Administration',
-            'actions' => ['view'],
+            'actions' => ['view', 'export'],
         ],
         'ui-library' => [
             'label' => 'UI Library',

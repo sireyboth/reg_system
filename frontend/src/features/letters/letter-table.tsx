@@ -295,7 +295,7 @@ function LinkRecordModal({ letter, onClose, onLinked }: { letter: Letter; onClos
     <Modal
       open
       title={`Link ${letter.reference} to a certificate record`}
-      description="Find the student by ID or name. Once linked, this letter counts as the record's one-time document. What was printed on the letter is not changed."
+      description="Search by ID or name. The printed letter does not change."
       onClose={onClose}
       dismissible={!pending}
       footer={
@@ -336,7 +336,7 @@ function ReissueModal({ letter, onClose, onRequested }: { letter: Letter; onClos
     <Modal
       open
       title={`Request reissue of ${letter.reference}?`}
-      description="The letter will wait as Reissue pending. A different person with approval rights decides; only then is a new number taken."
+      description="Waits for another person's approval before a new number."
       onClose={onClose}
       dismissible={!pending}
       footer={

@@ -36,7 +36,7 @@ export function StatusPicker({
   size?: "sm" | "md";
 }) {
   return (
-    <div className="inline-flex gap-1" role="group" aria-label="Mark">
+    <div className="inline-flex gap-1 max-sm:flex max-sm:flex-1" role="group" aria-label="Mark">
       {STATUSES.map((s) => (
         <button
           key={s.id}
@@ -46,7 +46,7 @@ export function StatusPicker({
           disabled={disabled}
           onClick={() => value !== s.id && onPick(s.id)}
           className={cn(
-            "inline-flex items-center justify-center rounded-md font-bold transition-colors disabled:opacity-50",
+            "inline-flex items-center justify-center rounded-md font-bold max-sm:h-10 max-sm:w-auto max-sm:min-w-7 max-sm:flex-1 transition-colors disabled:opacity-50",
             size === "sm" ? "size-7 text-xs" : "size-8 text-sm",
             value === s.id ? cn(s.className, "ring-2 ring-current/40") : "border border-border text-fg-muted hover:bg-surface-muted",
           )}

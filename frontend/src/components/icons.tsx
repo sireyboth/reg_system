@@ -17,6 +17,7 @@ export {
   Hourglass,
   Paperclip,
   ArrowLeft,
+  ArrowLeftRight,
   FilePenLine,
   Trash2,
   TriangleAlert,

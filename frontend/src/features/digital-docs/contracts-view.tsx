@@ -93,7 +93,7 @@ export function ContractsView() {
         }
       />
 
-      <div className="mb-5 grid gap-3 sm:grid-cols-3">
+      <div className="mb-5 grid grid-cols-2 gap-3 max-sm:[&>:first-child]:col-span-2 sm:grid-cols-3">
         <StatCard icon={FilePenLine} tone="blue" label="Contracts" value={counts?.total ?? 0} />
         <StatCard icon={CalendarDays} tone="green" label="This month" value={counts?.this_month ?? 0} delay={40} />
         <StatCard icon={Sparkles} tone="orange" label="Special cases" value={counts?.special ?? 0} delay={80} />

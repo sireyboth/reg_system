@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { Icon, type IconComponent } from "@/components/icons";
 import { Tabs as ShadTabs, TabsContent, TabsList, TabsTrigger } from "@/components/shadcn/tabs";
+import { useActiveInView } from "@/hooks/use-active-in-view";
 
 export type TabItem<T extends string = string> = {
   value: T;
@@ -45,9 +46,11 @@ export function Tabs<T extends string = string>({
     onChange?.(next as T);
   };
 
+  const strip = useActiveInView<HTMLDivElement>(selected);
+
   return (
     <ShadTabs value={selected} onValueChange={select} className={className}>
-      <TabsList aria-label={label} variant={variant === "segmented" ? "default" : "line"} className={listClassName}>
+      <TabsList ref={strip} aria-label={label} variant={variant === "segmented" ? "default" : "line"} className={listClassName}>
         {items.map((item) => (
           <TabsTrigger key={item.value} value={item.value} disabled={item.disabled}>
             {item.icon && <Icon icon={item.icon} size={16} motion="pop" />}

@@ -15,9 +15,10 @@ import { statisticsApi, type MonthlyStatistics, type StatisticsFilters } from ".
 import { SegmentedTabs } from "@/features/exams/ui";
 import { ByMonthTrend } from "./by-month-trend";
 import { StatisticsCharts } from "./statistics-charts";
+import { StatisticsTables } from "./statistics-tables";
 import { SHEET_WIDTH, StatisticsSheet } from "./statistics-sheet";
 
-type Tab = "batch" | "month" | "sheet";
+type Tab = "tables" | "batch" | "month" | "sheet";
 
 const thisMonth = () => new Date().toISOString().slice(0, 7);
 
@@ -82,14 +83,15 @@ function ExportMenu({ filters }: { filters: StatisticsFilters }) {
 /** The registrar's one-page monthly statistics, inside the app. */
 export function StatisticsView() {
   const [filters, setFilters] = useState<StatisticsFilters>({});
-  const [tab, setTab] = useState<Tab>("batch");
+  const [tab, setTab] = useState<Tab>("tables");
   const { data, loading, error, refetch } = useRequest((signal) => statisticsApi.get(filters, signal), filters);
 
   return (
     <PageContainer width="full">
       <PageHeader
         title="Monthly Statistics"
-        description="Active and drop by batch compared with the month before, then the registrar's one-page sheet: current, dropped, new, unpaid, paid and absent students by batch, shift and faculty, live from the main list."
+        titleInTabs
+        description="Students by batch for one month, live from the main list."
         actions={<ExportMenu filters={filters} />}
       />
       <div className="flex flex-col gap-5">
@@ -113,13 +115,15 @@ export function StatisticsView() {
           <div className={cn("flex flex-col gap-5 transition-opacity", loading && "opacity-60")}>
             <SegmentedTabs<Tab>
               items={[
-                { id: "batch", label: "By batch" },
+                { id: "tables", label: "Tables" },
+                { id: "batch", label: "Charts" },
                 { id: "month", label: "Month by month" },
                 { id: "sheet", label: "Printed sheet" },
               ]}
               value={tab}
               onChange={setTab}
             />
+            {tab === "tables" && <StatisticsTables data={data} />}
             {tab === "batch" && <StatisticsCharts data={data} />}
             {tab === "month" && <ByMonthTrend data={data.by_month} />}
             {tab === "sheet" && (

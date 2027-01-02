@@ -1,10 +1,12 @@
 <?php
 
+use App\Services\Attendance\LecturerSheetImporter;
 use App\Models\ActivityLog;
 use App\Models\Batch;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\Student;
+use App\Models\StudentSnapshot;
 use App\Models\User;
 use App\Services\Attendance\CalendarReminder;
 use App\Services\Attendance\ParentBot;
@@ -384,6 +386,118 @@ Artisan::command('students:restore
 })->purpose('Restore the deleted students of one batch (IDs starting with 00 only)');
 
 /*
+| Empties Deleted: removes for good the students who are ALREADY in Deleted. Active students are never touched
+| (students:clear --permanent deletes those too). Needed before importing the same ID + Major + Batch again, because
+| a student in Deleted still blocks the import.
+| Kept in Deleted, and listed with the reason:
+| - students with a letter, digital request or contract: the database refuses to delete them, and one would stop the whole run.
+| - students with attendance, scores or a campus transfer: real history that would disappear with them.
+|   To remove one of these anyway: students:delete {id} --permanent (not possible for the first group).
+| --from / --to work like students:restore.
+*/
+Artisan::command('students:purge-deleted
+    {batch? : Batch code, e.g. B24}
+    {--all : Every batch, instead of one}
+    {--from= : Only students deleted at or after this time, Cambodia time ("2026-12-28 14:00")}
+    {--to= : Only students deleted up to and including this minute, Cambodia time ("2026-12-28 15:30")}
+    {--dry-run : Only show what would be deleted}
+    {--yes : Skip the confirmation (for scripts)}', function () {
+    $zone = 'Asia/Phnom_Penh';
+    $code = $this->argument('batch');
+    // Exactly one of the two, so a forgotten batch code never means "everything".
+    if (($code !== null) === (bool) $this->option('all')) {
+        $this->error('Give one batch code (students:purge-deleted B24), or --all for every batch.');
+
+        return 1;
+    }
+    $batch = $code !== null ? Batch::where('code', $code)->first() : null;
+    if ($code !== null && ! $batch) {
+        $this->error("Batch \"{$code}\" is not in Academic Setup.");
+
+        return 1;
+    }
+
+    try {
+        $from = $this->option('from') ? CarbonImmutable::parse($this->option('from'), $zone)->utc() : null;
+        $to = $this->option('to') ? CarbonImmutable::parse($this->option('to'), $zone)->endOfMinute()->utc() : null;
+    } catch (Throwable) {
+        $this->error('--from and --to must be dates like "2026-12-28 14:00".');
+
+        return 1;
+    }
+
+    $keepIfIn = [
+        'letters' => 'letter', 'student_requests' => 'digital request', 'student_contracts' => 'contract',
+        'attendance_records' => 'attendance', 'attendance_grades' => 'class scores', 'student_subject_results' => 'subject scores',
+        'campus_transfers' => 'campus transfer',
+    ];
+    $deleted = fn () => Student::onlyTrashed()
+        ->when($batch, fn ($q) => $q->where('batch_id', $batch->id))
+        ->when($from, fn ($q) => $q->where('deleted_at', '>=', $from))
+        ->when($to, fn ($q) => $q->where('deleted_at', '<=', $to));
+    $has = fn (string $table) => fn ($q) => $q->selectRaw('1')->from($table)->whereColumn("{$table}.student_id", 'students.id');
+    $purge = function () use ($deleted, $has, $keepIfIn) {
+        $query = $deleted();
+        foreach (array_keys($keepIfIn) as $table) {
+            $query->whereNotExists($has($table));
+        }
+
+        return $query;
+    };
+
+    $students = $purge()->with(['batch:id,code', 'campus:id,name_en'])->orderBy('student_code')
+        ->get(['id', 'student_code', 'batch_id', 'campus_id', 'deleted_at']);
+    $total = $deleted()->count();
+    $this->line(($batch ? "Batch {$batch->code}" : 'All batches').": {$total} students in Deleted".($from || $to ? ' for this period.' : '.'));
+
+    if ($total > $students->count()) {
+        $this->warn('Kept in Deleted, they have records that must stay: '.($total - $students->count()));
+        $rows = [];
+        foreach ($keepIfIn as $table => $reason) {
+            foreach ($deleted()->whereExists($has($table))->get(['id', 'student_code', 'name_en']) as $s) {
+                $rows[$s->id] ??= [$s->student_code, $s->name_en, []];
+                $rows[$s->id][2][] = $reason;
+            }
+        }
+        $this->table(['ID', 'Name (EN)', 'Has'], collect($rows)->sortBy(0)->map(fn ($r) => [$r[0], $r[1], implode(', ', $r[2])])->values()->all());
+    }
+    if ($students->isEmpty()) {
+        $this->info('Nothing to delete.');
+
+        return 0;
+    }
+
+    $this->table(['Deleted at (Cambodia)', 'Batch', 'Campus', 'Students', 'First ID', 'Last ID'], $students
+        ->groupBy(fn ($s) => $s->deleted_at->setTimezone($zone)->format('Y-m-d H:i').'|'.$s->batch?->code.'|'.$s->campus?->name_en)->sortKeys()
+        ->map(fn ($group, $name) => [...explode('|', $name, 3), $group->count(), $group->first()->student_code, $group->last()->student_code])
+        ->values()->all());
+    $this->warn("To delete PERMANENTLY: {$students->count()} students, with their semesters, scholarships, history and photos. It cannot be undone.");
+
+    if ($this->option('dry-run')) {
+        $this->line('Preview only. Nothing was changed.');
+
+        return 0;
+    }
+    if (! $this->option('yes')) {
+        if (! $this->input->isInteractive()) {
+            $this->error('Add --yes to run without a terminal.');
+
+            return 1;
+        }
+        if ($this->ask('Type DELETE to continue') !== 'DELETE') {
+            $this->line('Cancelled. Nothing was deleted.');
+
+            return 1;
+        }
+    }
+
+    $photos = forceDeleteStudents($purge);
+    $this->info("Permanently deleted {$students->count()} students and {$photos} ID photos.");
+
+    return 0;
+})->purpose('Empty Deleted: permanently remove students already in Deleted (never active ones)');
+
+/*
 | Adds the missing 00 to student IDs that lost it in Excel (26712 -> 0026712). A student who is also registered
 | under the full ID is merged into that record. Short IDs in exams, sign-ins, phones and certificates are fixed too. The rules are in StudentIdPadder.
 | Safe to run again: fixed students no longer have a short ID.
@@ -673,12 +787,19 @@ Artisan::command('setup:import {--path= : JSON file to load (default: database/d
         collect($stats)->map(fn ($s, $list) => [$list, $s['created'], $s['updated'], $s['skipped']])->values()->all());
 })->purpose('Load Academic Setup lists from the JSON written by setup:export');
 
-Artisan::command('reports:snapshot {month? : Month to save, as YYYY-MM (default: this month)}', function () {
+Artisan::command('reports:snapshot
+    {month? : Month to save, as YYYY-MM (default: this month)}
+    {--if-missing : Leave a month that is already saved as it is}', function () {
     $month = $this->argument('month') ?: now()->format('Y-m');
     if (! preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $month)) {
         $this->error('Month must look like 2026-12.');
 
         return 1;
+    }
+    if ($this->option('if-missing') && StudentSnapshot::query()->where('month', $month)->exists()) {
+        $this->info("{$month} is already saved.");
+
+        return 0;
     }
 
     $snapshot = (new MonthlySnapshotTaker)->take($month);
@@ -944,3 +1065,59 @@ Artisan::command('awp:remind {--show : Print the message instead of sending it}'
 Schedule::command('awp:remind')->dailyAt('08:00')->timezone('Asia/Phnom_Penh');
 
 Schedule::command('calendar:remind')->dailyAt('08:00')->timezone('Asia/Phnom_Penh');
+
+// A month nobody saved with "Update" is lost for good, so it is saved on its last evening. A month the
+// office saved itself is never replaced.
+Schedule::command('reports:snapshot --if-missing')->lastDayOfMonth('23:00')->timezone('Asia/Phnom_Penh');
+
+// Lecturers' own attendance workbooks (registrar's Google Sheets), a whole folder at once. Rules: LecturerSheetImporter.
+// Local or one-off use: it reads files on this computer.
+Artisan::command('attendance:import-sheets {folder : Folder with the lecturers\' .xlsx files (subfolders too)} {--dry-run : Show what would happen and save nothing} {--report= : Write every problem and correction to this .csv file}', function (LecturerSheetImporter $importer) {
+    $folder = (string) $this->argument('folder');
+    if (! is_dir($folder)) {
+        $this->error("Folder not found: {$folder}");
+
+        return 1;
+    }
+    $user = User::query()->whereHas('roles', fn ($q) => $q->where('is_super', true))->orderBy('id')->firstOrFail();
+    $files = collect(new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, FilesystemIterator::SKIP_DOTS)))
+        ->map(fn ($f) => $f->getPathname())->filter(fn ($f) => preg_match('/\.xlsx$/i', $f) && ! str_starts_with(basename($f), '~$'))->sort()->values();
+    $lines = [['File', 'Class', 'Result', 'Detail']];
+    $total = ['ready' => 0, 'refused' => 0, 'skipped' => 0, 'new_class' => 0, 'added' => 0, 'same' => 0, 'kept' => 0, 'days' => 0, 'makeup' => 0];
+    foreach ($files as $file) {
+        $r = $importer->import($file, $user, (bool) $this->option('dry-run'));
+        $total[$r['status']]++;
+        foreach (['new_class', 'added', 'same', 'kept', 'days', 'makeup'] as $key) {
+            $total[$key] += (int) $r[$key];
+        }
+        $short = ltrim(substr($file, strlen($folder)), '\\/');
+        if ($r['status'] === 'skipped') {
+            continue;
+        }
+        $this->line(($r['status'] === 'ready' ? '<info>OK</info>      ' : '<error>REFUSED</error> ').$r['class']
+            .($r['reason'] ? " | {$r['reason']}" : " | {$r['days']} days, {$r['added']} marks, {$r['students']} in the sheet, {$r['listed']} on the list, ".count($r['fixed']).' corrected, '.count($r['problems']).' problems'));
+        if ($r['reason']) {
+            $lines[] = [$short, $r['class'], 'Refused', $r['reason']];
+        }
+        foreach (['fixed' => 'Corrected', 'problems' => 'Not imported'] as $key => $label) {
+            foreach ($r[$key] as $detail) {
+                $lines[] = [$short, $r['class'], $label, $detail];
+            }
+        }
+    }
+    if ($path = $this->option('report')) {
+        $out = fopen($path, 'w');
+        fwrite($out, "\xEF\xBB\xBF"); // so Excel reads Khmer
+        foreach ($lines as $line) {
+            fputcsv($out, $line, escape: '');
+        }
+        fclose($out);
+    }
+    $this->newLine();
+    $this->table(array_keys($total), [array_values($total)]);
+    if ($this->option('dry-run')) {
+        $this->warn('Dry run: nothing was saved.');
+    }
+
+    return 0;
+})->purpose("Import a folder of lecturers' attendance sheets: classes and marks (try --dry-run first)");

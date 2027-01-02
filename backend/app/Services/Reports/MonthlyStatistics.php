@@ -42,8 +42,58 @@ class MonthlyStatistics
     /**
      * @param  array{campus_id?: int|string|null, month?: string|null}  $filters
      * @param  list<int>|null  $campusIds  the user's campuses (null = every campus), applied to saved months
+     * @param  bool  $femaleOnly  count female students only, for the female figures on screen (see withFemale)
      */
-    public function __construct(private array $filters, private ?array $campusIds = null) {}
+    public function __construct(private array $filters, private ?array $campusIds = null, private bool $femaleOnly = false) {}
+
+    /**
+     * Puts the female figures next to every table: the whole report counted again over female students, then
+     * matched by row and column name (a column or row with no female student is 0). Percentages have none.
+     */
+    public static function withFemale(array $report, array $female): array
+    {
+        // "Total" and the month names appear more than once in a table, so each repeat gets its own key.
+        $keys = function (array $columns): array {
+            $seen = [];
+
+            return array_map(function ($c) use (&$seen) {
+                return $c.'#'.($seen[$c] = ($seen[$c] ?? 0) + 1);
+            }, $columns);
+        };
+
+        foreach ($report['tables'] as $name => &$table) {
+            $theirs = $female['tables'][$name];
+            $columns = $keys($theirs['columns']);
+            $align = function (array $values, ?array $of) use ($keys, $table, $columns) {
+                // Empty as well as missing: "Rooms used" has no values when there is no female student at all.
+                $byColumn = $of ? array_combine($columns, $of) : [];
+
+                return array_map(fn ($value, $key) => is_int($value) ? (int) ($byColumn[$key] ?? 0) : null, $values, $keys($table['columns']));
+            };
+            $rows = collect($theirs['rows'])->keyBy(fn ($r) => "{$r['label']}|".($name === 'rooms' ? $r['year'] : ''));
+            foreach ($table['rows'] as &$row) {
+                $match = $rows["{$row['label']}|".($name === 'rooms' ? $row['year'] : '')] ?? null;
+                // A room is not male or female: only the students line of "Rooms used" has female figures.
+                $row['female'] = $row['year'] === 'Rooms' ? null : $align($row['values'], $match['values'] ?? null);
+            }
+            unset($row);
+            if ($table['total'] !== null) {
+                $table['female_total'] = $align($table['total'], $theirs['total']);
+            }
+            foreach ($table['totals'] ?? [] as $i => $total) {
+                $table['totals'][$i]['female'] = $total['year'] === 'Rooms' ? null : $align($total['values'], $theirs['totals'][$i]['values'] ?? null);
+            }
+        }
+        unset($table);
+
+        $months = collect($female['by_month']['months'])->keyBy('month');
+        foreach ($report['by_month']['months'] as &$month) {
+            $month['female'] = $months[$month['month']]['values'] ?? null;
+        }
+        unset($month);
+
+        return $report;
+    }
 
     public function toArray(): array
     {
@@ -97,7 +147,7 @@ class MonthlyStatistics
                 // Active term records, as "year-semester" keys, for the yearly statistics.
                 'terms' => $own->filter(fn ($r) => in_array($r->status, $activeCodes, true))->map(fn ($r) => "{$r->year_level}-{$r->semester}")->unique()->values()->all(),
             ];
-        });
+        })->concat($this->movedOut($facultyOf, $activeCodes, $previousActive));
 
         $allRows = $rows; // every registration, for the month-by-month figures (Total, Other...)
         // Only Current and Drop students make up a batch; the others get their own table.
@@ -208,6 +258,7 @@ class MonthlyStatistics
             'to' => $month->endOfMonth()->format('D, M j, Y'),
             'academic_year' => $academicYear?->name_en,
             'previous_month' => $previous?->month,
+            'detail_from_batch' => config('students.monthly_report.detail_from_batch'),
             'reported_at' => now()->toIso8601String(),
             // A campus-limited user only gets their own campuses to pick from.
             'campuses' => Campus::query()->ordered()
@@ -223,9 +274,50 @@ class MonthlyStatistics
     private function students(): Collection
     {
         return Student::query()
+            ->when($this->femaleOnly, fn ($q) => $q->where('gender', 'F'))
             ->when(! empty($this->filters['campus_id']), fn ($q) => $q->where('campus_id', $this->filters['campus_id']))
             ->when(MonthlyReport::degreeIds(), fn ($q, $ids) => $q->where(fn ($w) => $w->whereIn('degree_type_id', $ids)->orWhereNull('degree_type_id')))
             ->get(['id', 'batch_id', 'shift_id', 'major_id', 'class_group_id', 'current_year_level', 'current_semester', 'registered_at', 'paid_option_id', 'absent_option_id']);
+    }
+
+    /**
+     * Students the chosen campuses lost to a campus outside them (Campus Transfer), as rows with status
+     * Campus Move Out. The live counterpart of the extra lines a saved month has.
+     */
+    private function movedOut(array $facultyOf, array $activeCodes, ?array $previousActive): Collection
+    {
+        $view = MovedOutStudents::view($this->filters['campus_id'] ?? null, $this->campusIds);
+        $lines = MovedOutStudents::lines()->filter(fn ($m) => $view !== null && in_array((int) $m->campus_id, $view, true)
+            && ! MovedOutStudents::countedElsewhere($m, $view));
+        if ($lines->isEmpty()) {
+            return collect();
+        }
+
+        $ids = $lines->pluck('student_id')->unique()->all();
+        // Now at a campus the signed-in user may not see, so without the model's campus limit.
+        $students = DB::table('students')->whereIn('id', $ids)
+            ->when($this->femaleOnly, fn ($q) => $q->where('gender', 'F'))
+            ->when(MonthlyReport::degreeIds(), fn ($q, $degrees) => $q->where(fn ($w) => $w->whereIn('degree_type_id', $degrees)->orWhereNull('degree_type_id')))
+            ->get(['id', 'batch_id', 'major_id'])->keyBy('id');
+        $records = $this->termRecords($ids);
+
+        return $lines->filter(fn ($m) => isset($students[$m->student_id]))->map(fn ($m) => (object) [
+            'status' => MovedOutStudents::STATUS,
+            'batch' => $students[$m->student_id]->batch_id,
+            'shift' => $m->shift_id,
+            'faculty' => $facultyOf[$students[$m->student_id]->major_id] ?? null,
+            'group' => $m->class_group_id,
+            'year' => $m->year_level,
+            'active' => false, 'drop' => true, 'in' => false, 'paid' => true, 'transfer' => false,
+            'part' => MovedOutStudents::STATUS,
+            'absent' => false, 'new' => false,
+            'drop_year' => $m->year_level,
+            'dropped_this_month' => isset($previousActive[$m->student_id]),
+            // Only the semesters before the move were studied here to the end.
+            'terms' => ($records[$m->student_id] ?? collect())
+                ->filter(fn ($r) => in_array($r->status, $activeCodes, true) && [$r->year_level, $r->semester] < [$m->year_level, $m->semester])
+                ->map(fn ($r) => "{$r->year_level}-{$r->semester}")->unique()->values()->all(),
+        ])->values();
     }
 
     /** @return Collection<int, Collection> student id => term records */
@@ -243,8 +335,9 @@ class MonthlyStatistics
      */
     private function snapshotRows(array $snapshotIds): \Illuminate\Database\Query\Builder
     {
-        return DB::table('student_snapshot_rows')
+        return MovedOutStudents::once(DB::table('student_snapshot_rows'), MovedOutStudents::view($this->filters['campus_id'] ?? null, $this->campusIds))
             ->whereIn('student_snapshot_id', $snapshotIds)
+            ->when($this->femaleOnly, fn ($q) => $q->where('gender', 'F'))
             ->when(! empty($this->filters['campus_id']), fn ($q) => $q->where('campus_id', $this->filters['campus_id']))
             ->when($this->campusIds !== null, fn ($q) => $q->whereIn('campus_id', $this->campusIds))
             ->when(MonthlyReport::degreeIds(), fn ($q, $ids) => $q->where(fn ($w) => $w->whereIn('degree_type_id', $ids)->orWhereNull('degree_type_id')));
@@ -274,7 +367,7 @@ class MonthlyStatistics
             'month' => $s->month,
             'label' => MonthlyReport::label($s->month),
             'live' => false,
-            'values' => $saved[$s->id]['values'] ?? $empty,
+            'values' => $saved[$s->id][$this->femaleOnly ? 'female' : 'values'] ?? $empty,
         ])->values()->all();
 
         $in = fn ($r, $codes) => in_array($r->status, (array) $codes, true);

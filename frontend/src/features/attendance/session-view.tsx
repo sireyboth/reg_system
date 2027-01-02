@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, Clock, Lock, LockOpen, Maximize2, Pencil, QrCode, Smartphone, Users } from "@/components/icons";
+import { useTabBarHidden } from "@/components/layout/tab-bar";
 import { Badge, Button, ButtonLink, Card, ConfirmationDialog, ErrorState, Modal, PageSkeleton, SearchInput, useToast } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
@@ -48,6 +49,7 @@ export function AttendanceSessionView({ id }: { id: number }) {
 
   // Live list while the session is open, so scans appear while the QR is on screen.
   const isOpen = data?.is_open ?? false;
+  useTabBarHidden(isOpen && mayMark && !data?.locked); // the "See list" button is at the bottom then
   useEffect(() => {
     if (!isOpen) return;
     const timer = setInterval(() => document.visibilityState === "visible" && refetch(), LIVE_EVERY_MS);
@@ -369,7 +371,7 @@ function StudentList({ data, canUpdate, onChanged }: { data: SessionDetail; canU
               </p>
               {s.admin_note && <p className="text-xs text-info">Office: {s.admin_note}</p>}
             </div>
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3 max-sm:gap-2">
               {canUpdate && data.is_open && (office || !s.see_office) && (
                 <Button
                   size="sm"
@@ -385,14 +387,14 @@ function StudentList({ data, canUpdate, onChanged }: { data: SessionDetail; canU
               {data.periods > 1 ? (
                 s.marks.map((m, p) => (
                   // A line between the sessions; while the QR code is up, a lecturer edits the chosen one only.
-                  <div key={p} className={cn("flex items-center gap-1.5", p > 0 && "border-l-2 border-border-strong pl-3", data.is_open && !office && p + 1 !== data.period && "opacity-40")}>
+                  <div key={p} className={cn("flex items-center gap-1.5 max-sm:flex-1", p > 0 && "border-l-2 border-border-strong pl-3 max-sm:pl-2", data.is_open && !office && p + 1 !== data.period && "opacity-40")}>
                     <span className="text-xs font-semibold tabular-nums text-fg-muted" title={`Session ${p + 1}`}>{p + 1}</span>
                     <StatusPicker size="sm" value={m} disabled={!canUpdate || mark.pending || (!office && (s.see_office || (data.is_open && p + 1 !== data.period)))} onPick={(status) => mark.run(s, status, p + 1)} />
                     {s.blocked?.includes(p + 1) && <BlockedScan />}
                   </div>
                 ))
               ) : (
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 max-sm:w-full">
                   <StatusPicker size="sm" value={s.status} disabled={!canUpdate || mark.pending || (s.see_office && !office)} onPick={(status) => mark.run(s, status, null)} />
                   {!!s.blocked?.length && <BlockedScan />}
                 </div>

@@ -27,6 +27,7 @@ export function CardPreview({
   fitHeight = false,
   className,
   invalidLabel = "Not valid",
+  onPhotoError,
 }: {
   card: IdCardData;
   maxScale?: number;
@@ -34,6 +35,7 @@ export function CardPreview({
   className?: string;
   /** Text of the stamp on an invalid card (public pages pass it in the student's language). */
   invalidLabel?: string;
+  onPhotoError?: (url: string) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState<number | null>(null);
@@ -59,7 +61,7 @@ export function CardPreview({
         <Skeleton className="aspect-[85.6/54] w-full rounded-xl" />
       ) : (
         <div className="relative">
-          <IdCard card={card} scale={scale} />
+          <IdCard card={card} scale={scale} onPhotoError={onPhotoError} />
           {/* An invalid card is stamped so it is never mistaken for one to print. */}
           {!card.card_valid && (
             <div className="pointer-events-none absolute inset-0 grid place-items-center overflow-hidden" aria-hidden="true">

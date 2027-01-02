@@ -47,6 +47,7 @@ Defined in `backend/routes/console.php`:
 - `students:import`
 - `students:clear [--permanent]`
 - `students:restore {batch} [--from=] [--to=] [--dry-run]` (brings a batch back from Deleted; only IDs starting with 00, never a second copy of an active student)
+- `students:purge-deleted {batch} | --all [--from=] [--to=] [--dry-run]` (permanently removes only students already in Deleted, never active ones; keeps those with letters, requests, contracts, attendance, scores or a campus transfer)
 - `students:pad-ids [--dry-run]` (adds the missing 00 to short IDs; also fixes short IDs in exams, sign-ins, phone links, certificates and class-only students; merges a short record into the one with 00, a retake of a semester already there becomes a Retake & Add Subject line)
 - `students:photos-check [--clear-missing]`
 - `students:deploy-check [--limit=30]` (read-only: ID+Major+Batch clashes, what a permanent clear deletes, students changed after import)
@@ -55,6 +56,7 @@ Defined in `backend/routes/console.php`:
 - `logs:prune [--days=365] [--all] [--dry-run]` (sign-in lines only by default; `--all` also removes students' Change log history)
 - `setup:export`
 - `setup:import`
+- `attendance:import-sheets {folder} [--dry-run] [--report=file.csv]` (classes and marks from a folder of lecturers' attendance workbooks; the report lists every correction and refusal)
 - `permissions:sync`
 - `telegram:webhook {url}` (connects the bot to this server so parents can receive report cards; `--remove` undoes it)
 - `admin:create`
@@ -86,6 +88,14 @@ These rules represent actual registrar business logic. Never change them based o
   - `monthly_report.unpaid`
 - Never use `paid_option_id` to calculate Unpaid/Paid statistics.
 
+### Report screens, asked for 2026-12-31
+- Add Subject and Retake Subject are optional: never part of the main figures.
+- Batches before `monthly_report.detail_from_batch` (B21) are folded away in by-batch tables until asked for; totals still include them.
+- The report menu has two entries with tabs (2026-12-31): "Monthly Reports" (Monthly Report, Student Report, Monthly Statistics, Trends) and "Faculty & Major" (Faculty Report, Detail by Major, Students by Class). "Students by Year" was merged into the Faculty Report. A faculty has one colour on every report (`EnrollmentByYear::facultyColours`).
+- "Faculty Report" (`/monthly-report/faculty`, for the Dean's Office): same source as Students by Year. Dropped = current semester has a drop status; Drop % = dropped ÷ (active + dropped) on every report, as on the registrar's monthly sheets (2027-01-01; it was ÷ active before); new students by batch = everyone registered in it. A user with `monthly-report.view` sees every faculty (there is no per-faculty access).
+- Faculty Report counting (`EnrollmentByYear`, live from the main list): a semester counts records with an active status, Dropped counts records with a drop status.
+- Printed "Students by Faculty and Major" (`/monthly-report/faculty/print`, `FacultyMajorSheet`): live from the main list, one A4 landscape page per batch from B21 by study year, then who is studying now. Studying in a year = the year's first recorded semester is active; Dropped in a year = a drop status in either semester; Drop % = dropped ÷ everyone who was active or dropped that year. Blue, red for drop only; the screens say "Active", not "Studying" (2027-01-01). The Faculty Report's Excel opens with the same figures in the registrar's layout (`FacultyMajorExcel`). The printed pages can also show a saved month, beside another saved month, counted by `MonthlyReport` (`FacultyMonths::compare`); the Excel has a "By month" sheet.
+
 ### Lecturer Management (class attendance), confirmed 2026-12-26
 - Only the office (`attendance.create`) sets up or changes classes and lecturer details. Lecturers take attendance and type marks and scores.
 - Added to a class list automatically: `attendance.auto_statuses` (active, re-enrolled, campus move-in, unpaid). Retake Subject, Add Subject and Transferred students are added by hand by the office.
@@ -93,20 +103,45 @@ These rules represent actual registrar business logic. Never change them based o
 - Check-in needs only the student ID plus the current QR code (no password); the report page still asks the password. One ID, one phone. A new phone or browser, or a phone linked to another ID, needs the lecturer ("Enable scan", session list) or the office. Scans are not limited. Nothing is offered for Unpaid students, and a lecturer reads "Visit Registrar's Office" and is never told the student is Unpaid (the API field is `see_office`). Confirmed 2026-12-27.
 - The office can type a student who is not in the main list into a class (`students.class_only`, confirmed 2026-12-27). Such a record is hidden everywhere outside attendance by a global scope on `Student`, is part of the unique key (so the real record can still be imported), and is refused if the ID is already in the main list. The "Not in list" and "Import Excel" tabs were removed from Add students on 2026-12-27: the office picks from the main list only. The API and `class_only` records remain.
 - Lecturers see only their own batches and semesters in the Academic Calendar: term and make-up start/end, public holidays and result announcements (`AcademicEventController::visibleEvents`), confirmed 2026-12-27.
+- Students see the Academic Calendar of their own batch, current year and semester, and weekday / weekend shift, plus the first class day of the next semester (`PublicAcademicCalendarController`, `AcademicEvent::forSemester`), confirmed 2026-12-29. The year and semester come from `students.current_year_level` / `current_semester`, so students must be moved to the new semester (Move students) to see its dates.
 - A lecturer's profile picture is not an ID card photo: JPG/PNG under 2 MB, no face or size check (confirmed 2026-12-27).
 - Teaching load (confirmed 2026-12-27): a class meets on one day a week, 2 sessions; make-up and substitute days may be any weekday. A class list holds 30 sessions a semester in total, and no more days can be added after that. A lecturer may teach several classes (other shift or major), each with its own list. Numbers: `attendance.days_per_week`, `periods_per_meeting`, `sessions_per_semester`. Only a full-access Administrator (super role) may give a class more than `periods_per_meeting` sessions a day (confirmed 2026-12-28).
 - Parent's Telegram (`students.parent_telegram`, phone or @username): the office only; lecturers never receive the field. A report card is sent by the office's Telegram bot (`ParentBot`, the staff alerts bot): Confirm sends the PDF, named with the student's name and ID, and it is not stored (confirmed 2026-12-28). Only a parent who contacted the bot first gets it: they press Start and share their own phone number (`telegram_contacts`, filled by `POST /api/telegram/webhook`, connected once with `telegram:webhook`). While the webhook is set, the chat-ID listing command (getUpdates) does not work. One class's attendance record is only downloaded as a PDF (with today's attendance) from the class list; the office sends it to the parent itself (confirmed 2026-12-28). History is in `parent_sends`; a report card is recorded only when Telegram accepted it.
 - A disabled class (office only, confirmed 2026-12-28) keeps its list, marks and report cards, but takes no QR code, scan or new day, and the lecturer does not see it. It can be enabled again.
 - Deleting a class is a soft delete, also when it already has attendance (2026-12-28): the office only, after two warnings. It disappears from every list, report card and QR scan; its list, marks and scores stay in the database with `deleted_by`. Raw queries joining `attendance_classes` must skip `deleted_at`.
+- Import attendance (`LecturerSheetImporter`, confirmed 2027-01-01): the lecturers' own raw workbooks, no template of ours. On the class list ("Import attendance": a folder or files, one request per file) or with `attendance:import-sheets`. The office only, at their own campuses. A class is made from each `Att` sheet if it is not there yet. A lecturer who is not in the system: the whole sheet is refused (other spellings the registrar confirmed: `attendance.lecturer_spellings`). The student list is the truth: the ID decides, or exactly the same name with nearly the same ID; otherwise the line is refused. A missing or wrong date becomes the next class day that is not a holiday; another weekday is a make-up day. Unpaid students' marks are imported. A mark already in the system always stays. Scores are not imported.
 - A day whose QR code was never shown is locked for the lecturer until the office unlocks it with a reason (`attendance_manual_unlocks`).
+
+### Campus Transfer (`campus_transfers`, `CampusMover`), built 2026-12-30
+- A student who really moves campus is moved on the Campus Transfer page, not by editing the campus: it stays one registration, now at the new campus with semester status `campus_move_in` (or `unpaid` while unpaid).
+- Two steps (confirmed 2026-12-30): the old campus moves the student out (`moveOut`), the new campus registers them when they come (`register`). Between the two they are Waiting (`campus_transfers.registered_on` is null): still at the old campus with status `campus_move_out`, so Drop and not Active anywhere, on no class list. "Waiting" is only a label, not a semester status. A student who is already registered there is moved in one step (`move`, `planned_campus_id` null).
+- They may register at another campus than they first said (`planned_campus_id` keeps it) and in a later semester (the one they left stays `campus_move_out`). Staff can move a student out to any campus, but register only at their own campuses. The old campus cancels the move out; the new campus undoes its registration (back to Waiting).
+- The old campus counts the student as Campus Move Out (Drop) through an extra line that is not a second student (`MovedOutStudents`, `student_snapshot_rows.moved_to_campus_id`). "All campuses" counts the student once, as Active, so the campuses added together can be more than the total: never add campuses up to get the total.
+- Attendance: the student leaves the old class lists on the move date (`attendance_class_students.campus_transfer_id`). The report card shows the old attendance apart (`before_transfer`). Absences (E + U) of the same subject and semester at the old campus count together with the new class for the total and the warnings (confirmed 2026-12-30, one place: `OldCampusAttendance`); the P/L/E/U marks and the attendance score stay the new class's own. After the move only the office can change the old marks.
+- Only the latest transfer can be undone, while the student is still at the new campus in the semester they registered in. Saved months do not change. Moves made before 2026-12-30 have no transfer record.
 
 ### Original Certificate, confirmed 2026-12-30
 - Bachelor only; a number needs all 14 details, both គល់បញ្ជីចូល and គល់បញ្ជីចេញ ticked, and Y1S1–Y4S2 paid and passed (`CertificateEligibility`). Every batch is blocked, and each letter takes a new number.
 - B18 and below were already printed: check the record and record it in Outgoing Letters only. A print format is to be built for B19 onwards.
 
+### Certificate Letters report (Reports menu), 2026-12-30
+- Counted from the Outgoing Letters register only (`MonthlyLetters`), in Phnom Penh months. `letters.done_at` is the finish date; the `Letter` model sets it on In progress → Done and clears it on going back (the importer bulk-inserts and sets it itself).
+- One letter = 1 document, a copy included. By letter type a copy counts only in a "Copy of <original>" row (`copy_of_type`), never in the original's row.
+- Done excludes letters cancelled now. Imported letters with no issue date and no "created" log are left out of every count and reported separately.
+
+### Student home page (`/home`), built 2026-12-31
+- The office writes the notices, opening hours and place on the Student Home Page screen (`/student-home`, permission `student-home.*`). A notice always has a last day and disappears after it (Phnom Penh days); students see the 3 newest. Hours and place stay hidden until filled in (`OfficeInfo`).
+- The absence rules come from `attendance.absence_rules`. The answers under "Need help?" (`features/student-home/home-info.tsx`) repeat rules of this file: change them together.
+- It opens with the ID card sign-in (student ID + the shared password), once per phone, until Sign out. This never counts toward the 3 ID card sign-ins; opening the ID card page does (confirmed 2026-12-31). The ID card page opens with the same sign-in, remembered on the phone until Sign out, also after the tab is closed (2027-01-01); coming back does not count again. Students see that page as "Profile" (2027-01-01): ID card first, then photo and study details; the address stays `/id-photo` and every ID card rule is unchanged. It is a front door, not protection, so the page never says anything about payment or Unpaid.
+- Office Telegram for students: Steung Mean Chey (campus code `SMC`) 096 8000 117, every other campus 096 8000 113 (confirmed 2026-12-31; one place: `components/public/office-contact.tsx`). Before the campus is known both are shown, except on the `/home` sign-in, which shows no number. Lecturer pages keep 113.
+
 ### ID card photos, confirmed 2026-12-27
 - A photo must be at least 600x800 px, sharp, and show exactly one front-facing human face. Students and staff alike; there is no override.
 - Checked in the browser (`features/id-cards/check-photo.ts`) before upload, print, PDF export and card download. The server enforces only the file type and size (`PublicPhotoController::PHOTO_RULES`).
+
+### ID card page sign-ins, confirmed 2026-12-30
+- One student ID signs in at most 3 times; the count starts again by itself 12 hours after the last sign-in (`students.portal_sign_in_limit`, `portal_sign_in_reset_hours`; one place: `PortalSignIns`). Staff can allow it sooner. A refused try does not make the wait longer.
+- Changing the photo is a separate rule: once every 24 hours, except when the photo's file is missing from storage.
 
 ### Student IDs
 - Newer Excel batches pad Student IDs to 7 digits (example: `0022909`).

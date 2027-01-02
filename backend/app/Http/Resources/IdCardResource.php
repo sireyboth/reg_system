@@ -44,8 +44,8 @@ class IdCardResource extends JsonResource
             // Which card artwork to print on: bachelor (blue), master (green) or phd (gold).
             'design' => CardProgram::of($this->degreeType?->code),
             // Staff only (removed from the public pages): until when an admin's special upload pass runs.
-            // Staff only (removed from the public pages): portal sign-ins used out of the limit.
-            'portal_sign_ins' => ['used' => PortalSignIns::used($this->resource), 'limit' => PortalSignIns::limit()],
+            // Staff only (removed from the public pages): portal sign-ins used out of the limit, and when they reset by themselves.
+            'portal_sign_ins' => ['used' => PortalSignIns::used($this->resource), 'limit' => PortalSignIns::limit(), 'resets_at' => PortalSignIns::resetsAt($this->resource)?->toIso8601String()],
             'upload_pass_until' => $this->photo_upload_pass_until?->isFuture() ? $this->photo_upload_pass_until->toIso8601String() : null,
             // Staff only (removed from the public pages): when the card was printed / exported as PDF (CardOutput).
             'printed_at' => $this->card_printed_at?->toIso8601String(),

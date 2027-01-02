@@ -15,6 +15,7 @@ use App\Models\Shift;
 use App\Models\Student;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use OpenSpout\Reader\XLSX\Reader;
 use Tests\TestCase;
 
 class AuditLogTest extends TestCase
@@ -201,6 +202,129 @@ class AuditLogTest extends TestCase
 
         $this->actingAs($this->admin)->getJson('/api/admin/audit-logs?from='.urlencode(now()->addHour()->toIso8601String()))
             ->assertJsonCount(0, 'data');
+    }
+
+    public function test_each_tab_shows_only_its_own_kind_of_change(): void
+    {
+        $student = Student::findOrFail($this->createStudent('0022909', 'MAIN'));
+        ActivityLog::query()->where('record_type', '!=', 'Student')->delete();
+        $other = Major::create(['code' => 'IT', 'name_en' => 'IT', 'faculty_id' => Faculty::first()->id]);
+        $evening = Shift::where('code', '!=', 'MOR')->value('id');
+
+        $student->update(['shift_id' => $evening]);
+        $student->update(['major_id' => $other->id]);
+        $student->update(['phone' => '012345678']);
+        $student->update(['campus_id' => Campus::where('code', 'SMC')->value('id')]);
+        // Cleared, not replaced: the new value is null and still counts as a change.
+        $student->update(['note' => 'x', 'class_group_id' => null]);
+        ActivityLog::record($student, 'Student', null, 'updated', ['old' => ['shift_id' => $evening], 'new' => ['shift_id' => null]]);
+        ActivityLog::record($student, 'StudentTermRecord', 1, 'updated', ['old' => ['status' => 'active'], 'new' => ['status' => 'unpaid']]);
+        ActivityLog::record($student, 'StudentTermRecord', 1, 'updated', ['old' => ['registered_at' => null], 'new' => ['registered_at' => '2026-10-01']]);
+        ActivityLog::record($student, 'CampusTransfer', 1, 'created', ['new' => ['to_campus_id' => 2]]);
+        // Typed into one class only: not an enrollment.
+        ActivityLog::record($student, 'Student', null, 'created', ['new' => ['class_only' => true]]);
+        $student->delete();
+
+        $count = fn (string $tab) => $this->actingAs($this->admin)->getJson("/api/admin/audit-logs?category={$tab}")->assertOk()->json('meta.total');
+        $this->assertSame(
+            ['enrollment' => 1, 'shift' => 2, 'major' => 1, 'batch' => 0, 'campus' => 2, 'status' => 1, 'scholarship' => 0, 'deleted' => 1],
+            collect(['enrollment', 'shift', 'major', 'batch', 'campus', 'status', 'scholarship', 'deleted'])->mapWithKeys(fn ($tab) => [$tab => $count($tab)])->all(),
+        );
+
+        $this->actingAs($this->admin)->getJson('/api/admin/audit-logs?category=nothing')->assertUnprocessable();
+        // A tab must not open what a campus-limited user cannot see: the student is at SMC now.
+        $this->actingAs($this->auditor(['MAIN']))->getJson('/api/admin/audit-logs?category=shift')->assertOk()->assertJsonPath('meta.total', 0);
+    }
+
+    /** The rows of a downloaded .xlsx, header included. */
+    private function sheet(string $url): array
+    {
+        $file = $this->actingAs($this->admin)->get($url)->assertOk()->assertDownload()->baseResponse->getFile()->getPathname();
+        $reader = new Reader;
+        $reader->open($file);
+        $rows = [];
+        foreach ($reader->getSheetIterator() as $sheet) {
+            foreach ($sheet->getRowIterator() as $row) {
+                $rows[] = $row->toArray();
+            }
+        }
+        $reader->close();
+
+        return $rows;
+    }
+
+    public function test_each_tab_is_exported_with_its_own_columns(): void
+    {
+        $student = Student::findOrFail($this->createStudent('0022909', 'MAIN'));
+        $this->createStudent('0033001', 'MAIN', 'Chan Vanna');
+        $evening = Shift::where('code', '!=', 'MOR')->firstOrFail();
+        $student->update(['shift_id' => $evening->id]);
+
+        $rows = $this->sheet('/api/admin/audit-logs/export?category=shift');
+        $this->assertCount(2, $rows);
+        $this->assertSame(['Old shift', 'New shift', 'Changed by'], array_slice($rows[0], 5, 3));
+        $this->assertSame('0022909', $rows[1][2], 'The ID keeps its zeros');
+        $this->assertSame([Shift::where('code', 'MOR')->value('name_en'), $evening->name_en, $this->admin->name], array_slice($rows[1], 5, 3));
+
+        // The shift the student was registered in, not the one they have now. The search applies to the file too.
+        $rows = $this->sheet('/api/admin/audit-logs/export?category=enrollment&search=0022909');
+        $this->assertCount(2, $rows);
+        $this->assertSame(['Added', 'Computer Science', 'G12', 'Main Campus', Shift::where('code', 'MOR')->value('name_en')], array_slice($rows[1], 5, 5));
+
+        foreach (['', '?category=campus', '?category=status', '?category=deleted'] as $query) {
+            $this->assertNotEmpty($this->sheet('/api/admin/audit-logs/export'.$query));
+        }
+        $this->assertSame('shift', ActivityLog::where('record_type', 'AuditLogExport')->orderBy('id')->first()->properties['new']['filters']['category']);
+    }
+
+    public function test_export_needs_its_own_permission_and_keeps_the_campus_limit(): void
+    {
+        $this->createStudent('0033001', 'SMC');
+        $auditor = $this->auditor(['MAIN']);
+        $this->actingAs($auditor)->getJson('/api/admin/audit-logs/export')->assertForbidden();
+
+        $auditor->roles()->first()->permissions()->attach(Permission::where('key', 'audit-log.export')->value('id'));
+        $this->actingAs(User::findOrFail($auditor->id))->get('/api/admin/audit-logs/export?category=enrollment')->assertOk();
+        $this->assertSame(0, ActivityLog::where('record_type', 'AuditLogExport')->sole()->properties['new']['rows']);
+    }
+
+    public function test_status_lines_say_which_semester(): void
+    {
+        $student = Student::findOrFail($this->createStudent('0022909', 'MAIN'));
+        $term = $student->termRecords()->create(['year_level' => 2, 'semester' => 1, 'status' => 'unpaid']);
+        $term->update(['status' => 'active']);
+        $tab = '/api/admin/audit-logs?category=status';
+
+        // The edit's line holds only the status: the semester is read from the record.
+        $this->assertSame(['status' => 'active'], ActivityLog::latest('id')->first()->properties['new']);
+        $this->actingAs($this->admin)->getJson($tab)
+            ->assertJsonPath('data.0.event', 'updated')
+            ->assertJsonPath('data.0.term', ['year_level' => 2, 'semester' => 1])
+            ->assertJsonPath('data.1.term', ['year_level' => 2, 'semester' => 1]);
+        $row = $this->sheet('/api/admin/audit-logs/export?category=status')[1];
+        $this->assertEquals([2, 1], array_slice($row, 5, 2));
+
+        // Once the semester is removed, the edit no longer knows it; the line that added it still does.
+        $term->delete();
+        $this->actingAs($this->admin)->getJson($tab)
+            ->assertJsonPath('data.0.term', null)
+            ->assertJsonPath('data.1.term', ['year_level' => 2, 'semester' => 1]);
+    }
+
+    public function test_enrollment_lines_say_where_the_student_was_placed(): void
+    {
+        $id = $this->createStudent('0022909', 'MAIN');
+
+        $this->actingAs($this->admin)->getJson('/api/admin/audit-logs?category=enrollment')
+            ->assertJsonPath('data.0.placement.major_id', Major::first()->id)
+            ->assertJsonPath('data.0.placement.batch_id', Batch::first()->id);
+
+        // A restored student's line holds no values: the placement is read from the student.
+        Student::findOrFail($id)->delete();
+        Student::withTrashed()->findOrFail($id)->restore();
+        $this->actingAs($this->admin)->getJson('/api/admin/audit-logs?category=enrollment')
+            ->assertJsonPath('data.0.event', 'restored')
+            ->assertJsonPath('data.0.placement.major_id', Major::first()->id);
     }
 
     public function test_prune_removes_only_old_sign_ins_by_default_and_logs_itself(): void

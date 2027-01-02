@@ -111,7 +111,7 @@ function GradeTable({ classId, max, students, canUpdate, shown }: { classId: num
         <thead>
           <tr>
             <th className={cn(th, "w-10")}>Nº</th>
-            <th className={cn(th, "sticky left-0 z-10 min-w-40 border-r bg-surface text-left sm:min-w-52")}>Name</th>
+            <th className={cn(th, "sticky left-0 z-10 min-w-32 border-r bg-surface text-left sm:min-w-52")}>Name</th>
             <th className={cn(th, "text-left")}>ID</th>
             {COLUMNS.flatMap((c) => [
               <th key={c.field} className={th} title={c.title}>
@@ -241,6 +241,7 @@ function GradeRow({ classId, index, initial, max, canUpdate, hidden }: { classId
         {row.alert && (
           <div className="mt-1">
             <AlertBadge alert={row.alert} />
+            {row.absences_before > 0 && <span className="text-xs text-fg-muted">Includes {row.absences_before} at the old campus</span>}
           </div>
         )}
       </td>

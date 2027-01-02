@@ -1,4 +1,4 @@
-import { Activity, Award, CalendarCheck, CalendarClock, DoorOpen, FilePenLine, FileStack, FileText, BookOpen, Building, CalendarDays, ChevronsRight, ChartColumn, ClipboardCheck, ClipboardList, KeyRound, Server, Table, TrendingUp, GraduationCap, IdCard, LayoutDashboard, MessageSquareWarning, RotateCcw, Settings, Shapes, ScrollText, ShieldCheck, UserCheck, Users, type IconComponent } from "@/components/icons";
+import { Activity, ArrowLeftRight, Award, CalendarCheck, CalendarClock, DoorOpen, FilePenLine, FileStack, FileText, BookOpen, Building, CalendarDays, ChevronsRight, ChartColumn, ClipboardCheck, ClipboardList, KeyRound, Server, GraduationCap, House, IdCard, LayoutDashboard, MessageSquareWarning, RotateCcw, Settings, Shapes, ScrollText, ShieldCheck, UserCheck, Users, type IconComponent } from "@/components/icons";
 import { hasPermission } from "@/lib/auth/permissions";
 import type { User } from "@/lib/auth/types";
 
@@ -31,6 +31,8 @@ export type NavLinkItem = NavBase & {
   match?: "exact" | "prefix";
   /** Pages below `href` that have their own menu, so this link is not active on them. */
   except?: string[];
+  /** Other addresses that belong to this entry. */
+  also?: string[];
   badge?: string;
 };
 
@@ -76,9 +78,11 @@ export const navigation: NavSection[] = [
     items: [
       { type: "link", id: "students", label: "Students", href: "/students", icon: GraduationCap, permission: "students.view" },
       { type: "link", id: "student-moves", label: "Move Students", href: "/student-moves", icon: ChevronsRight, permission: "student-moves.view" },
+      { type: "link", id: "campus-transfers", label: "Campus Transfer", href: "/campus-transfers", icon: ArrowLeftRight, permission: "campus-transfers.view" },
       { type: "link", id: "academic-setup", label: "Academic Setup", href: "/academic-setup", icon: Building, permission: "academic-setup.view" },
       { type: "link", id: "id-cards", label: "ID Cards", href: "/id-cards", icon: IdCard, permission: "id-cards.view" },
       { type: "link", id: "retakes", label: "Retake & Add Subject", href: "/retakes", icon: RotateCcw, permission: "retakes.view" },
+      { type: "link", id: "student-home", label: "Student Home Page", href: "/student-home", icon: House, permission: "student-home.view" },
       { type: "link", id: "student-problems", label: "Student's Problem", href: "/student-problems", icon: MessageSquareWarning, permission: "student-problems.view" },
     ],
   },
@@ -115,12 +119,10 @@ export const navigation: NavSection[] = [
     label: "Reports",
     icon: Activity,
     items: [
-      { type: "link", id: "monthly-report", label: "Monthly Report", href: "/monthly-report", icon: ChartColumn, match: "exact", permission: "monthly-report.view" },
-      { type: "link", id: "student-report", label: "Student Report", href: "/monthly-report/summary", icon: Table, permission: "monthly-report.view" },
-      { type: "link", id: "monthly-statistics", label: "Monthly Statistics", href: "/monthly-report/statistics", icon: Table, permission: "monthly-report.view" },
-      { type: "link", id: "enrollment-trends", label: "Enrollment Trends", href: "/monthly-report/trends", icon: TrendingUp, permission: "monthly-report.view" },
-      { type: "link", id: "major-detail", label: "Detail by Major", href: "/monthly-report/detail", icon: Table, permission: "monthly-report.view" },
-      { type: "link", id: "students-by-class", label: "Students by Class", href: "/monthly-report/classes", icon: Building, permission: "monthly-report.view" },
+      // Each entry is a group of pages, switched by the tabs at the top (features/monthly-report/report-tabs.tsx).
+      { type: "link", id: "monthly-report", label: "Monthly Reports", href: "/monthly-report", icon: ChartColumn, except: ["/monthly-report/letters", "/monthly-report/faculty", "/monthly-report/detail", "/monthly-report/classes"], permission: "monthly-report.view" },
+      { type: "link", id: "faculty-report", label: "Faculty & Major", href: "/monthly-report/faculty", icon: GraduationCap, also: ["/monthly-report/detail", "/monthly-report/classes"], permission: "monthly-report.view" },
+      { type: "link", id: "certificate-letters", label: "Certificate Letters", href: "/monthly-report/letters", icon: FileText, permission: "monthly-report.view" },
     ],
   },
   {
@@ -187,7 +189,7 @@ export const navigation: NavSection[] = [
 export function isLinkActive(item: NavLinkItem, pathname: string): boolean {
   if (item.match === "exact" || item.href === "/") return pathname === item.href;
   const under = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
-  return under(item.href) && !item.except?.some(under);
+  return (under(item.href) && !item.except?.some(under)) || (item.also?.some(under) ?? false);
 }
 
 export function isGroupActive(group: NavGroupItem, pathname: string): boolean {
@@ -270,6 +272,47 @@ export function getFirstAllowedHref(user: User | null): string | null {
     }
   }
   return null;
+}
+
+/** Menus for the bottom bar on phones, most used first, with a name short enough for it. */
+const TAB_NAMES: Record<string, string> = {
+  dashboard: "Home",
+  students: "Students",
+  attendance: "Attendance",
+  "monthly-report": "Reports",
+  "id-cards": "ID Cards",
+  "exam-periods": "Exams",
+  letters: "Letters",
+  certificates: "Certificates",
+  "academic-calendar": "Calendar",
+  "awp-dashboard": "Work Plan",
+  contracts: "Contracts",
+  "student-problems": "Problems",
+  retakes: "Retake",
+  users: "Users",
+  settings: "Settings",
+};
+
+/** The first 4 of TAB_NAMES the user may open; the bar's fifth button is the whole menu. */
+export function getTabLinks(user: User | null): (NavLinkItem & { tabLabel: string })[] {
+  const links = filterNavigation(navigation, user).flatMap((section) => section.items).filter((item) => item.type === "link");
+  return Object.entries(TAB_NAMES)
+    .flatMap(([id, name]) => {
+      const link = links.find((item) => item.id === id);
+      return link ? [{ ...link, tabLabel: name }] : [];
+    })
+    .slice(0, 4);
+}
+
+/**
+ * Where the back arrow of a phone goes: from one record or a form (/students/12, /students/new) to its
+ * list, from editing a student to the student. Null on a page that has its own menu entry.
+ */
+export function getBackHref(pathname: string): string | null {
+  const student = pathname.match(/^\/students\/\d+(?=\/edit$)/);
+  if (student) return student[0];
+  const list = getBreadcrumbs(pathname).at(-1)?.href;
+  return list && list !== pathname && /\/(\d+|new|edit)$/.test(pathname) ? list : null;
 }
 
 /** Breadcrumb trail for a pathname, derived from the navigation tree. */

@@ -20,10 +20,10 @@ const poppins = Poppins({
   display: "swap",
 });
 const googleSans = Google_Sans({
-  subsets: ["khmer"],
+  subsets: ["khmer", "latin", "latin-ext"], // Latin is for the student pages; elsewhere Poppins comes first
   variable: "--font-google-sans",
   display: "swap",
-  adjustFontFallback: false, // Latin text never reaches this font
+  adjustFontFallback: false, // a made-up fallback would come before the Khmer letters
 });
 
 /** Khmer on the ID card and the text of printed papers, whose layout was fitted to this font. */

@@ -43,7 +43,7 @@ export function Kpi({ icon, tone, label, hint, data, figure, sex, inverse }: { i
         <p className="text-[13px] font-medium text-fg-muted">{label}</p>
         <ToneIcon icon={icon} tone={tone} />
       </div>
-      <p className="-mt-1 text-[30px] font-bold leading-none tracking-tight tabular-nums">{show(now)}</p>
+      <p className="text-[26px] max-sm:mt-1 sm:-mt-1 sm:text-[30px] font-bold leading-none tracking-tight tabular-nums">{show(now)}</p>
       <p className="mt-2">
         <Delta now={now} before={value(data.previous, figure, sex)} inverse={inverse} percent />
       </p>
@@ -57,7 +57,7 @@ export function Kpi({ icon, tone, label, hint, data, figure, sex, inverse }: { i
 export type Part = { key: string; label: string; icon: IconComponent; tone: Tone };
 
 /** A total broken into its parts: icon, bar, count, female and change for each. */
-export function Breakup({ title, icon, tone, description, parts, data, sex, inverse }: { title: string; icon: IconComponent; tone: Tone; description: string; parts: Part[]; data: Compared; sex: Sex; inverse?: boolean }) {
+export function Breakup({ title, icon, tone, description, parts, data, sex, inverse }: { title: string; icon: IconComponent; tone: Tone; description?: string; parts: Part[]; data: Compared; sex: Sex; inverse?: boolean }) {
   const total = parts.reduce((sum, p) => sum + (value(data.current, p.key, sex) ?? 0), 0);
   const unknown = parts.every((p) => value(data.current, p.key, sex) === null);
   return (

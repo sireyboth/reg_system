@@ -5,11 +5,13 @@ import { useRouter } from "next/navigation";
 import { useState, type CSSProperties, type ReactNode } from "react";
 import {
   ArrowRight,
+  ArrowUpRight,
   Bookmark,
   ChartColumn,
   ChevronDown,
   ChevronUp,
   CircleCheck,
+  CircleExclamationPoint,
   CircleX,
   Clock,
   Eye,
@@ -19,7 +21,6 @@ import {
   IdCard,
   Info,
   RefreshCw,
-  ShieldCheck,
   UserPlus,
   type IconComponent,
 } from "@/components/icons";
@@ -47,7 +48,7 @@ import { useRequest } from "@/hooks/use-request";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
 import { ChoiceSelect, formatDate, StatusBadge } from "@/features/students/shared";
-import { dashboardApi, type AccountApproval, type ActiveGroup, type DashboardFilters, type RecentRegistration, type StudentDashboard } from "./api";
+import { dashboardApi, type ActiveGroup, type DashboardFilters, type RecentRegistration, type StudentDashboard } from "./api";
 
 type Tone = Exclude<IconTileTone, "neutral">;
 
@@ -107,7 +108,7 @@ export function DashboardView() {
               <RegistrationTrendCard data={data} />
             </div>
 
-            <div className="grid grid-cols-2 gap-3 sm:gap-5 xl:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 xl:grid-cols-5">
               <MiniStats data={data} />
             </div>
 
@@ -122,10 +123,7 @@ export function DashboardView() {
 
             <div className="grid gap-5 lg:grid-cols-2">
               <HighSchoolCard data={data} />
-              <div className="flex flex-col gap-5">
-                <ScholarshipsCard data={data} />
-                <AccountApprovalsCard rows={data.account_approvals} total={data.totals.account_approved} canOpen={canOpen} />
-              </div>
+              <ScholarshipsCard data={data} />
             </div>
 
             <RecentRegistrationsCard rows={data.recent} listHref={listHref} canOpen={canOpen} />
@@ -179,7 +177,7 @@ function FilterBar({
       </div>
       <div className="flex flex-wrap items-end gap-3 sm:rounded-xl sm:border sm:border-border sm:bg-surface sm:p-4 sm:shadow-sm">
       <FilterPanel active={active}>
-      <div className="grid w-full grid-cols-2 gap-3 sm:flex sm:w-auto sm:items-end">
+      <div className="grid w-full grid-cols-2 gap-3 sm:flex sm:w-auto sm:flex-wrap sm:items-end">
         <ChoiceSelect id="dash-batch" label="Batch" emptyLabel="All batches" value={filters.batch_id ?? ""} onChange={set("batch_id")} options={options(f?.batches)} containerClassName="sm:w-36" />
         {(f?.campuses.length ?? 0) > 1 && (
           <ChoiceSelect id="dash-campus" label="Campus" emptyLabel="All campuses" value={filters.campus_id ?? ""} onChange={set("campus_id")} options={options(f?.campuses)} containerClassName="sm:w-40" />
@@ -389,45 +387,12 @@ function RegistrationTrendCard({ data }: { data: StudentDashboard }) {
 
 function MiniStats({ data }: { data: StudentDashboard }) {
   const t = data.totals;
-  const delta = t.new_prev_30 > 0 ? Math.round(((t.new_last_30 - t.new_prev_30) / t.new_prev_30) * 100) : null;
-  const stats: { icon: IconComponent; tone: Tone; value: number; label: string; period: string; aside: ReactNode }[] = [
-    {
-      icon: UserPlus,
-      tone: "green",
-      value: t.new_last_30,
-      label: "New registrations",
-      period: "Last 30 days",
-      aside:
-        delta !== null ? (
-          <span title="Compared with the 30 days before">
-            <Change up={delta >= 0} className={cn("flex-row-reverse text-[13.5px] font-semibold", delta >= 0 ? "text-success-soft-fg" : "text-danger-soft-fg")}>{`${Math.abs(delta)}%`}</Change>
-          </span>
-        ) : null,
-    },
-    {
-      icon: Bookmark,
-      tone: "orange",
-      value: t.scholarship_students,
-      label: "With a scholarship",
-      period: "ក្រសួង · សម្តេច · សាលា",
-      aside: <span className="text-[13.5px] font-semibold">{share(t.scholarship_students, t.registrations)}%</span>,
-    },
-    {
-      icon: Clock,
-      tone: "rose",
-      value: t.absent,
-      label: "Marked absent",
-      period: "Absent column",
-      aside: <span className="text-[13.5px] font-semibold">{share(t.absent, t.registrations)}%</span>,
-    },
-    {
-      icon: ShieldCheck,
-      tone: "blue",
-      value: t.account_approved,
-      label: "Account approved",
-      period: "Dro / Deff / Move / Out / Graduate",
-      aside: <span className="text-[13.5px] font-semibold">{share(t.account_approved, t.registrations)}%</span>,
-    },
+  const stats: { icon: IconComponent; tone: Tone; value: number; label: string; period: string }[] = [
+    { icon: CircleCheck, tone: "green", value: t.active, label: "Active", period: "Studying now" },
+    { icon: CircleX, tone: "rose", value: t.dropped, label: "Dropped", period: "Move out · Dropout · Deferred" },
+    { icon: CircleExclamationPoint, tone: "orange", value: t.unpaid, label: "Unpaid", period: "Counted in Active" },
+    { icon: Clock, tone: "purple", value: t.absent, label: "Absent", period: "Absent column" },
+    { icon: ArrowUpRight, tone: "blue", value: t.transferred, label: "Transferred in", period: "Counted in Active" },
   ];
 
   return stats.map((s) => (
@@ -435,13 +400,13 @@ function MiniStats({ data }: { data: StudentDashboard }) {
       <div className="flex h-full flex-col gap-3.5">
         <div className="flex items-center justify-between">
           <IconTile icon={s.icon} tone={s.tone} size="sm" />
-          {s.aside}
+          <span className="text-[13.5px] font-semibold">{share(s.value, t.registrations)}%</span>
         </div>
         <div>
           <p className="text-sm font-medium text-fg-muted">{s.label}</p>
           <p className={cn("mt-1 text-3xl font-semibold tracking-tight tabular-nums", s.value === 0 && "text-fg-subtle")}>{nf.format(s.value)}</p>
         </div>
-        <Badge className="mt-auto self-start">{s.period}</Badge>
+        <Badge className="mt-auto h-auto max-w-full self-start rounded-xl py-0.5 whitespace-normal">{s.period}</Badge>
       </div>
     </Card>
   ));
@@ -545,7 +510,7 @@ function ActiveStudentsCard({ data, listHref }: SectionProps) {
           <caption className="sr-only">Active students per batch, major, shift and degree</caption>
           <thead className="sticky top-0 z-10 bg-surface-muted text-xs font-semibold text-fg-muted">
             <tr className="[&>th]:h-10 [&>th]:border-b [&>th]:border-border">
-              <th scope="col" className="pl-5 pr-3 text-left">Major</th>
+              <th scope="col" className="left-0 z-10 bg-surface-muted pl-5 pr-3 text-left max-sm:sticky max-sm:pl-3">Major</th>
               <th scope="col" className="px-3 text-left">Shift</th>
               <th scope="col" className="px-3 text-left">Degree</th>
               {statuses.map((s) => (
@@ -557,7 +522,7 @@ function ActiveStudentsCard({ data, listHref }: SectionProps) {
           {groups.map((g) => (
             <tbody key={g.key}>
               <tr className="bg-surface-hover/60 font-semibold [&>*]:h-10 [&>*]:border-b [&>*]:border-border">
-                <th scope="rowgroup" colSpan={3} className="pl-5 pr-3 text-left">
+                <th scope="rowgroup" colSpan={3} className="pl-5 pr-3 text-left max-sm:pl-3">
                   <MaybeLink href={hrefFor({ batch_id: g.batchId })} className="inline-flex items-center gap-2 rounded hover:underline">
                     <Badge tone="neutral">{g.label}</Badge>
                     <span className="text-xs font-normal text-fg-muted">{g.rows.length} group{g.rows.length > 1 ? "s" : ""}</span>
@@ -576,7 +541,7 @@ function ActiveStudentsCard({ data, listHref }: SectionProps) {
                     onClick={href ? () => router.push(href) : undefined}
                     className={cn("[&>*]:h-10 [&>*]:border-b [&>*]:border-border", href && "cursor-pointer transition-colors hover:bg-surface-hover")}
                   >
-                    <td className="max-w-[280px] truncate pl-5 pr-3" title={r.major ?? undefined}>
+                    <td className="left-0 max-w-[280px] truncate bg-surface pl-5 pr-3 max-sm:sticky max-sm:max-w-36 max-sm:pl-3" title={r.major ?? undefined}>
                       {href ? <Link href={href} onClick={(e) => e.stopPropagation()} className="outline-none focus-visible:underline">{r.major ?? "No major"}</Link> : r.major ?? "No major"}
                     </td>
                     <td className="px-3 text-fg-muted">{r.shift ?? "—"}</td>
@@ -791,48 +756,6 @@ function ScholarshipsCard({ data }: { data: StudentDashboard }) {
           </li>
         ))}
       </ul>
-    </Card>
-  );
-}
-
-function AccountApprovalsCard({ rows, total, canOpen }: { rows: AccountApproval[]; total: number; canOpen: boolean }) {
-  const router = useRouter();
-  const columns: DataTableColumn<AccountApproval>[] = [
-    {
-      key: "student",
-      header: "Student",
-      cell: (r) => (
-        <div className="flex min-w-0 items-center gap-2.5">
-          <Avatar name={r.name_en} size="sm" />
-          <div className="min-w-0">
-            <p className="truncate font-semibold">{r.name_en}</p>
-            <p className="truncate text-[12.5px] text-fg-muted">
-              {r.student_code}
-              {r.major && ` · ${r.major}`}
-            </p>
-          </div>
-        </div>
-      ),
-    },
-    { key: "date", header: "Date", hideBelow: "sm", cell: (r) => <span className="text-[12.5px] text-fg-muted">{r.approved_at ? formatDate(r.approved_at) : "No date"}</span> },
-    {
-      key: "approval",
-      header: "Decision",
-      align: "right",
-      cell: (r) => <Badge tone={r.approval_code === "approved" ? "success" : r.approval_code === "not_approved" ? "danger" : "neutral"} dot>{r.approval ?? "—"}</Badge>,
-    },
-  ];
-
-  return (
-    <Card title="Account approvals" description={total > rows.length ? `Latest ${rows.length} of ${nf.format(total)}` : "Dropout, deferral, move, out or graduate"} flush>
-      <DataTable
-        caption="Account approvals"
-        columns={columns}
-        rows={rows}
-        getRowId={(r) => r.id}
-        onRowClick={canOpen ? (r) => router.push(`/students/${r.id}`) : undefined}
-        empty={<EmptyState compact icon={ShieldCheck} title="No account approvals yet" />}
-      />
     </Card>
   );
 }

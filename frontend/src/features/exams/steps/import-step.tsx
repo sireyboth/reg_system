@@ -95,7 +95,7 @@ export function ImportStep({ period, onImported, onNext }: { period: ExamPeriodD
       <Card
         className="exam-accent-top"
         title={<CardHeading icon={FileUp} tone="blue">Import student file</CardHeading>}
-        description="Excel or CSV exported from the other system: one row per student and subject. Nothing is saved until you click Save import."
+        description="One row per student and subject."
         actions={
           <Button size="sm" variant="outline" leftIcon={Download} onClick={() => void template.run()} loading={template.pending} loadingText="Preparing…">
             Template
@@ -204,7 +204,7 @@ export function ImportStep({ period, onImported, onNext }: { period: ExamPeriodD
           {report.dry_run && report.unknown.length > 0 && (
             <Card
               title={<CardHeading icon={Sparkles} tone="purple">Names the system does not know yet</CardHeading>}
-              description="Link each to an existing record or create a new one. The choice is remembered for the next import."
+              description="Link or create. Remembered next time."
             >
               <div className="flex flex-col gap-2">
                 {report.unknown.map((u) => {
@@ -279,24 +279,24 @@ function ProblemTable({ problems, tab, onTab, limit }: { problems: ImportProblem
         <SearchInput className="ml-auto sm:max-w-xs" placeholder="Search ID, name, subject…" onSearch={setQ} />
       </div>
       <div className="max-h-[480px] overflow-auto">
-        <table className="w-full min-w-[960px] text-sm">
+        <table className="dt-stack w-full text-sm sm:min-w-[960px]">
           <thead className="sticky top-0 bg-surface-muted text-left text-xs text-fg-muted">
             <tr className="border-b border-border">
               {["Row", "Student ID", "Full name", "Major", "Subject", "Lecturer", "Batch", "Result"].map((h) => (
-                <th key={h} className="px-3 py-2 font-medium">{h}</th>
+                <th key={h} data-plain className="px-3 py-2 font-medium">{h}</th>
               ))}
             </tr>
           </thead>
           <tbody>
             {shown.map((p, i) => (
               <tr key={i} className="border-b border-border transition-colors last:border-0 hover:bg-surface-hover">
-                <td className="px-3 py-2 tabular-nums text-fg-muted">{p.row}</td>
-                <td className="px-3 py-2 tabular-nums">{p.student_code ?? "—"}</td>
-                <td className="px-3 py-2">{p.full_name ?? "—"}</td>
-                <td className="px-3 py-2 text-fg-muted">{p.major ?? "—"}</td>
-                <td className="px-3 py-2">{p.subject ?? "—"}</td>
-                <td className="px-3 py-2">{p.lecturer ?? "—"}</td>
-                <td className="px-3 py-2 text-fg-muted">{p.batch ?? "—"}</td>
+                <td data-label="Row" className="px-3 py-2 tabular-nums text-fg-muted">{p.row}</td>
+                <td data-label="Student ID" className="px-3 py-2 tabular-nums">{p.student_code ?? "—"}</td>
+                <td data-label="Full name" className="px-3 py-2">{p.full_name ?? "—"}</td>
+                <td data-label="Major" className="px-3 py-2 text-fg-muted">{p.major ?? "—"}</td>
+                <td data-label="Subject" className="px-3 py-2">{p.subject ?? "—"}</td>
+                <td data-label="Lecturer" className="px-3 py-2">{p.lecturer ?? "—"}</td>
+                <td data-label="Batch" className="px-3 py-2 text-fg-muted">{p.batch ?? "—"}</td>
                 <td className="px-3 py-2">
                   <Badge tone={p.kind === "error" ? "danger" : p.kind === "skip" ? "neutral" : "warning"}>{p.message}</Badge>
                 </td>

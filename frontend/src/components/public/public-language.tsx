@@ -97,13 +97,28 @@ export function T({ en, km }: { en: string; km: string }) {
   return usePublicLang().t(en, km);
 }
 
-/** "ខ្មែរ | EN" switch for the app bar. Also keeps <html lang> in step for screen readers and fonts. */
-export function PublicLanguageToggle() {
-  const { lang, setLang } = usePublicLang();
-
+/** Keeps <html lang> in step with the chosen language, for screen readers and fonts. */
+function useHtmlLang(lang: PublicLang) {
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
+}
+
+/** One round button that shows the other language: tap to switch (app bar of the student pages). */
+export function PublicLanguageButton({ className }: { className?: string }) {
+  const { km, lang, setLang } = usePublicLang();
+  useHtmlLang(lang);
+  return (
+    <button type="button" lang={km ? "en" : "km"} aria-label={km ? "Switch to English" : "ប្តូរទៅភាសាខ្មែរ"} onClick={() => setLang(km ? "en" : "km")} className={className}>
+      {km ? "EN" : "ខ្មែរ"}
+    </button>
+  );
+}
+
+/** "ខ្មែរ | EN" switch for the app bar. */
+export function PublicLanguageToggle() {
+  const { lang, setLang } = usePublicLang();
+  useHtmlLang(lang);
 
   return (
     <div role="group" aria-label="Language / ភាសា" className="relative grid grid-cols-2 rounded-full border border-border bg-surface/70 p-0.5">

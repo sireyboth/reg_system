@@ -42,7 +42,7 @@ class StudentIdPadder
     private const LINKED_BY_RECORD = [
         'student_problems', 'student_retakes', 'student_requests', 'student_subject_results', 'letters', 'student_contracts',
         'attendance_class_students', 'attendance_records', 'attendance_grades', 'attendance_rescans',
-        'attendance_blocked_scans', 'attendance_scan_blocks', 'parent_sends',
+        'attendance_blocked_scans', 'attendance_scan_blocks', 'parent_sends', 'campus_transfers',
     ];
 
     /** Work saved under the ID text => the column that, with the ID, must stay unique (null: none; '': the ID alone). */

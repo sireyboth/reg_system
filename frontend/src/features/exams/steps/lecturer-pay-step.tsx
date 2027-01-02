@@ -50,7 +50,7 @@ export function LecturerPayStep({ period, onChanged }: { period: ExamPeriodDetai
       <Card
         className="exam-accent-top"
         title={<CardHeading icon={DollarSign} tone="green">Lecturer payment</CardHeading>}
-        description="Papers = paid students marked Present or Delay (the roster's sheets). Absent students are not paid. Total = papers × price per paper."
+        description="Total = present or delayed papers × price."
         actions={
           can("exam-periods.export") && (
             <Button size="sm" variant="outline" leftIcon={Download} onClick={() => void excel.run()} loading={excel.pending} loadingText="Exporting…">
@@ -123,7 +123,7 @@ export function LecturerPayStep({ period, onChanged }: { period: ExamPeriodDetai
           <SignersEditor
             signers={data.signers}
             labels={["1st: approved by", "2nd: checked by", "3rd: optional", "Right: prepared by"]}
-            description="Printed under the lecturer payment list in Excel. Leave a block empty to hide it. The right block also gets the day's lunar and solar date."
+            description="Printed under the list. Empty blocks are hidden."
             editable={editable}
             save={(signers) => examsApi.saveLecturerPaySigners(period.id, signers)}
             onSaved={refetch}
@@ -219,17 +219,17 @@ function DayTable({
         </div>
       )}
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[880px] text-sm">
+        <table className="dt-stack w-full text-sm sm:min-w-[880px]">
           <thead className="text-left text-xs text-fg-muted">
             <tr className="border-b border-border">
-              <th className="px-4 py-2 font-medium">No</th>
-              <th className="px-4 py-2 font-medium">Subject</th>
-              <th className="px-4 py-2 font-medium">Lecturer</th>
-              <th className="px-4 py-2 text-center font-medium">Papers</th>
-              <th className="px-4 py-2 font-medium">Price / paper</th>
-              <th className="px-4 py-2 text-right font-medium">Total</th>
-              <th className="px-4 py-2 font-medium">Note</th>
-              <th className="w-24 px-4 py-2" />
+              <th data-plain className="px-4 py-2 font-medium">No</th>
+              <th data-plain className="px-4 py-2 font-medium">Subject</th>
+              <th data-plain className="px-4 py-2 font-medium">Lecturer</th>
+              <th data-plain className="px-4 py-2 text-center font-medium">Papers</th>
+              <th data-plain className="px-4 py-2 font-medium">Price / paper</th>
+              <th data-plain className="px-4 py-2 text-right font-medium">Total</th>
+              <th data-plain className="px-4 py-2 font-medium">Note</th>
+              <th data-plain className="w-24 px-4 py-2" />
             </tr>
           </thead>
           <tbody>
@@ -246,11 +246,11 @@ function DayTable({
           </tbody>
           {day.rows.length > 0 && (
             <tfoot>
-              <tr className="border-t-2 border-border bg-surface-muted font-semibold">
+              <tr className="border-t-2 border-border bg-surface-muted font-semibold max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:justify-between max-sm:[&>td:empty]:hidden">
                 <td colSpan={3} className="px-4 py-2.5">
                   Total
                 </td>
-                <td className="px-4 py-2.5 text-center tabular-nums">{day.papers}</td>
+                <td className="px-4 py-2.5 text-center tabular-nums">{day.papers}<span className="font-normal text-fg-muted sm:hidden"> papers</span></td>
                 <td />
                 <td className="px-4 py-2.5 text-right tabular-nums">{money(day.amount)}</td>
                 <td colSpan={2} className="px-4 py-2.5 text-xs font-normal text-fg-muted">
@@ -286,7 +286,7 @@ function RateRow({ row, periodId, editable, defaultPrice, onSaved }: { row: Lect
 
   return (
     <tr className={cn("border-b border-border transition-colors last:border-0 hover:bg-surface-hover", row.total === null && "bg-warning-soft/30")}>
-      <td className="px-4 py-2 tabular-nums text-fg-muted">{row.no}</td>
+      <td className="dt-skip px-4 py-2 tabular-nums text-fg-muted">{row.no}</td>
       <td className="px-4 py-2 font-medium">
         {row.subject}
         {row.rooms > 1 && <span className="block text-xs font-normal text-fg-muted">{row.rooms} rooms</span>}
@@ -295,10 +295,10 @@ function RateRow({ row, periodId, editable, defaultPrice, onSaved }: { row: Lect
         {row.lecturer}
         {row.lecturer_code && <span className="block text-xs text-fg-muted">{row.lecturer_code}</span>}
       </td>
-      <td className="px-4 py-2 text-center font-semibold tabular-nums">
+      <td data-label="Papers" className="px-4 py-2 text-center font-semibold tabular-nums">
         {row.papers ?? <span className="text-xs font-normal text-warning-soft-fg">Attendance not saved</span>}
       </td>
-      <td className="px-4 py-2">
+      <td data-label="Price / paper" className="px-4 py-2">
         <Input
           aria-label={`Price per paper for ${row.subject}, ${row.lecturer}`}
           inputMode="decimal"
@@ -313,8 +313,8 @@ function RateRow({ row, periodId, editable, defaultPrice, onSaved }: { row: Lect
           className="tabular-nums"
         />
       </td>
-      <td className="px-4 py-2 text-right font-bold tabular-nums">{money(row.total)}</td>
-      <td className="px-4 py-2">
+      <td data-label="Total" className="px-4 py-2 text-right font-bold tabular-nums">{money(row.total)}</td>
+      <td data-label="Note" className="px-4 py-2">
         <Input aria-label={`Note for ${row.subject}`} placeholder="—" maxLength={255} disabled={!editable || save.pending} value={note} onChange={(e) => setNote(e.target.value)} containerClassName="min-w-36" />
       </td>
       <td className="px-4 py-2 text-right">

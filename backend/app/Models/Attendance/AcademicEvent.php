@@ -42,6 +42,19 @@ class AcademicEvent extends Model
             ->orWhere(fn (Builder $q) => $q->where('kind', 'admission')->where('sitting', '>', 0)));
     }
 
+    /**
+     * The dates of one student: their own year and semester, and the day classes start in the semester after it.
+     * Students of one batch can be in different semesters, so the batch alone is not enough (registrar, 2026-12-29).
+     */
+    public function scopeForSemester(Builder $query, int $year, int $semester): Builder
+    {
+        [$nextYear, $nextSemester] = $semester === 1 ? [$year, 2] : [$year + 1, 1];
+
+        return $query->where(fn (Builder $q) => $q
+            ->where(fn (Builder $q) => $q->where('year_level', $year)->where('semester', $semester))
+            ->orWhere(fn (Builder $q) => $q->where('year_level', $nextYear)->where('semester', $nextSemester)->where('kind', 'term')->where('phase', 'start')));
+    }
+
     public function batch(): BelongsTo
     {
         return $this->belongsTo(Batch::class);

@@ -203,7 +203,7 @@ export function StudentMovesView() {
         </Card>
       ) : forward ? (
         <>
-          <div className="mt-5 grid gap-4 sm:grid-cols-3">
+          <div className="mt-5 grid grid-cols-2 gap-3 max-sm:[&>:first-child]:col-span-2 sm:grid-cols-3 sm:gap-4">
             <StatCard icon={Users} tone="indigo" label={`In ${batchCode} ${label(Number(year), Number(semester))}`} value={rows.length} />
             <StatCard icon={ChevronsRight} tone="green" label={`Will move to ${label(Number(toYear), Number(toSemester))}`} value={selected.size} of={rows.length || undefined} />
             <StatCard icon={UserX} tone="orange" label="Skipped" value={skippedCount} hint="Not studying now, or already in that semester" />

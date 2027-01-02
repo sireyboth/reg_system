@@ -48,7 +48,7 @@ class ClassRoster
                 DB::table('attendance_class_students')->whereIn('id', $ids)->update(['left_on' => $today, 'updated_at' => $now]);
             }
             foreach ($returning->chunk(500) as $ids) {
-                DB::table('attendance_class_students')->whereIn('id', $ids)->update(['left_on' => null, 'updated_at' => $now]);
+                DB::table('attendance_class_students')->whereIn('id', $ids)->update(['left_on' => null, 'campus_transfer_id' => null, 'updated_at' => $now]);
             }
             // The first list counts from the term start; a name that appears later counts from that day on.
             $joined = $rows->isEmpty() && ! $class->sessions()->exists() ? $class->starts_on->format('Y-m-d') : $today;
@@ -87,8 +87,8 @@ class ClassRoster
                 // Attendance counts from the day the student is on the list; a student who comes back keeps the first day.
                 DB::table('attendance_class_students')->upsert($chunk->map(fn ($s) => [
                     'attendance_class_id' => $class->id, 'student_id' => $s->id, 'added_by_hand' => true, 'removed_by_hand' => false,
-                    'left_on' => null, 'joined_on' => AttendanceClass::localToday()->format('Y-m-d'), 'created_at' => $now, 'updated_at' => $now,
-                ])->values()->all(), ['attendance_class_id', 'student_id'], ['added_by_hand', 'removed_by_hand', 'left_on', 'updated_at']);
+                    'left_on' => null, 'campus_transfer_id' => null, 'joined_on' => AttendanceClass::localToday()->format('Y-m-d'), 'created_at' => $now, 'updated_at' => $now,
+                ])->values()->all(), ['attendance_class_id', 'student_id'], ['added_by_hand', 'removed_by_hand', 'left_on', 'campus_transfer_id', 'updated_at']);
             }
 
             return $add->count();

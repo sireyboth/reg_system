@@ -9,7 +9,7 @@ import { cn } from "@/lib/cn";
 import { attendanceApi, type ParentSend, type ReportCardData, type Term } from "./api";
 import { reportCardFile, reportFileName, saveReportCards } from "./report-card-pdf";
 import { AttendanceShell } from "./shell";
-import { AlertBadge, scoreText } from "./ui";
+import { AlertBadge, dayText, scoreText } from "./ui";
 
 const termKey = (t: Term) => `${t.year_level}-${t.semester}`;
 
@@ -95,7 +95,8 @@ export function ReportCardsView() {
             </>
           }
         >
-          <CardTable card={card} />
+          {card.subjects.length > 0 && <CardTable card={card} />}
+          {card.before_transfer.length > 0 && <BeforeTransferTable card={card} />}
         </Card>
         <SendHistory sends={found.sends} />
         </>
@@ -187,6 +188,35 @@ function SendHistory({ sends }: { sends: ParentSend[] }) {
   );
 }
 
+/** Attendance at the old campus of a student who moved this semester, shown apart from the subjects above. */
+function BeforeTransferTable({ card }: { card: ReportCardData }) {
+  return (
+    <section className="p-4">
+      <h3 className="text-sm font-semibold">Before moving campus</h3>
+      <p className="mt-0.5 mb-3 text-sm text-fg-muted">
+        {card.subjects.length === 0 && "Not in a class at the new campus yet. "}
+        Attendance at the old campus. Absences of the same subject count in the warnings of the new class; the score does not change.
+      </p>
+      <ul className="divide-y divide-border rounded-xl border border-border">
+        {card.before_transfer.map((c) => (
+          <li key={c.class_id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 px-4 py-2.5 text-sm">
+            <span>
+              <span className="font-medium">{c.subject}</span>
+              <span className="block text-xs text-fg-muted">
+                {c.campus?.name_en} · until {dayText(c.left_on)}
+              </span>
+            </span>
+            <span className="tabular-nums text-fg-muted">
+              {c.totals.present} present · {c.totals.late} late · {c.totals.excused} with permission · {c.totals.unexcused} without permission
+              {c.absences > 0 && <span className="block text-xs sm:text-right">{c.counted ? "Absences counted in the new class" : "Absences not counted: no such subject at the new campus"}</span>}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function CardTable({ card }: { card: ReportCardData }) {
   const th = "border-b border-border px-2.5 py-2.5 text-center text-xs font-semibold text-fg-muted whitespace-nowrap";
   const td = "border-b border-border px-2.5 py-2.5 text-center tabular-nums";
@@ -195,7 +225,7 @@ function CardTable({ card }: { card: ReportCardData }) {
       <table className="w-full border-separate border-spacing-0 text-sm">
         <thead>
           <tr>
-            <th className={cn(th, "min-w-52 text-left")}>Subject</th>
+            <th className={cn(th, "sticky left-0 z-10 bg-surface text-left sm:min-w-52")}>Subject</th>
             {["P", "L", "E", "U", "Att.", "Homework", "Assign.", "Mid-Term", "Final"].map((h) => (
               <th key={h} className={th}>{h}</th>
             ))}
@@ -209,7 +239,7 @@ function CardTable({ card }: { card: ReportCardData }) {
         <tbody>
           {card.subjects.map((s) => (
             <tr key={s.class_id}>
-              <td className="border-b border-border px-2.5 py-2.5">
+              <td className="sticky left-0 z-10 border-b border-border bg-surface px-2.5 py-2.5 max-sm:max-w-36">
                 <p className="font-medium leading-tight">{s.subject}</p>
                 <p className="text-xs text-fg-muted">{s.lecturer ?? "No lecturer"}</p>
               </td>
@@ -229,7 +259,7 @@ function CardTable({ card }: { card: ReportCardData }) {
               <td className="border-b border-border px-2.5 py-2.5">
                 <div className="flex flex-wrap items-center gap-1.5 text-xs">
                   <AlertBadge alert={s.alert} />
-                  {[s.remark, s.attendance_remark].filter(Boolean).join(" · ")}
+                  {[s.remark, s.attendance_remark, s.absences_before > 0 && `${s.absences} absences, ${s.absences_before} at the old campus`].filter(Boolean).join(" · ")}
                 </div>
               </td>
             </tr>

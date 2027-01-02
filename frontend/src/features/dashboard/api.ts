@@ -28,16 +28,6 @@ export type RecentRegistration = {
   status_label: string | null;
 };
 
-export type AccountApproval = {
-  id: number;
-  student_code: string;
-  name_en: string;
-  major: string | null;
-  approval_code: string | null;
-  approval: string | null;
-  approved_at: string | null;
-};
-
 export type ActiveGroup = {
   batch_id: number | null;
   batch: string | null;
@@ -66,7 +56,10 @@ export type StudentDashboard = {
     status_new: number;
     scholarship_students: number;
     absent: number;
-    account_approved: number;
+    active: number;
+    dropped: number;
+    unpaid: number;
+    transferred: number;
   };
   batches: { id: number; label: string; total: number; new: number }[];
   gender_by_faculty: { id: number; label: string; female: number; male: number }[];
@@ -87,7 +80,6 @@ export type StudentDashboard = {
     grades: { grade: string; total: number }[];
   };
   scholarships: { code: string; label: string; label_kh: string; total: number }[];
-  account_approvals: AccountApproval[];
   recent: RecentRegistration[];
 };
 

@@ -43,7 +43,7 @@ export function LecturersView() {
 
   return (
     <AttendanceShell
-      description="Lecturers sign in with their lecturer ID. Import the list of the term to make their accounts and classes."
+      description="Import the term's list to create accounts and classes."
       actions={
         <>
           <Button variant="outline" leftIcon={Download} loading={template.pending} onClick={() => void template.run()}>
@@ -335,7 +335,7 @@ function ImportModal({ onClose, onImported }: { onClose: () => void; onImported:
       open
       size="lg"
       title="Import lecturer list"
-      description="One row for each subject a lecturer teaches. Importing the same list again updates it, it never makes a second copy."
+      description="One row per subject. Re-importing updates it."
       onClose={onClose}
       dismissible={!run.pending}
       footer={

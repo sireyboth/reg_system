@@ -74,7 +74,7 @@ export function CalendarView() {
     <AttendancePage>
       <PageHeader
         title="Academic Calendar"
-        description={lecturer ? "Term, make-up classes, public holidays and result announcements of the batches you teach." : "Every date of every batch. Classes take their term and make-up weeks from here."}
+        description={lecturer ? "Dates of the batches you teach." : "Term dates, holidays and results."}
         actions={
           <>
             <SharePublicLink path="/my-calendar" copyLabel="Copy student link" copyOnly />
@@ -113,14 +113,14 @@ export function CalendarView() {
             containerClassName="w-full sm:w-64"
           />
         </div>
-        <div className="flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Batch">
+        <div className="tab-strip flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Batch">
           <button type="button" aria-pressed={!batch && !search} className={chip(!batch && !search)} onClick={() => { setBatch(0); setSearch(""); }}>{lecturer ? "All my batches" : "All batches"}</button>
           {used.map((b) => (
             <button key={b.id} type="button" aria-pressed={batch === b.id} className={chip(batch === b.id)} onClick={() => { setBatch(batch === b.id ? 0 : b.id); setSearch(""); if (batch !== b.id) setView("batch"); }}>{b.code}</button>
           ))}
         </div>
         {(view !== "batch" || single) && (
-          <div className="flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Colours: tap one to show only that kind">
+          <div className="tab-strip flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Colours: tap one to show only that kind">
             {KIND_PRIORITY.filter((k) => everything.some((e) => e.kind === k)).map((k) => (
               <button
                 key={k}

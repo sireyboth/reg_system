@@ -27,8 +27,8 @@ export type IdCardData = {
   design: CardDesign;
   /** Staff screens only (left out on public pages): until when an admin's special upload pass runs (ISO), or null. */
   upload_pass_until?: string | null;
-  /** Staff screens only: ID card portal sign-ins used out of the limit (3); at the limit the student cannot sign in. */
-  portal_sign_ins?: { used: number; limit: number };
+  /** Staff screens only: ID card portal sign-ins used out of the limit (3); at the limit the student cannot sign in until `resets_at` (ISO, 12 hours after the last sign-in). */
+  portal_sign_ins?: { used: number; limit: number; resets_at: string | null };
   /** Staff screens only: when the card was printed / exported as PDF (ISO); either one locks it until allowed again. */
   printed_at?: string | null;
   exported_at?: string | null;
@@ -91,7 +91,7 @@ export type IdCardStats = {
   /** Studying this semester / every other card, which scans as expired. */
   valid: number;
   expired: number;
-  /** Used up their portal sign-ins: cannot sign in until staff allow it again. */
+  /** Used up their portal sign-ins: cannot sign in until 12 hours after the last sign-in, or until staff allow it. */
   sign_in_blocked: number;
   /** Downloaded their card with the QR code from the portal (a new photo clears it). */
   card_downloaded: number;
@@ -218,6 +218,11 @@ export type PortalSession = { student: PublicStudent; credentials: PortalCredent
 const portal = () => ({ skipAuthRedirect: true, headers: publicLangHeaders() }) as const;
 
 export const publicPhotoApi = {
+  /** Checks the ID and password to open /home: does not count as a sign-in, gives only the campus code. */
+  check: (credentials: PortalCredentials) =>
+    api
+      .post<{ data: { campus: string | null } }>("/public/id-photo/check", { student_code: credentials.student_code, password: credentials.password }, portal())
+      .then((r) => r.data),
   login: (credentials: PortalCredentials): Promise<PortalSession> =>
     api
       .post<{ data: PublicStudent; session: string }>("/public/id-photo/login", credentials, portal())
@@ -255,15 +260,16 @@ export const publicCardApi = {
 };
 
 /**
- * The portal sign-in, kept for this browser tab only, so a student who signs in on /login lands on
- * /id-photo already signed in and stays signed in on refresh.
+ * The ID card sign-in, kept on this phone until Sign out, the same as /home (student-pass.ts): kept for the tab only, a student
+ * who came back found /home open but the card asking again (registrar, 2027-01-01). Its session key goes on too, so coming
+ * back does not use up one of the 3 sign-ins. Anyone holding the phone can open the card: on a shared phone, sign out.
  */
 const PORTAL_KEY = "id-portal";
 export const portalSession = {
-  save: (credentials: PortalCredentials) => sessionStorage.setItem(PORTAL_KEY, JSON.stringify(credentials)),
+  save: (credentials: PortalCredentials) => localStorage.setItem(PORTAL_KEY, JSON.stringify(credentials)),
   load: (): PortalCredentials | null => {
     try {
-      const value = JSON.parse(sessionStorage.getItem(PORTAL_KEY) ?? "null");
+      const value = JSON.parse(localStorage.getItem(PORTAL_KEY) ?? "null");
       return value && typeof value.student_code === "string" && typeof value.password === "string"
         ? { student_code: value.student_code, password: value.password, session: typeof value.session === "string" ? value.session : undefined }
         : null;
@@ -271,7 +277,7 @@ export const portalSession = {
       return null;
     }
   },
-  clear: () => sessionStorage.removeItem(PORTAL_KEY),
+  clear: () => localStorage.removeItem(PORTAL_KEY),
 };
 
 /** Path of the public upload page; share it with SharePublicLink. */

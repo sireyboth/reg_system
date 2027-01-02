@@ -158,7 +158,7 @@ class EGradeExporter
                 15 => [new FormulaCell('='.$lookup("O{$r}", 'letter'), null, null), ['bold' => true, 'fill' => 'FFF2CC', 'color' => $good ? '000000' : self::RED] + $cell],
                 16 => [new FormulaCell('='.$lookup("O{$r}", 'grade_point'), null, null), $score],
                 17 => [new FormulaCell("=IF(O{$r}>={$pass},\"Pass\",\"Fail\")", null, null), ['italic' => true, 'color' => $good ? self::GREEN : self::RED, 'fill' => $good ? 'E2F0D9' : self::RED_FILL] + $cell],
-                18 => [implode(' · ', array_filter([$s['remark'], $s['alert']['en'] ?? null])), $this->alertStyle($s['alert']) + ['align' => 'left', 'wrap' => true] + $cell],
+                18 => [implode(' · ', array_filter([$s['remark'], $s['alert']['en'] ?? null, $this->oldCampusText($s['absences_before'])])), $this->alertStyle($s['alert']) + ['align' => 'left', 'wrap' => true] + $cell],
             ], $cell, 25);
             $cached += ["K{$r}" => $s['homework'] ?? 0, "O{$r}" => $s['total'], "P{$r}" => $s['letter'], "Q{$r}" => $s['grade_point'], "R{$r}" => $good ? 'Pass' : 'Fail'];
         }

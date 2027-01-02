@@ -1,7 +1,9 @@
 "use client";
 
+import { Female } from "@/components/female";
 import { Card } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { reportTable as rt } from "@/components/report-table";
 import { Callout } from "@/features/exams/ui";
 import type { MetricKey } from "@/features/monthly-report/api";
 import { percentChange, verdict } from "@/features/monthly-report/metrics";
@@ -76,14 +78,14 @@ export function ByMonthTrend({ data }: { data: ByMonth }) {
         ))}
       </div>
 
-      <Card title="Month by month" description="Each figure, with the change and the % change from the month before (green = good news, red = needs attention)">
+      <Card title="Month by month" description="Change from the month before.">
         <div className="-mx-4 overflow-x-auto sm:mx-0">
-          <table className="w-full min-w-max border-collapse text-sm">
+          <table className={rt.table}>
             <thead>
-              <tr className="border-b border-border text-left text-xs text-fg-muted">
-                <th className="sticky left-0 bg-card py-2 pl-4 pr-4 font-semibold">Figure</th>
+              <tr>
+                <th className={rt.th}>Figure</th>
                 {months.map((mo) => (
-                  <th key={mo.month} className="px-3 py-2 text-right font-semibold">
+                  <th key={mo.month} className={rt.th}>
                     {mo.label}
                     {mo.live && <span className="ml-1 font-normal">(now)</span>}
                   </th>
@@ -92,13 +94,14 @@ export function ByMonthTrend({ data }: { data: ByMonth }) {
             </thead>
             <tbody>
               {metrics.map((m) => (
-                <tr key={m.key} className={cn("border-b border-border last:border-0", !m.part && "bg-surface-muted/50")}>
-                  <td className={cn("sticky left-0 bg-card py-2 pr-4", m.part ? "pl-8 text-fg-muted" : "pl-4 font-semibold")} title={m.description}>
+                <tr key={m.key} className={rt.tr}>
+                  <td className={cn(rt.td, m.part && "pl-8 !font-normal text-fg-muted")} title={m.description}>
                     {m.label}
                   </td>
                   {months.map((mo, i) => (
-                    <td key={mo.month} className="px-3 py-2 text-right align-top">
+                    <td key={mo.month} className={cn(rt.td, "align-top", !m.part && "bg-surface-muted/50")}>
                       <span className={cn("tabular-nums", !m.part && "font-semibold")}>{nf.format(mo.values[m.key])}</span>
+                      <Female n={mo.female?.[m.key]} of={mo.values[m.key]} />
                       {i > 0 && (
                         <span className="block">
                           <Change metric={m.key} before={months[i - 1].values[m.key]} after={mo.values[m.key]} compact />

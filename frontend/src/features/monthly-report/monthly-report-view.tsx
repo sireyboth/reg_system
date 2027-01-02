@@ -1,5 +1,6 @@
 "use client";
 
+import { Female } from "@/components/female";
 import { useState, type ReactNode } from "react";
 import {
   ArrowDown,
@@ -47,10 +48,12 @@ import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { reportTable as rt } from "@/components/report-table";
 import { useAuth } from "@/providers/auth-provider";
 import { ChoiceSelect } from "@/features/students/shared";
 import { UP_IS_BAD } from "./metrics";
 import { ReportExportMenu } from "./export-menu";
+import { OverviewSection } from "./overview-section";
 import { SheetTable } from "./sheet-table";
 import { monthlyReportApi, type MetricKey, type MetricValues, type MonthlyReport, type MonthlyReportFilters } from "./api";
 
@@ -133,7 +136,7 @@ const pct = (change: number, base: number) => (base > 0 ? Math.round((change / b
 
 /**
  * Monthly student report. Figures come from monthly snapshots: after the main lists of every campus are
- * imported, "Save month" stores the student list as that month. Months are then shown side by side,
+ * imported, "Update" stores the student list as that month. Months are then shown side by side,
  * with the rise or fall from the month before, and any two months can be compared.
  */
 export function MonthlyReportView() {
@@ -142,13 +145,14 @@ export function MonthlyReportView() {
   const { can } = useAuth();
   const toast = useToast();
   const [saveOpen, setSaveOpen] = useState(false);
-
+  const [tab, setTab] = useState<"overview" | "compare" | "figures" | "saved">("overview");
 
   return (
     <PageContainer>
       <PageHeader
         title="Monthly Report"
-        description="How many students are active, paid, unpaid, transferred, dropped out, moved campus, absent or re-enrolled, and how that changes from month to month."
+        titleInTabs
+        description="Active, unpaid and dropped students by month."
         actions={
           <>
             {(data?.months.length ?? 0) > 0 && (
@@ -156,7 +160,7 @@ export function MonthlyReportView() {
             )}
             {can("monthly-report.create") && (
               <Button leftIcon={Upload} onClick={() => setSaveOpen(true)}>
-                Save month
+                Update
               </Button>
             )}
           </>
@@ -177,16 +181,39 @@ export function MonthlyReportView() {
             <EmptyState
               icon={ChartColumn}
               title="No months saved yet"
-              description="Import the main list of all three campuses in Students, then press “Save month”. Each saved month becomes one column of this report; from the second month on you see the rise and fall."
+              description="Import every campus in Students, then press “Update”."
             />
           </Card>
         ) : (
           <div className={cn("flex flex-col gap-5 transition-opacity", loading && "opacity-60")}>
-            <ExcludedNote data={data} />
-            <CompareSection data={data} filters={filters} onChange={setFilters} />
-            <MonthByMonthCard data={data} />
-            <TrendCard data={data} />
-            <SavedMonthsCard data={data} onChanged={refetch} />
+            <Tabs
+              label="Report view"
+              value={tab}
+              onChange={(v) => setTab(v as typeof tab)}
+              listClassName="max-w-full overflow-x-auto"
+              items={[
+                { value: "overview", label: "By month" },
+                { value: "compare", label: "Compare" },
+                { value: "figures", label: "All figures" },
+                { value: "saved", label: "Saved months" },
+              ]}
+            />
+            {tab === "overview" && (
+              <>
+                {/* The office reads the shift numbers first, so the sheet is on the opening tab too. */}
+                {data.compare && <SheetTable data={data} grid={data.compare.grid} target={{ month: data.compare.target, label: data.compare.target_label }} />}
+                <OverviewSection data={data} upTo={data.compare?.target} />
+              </>
+            )}
+            {tab === "compare" && <CompareSection data={data} filters={filters} onChange={setFilters} />}
+            {tab === "figures" && (
+              <>
+                <ExcludedNote data={data} />
+                <MonthByMonthCard data={data} />
+                <TrendCard data={data} />
+              </>
+            )}
+            {tab === "saved" && <SavedMonthsCard data={data} onChanged={refetch} />}
           </div>
         )}
       </div>
@@ -196,7 +223,7 @@ export function MonthlyReportView() {
         onClose={() => setSaveOpen(false)}
         saved={data?.snapshots.map((s) => s.month) ?? []}
         onSaved={(label, rows) => {
-          toast.success(`${label} saved`, { description: `${nf.format(rows)} registrations from every campus.` });
+          toast.success(`${label} updated`, { description: `${nf.format(rows)} registrations from every campus.` });
           refetch();
         }}
       />
@@ -255,8 +282,10 @@ function FilterBar({
   const options = (items: { id: number; label: string }[] | undefined) => (items ?? []).map((i) => ({ value: String(i.id), label: i.label }));
   const majors = (f?.majors ?? []).filter((m) => !filters.faculty_id || String(m.faculty_id) === filters.faculty_id);
   const months = [...(data?.snapshots ?? [])].reverse().map((s) => ({ value: s.month, label: s.label }));
-  // The month pickers above the comparison are not counted as filters.
-  const active = Object.entries(filters).filter(([key, value]) => value && key !== "base" && key !== "target").length;
+  // "Compared with" belongs to the comparison, so it is not counted as a filter.
+  const active = Object.entries(filters).filter(([key, value]) => value && key !== "base").length;
+  // Campus, Batch, Month, Year and Semester are the everyday filters; the rest stay folded until asked for.
+  const [more, setMore] = useState(false);
 
   return (
     <Card>
@@ -265,11 +294,8 @@ function FilterBar({
           {(f?.campuses.length ?? 0) > 1 && (
             <ChoiceSelect id="mr-campus" label="Campus" emptyLabel="All campuses" value={filters.campus_id ?? ""} onChange={set("campus_id")} options={options(f?.campuses)} />
           )}
-          <ChoiceSelect id="mr-faculty" label="Faculty" emptyLabel="All faculties" value={filters.faculty_id ?? ""} onChange={set("faculty_id")} options={options(f?.faculties)} />
-          <ChoiceSelect id="mr-major" label="Major" emptyLabel="All majors" value={filters.major_id ?? ""} onChange={set("major_id")} options={options(majors)} />
-          <ChoiceSelect id="mr-shift" label="Shift" emptyLabel="All shifts" value={filters.shift_id ?? ""} onChange={set("shift_id")} options={options(f?.shifts)} />
           <ChoiceSelect id="mr-batch" label="Batch" emptyLabel="All batches" value={filters.batch_id ?? ""} onChange={set("batch_id")} options={options(f?.batches)} />
-          <ChoiceSelect id="mr-degree" label="Degree" emptyLabel="All degrees" value={filters.degree_type_id ?? ""} onChange={set("degree_type_id")} options={options(f?.degree_types)} />
+          <ChoiceSelect id="mr-month" label="Month" emptyLabel="Latest month" value={filters.target ?? ""} onChange={set("target")} options={[...months].reverse()} />
           <ChoiceSelect
             id="mr-year"
             label="Year"
@@ -289,11 +315,22 @@ function FilterBar({
               { value: "2", label: "Semester 2" },
             ]}
           />
-          <ChoiceSelect id="mr-from" label="Table from" emptyLabel="Latest 12" value={filters.from ?? ""} onChange={set("from")} options={months} />
-          <ChoiceSelect id="mr-to" label="Table to" emptyLabel="Latest" value={filters.to ?? ""} onChange={set("to")} options={months} />
+          {more && (
+            <>
+              <ChoiceSelect id="mr-faculty" label="Faculty" emptyLabel="All faculties" value={filters.faculty_id ?? ""} onChange={set("faculty_id")} options={options(f?.faculties)} />
+              <ChoiceSelect id="mr-major" label="Major" emptyLabel="All majors" value={filters.major_id ?? ""} onChange={set("major_id")} options={options(majors)} />
+              <ChoiceSelect id="mr-shift" label="Shift" emptyLabel="All shifts" value={filters.shift_id ?? ""} onChange={set("shift_id")} options={options(f?.shifts)} />
+              <ChoiceSelect id="mr-degree" label="Degree" emptyLabel="All degrees" value={filters.degree_type_id ?? ""} onChange={set("degree_type_id")} options={options(f?.degree_types)} />
+              <ChoiceSelect id="mr-from" label="Table from" emptyLabel="Latest 12" value={filters.from ?? ""} onChange={set("from")} options={months} />
+              <ChoiceSelect id="mr-to" label="Table to" emptyLabel="Latest" value={filters.to ?? ""} onChange={set("to")} options={months} />
+            </>
+          )}
           <div className="flex items-end gap-2">
+            <Button variant="ghost" onClick={() => setMore(!more)} aria-expanded={more}>
+              {more ? "Fewer filters" : "More filters"}
+            </Button>
             {active > 0 && (
-              <Button variant="ghost" onClick={() => onChange({ base: filters.base, target: filters.target })}>
+              <Button variant="ghost" onClick={() => onChange({ base: filters.base })}>
                 Clear {active}
               </Button>
             )}
@@ -372,12 +409,12 @@ function CompareSection({ data, filters, onChange }: { data: MonthlyReport; filt
       <>
         <Hero
           title={compare.target_label}
-          subtitle="Only one month is saved so far. Save next month's list to see what went up and down."
+          subtitle="Only one month is saved so far. Update next month to see what went up and down."
           total={values?.total ?? 0}
           pickers={<MonthPickers data={data} filters={filters} onChange={onChange} />}
         />
         <SheetTable data={data} grid={compare.grid} target={{ month: compare.target, label: compare.target_label }} />
-        {values && <FigureCards metrics={data.metrics} now={values} />}
+        {values && <FigureCards metrics={data.metrics} now={values} female={month.female} />}
       </>
     );
   }
@@ -403,7 +440,7 @@ function CompareSection({ data, filters, onChange }: { data: MonthlyReport; filt
         base={{ month: compare.base, label: compare.base_label }}
       />
       <WhatChanged metrics={data.metrics} compare={compare} />
-      <FigureCards metrics={data.metrics} now={compare.target_values} before={compare.base_values} beforeLabel={compare.base_label} />
+      <FigureCards metrics={data.metrics} now={compare.target_values} female={compare.target_female} before={compare.base_values} beforeLabel={compare.base_label} />
       <CampusCards metrics={data.metrics} compare={compare} />
       <MovementCard compare={compare} />
     </>
@@ -493,14 +530,14 @@ function ChangeList({ tone, title, empty, items }: { tone: "good" | "bad"; title
 }
 
 /** One colourful card per figure: the number now, and (when comparing) a before / now bar and the change. */
-function FigureCards({ metrics, now, before, beforeLabel }: { metrics: Metric[]; now: MetricValues; before?: MetricValues; beforeLabel?: string }) {
+function FigureCards({ metrics, now, female, before, beforeLabel }: { metrics: Metric[]; now: MetricValues; female?: MetricValues; before?: MetricValues; beforeLabel?: string }) {
   return (
     <div className="flex flex-col gap-4">
       {sections(metrics).map((section) => {
         const cards = (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
             {section.items.map((m) => (
-              <FigureCard key={m.key} m={m} now={now} before={before} beforeLabel={beforeLabel} />
+              <FigureCard key={m.key} m={m} now={now} female={female} before={before} beforeLabel={beforeLabel} />
             ))}
           </div>
         );
@@ -520,7 +557,7 @@ function FigureCards({ metrics, now, before, beforeLabel }: { metrics: Metric[];
   );
 }
 
-function FigureCard({ m, now, before, beforeLabel }: { m: Metric; now: MetricValues; before?: MetricValues; beforeLabel?: string }) {
+function FigureCard({ m, now, female, before, beforeLabel }: { m: Metric; now: MetricValues; female?: MetricValues; before?: MetricValues; beforeLabel?: string }) {
   const look = LOOK[m.key];
   const b = now[m.key];
   const a = before?.[m.key];
@@ -534,6 +571,7 @@ function FigureCard({ m, now, before, beforeLabel }: { m: Metric; now: MetricVal
       </div>
       <div className="min-w-0">
         <p className={cn("text-2xl font-bold leading-tight tabular-nums", b === 0 && "text-fg-subtle")}>{nf.format(b)}</p>
+        <Female n={female?.[m.key]} of={b} />
         <p className={cn("truncate text-[13px]", groupTotal ? "font-bold" : "font-medium")}>{m.label}</p>
         <p className="truncate text-[11.5px] text-fg-muted">{m.label_kh}</p>
       </div>
@@ -567,6 +605,9 @@ function CampusCards({ metrics, compare }: { metrics: Metric[]; compare: Compare
       <h2 className="mb-3 flex items-center gap-2 text-[15px] font-semibold">
         <Building size={17} className="text-fg-muted" aria-hidden="true" /> By campus
       </h2>
+      <p className="-mt-1.5 mb-3 text-sm text-fg-muted">
+        A student moved with Campus Transfer is Move Out at the old campus and Move In at the new one, but counts once in All campuses. The campuses added together can be more than the total.
+      </p>
       <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
         {compare.campuses.map((c, i) => {
           const tone = CAMPUS_TONES[i % CAMPUS_TONES.length];
@@ -592,7 +633,10 @@ function CampusCards({ metrics, compare }: { metrics: Metric[]; compare: Compare
                       <span className={cn("size-2 shrink-0 rounded-full", BAR[LOOK[m.key].tone])} aria-hidden="true" />
                       <span className="min-w-0 flex-1 truncate">{m.label}</span>
                       <span className="text-xs text-fg-muted tabular-nums">{nf.format(c.base[m.key])} →</span>
-                      <span className="w-9 text-right font-semibold tabular-nums">{nf.format(c.target[m.key])}</span>
+                      <span className="w-12 text-right font-semibold tabular-nums">
+                        {nf.format(c.target[m.key])}
+                        <Female n={c.target_female[m.key]} of={c.target[m.key]} />
+                      </span>
                       <ChangePill metric={m.key} change={c.target[m.key] - c.base[m.key]} className="w-[74px] justify-center" />
                     </li>
                   ))}
@@ -647,14 +691,15 @@ function MonthByMonthCard({ data }: { data: MonthlyReport }) {
   const campus = data.campuses.find((c) => String(c.id) === scope);
   const months = data.months.map((m, i) => {
     const values = campus ? campus.months[m.month] : m.values;
+    const female = campus ? campus.female_months[m.month] : m.female;
     const prev = i === 0 ? null : campus ? campus.months[data.months[i - 1].month] : data.months[i - 1].values;
-    return { ...m, values, prev };
+    return { ...m, values, female, prev };
   });
 
   return (
     <Card
       title="Month by month"
-      description="Each saved month. The coloured label under a number is the change from the month before: green is good news, red needs attention."
+      description="Green = better than the month before, red = worse."
       flush
       actions={
         data.campuses.length > 1 ? (
@@ -672,12 +717,12 @@ function MonthByMonthCard({ data }: { data: MonthlyReport }) {
         <p className="px-4 py-6 text-sm text-fg-muted">No saved months in this range.</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className={rt.table}>
             <thead>
-              <tr className="border-b border-border bg-surface-muted text-left text-xs text-fg-muted">
-                <th className="sticky left-0 bg-surface-muted px-4 py-2.5 font-medium">Figure</th>
+              <tr>
+                <th className={rt.th}>Figure</th>
                 {months.map((m) => (
-                  <th key={m.month} className="whitespace-nowrap px-4 py-2.5 text-right font-semibold text-fg">
+                  <th key={m.month} className={rt.th}>
                     {m.label}
                   </th>
                 ))}
@@ -687,13 +732,9 @@ function MonthByMonthCard({ data }: { data: MonthlyReport }) {
               {data.metrics.map((metric) => (
                 <tr
                   key={metric.key}
-                  className={cn(
-                    "border-b border-border last:border-0",
-                    metric.key === "total" && "bg-tile-blue/40",
-                    metric.group && !metric.part && cn("border-t-2 border-t-border-strong", GROUP_LOOK[metric.group].tint),
-                  )}
+                  className={cn(rt.tr, metric.key === "total" && "bg-tile-blue/40", metric.group && !metric.part && GROUP_LOOK[metric.group].tint)}
                 >
-                  <td className={cn("sticky left-0 bg-card py-2.5 pr-4", metric.part ? "pl-10" : "pl-4", metric.group && cn("border-l-4", GROUP_LOOK[metric.group].border))} title={metric.description}>
+                  <td className={cn(rt.td, metric.part && "pl-10", metric.group && cn("border-l-4", GROUP_LOOK[metric.group].border))} title={metric.description}>
                     <div className="flex items-center gap-2.5">
                       <IconTile icon={LOOK[metric.key].icon} tone={LOOK[metric.key].tone} size="sm" className="size-7" />
                       <div>
@@ -703,8 +744,9 @@ function MonthByMonthCard({ data }: { data: MonthlyReport }) {
                     </div>
                   </td>
                   {months.map((m) => (
-                    <td key={m.month} className="px-4 py-2 text-right align-middle">
+                    <td key={m.month} className={rt.td}>
                       <div className={cn("tabular-nums", metric.key === "total" || (metric.group && !metric.part) ? "text-base font-bold" : "font-semibold", m.values[metric.key] === 0 && "font-normal text-fg-subtle")}>{nf.format(m.values[metric.key])}</div>
+                      <Female n={m.female[metric.key]} of={m.values[metric.key]} />
                       {m.prev && <ChangePill metric={metric.key} change={m.values[metric.key] - m.prev[metric.key]} className="mt-0.5" />}
                     </td>
                   ))}
@@ -809,7 +851,7 @@ function SavedMonthsCard({ data, onChanged }: { data: MonthlyReport; onChanged: 
   const target = data.snapshots.find((s) => s.month === deleting);
 
   return (
-    <Card title="Saved months" description="Each month is the student list of every campus as it was when it was saved">
+    <Card title="Saved months" description="The student list as it was when saved">
       <ul className="divide-y divide-border">
         {data.snapshots.map((s) => (
           <li key={s.month} className="flex items-center gap-3 py-2.5">
@@ -874,15 +916,15 @@ function SaveMonthModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="Save month"
-      description="Saves the student list of every campus as it is now as this month of the report. Import the latest main list of all three campuses first."
+      title="Update month"
+      description="Import every campus first. The current list becomes this month."
       footer={
         <>
           <Button variant="outline" onClick={onClose} disabled={save.pending}>
             Cancel
           </Button>
           <Button onClick={() => void save.run()} loading={save.pending} disabled={!/^\d{4}-\d{2}$/.test(month)}>
-            {replacing ? "Replace month" : "Save month"}
+            Update
           </Button>
         </>
       }
@@ -892,7 +934,7 @@ function SaveMonthModal({
         <Input id="mr-save-note" label="Note" hint="Optional, e.g. “after the December import”" value={note} maxLength={255} onChange={(e) => setNote(e.target.value)} />
         {replacing && (
           <p className="rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning-soft-fg">
-            This month is already saved. Saving again replaces it with the student list as it is now.
+            Already saved. Updating replaces it with the current list.
           </p>
         )}
         {save.error ? <p className="text-sm text-danger">{getErrorMessage(save.error)}</p> : null}

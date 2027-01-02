@@ -25,6 +25,21 @@ class DashboardTest extends TestCase
         $this->admin = User::where('email', 'admin@example.com')->firstOrFail();
     }
 
+    public function test_status_cards_use_the_current_semester_status(): void
+    {
+        $student = function (string $status) {
+            $s = Student::factory()->create(['current_year_level' => 1, 'current_semester' => 1]);
+            $s->termRecords()->create(['year_level' => 1, 'semester' => 1, 'status' => $status]);
+        };
+        array_map($student, ['active', 'unpaid', 'transferred', 'dropout', 'deferred']);
+
+        $this->actingAs($this->admin)->getJson('/api/dashboard/students')->assertOk()
+            ->assertJsonPath('totals.active', 3)
+            ->assertJsonPath('totals.unpaid', 1)
+            ->assertJsonPath('totals.transferred', 1)
+            ->assertJsonPath('totals.dropped', 2);
+    }
+
     public function test_dashboard_counts_registrations_and_follows_filters(): void
     {
         $faculty = Faculty::create(['code' => 'FST', 'name_en' => 'Science']);
@@ -49,8 +64,8 @@ class DashboardTest extends TestCase
             ->assertJsonPath('totals.female', 3)
             ->assertJsonPath('totals.new_last_30', 3)
             ->assertJsonPath('totals.scholarship_students', 1)
-            ->assertJsonPath('totals.account_approved', 1)
-            ->assertJsonPath('account_approvals.0.approval', 'Approved')
+            ->assertJsonPath('totals.dropped', 1)
+            ->assertJsonPath('totals.active', 0)
             ->assertJsonPath('majors.0.total', 4)
             ->assertJsonCount(12, 'monthly')
             ->assertJsonCount(4, 'recent');
@@ -58,7 +73,7 @@ class DashboardTest extends TestCase
         $response = $this->actingAs($this->admin)->getJson("/api/dashboard/students?batch_id={$b24->id}")
             ->assertOk()
             ->assertJsonPath('totals.registrations', 3)
-            ->assertJsonPath('totals.account_approved', 0);
+            ->assertJsonPath('totals.dropped', 1);
 
         $dropout = collect($response->json('term_status.items'))->firstWhere('code', 'dropout');
         $this->assertSame(1, $dropout['total']);

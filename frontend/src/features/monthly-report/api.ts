@@ -57,7 +57,8 @@ export type ReportGrid = {
   shifts: { id: number; label: string; short: string }[];
   /** Newest batch first. */
   batches: { id: number; label: string }[];
-  rows: { month: string; campus_id: number; batch_id: number | null; shift_id: number | null; values: MetricValues }[];
+  /** `campus_only`: students who moved to another campus, counted as Move Out here but not in "All campuses". */
+  rows: { month: string; campus_id: number; batch_id: number | null; shift_id: number | null; campus_only: boolean; values: MetricValues; female: MetricValues }[];
 };
 
 export type CampusCount = { id: number; label: string; total: number };
@@ -70,10 +71,10 @@ export type MonthlyReport = {
   /** Every saved month, newest first. */
   snapshots: SavedMonth[];
   /** Saved months in the range, oldest first. `change` is against the month before (null for the first). */
-  months: { month: string; label: string; values: MetricValues; change: MetricValues | null; excluded: { label: string; total: number }[] }[];
+  months: { month: string; label: string; values: MetricValues; female: MetricValues; change: MetricValues | null; excluded: { label: string; total: number }[] }[];
   /** Per saved month: registrations left out because of their degree (Master, Doctoral...). */
   excluded: Record<string, { label: string; total: number }[]>;
-  campuses: { id: number; label: string; months: Record<string, MetricValues> }[];
+  campuses: { id: number; label: string; months: Record<string, MetricValues>; female_months: Record<string, MetricValues> }[];
   compare:
     | null
     | { base: null; target: string; target_label: string; grid: ReportGrid }
@@ -84,7 +85,9 @@ export type MonthlyReport = {
         target_label: string;
         base_values: MetricValues;
         target_values: MetricValues;
-        campuses: { id: number; label: string; base: MetricValues; target: MetricValues }[];
+        base_female: MetricValues;
+        target_female: MetricValues;
+        campuses: { id: number; label: string; base: MetricValues; target: MetricValues; base_female: MetricValues; target_female: MetricValues }[];
         grid: ReportGrid;
         movement: {
           joined: number;
@@ -140,11 +143,11 @@ export type MajorDetail = {
   degrees?: { id: number; label: string }[];
   /** Newest batch first. */
   batches?: { id: number; label: string }[];
-  cells?: { major_id: number | null; degree_type_id: number | null; shift_id: number | null; values: MetricValues }[];
+  cells?: { major_id: number | null; degree_type_id: number | null; shift_id: number | null; values: MetricValues; female: MetricValues }[];
   /** Whole campus by batch and shift, whichever batch is picked. */
-  batch_cells?: { batch_id: number | null; shift_id: number | null; values: MetricValues }[];
+  batch_cells?: { batch_id: number | null; shift_id: number | null; values: MetricValues; female: MetricValues }[];
   /** Campus and batch by year level, semester and shift, whichever semester is picked. */
-  term_cells?: { year_level: number | null; semester: number | null; shift_id: number | null; values: MetricValues }[];
+  term_cells?: { year_level: number | null; semester: number | null; shift_id: number | null; values: MetricValues; female: MetricValues }[];
   year_levels?: number;
   semesters_per_year?: number;
 };
@@ -174,7 +177,7 @@ export type EnrollmentTrends = {
   generated_at: string;
   metrics: MonthlyReport["metrics"];
   /** Every saved month, oldest first; by_year_level is keyed "1" ... "5" (and "none"). */
-  snapshots: { month: string; label: string; values: MetricValues; by_year_level: Record<string, MetricValues> }[];
+  snapshots: { month: string; label: string; values: MetricValues; by_year_level: Record<string, MetricValues>; female: MetricValues; female_by_year_level: Record<string, MetricValues> }[];
   registrations: {
     month: string;
     month_label: string;
@@ -186,7 +189,7 @@ export type EnrollmentTrends = {
     years: { year: number; months: number[] }[];
   };
   /** Per batch: Active and Drop in the latest saved month (null month when none is saved), and every registration. */
-  by_batch: { month: string | null; month_label: string | null; rows: { id: number; label: string; active: number; drop: number; new: number }[] };
+  by_batch: { month: string | null; month_label: string | null; rows: { id: number; label: string; active: number; drop: number; female_active: number; female_drop: number; new: number }[] };
   filters: MonthlyReport["filters"];
 };
 

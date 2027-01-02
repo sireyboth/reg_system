@@ -452,13 +452,14 @@ function FigureHead({ first }: { first: string }) {
   );
 }
 
+/** A row with no students behind it (a semester not reached yet) has no figures: each shows a dash. */
 function FigureRow({ label, values, strong, change }: { label: ReactNode; values: MetricValues; strong?: boolean; change?: MetricValues | null }) {
   return (
     <tr className={strong ? "bg-[#f1d0d0] font-bold" : ""}>
       <td className={`${cell} text-left`}>{label}</td>
       {TABLE_FIGURES.map((k) => (
-        <td key={k} className={`${cell} text-right tabular-nums ${k === "active" || k === "drop" ? "font-bold" : ""} ${values[k] === 0 ? "text-[#aaa]" : ""}`}>
-          {nf.format(values[k])}
+        <td key={k} className={`${cell} text-right tabular-nums ${k === "active" || k === "drop" ? "font-bold" : ""} ${!values[k] ? "text-[#aaa]" : ""}`}>
+          {values[k] === undefined ? "–" : nf.format(values[k])}
           {change && change[k] !== 0 && (
             <span className={`block text-[9.5px] ${verdict(k, change[k]) === "good" ? "text-[#15803d]" : "text-[#b91c1c]"}`}>
               {change[k] > 0 ? "▲" : "▼"}
@@ -467,7 +468,7 @@ function FigureRow({ label, values, strong, change }: { label: ReactNode; values
           )}
         </td>
       ))}
-      <td className={`${cell} text-right tabular-nums`}>{values.active > 0 ? `${((values.drop / values.active) * 100).toFixed(1)}%` : "—"}</td>
+      <td className={`${cell} text-right tabular-nums`}>{values.active + values.drop > 0 ? `${((values.drop / (values.active + values.drop)) * 100).toFixed(1)}%` : "—"}</td>
     </tr>
   );
 }
@@ -482,7 +483,9 @@ function CampusTable({ overview }: { overview: MonthlyReport }) {
   const compare = overview.compare!;
   const campuses = compare.base ? compare.campuses : overview.campuses.map((c) => ({ id: c.id, label: c.label, target: c.months[compare.target], base: null }));
   const diff = (a: MetricValues, b: MetricValues | null) => (b ? (Object.fromEntries(Object.keys(a).map((k) => [k, a[k as MetricKey] - b[k as MetricKey]])) as MetricValues) : null);
-  const totalNow = add(campuses.map((c) => c.target).filter(Boolean) as MetricValues[]);
+  // Not the campuses added together: a student moved to another campus is Move Out at the old one and counts once in the total.
+  const totalNow = overview.months.find((m) => m.month === compare.target)?.values ?? (compare.base ? compare.target_values : add(campuses.map((c) => c.target).filter(Boolean) as MetricValues[]));
+  const countedTwice = campuses.reduce((n, c) => n + (c.target?.total ?? 0), 0) - totalNow.total;
   const totalBefore = compare.base ? compare.base_values : null;
   return (
     <>
@@ -494,6 +497,11 @@ function CampusTable({ overview }: { overview: MonthlyReport }) {
         </tbody>
       </table>
       {compare.base && <p className="mt-1 text-[10.5px] text-[#555]">Small ▲▼ figures: change from {compare.base_label}.</p>}
+      {countedTwice > 0 && (
+        <p className="mt-1 text-[10.5px] text-[#555]">
+          {countedTwice} {countedTwice === 1 ? "student" : "students"} moved between campuses: Move Out at the old campus, active at the new one, and counted once in TOTAL.
+        </p>
+      )}
     </>
   );
 }

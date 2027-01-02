@@ -25,7 +25,8 @@ function Tabs({
 }
 
 const tabsListVariants = cva(
-  "group/tabs-list inline-flex w-fit items-center justify-center text-muted-foreground group-data-[orientation=vertical]/tabs:h-fit group-data-[orientation=vertical]/tabs:flex-col",
+  // justify-start: centred tabs wider than the screen lose their first one past the left edge.
+  "tab-strip group/tabs-list inline-flex w-fit max-w-full items-center justify-start overflow-x-auto text-muted-foreground group-data-[orientation=vertical]/tabs:overflow-visible group-data-[orientation=vertical]/tabs:h-fit group-data-[orientation=vertical]/tabs:flex-col",
   {
     variants: {
       variant: {
@@ -65,12 +66,12 @@ function TabsTrigger({
     <TabsPrimitive.Trigger
       data-slot="tabs-trigger"
       className={cn(
-        "motion-host relative inline-flex h-full items-center justify-center gap-2 px-3 text-sm font-medium whitespace-nowrap text-fg-muted outline-none",
+        "motion-host relative inline-flex h-full shrink-0 items-center justify-center gap-2 px-3 text-sm font-medium whitespace-nowrap text-fg-muted outline-none",
         "transition-[color,background-color,box-shadow] duration-[var(--duration-fast)] hover:text-fg",
-        "focus-visible:ring-[3px] focus-visible:ring-ring/30 disabled:pointer-events-none disabled:opacity-50",
+        "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/30 disabled:pointer-events-none disabled:opacity-50",
         "group-data-[orientation=vertical]/tabs:w-full group-data-[orientation=vertical]/tabs:justify-start",
         // segmented
-        "group-data-[variant=default]/tabs-list:flex-1 group-data-[variant=default]/tabs-list:rounded-lg",
+        "group-data-[variant=default]/tabs-list:grow group-data-[variant=default]/tabs-list:rounded-lg",
         "group-data-[variant=default]/tabs-list:data-[state=active]:bg-surface group-data-[variant=default]/tabs-list:data-[state=active]:text-fg group-data-[variant=default]/tabs-list:data-[state=active]:shadow-sm",
         // line: a primary underline under the active tab
         "group-data-[variant=line]/tabs-list:rounded-t-md group-data-[variant=line]/tabs-list:data-[state=active]:text-fg",

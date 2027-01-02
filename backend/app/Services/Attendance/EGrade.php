@@ -27,6 +27,7 @@ class EGrade
         $counts = self::markCounts([$class->id], $students->modelKeys());
         $grades = AttendanceGrade::query()->where('attendance_class_id', $class->id)->get()->keyBy('student_id');
         $degrees = self::retakeLabels($class, $students);
+        $oldAbsences = OldCampusAttendance::absencesInto($class, $students->modelKeys());
 
         $unpaid = UnpaidStudents::among($students->modelKeys());
 
@@ -39,7 +40,7 @@ class EGrade
             'gender' => $s->gender,
             'major' => $s->major?->code ?: $s->major?->name_en,
             'degree' => $degrees[$s->id] ?? self::degree($s->degreeType?->code),
-            ...$this->result($counts["{$class->id}-{$s->id}"] ?? AbsenceRules::totals([]), $grades[$s->id] ?? null, $class->gradeMax()),
+            ...$this->result($counts["{$class->id}-{$s->id}"] ?? AbsenceRules::totals([]), $grades[$s->id] ?? null, $class->gradeMax(), $oldAbsences[$s->id] ?? 0),
         ])->values()->all();
     }
 
@@ -77,9 +78,10 @@ class EGrade
     /**
      * @param  array<string, int>  $totals  the student's marks in the class
      * @param  array<string, int>  $max  AttendanceClass::gradeMax
+     * @param  int  $oldAbsences  absences of this subject at the campus the student moved from (OldCampusAttendance)
      * @return array<string, mixed>
      */
-    public function result(array $totals, ?AttendanceGrade $grade, array $max): array
+    public function result(array $totals, ?AttendanceGrade $grade, array $max, int $oldAbsences = 0): array
     {
         // The attendance score is out of 10; here it counts for as many marks as attendance gives in this class.
         $score = AbsenceRules::score($totals);
@@ -89,7 +91,7 @@ class EGrade
         $homework = $quizzes ? round(array_sum($quizzes) / count($quizzes), 2) : null;
         $total = round((float) $attendance + (float) $homework + (float) $grade?->assignment + (float) $grade?->midterm + (float) $grade?->final, 2);
         $scale = $this->grading->gradeFor(min(100, $total));
-        $alert = AbsenceRules::alert(AbsenceRules::absences($totals));
+        $absences = AbsenceRules::absences($totals) + $oldAbsences;
 
         return [
             'attendance_score' => $score,
@@ -111,7 +113,9 @@ class EGrade
             'grade_point' => (float) $scale->grade_point,
             'passed' => $this->grading->isPassingScore($total),
             'remark' => $grade?->remark,
-            'alert' => $alert,
+            'absences' => $absences,
+            'absences_before' => $oldAbsences,
+            'alert' => AbsenceRules::alert($absences),
         ];
     }
 

@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Models\CampusTransfer;
 use App\Models\Student;
 use App\Models\StudentPreviousEducation;
 use App\Models\StudentTransfer;
@@ -102,6 +103,8 @@ class StudentResource extends JsonResource
                     'new_major' => self::lookup($this->transfer->newMajor),
                 ] : null,
                 'term_records' => StudentTermRecordResource::collection($this->termRecords),
+                // Semester record id => the campus of that semester, worked out from the campus transfers.
+                'term_campuses' => (object) CampusTransfer::campusesOf($this->resource),
                 // Calculated on demand from results and paid ticks, never typed.
                 'scoring' => app(GradingService::class)->summary($this->resource),
                 'scholarships' => StudentScholarshipResource::collection($this->scholarships),

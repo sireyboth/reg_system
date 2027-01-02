@@ -6,7 +6,7 @@ import {
   ArrowRight, Award, BookOpen, Building, CalendarDays, ChartColumn, Clock, DollarSign, FileSpreadsheet, FileText, GraduationCap,
   Hourglass, Layers, LayoutDashboard, LogIn, LogOut, MapPin, Printer, RotateCcw, Sun, TrendingUp, UserCheck, UserPlus, Users, UserX, Wallet,
 } from "@/components/icons";
-import { Button, Card, EmptyState, ErrorState, PageContainer, Skeleton, Tabs, useToast } from "@/components/ui";
+import { Button, Card, EmptyState, ErrorState, FilterPanel, PageContainer, Skeleton, Tabs, useToast } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api";
@@ -20,7 +20,7 @@ import { Breakup, Delta, Kpi, show, value, type Part, type Sex } from "./dashboa
 import { Breakdown, GroupTable, PeriodTable } from "./dashboard-tables";
 import { OfficialSheet } from "./official-sheet";
 
-type View = "overview" | Dimension | "sheet";
+type View = "overview" | "months" | Dimension | "sheet";
 
 const DIMENSIONS = [
   { id: "campus", label: "Campus", icon: Building, tone: "orange" },
@@ -75,6 +75,7 @@ export function StudentReportView() {
       <ExamHero
         eyebrow={<Chip icon={GraduationCap} tone="indigo">Registrar&apos;s Office</Chip>}
         title="Student Report"
+        titleInTabs
         chips={
           data?.month ? (
             <>
@@ -106,7 +107,7 @@ export function StudentReportView() {
         <Skeleton className="h-[700px] rounded-xl" />
       ) : !data.month ? (
         <Card>
-          <EmptyState title="No month saved yet" description="Save this month on the Monthly Report page, then the report appears here." action={<Link href="/monthly-report" className="underline">Open Monthly Report</Link>} />
+          <EmptyState title="No month saved yet" description="Press “Update” on the Monthly Report page first." action={<Link href="/monthly-report" className="underline">Open Monthly Report</Link>} />
         </Card>
       ) : (
         <div className="flex flex-col gap-5">
@@ -118,6 +119,7 @@ export function StudentReportView() {
             listClassName="max-w-full overflow-x-auto"
             items={[
               { value: "overview", label: "Overview", icon: LayoutDashboard },
+              { value: "months", label: "By month", icon: CalendarDays },
               ...DIMENSIONS.map((d) => ({ value: d.id, label: `By ${d.label.toLowerCase()}`, icon: d.icon })),
               { value: "sheet", label: "Official sheet", icon: FileText },
             ]}
@@ -139,6 +141,15 @@ function Filters({ data, filters, sex, view, set, onSex, onClear }: { data: Dash
   return (
     <Card>
       <div className="flex flex-col gap-4">
+        {!sheet && data.options.campus.length > 1 && (
+          <div className="max-w-full overflow-x-auto">
+            <SegmentedTabs
+              value={String(filters.campus_id ?? "")}
+              onChange={(v) => set({ campus_id: v ? Number(v) : undefined })}
+              items={[{ id: "", label: "All campuses" }, ...data.options.campus.map((c) => ({ id: String(c.id), label: c.label }))]}
+            />
+          </div>
+        )}
         {!sheet && (
           <div className="flex flex-wrap items-center gap-3">
             <SegmentedTabs<Period>
@@ -165,28 +176,30 @@ function Filters({ data, filters, sex, view, set, onSex, onClear }: { data: Dash
             )}
           </div>
         )}
-        <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-5">
+        <FilterPanel active={["batch_id", "major_id", "shift_id"].filter((k) => filters[k as keyof DashboardFilters] !== undefined).length}>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
           <ChoiceSelect
             id="sr-month"
-            label="Up to month"
+            label="Month"
             emptyLabel="Latest saved month"
             value={filters.month ?? ""}
             onChange={(v) => set({ month: v || undefined })}
             options={data.months.map((m) => ({ value: m.month, label: m.label }))}
           />
           {!sheet &&
-            DIMENSIONS.map((d) => (
+            DIMENSIONS.filter((d) => d.id !== "campus").map((d) => (
               <ChoiceSelect
                 key={d.id}
                 id={`sr-${d.id}`}
                 label={d.label}
-                emptyLabel={d.id === "campus" ? "All campuses" : `All ${d.label.toLowerCase()}${d.id === "batch" ? "es" : "s"}`}
+                emptyLabel={`All ${d.label.toLowerCase()}${d.id === "batch" ? "es" : "s"}`}
                 value={String(filters[`${d.id}_id`] ?? "")}
                 onChange={(v) => set({ [`${d.id}_id`]: v ? Number(v) : undefined })}
                 options={data.options[d.id].map((o) => ({ value: String(o.id), label: o.label }))}
               />
             ))}
         </div>
+        </FilterPanel>
       </div>
     </Card>
   );
@@ -194,13 +207,14 @@ function Filters({ data, filters, sex, view, set, onSex, onClear }: { data: Dash
 
 function Body({ data, view, sex, onSelect }: { data: DashboardData; view: View; sex: Sex; onSelect: (name: Dimension, id: number) => void }) {
   if (view === "sheet") return <OfficialSheet month={data.month} />;
-  if (view === "overview") return <Overview data={data} sex={sex} />;
+  if (view === "overview") return <Overview data={data} sex={sex} onSelect={onSelect} />;
+  if (view === "months") return <PeriodTable trend={data.trend} sex={sex} />;
   if (view === "campus") return <Campuses data={data} sex={sex} onSelect={onSelect} />;
   const d = DIMENSIONS.find((x) => x.id === view)!;
   return <Breakdown name={d.label} icon={d.icon} tone={d.tone} groups={data.breakdowns[view]} data={data} sex={sex} onSelect={(id) => onSelect(view, id)} />;
 }
 
-function Overview({ data, sex }: { data: DashboardData; sex: Sex }) {
+function Overview({ data, sex, onSelect }: { data: DashboardData; sex: Sex; onSelect: (name: Dimension, id: number) => void }) {
   const labels = data.trend.map((t) => t.label.replace("Semester ", "S"));
   const line = (key: string, label: string, color: string) => ({ key, label, color, values: data.trend.map((t) => value(t.values, key, sex)) });
   return (
@@ -210,13 +224,17 @@ function Overview({ data, sex }: { data: DashboardData; sex: Sex }) {
           Changes appear once an earlier {data.period === "year" ? "academic year" : data.period} has a month saved on the Monthly Report page.
         </Callout>
       )}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-5">
         <Kpi icon={Users} tone="indigo" label="Active (incl. unpaid)" hint="Studying" data={data} figure="active" sex={sex} />
         <Kpi icon={Wallet} tone="green" label="Paid" hint="Active, not unpaid" data={data} figure="paid" sex={sex} />
         <Kpi icon={DollarSign} tone="orange" label="Unpaid" hint="Part of Active" data={data} figure="unpaid" sex={sex} inverse />
         <Kpi icon={UserPlus} tone="blue" label="New" hint="Joined in this period" data={data} figure="new_total" sex={sex} />
         <Kpi icon={UserX} tone="rose" label="Drop-out" hint="Left in this period" data={data} figure="left_total" sex={sex} inverse />
       </div>
+
+      <Card flush title={<CardHeading icon={Building} tone="orange">By campus</CardHeading>}>
+        <GroupTable first="Campus" groups={data.breakdowns.campus} total={data} sex={sex} onSelect={(id) => onSelect("campus", id)} />
+      </Card>
 
       <div className="grid gap-5 2xl:grid-cols-2">
         <Card title={<CardHeading icon={TrendingUp} tone="green">Active, paid and unpaid</CardHeading>}>
@@ -228,13 +246,11 @@ function Overview({ data, sex }: { data: DashboardData; sex: Sex }) {
       </div>
 
       <div className="grid gap-5 md:grid-cols-2 2xl:grid-cols-4">
-        <Breakup title="Active is made up of" icon={UserCheck} tone="green" description="By semester status, at the end of the period." parts={ACTIVE_PARTS} data={data} sex={sex} />
-        <Breakup title="New in this period" icon={UserPlus} tone="blue" description="Not active at that campus the month before." parts={NEW_PARTS} data={data} sex={sex} />
-        <Breakup title="Left in this period" icon={LogOut} tone="rose" description="Changed to a drop-out status." parts={LEFT_PARTS} data={data} sex={sex} inverse />
-        <Breakup title="Drop-out on the list" icon={Award} tone="purple" description="Everyone with that status, however long ago." parts={LEFT_RECORD_PARTS} data={data} sex={sex} inverse />
+        <Breakup title="Active is made up of" icon={UserCheck} tone="green" parts={ACTIVE_PARTS} data={data} sex={sex} />
+        <Breakup title="New in this period" icon={UserPlus} tone="blue" parts={NEW_PARTS} data={data} sex={sex} />
+        <Breakup title="Left in this period" icon={LogOut} tone="rose" parts={LEFT_PARTS} data={data} sex={sex} inverse />
+        <Breakup title="Drop-out on the list" icon={Award} tone="purple" parts={LEFT_RECORD_PARTS} data={data} sex={sex} inverse />
       </div>
-
-      <PeriodTable trend={data.trend} sex={sex} />
     </div>
   );
 }

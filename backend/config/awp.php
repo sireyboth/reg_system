@@ -41,6 +41,9 @@ return [
     'remind_days_ahead' => 3,
     'remind_list_limit' => 5,
 
+    // The sign-in pop-up lists only what is within this many days, ahead or overdue.
+    'popup_days' => 30,
+
     // The order `awp:arrange` gives these activities inside a main activity, related ones together
     // (registrar, 2026-12-28). The sheet lists the E-grade lines and checklists at the bottom of each semester.
     'arrange' => [

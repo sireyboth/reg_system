@@ -28,6 +28,7 @@ import {
   Wallet,
   type IconComponent,
 } from "@/components/icons";
+import { useTabBarHidden } from "@/components/layout/tab-bar";
 import {
   Badge,
   Button,
@@ -125,7 +126,7 @@ export function StudentProfileView({ id }: { id: number }) {
       <Tabs
         label="Student sections"
         // Sticks right under the floating top bar while scrolling; scrolls sideways on narrow phones.
-        listClassName="sticky top-[var(--topbar-height)] z-20 -mx-4 w-[calc(100%+2rem)] bg-bg px-4 sm:mx-0 sm:w-full sm:px-0 [scrollbar-width:none]"
+        listClassName="sticky top-[var(--topbar-height)] z-20 -mx-3 w-[calc(100%+1.5rem)] bg-bg px-3 sm:mx-0 sm:w-full sm:px-0 [scrollbar-width:none]"
         items={[
           { value: "overview", label: "Overview", icon: User, content: <Overview student={student} lookups={L} /> },
           {
@@ -292,6 +293,7 @@ function QuickAction({ icon, label, href, onClick }: { icon: IconComponent; labe
 
 /** Bar fixed to the bottom of the screen on phones, so the main actions stay under the thumb. */
 function MobileActionBar({ children }: { children: ReactNode }) {
+  useTabBarHidden();
   return (
     <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface/90 backdrop-blur-lg md:hidden print:hidden">
       <div className="flex items-center gap-2 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">{children}</div>
@@ -591,6 +593,11 @@ function StudyHistory({ student, lookups: L, onChanged }: { student: StudentDeta
       setTogglingPaid(null);
     }
   };
+  /** "TK", or "SMC → TK" for the semester of a campus transfer. */
+  const campusText = (t: TermRecord) => {
+    const at = student.term_campuses[t.id];
+    return at ? [at.from, at.campus].filter(Boolean).join(" → ") : "";
+  };
   const actionsFor = (t: TermRecord) => (
     <RowActions
       subject={t.label}
@@ -604,6 +611,7 @@ function StudyHistory({ student, lookups: L, onChanged }: { student: StudentDeta
   const columns: DataTableColumn<TermRecord>[] = [
     { key: "label", header: "Semester", cell: (t) => <span className="font-medium">{t.label}</span> },
     { key: "status", header: "Status", cell: (t) => <StatusBadge code={t.status} label={optionName(L, "term_status", t.status)} /> },
+    { key: "campus", header: "Campus", hideBelow: "sm", cell: (t) => campusText(t) || "—" },
     {
       key: "paid",
       header: "Paid",
@@ -637,7 +645,7 @@ function StudyHistory({ student, lookups: L, onChanged }: { student: StudentDeta
       <Card
         flush
         title="Semesters"
-        description="One record per semester. Moving a student to a new semester adds a record; old records stay as history."
+        description="One record per semester."
         actions={
           canEdit && (
             <Button size="sm" leftIcon={Plus} onClick={() => setEditing("new")}>
@@ -662,7 +670,7 @@ function StudyHistory({ student, lookups: L, onChanged }: { student: StudentDeta
             key: t.id,
             title: t.label,
             badge: <StatusBadge code={t.status} label={optionName(L, "term_status", t.status)} />,
-            meta: [lookupLabel(t.academic_year), t.class_group ? `Group ${t.class_group.code ?? t.class_group.name_en}` : "", formatDate(t.registered_at)],
+            meta: [campusText(t), lookupLabel(t.academic_year), t.class_group ? `Group ${t.class_group.code ?? t.class_group.name_en}` : "", formatDate(t.registered_at)],
             note: t.note,
             actions: canEdit ? actionsFor(t) : null,
           })}

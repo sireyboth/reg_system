@@ -7,6 +7,8 @@ use App\Http\Resources\AttendanceClassResource;
 use App\Models\Attendance\AttendanceClass;
 use App\Models\Attendance\AttendanceRecord;
 use App\Models\Attendance\AttendanceSession;
+use App\Models\CampusTransfer;
+use App\Models\Scopes\CampusScope;
 use App\Models\Student;
 use App\Services\Attendance\AbsenceRules;
 use App\Services\Attendance\AcademicCalendar;
@@ -15,6 +17,8 @@ use App\Services\Attendance\ClassStudentImporter;
 use App\Services\Attendance\ClassWorkbook;
 use App\Services\Attendance\EGrade;
 use App\Services\Attendance\ManualUnlocks;
+use App\Services\Attendance\LecturerSheetImporter;
+use App\Services\Attendance\OldCampusAttendance;
 use App\Services\Attendance\ScheduleClashes;
 use App\Services\Attendance\UnpaidStudents;
 use Illuminate\Http\JsonResponse;
@@ -226,6 +230,15 @@ class AttendanceClassController extends Controller
         return response()->download($path, $name, ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'])->deleteFileAfterSend();
     }
 
+    /** One lecturer's own attendance workbook. The screen sends many files one by one: no request becomes too long. */
+    public function importSheet(Request $request, LecturerSheetImporter $importer): JsonResponse
+    {
+        $request->validate(['file' => ['required', 'file', 'max:10240', 'mimes:xlsx'], 'dry_run' => ['required', 'boolean']]);
+        $file = $request->file('file');
+
+        return response()->json($importer->import($file->getRealPath(), $request->user(), $request->boolean('dry_run'), $file->getClientOriginalName()));
+    }
+
     /** Bring the list up to date with the main list now (it also happens whenever the class is opened). */
     public function fill(Request $request, AttendanceClass $class, ClassRoster $roster): JsonResponse
     {
@@ -377,6 +390,29 @@ class AttendanceClassController extends Controller
     }
 
     /**
+     * Students of the class who came from another campus this semester, with their attendance there.
+     * `counted`: absences of this subject, which are added to the student's absences here. A lecturer sees only
+     * their own subject, the office every subject.
+     *
+     * @param  list<int>  $studentIds
+     * @param  array<int, list<array<string, mixed>>>  $before  OldCampusAttendance::ofTerm
+     * @return array<int, array{campus: ?string, moved_on: string, attendance: list<array<string, mixed>>}> by student id
+     */
+    private function movedFrom(AttendanceClass $class, array $studentIds, array $before, bool $office): array
+    {
+        $transfers = CampusTransfer::query()->completed()->with('fromCampus:id,name_en')->whereIn('student_id', $studentIds)
+            ->where('to_campus_id', $class->campus_id)->where('registered_year_level', $class->year_level)->where('registered_semester', $class->semester)
+            ->orderBy('id')->get()->keyBy('student_id');
+        return $transfers->map(fn (CampusTransfer $t) => [
+            'campus' => $t->fromCampus?->name_en,
+            'moved_on' => $t->moved_on->format('Y-m-d'),
+            'attendance' => collect($before[$t->student_id] ?? [])
+                ->map(fn ($a) => [...$a, 'counted' => OldCampusAttendance::sameSubject($a['subject'], $class->subject)])
+                ->filter(fn ($a) => $office || $a['counted'])->values()->all(),
+        ])->all();
+    }
+
+    /**
      * The class with its list and each student's totals, and its sessions with their counts: the
      * lecturer's attendance record for the term.
      */
@@ -384,8 +420,9 @@ class AttendanceClassController extends Controller
     {
         $class->load(self::RELATIONS)->loadCount(['students', 'sessions']);
 
-        // Students who left are listed apart, with the day they left; their marks are kept.
-        [$left, $students] = $class->everyStudent()->withTrashed()->with(['major', 'classGroup', 'degreeType'])
+        // Students who left are listed apart, with the day they left; their marks are kept. Without the campus
+        // limit: who may see the class sees its whole list, also a student who is at another campus now.
+        [$left, $students] = $class->everyStudent()->withoutGlobalScope(CampusScope::class)->withTrashed()->with(['major', 'classGroup', 'degreeType'])
             ->orderBy('name_en')
             ->get(['students.id', 'student_code', 'name_en', 'name_kh', 'gender', 'major_id', 'class_group_id', 'degree_type_id', 'parent_telegram', 'deleted_at'])
             ->partition(fn ($s) => $s->pivot->left_on !== null);
@@ -393,6 +430,8 @@ class AttendanceClassController extends Controller
 
         $unpaid = UnpaidStudents::among($students->pluck('id')->all());
         $office = request()->user()->hasPermission('attendance.create');
+        $oldCampus = OldCampusAttendance::ofTerm($students->pluck('id')->all(), (int) $class->year_level, (int) $class->semester);
+        $movedFrom = $this->movedFrom($class, $students->pluck('id')->all(), $oldCampus, $office);
 
         // Oldest first, like the columns of the registrar's sheet.
         $sessions = $class->sessions()->orderBy('date')->get();
@@ -416,10 +455,11 @@ class AttendanceClassController extends Controller
             'periods_held' => $periodsHeld,
             'unlocks' => ManualUnlocks::of($class),
             'left' => $left->map(fn ($s) => ['id' => $s->id, 'student_code' => $s->student_code, 'name_en' => $s->name_en, 'name_kh' => $s->name_kh, 'left_on' => $s->pivot->left_on])->values()->all(),
-            'students' => $students->map(function (Student $s) use ($byStudent, $counts, $sessions, $periods, $retakes, $unpaid, $office, $blocked) {
+            'students' => $students->map(function (Student $s) use ($byStudent, $counts, $sessions, $periods, $retakes, $unpaid, $office, $blocked, $movedFrom, $oldCampus, $class) {
                 $mine = $byStudent[$s->id] ?? collect();
                 $totals = $counts($mine->countBy('status'));
-                $absences = AbsenceRules::absences($totals);
+                $before = OldCampusAttendance::absences($oldCampus[$s->id] ?? [], $class->subject);
+                $absences = AbsenceRules::absences($totals) + $before;
                 $marks = $mine->groupBy('attendance_session_id')->map(fn ($r) => $r->pluck('status', 'period'));
 
                 return [
@@ -438,12 +478,14 @@ class AttendanceClassController extends Controller
                     'added_by_hand' => (bool) $s->pivot->added_by_hand,
                     'joined_on' => $s->pivot->joined_on,
                     'admin_note' => $s->pivot->admin_note,
+                    'moved_from' => $movedFrom[$s->id] ?? null,
                     'remark' => $s->pivot->remark,
                     'removed_from_list' => $s->deleted_at !== null,
                     // One list per session, one mark per period (null = no mark), in the order of `sessions`.
                     'marks' => $sessions->map(fn ($session) => array_map(fn ($p) => $marks[$session->id][$p] ?? null, range(1, $periods)))->all(),
                     'totals' => $totals,
                     'absences' => $absences,
+                    'absences_before' => $before,
                     'alert' => AbsenceRules::alert($absences),
                     'score' => AbsenceRules::score($totals),
                 ];

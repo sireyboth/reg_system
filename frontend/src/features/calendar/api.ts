@@ -34,7 +34,8 @@ export type Calendar = { data: AcademicEvent[]; holidays: Holiday[]; batches: { 
 export type ImportIssue = { row: number; title: string; date: string; problem: string; suggestion: string | null; can_be_exam: boolean };
 export type ImportReport = { fatal: string | null; events: number; terms: number; batches: string[]; issues: ImportIssue[]; problems: { row: number; message: string }[] };
 
-export type MyCalendar = { batch: string; study: Study; events: AcademicEvent[]; default_password: boolean };
+/** year_level and semester: the student's own; null when their record has none yet (then every semester of the batch comes). */
+export type MyCalendar = { batch: string; study: Study; year_level: number | null; semester: number | null; events: AcademicEvent[]; default_password: boolean };
 export type StudentAccount = { student_code: string; own_password: boolean; failed_sign_ins: number; locked: boolean; last_login_at: string | null; exists: boolean };
 
 export const calendarApi = {
@@ -57,10 +58,16 @@ export const calendarApi = {
   /** The student's page: ID and password, their own batch only. */
   mine: (studentCode: string, password: string) =>
     api
-      .post<{ data: MyCalendar }>("/public/academic-calendar/lookup", { student_code: studentCode, password }, { headers: publicLangHeaders(), skipAuthRedirect: true })
+      .post<{ data: MyCalendar & { key: string } }>("/public/academic-calendar/lookup", { student_code: studentCode, password }, { headers: publicLangHeaders(), skipAuthRedirect: true })
       .then((r) => r.data),
+  /** The same dates with the key of an earlier sign-in, kept on the phone (student-calendar-store.ts). */
+  mineByKey: (key: string, signal?: AbortSignal) =>
+    api
+      .get<{ data: MyCalendar }>("/public/academic-calendar/mine", { headers: { ...publicLangHeaders(), Authorization: `Bearer ${key}` }, skipAuthRedirect: true, signal })
+      .then((r) => r.data),
+  /** Also gives a new key: the old one stops working with the old password. */
   changePassword: (studentCode: string, current: string, next: string) =>
-    api.post<{ message: string }>("/public/academic-calendar/password", { student_code: studentCode, current_password: current, password: next }, { headers: publicLangHeaders(), skipAuthRedirect: true }),
+    api.post<{ message: string; key: string }>("/public/academic-calendar/password", { student_code: studentCode, current_password: current, password: next }, { headers: publicLangHeaders(), skipAuthRedirect: true }),
   /** Locked student sign-ins, or the one of a student ID. */
   accounts: (studentCode: string, signal?: AbortSignal) => api.get<{ data: StudentAccount[] }>("/student-accounts", { query: { student_code: studentCode }, signal }).then((r) => r.data),
   openAccount: (studentCode: string, action: "unlock" | "reset") => api.put<{ data: StudentAccount }>(`/student-accounts/${encodeURIComponent(studentCode)}`, { action }),

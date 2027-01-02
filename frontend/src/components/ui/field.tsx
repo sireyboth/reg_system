@@ -21,7 +21,7 @@ export function fieldDescribedBy(id: string, { hint, error }: { hint?: ReactNode
 /** shadcn/ui Label + control + hint/error layout shared by every form control. */
 export function Field({ id, label, hint, error, required, className, children }: FieldProps) {
   return (
-    <div className={cn("flex flex-col gap-1.5", className)}>
+    <div className={cn("flex min-w-0 flex-col gap-1.5", className)}>
       {label && (
         <Label htmlFor={id} className="gap-0.5 text-[13px] font-semibold leading-[inherit] text-fg">
           {label}

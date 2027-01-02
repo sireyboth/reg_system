@@ -115,7 +115,7 @@ export function LetterImportModal({ onClose, onImported }: { onClose: () => void
               </p>
               <Checkbox
                 label="Create missing letter types"
-                description="A Letter value that is not in Academic Setup is added as a new letter type. Unticked, those rows are skipped."
+                description="Adds unknown letter types. Untick to skip those rows."
                 checked={createTypes}
                 onCheckedChange={(v) => {
                   setCreateTypes(v);

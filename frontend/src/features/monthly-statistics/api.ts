@@ -9,10 +9,11 @@ export type StatTable = {
   title: string;
   tone: "navy" | "green" | "maroon" | "brown" | "darkgreen" | "purple" | "gold";
   columns: string[];
-  rows: { label: string; year: string | null; values: (number | string | null)[] }[];
+  rows: { label: string; year: string | null; values: (number | string | null)[]; female?: (number | null)[] | null }[];
   total: (number | string | null)[] | null;
+  female_total?: (number | null)[];
   /** Rooms used: separate totals for rooms and students. */
-  totals?: { label: string; year: string; values: (number | null)[] }[];
+  totals?: { label: string; year: string; values: (number | null)[]; female?: (number | null)[] | null }[];
   /** A header row above the columns grouping them (e.g. Active / Drop); spans add up to the columns. */
   groups?: { label: string; span: number; tone: StatTable["tone"] }[];
   /** Subtotal columns, highlighted like a Total column. */
@@ -36,6 +37,8 @@ export type MonthlyStatistics = {
   campus: { id: number; label: string; code: string } | null;
   month: string;
   month_name: string;
+  /** Batches before this code are folded away on screen. */
+  detail_from_batch: string | null;
   from: string;
   to: string;
   academic_year: string | null;
@@ -60,7 +63,7 @@ export type TrendFigures = { active: number; came_in: number; drop: number };
  */
 export type ByMonth = {
   metrics: MonthlyReport["metrics"];
-  months: { month: string; label: string; live: boolean; values: MetricValues }[];
+  months: { month: string; label: string; live: boolean; values: MetricValues; female?: MetricValues | null }[];
 };
 
 export const statisticsApi = {

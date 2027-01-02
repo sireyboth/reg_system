@@ -55,8 +55,10 @@ return [
     'portal_photo_wait_hours' => (int) env('STUDENT_PORTAL_PHOTO_WAIT_HOURS', 24),
 
     // How many times one student ID may sign in to the ID card portal. Refreshing the page does not count.
-    // After that the sign-in is refused until an admin allows it again on the ID cards screen.
+    // After that the sign-in is refused until the hours below have passed since the last sign-in, or until an
+    // admin allows it again on the ID cards screen.
     'portal_sign_in_limit' => (int) env('STUDENT_PORTAL_SIGN_IN_LIMIT', 3),
+    'portal_sign_in_reset_hours' => (int) env('STUDENT_PORTAL_SIGN_IN_RESET_HOURS', 12),
 
     // Month an academic year starts (10 = October, so 2026-2027 runs October 2026 to September 2027).
     // Staff enter only the years; the monthly report uses this to tell which academic year a month is in.
@@ -136,6 +138,10 @@ return [
     'monthly_report' => [
         // Degree types (by code) the reports include, in column order. Empty = every degree.
         'degree_codes' => ['BACH', 'ASSOC'],
+
+        // Batches before this one (B20 and earlier) are folded away in the by-batch tables until asked for.
+        // Totals still include them.
+        'detail_from_batch' => 'B21',
 
         // Active (accumulated): studying this month. Its parts are shown too: re-enrolled, campus move in,
         // and, of the active students, those transferred in and those unpaid.

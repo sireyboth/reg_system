@@ -9,8 +9,8 @@ import { cn } from "@/lib/cn";
 import { CALENDAR_SEEN_KEY } from "@/lib/auth/redirect";
 import { useAuth } from "@/providers/auth-provider";
 import { calendarApi } from "./api";
-import { awpApi, type UnitAlert } from "@/features/awp/api";
-import { MyActivitiesAlert, WorkPlanReminderList } from "@/features/awp/reminder-list";
+import { awpApi } from "@/features/awp/api";
+import { MyActivitiesAlert, WorkPlanNotes } from "@/features/awp/reminder-list";
 import { dateText, daysBetween, eventName, groupText, holidayEvent, KINDS, todayIso, whenText } from "./events";
 import { DayList, MonthGrid } from "./month-view";
 
@@ -56,19 +56,23 @@ function Reminder({ calendar, plan }: { calendar: boolean; plan: boolean }) {
   // Wait for both, so the window does not change under the reader.
   if (!open || request.loading || alerts.loading) return null;
 
-  const units: UnitAlert[] = alerts.data?.units ?? [];
+  const notes = alerts.data?.notes.items ?? [];
+  const older = alerts.data?.notes.older_overdue ?? 0;
   const mine = alerts.data?.mine ?? [];
+  const planDates = alerts.data?.calendar ?? [];
   const { data, holidays, batches } = request.data ?? { data: [], holidays: [], batches: [] };
   const today = todayIso();
   const events = [...data, ...holidays.map(holidayEvent)];
   const byDay = Map.groupBy(events, (e) => e.date);
   const coming = [...byDay.keys()].filter((date) => date >= today).sort();
-  if (!coming.length && !units.length && !mine.length) return null; // nothing to remind about
+  if (!coming.length && !notes.length && !older && !mine.length && !planDates.length) return null; // nothing to remind about
 
   const soon = coming.filter((date) => daysBetween(today, date) <= DAYS_AHEAD);
   const codes = new Map(batches.map((b) => [b.id, b.code]));
   const next: string | undefined = coming[0];
   const left = next ? daysBetween(today, next) : 0;
+  // The grid marks the whole month; the list keeps to what is still ahead.
+  const marked = new Set(planDates.map((a) => a.date));
   const urgent = !!next && left <= 3; // the same 3 days ahead as the Telegram reminder
   const season = seasonOf(Number((next ?? today).slice(5, 7)));
   // The same event of several batches is named once.
@@ -115,7 +119,7 @@ function Reminder({ calendar, plan }: { calendar: boolean; plan: boolean }) {
       footer={
         <>
           <Button variant="outline" onClick={close}>Close</Button>
-          {(units.length > 0 || mine.length > 0) && (
+          {(notes.length > 0 || older > 0 || mine.length > 0 || planDates.length > 0) && (
             <Button variant={next ? "outline" : "primary"} onClick={() => goTo("/awp")}>
               Open work plan
             </Button>
@@ -164,25 +168,32 @@ function Reminder({ calendar, plan }: { calendar: boolean; plan: boolean }) {
         </span>
         <Icon icon={ChevronRight} size={20} className="relative shrink-0 text-fg-muted" />
       </button>
-      <div className="reminder-list grid items-start gap-5 md:grid-cols-[18rem_minmax(0,1fr)]">
-        <div className="hidden md:block">
-          <p className="mb-2 font-bold">{dateText(today, "en", { month: "long", year: "numeric" })}</p>
-          <MonthGrid month={today.slice(0, 7)} today={today} byDay={byDay} onDay={openCalendar} />
-        </div>
-        <DayList
-          days={soon.length ? soon : coming.slice(0, 1)}
-          byDay={byDay}
-          today={today}
-          label={(e) => (e.kind === "holiday" ? "Holiday" : groupText(e, codes.get(e.batch_id) ?? "?"))}
-          onDay={openCalendar}
-        />
-      </div>
         </>
       )}
-      {units.length > 0 && (
-        <div className={next ? "mt-5" : undefined}>
-          <WorkPlanReminderList units={units} onUnit={(unit) => goTo(`/awp/unit/${unit}`)} />
+      {(next || planDates.length > 0) && (
+        <div className="reminder-list grid items-start gap-5 md:grid-cols-[18rem_minmax(0,1fr)]">
+          <div className="hidden md:block">
+            <p className="mb-2 font-bold">{dateText(today, "en", { month: "long", year: "numeric" })}</p>
+            {/* Without access to the academic calendar there is nothing there to open. */}
+            <MonthGrid month={today.slice(0, 7)} today={today} byDay={byDay} marked={marked} onDay={calendar ? openCalendar : () => goTo("/awp")} />
+            {marked.size > 0 && <p className="mt-2 text-xs text-fg-muted">■ Work plan start or due date</p>}
+          </div>
+          {/* Short, with its own scroll bar, so the work plan below shows as soon as the window opens. */}
+          <div className="max-h-72 min-w-0 overflow-y-auto">
+            {next && (
+              <DayList
+                days={soon.length ? soon : coming.slice(0, 1)}
+                byDay={byDay}
+                today={today}
+                label={(e) => (e.kind === "holiday" ? "Holiday" : groupText(e, codes.get(e.batch_id) ?? "?"))}
+                onDay={openCalendar}
+              />
+            )}
+          </div>
         </div>
+      )}
+      {(notes.length > 0 || older > 0) && (
+        <WorkPlanNotes notes={notes} older={older} today={today} onUnit={(unit) => goTo(`/awp/unit/${unit}`)} />
       )}
     </Modal>
   );

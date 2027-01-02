@@ -19,7 +19,7 @@ export function FilterPanel({ active = 0, children }: FilterPanelProps) {
   const [open, setOpen] = useState(false);
   const id = useId();
   return (
-    <div className="flex w-full flex-col gap-3 sm:contents">
+    <div data-closed={!open || undefined} className="filter-panel col-span-full flex w-full flex-col gap-3 sm:contents">
       <Button
         variant="outline"
         leftIcon={SlidersHorizontal}

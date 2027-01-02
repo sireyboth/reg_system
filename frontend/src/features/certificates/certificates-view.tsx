@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { FileText, Pencil, Plus, Trash } from "@/components/icons";
-import { Badge, ButtonLink, Card, ConfirmationDialog, DataTable, EmptyState, PageContainer, PageHeader, Pagination, RowActions, SearchInput, useToast, type DataTableColumn } from "@/components/ui";
+import { Badge, ButtonLink, Card, ConfirmationDialog, DataTable, EmptyState, FilterPanel, PageContainer, PageHeader, Pagination, RowActions, SearchInput, useToast, type DataTableColumn } from "@/components/ui";
 import { useRequest } from "@/hooks/use-request";
 import { CertificateBadge } from "@/features/students/certificate-fields";
 import { ChoiceSelect, formatDate, useLookups } from "@/features/students/shared";
@@ -85,7 +85,7 @@ export function CertificatesView() {
     <PageContainer>
       <PageHeader
         title="Certificates"
-        description="Everything a certificate needs, typed from the school system: details, payments, scores and registers. Kept separate from the student list."
+        description="Certificate records, payments and scores."
         actions={
           can("certificates.create") && (
             <ButtonLink href="/certificates/new" leftIcon={Plus}>
@@ -104,6 +104,7 @@ export function CertificatesView() {
               setPage(1);
             }}
           />
+          <FilterPanel active={[degree, oneTime].filter(Boolean).length}>
           <ChoiceSelect
             aria-label="Filter by degree"
             emptyLabel="All degrees"
@@ -130,6 +131,7 @@ export function CertificatesView() {
             }}
             options={[{ value: "any", label: "Has a one-time document" }, ...oneTimeTypes.map((t) => ({ value: t.code, label: `Has ${t.name_en}` }))]}
           />
+          </FilterPanel>
         </div>
         <DataTable
           columns={columns}

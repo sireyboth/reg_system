@@ -75,7 +75,7 @@ export function MonthView({ events, today, label, month, day, onMonth, onDay }: 
 type ByDay = Map<string, AcademicEvent[]>;
 
 /** The weeks of one month, a dot for each kind of date on a day. */
-export function MonthGrid({ month, today, byDay, day, onDay }: { month: string; today: string; byDay: ByDay; day?: string; onDay: (day: string) => void }) {
+export function MonthGrid({ month, today, byDay, day, onDay, marked }: { month: string; today: string; byDay: ByDay; day?: string; onDay: (day: string) => void; marked?: Set<string> }) {
   return (
     <div className="grid grid-cols-7 gap-1 text-center">
       {WEEKDAY_NAMES.map((name, i) => (
@@ -90,12 +90,14 @@ export function MonthGrid({ month, today, byDay, day, onDay }: { month: string; 
             type="button"
             onClick={() => onDay(date)}
             aria-pressed={day === undefined ? undefined : date === day}
-            aria-label={`${dateText(date)}, dates: ${byDay.get(date)?.length ?? 0}`}
-            className={cn("flex aspect-square flex-col items-center justify-center gap-1 rounded-xl text-sm tabular-nums hover:bg-surface", kinds.length > 0 && "bg-surface/70 font-bold", date === day && "ring-2 ring-primary", date === today && "bg-primary text-primary-fg hover:bg-primary")}
+            aria-label={`${dateText(date)}, dates: ${byDay.get(date)?.length ?? 0}${marked?.has(date) ? ", work plan activity" : ""}`}
+            className={cn("flex aspect-square flex-col items-center justify-center gap-1 rounded-xl text-sm tabular-nums hover:bg-surface", (kinds.length > 0 || marked?.has(date)) && "bg-surface/70 font-bold", date === day && "ring-2 ring-primary", date === today && "bg-primary text-primary-fg hover:bg-primary")}
           >
             {Number(date.slice(8))}
             <span className="flex h-1.5 gap-0.5">
               {kinds.slice(0, 4).map((kind) => <span key={kind} className={cn("size-1.5 rounded-full", KINDS[kind].dot)} />)}
+              {/* A square, so it is not mistaken for a kind of academic date. */}
+              {marked?.has(date) && <span className="size-1.5 bg-current" />}
             </span>
           </button>
         );

@@ -1,27 +1,29 @@
 "use client";
 
+import { facultyColor } from "@/features/monthly-report/chart-colors";
+import { Female } from "@/components/female";
+import { ShiftViewTabs, type ShiftView } from "@/components/shift-view";
 import { Fragment, useMemo, useState, type CSSProperties } from "react";
 import { Building, Check, Pencil, RefreshCw } from "@/components/icons";
 import { Button, Card, EmptyState, ErrorState, IconButton, PageContainer, PageHeader, Skeleton, useToast, FilterPanel } from "@/components/ui";
 import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api";
+import { cellTone, headTone, SHIFT_COLORS as SHIFT_HEAD, sheetGrid as grid } from "@/components/report-table";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
 import { ChoiceSelect } from "@/features/students/shared";
+import { SegmentedTabs } from "@/features/exams/ui";
 import { classReportApi, slotKey, type ClassReport, type ClassReportFilters, type ClassRoomSlot } from "./api";
 
 const nf = new Intl.NumberFormat("en-US");
 
-/** Shift header colours, in the registration office's sheet order: Morning, Afternoon, Evening, Weekend. */
-const SHIFT_HEAD = ["#1e3a8a", "#a0561c", "#3f6212", "#991b1b", "#0e7490", "#6b21a8"];
-/** Light tints that mark which rows share a class (the sheet's coloured merged blocks). */
-const CLASS_TINTS = ["#dbe4f3", "#fdf0d0", "#e3eedb", "#efe1ee", "#fde4dc", "#d9eef0", "#ece9f8", "#f3ead8"];
-const HEAD = "#7f1d1d";
+/** Colours that mark which rows share a class (the sheet's merged blocks). */
+const CLASS_TINTS = ["#2563eb", "#d97706", "#16a34a", "#c026d3", "#ea580c", "#0891b2", "#7c3aed", "#a16207"];
 
 type Row = { majorId: number; groupId: number | null; facultyId: number | null };
-type Cell = { active: number; unpaid: number };
+type Cell = { active: number; unpaid: number; female_active: number; female_unpaid: number };
 /** One class in one shift: its rows (indexes into the block's rows), room and total. */
-type ClassInfo = { room: string | null; rows: number[]; total: number; tint: string | null; contiguous: boolean };
+type ClassInfo = { room: string | null; rows: number[]; total: number; female: number; tint: string | null; contiguous: boolean };
 
 /**
  * Students by class (for APDO and the registrar): each major's Active and Unpaid students per shift from
@@ -31,6 +33,8 @@ type ClassInfo = { room: string | null; rows: number[]; total: number; tint: str
 export function StudentsByClassView() {
   const [filters, setFilters] = useState<ClassReportFilters>({});
   const [editing, setEditing] = useState(false);
+  const [shiftView, setShiftView] = useState<ShiftView>("all");
+  const [names, setNames] = useState<"code" | "name">("code");
   const { data, loading, error, refetch } = useRequest((signal) => classReportApi.get(filters, signal), filters);
   const { can } = useAuth();
   const canEdit = can("monthly-report.update");
@@ -40,7 +44,8 @@ export function StudentsByClassView() {
     <PageContainer width="full">
       <PageHeader
         title="Students by Class"
-        description="Active and unpaid students of each major in each shift, live from the main list, with the room of each class. Majors given the same room in a shift are one combined class."
+        titleInTabs
+        description="Students and rooms by major and shift."
         actions={
           canEdit && data && data.blocks.length > 0 ? (
             <Button variant={editing ? "primary" : "outline"} leftIcon={editing ? Check : Pencil} onClick={() => setEditing((e) => !e)}>
@@ -79,9 +84,23 @@ export function StudentsByClassView() {
           </FilterPanel>
         </Card>
 
+        {data && data.blocks.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <ShiftViewTabs shifts={data.shifts.map((s) => ({ id: String(s.id), label: s.label }))} value={shiftView} onChange={setShiftView} />
+            <SegmentedTabs<"code" | "name">
+              items={[
+                { id: "code", label: "Major code" },
+                { id: "name", label: "Major name" },
+              ]}
+              value={names}
+              onChange={setNames}
+            />
+          </div>
+        )}
+
         {editing && (
           <div className="rounded-xl border border-info/30 bg-info-soft px-4 py-3 text-sm text-info-soft-fg">
-            <p className="font-semibold">Type the room number in each CL box. It saves when you press Enter or leave the box.</p>
+            <p className="font-semibold">Type the room number in each CL box. It saves when you press Enter or leave the box. Pick one shift above to type its rooms with no scrolling.</p>
             <p className="mt-0.5">
               To combine majors into one class, give them the same room in the same shift (for example 602 for Accounting and Banking and Finance in the morning).
               Clear a box to remove the room.
@@ -101,12 +120,14 @@ export function StudentsByClassView() {
           </Card>
         ) : (
           <div className={cn("flex flex-col gap-6 transition-opacity", loading && "opacity-60")}>
-            {data.blocks.map((b) => (
-              <BlockTable key={`${b.campus_id}-${b.batch_id}`} data={data} campusId={b.campus_id} batchId={b.batch_id} editing={editing} />
+            {data.blocks
+              .filter((b) => data.cells.some((c) => c.campus_id === b.campus_id && c.batch_id === b.batch_id && c.active > 0))
+              .map((b) => (
+              <BlockTable key={`${b.campus_id}-${b.batch_id}`} data={data} campusId={b.campus_id} batchId={b.batch_id} editing={editing} shiftView={shiftView} byCode={names === "code"} />
             ))}
             <p className="text-xs text-fg-muted">
               Counted live from the main list on {new Date(data.generated_at).toLocaleString()}. Active and Unpaid follow the Monthly Report: Bachelor and Associate only, Active = current semester
-              Active, Re-enrolled or Campus move in; Unpaid = active without “PAID From ACC”. TO = students in the class; CL = its room.
+              Active, Re-enrolled, Campus move in, Transferred or Unpaid; Unpaid = semester status Unpaid. TO = students in the class; CL = its room.
             </p>
           </div>
         )}
@@ -117,7 +138,7 @@ export function StudentsByClassView() {
 
 /* One campus and batch ------------------------------------------------------------------------- */
 
-function BlockTable({ data, campusId, batchId, editing }: { data: ClassReport; campusId: number | null; batchId: number | null; editing: boolean }) {
+function BlockTable({ data, campusId, batchId, editing, shiftView, byCode }: { data: ClassReport; campusId: number | null; batchId: number | null; editing: boolean; shiftView: ShiftView; byCode: boolean }) {
   const toast = useToast();
   // Rooms saved from this page, layered over what the server sent, so a change shows at once.
   const [roomEdits, setRoomEdits] = useState<Map<string, string>>(new Map());
@@ -129,7 +150,7 @@ function BlockTable({ data, campusId, batchId, editing }: { data: ClassReport; c
       if (c.campus_id !== campusId || c.batch_id !== batchId || c.major_id === null) continue;
       present.add(`${c.major_id}|${c.class_group_id ?? ""}`);
       if (c.shift_id === null) continue;
-      cellMap.set(`${c.major_id}|${c.class_group_id ?? ""}|${c.shift_id}`, { active: c.active, unpaid: c.unpaid });
+      cellMap.set(`${c.major_id}|${c.class_group_id ?? ""}|${c.shift_id}`, { active: c.active, unpaid: c.unpaid, female_active: c.female_active, female_unpaid: c.female_unpaid });
     }
     // Faculties in their order, majors in theirs, then student group.
     const facultyRank = new Map(data.faculties.map((f, i) => [f.id, i]));
@@ -154,7 +175,7 @@ function BlockTable({ data, campusId, batchId, editing }: { data: ClassReport; c
     const key = slotKey(slotOf(row, shiftId));
     return (roomEdits.has(key) ? roomEdits.get(key) : serverRooms.get(key)) || null;
   };
-  const cellOf = (row: Row, shiftId: number): Cell => cells.get(`${row.majorId}|${row.groupId ?? ""}|${shiftId}`) ?? { active: 0, unpaid: 0 };
+  const cellOf = (row: Row, shiftId: number): Cell => cells.get(`${row.majorId}|${row.groupId ?? ""}|${shiftId}`) ?? { active: 0, unpaid: 0, female_active: 0, female_unpaid: 0 };
 
   // Classes per shift: rows with the same room form one class; a row without a room is its own class.
   const classes = new Map<number, ClassInfo[]>();
@@ -164,19 +185,20 @@ function BlockTable({ data, campusId, batchId, editing }: { data: ClassReport; c
     const list: ClassInfo[] = [];
     rows.forEach((row, i) => {
       const room = roomOf(row, s.id);
-      const active = cellOf(row, s.id).active;
+      const { active, female_active } = cellOf(row, s.id);
       if (room) {
         const k = room.toLowerCase();
         let info = byRoom.get(k);
         if (!info) {
-          info = { room, rows: [], total: 0, tint: null, contiguous: true };
+          info = { room, rows: [], total: 0, female: 0, tint: null, contiguous: true };
           byRoom.set(k, info);
           list.push(info);
         }
         info.rows.push(i);
         info.total += active;
+        info.female += female_active;
       } else {
-        list.push({ room: null, rows: [i], total: active, tint: null, contiguous: true });
+        list.push({ room: null, rows: [i], total: active, female: female_active, tint: null, contiguous: true });
       }
     });
     let tintIndex = 0;
@@ -220,40 +242,61 @@ function BlockTable({ data, campusId, batchId, editing }: { data: ClassReport; c
     const list = classes.get(s.id) ?? [];
     const active = rows.reduce((sum, r) => sum + cellOf(r, s.id).active, 0);
     const unpaid = rows.reduce((sum, r) => sum + cellOf(r, s.id).unpaid, 0);
-    return { active, unpaid, rooms: list.filter((c) => c.room).length };
+    const female = rows.reduce((sum, r) => sum + cellOf(r, s.id).female_active, 0);
+    const femaleUnpaid = rows.reduce((sum, r) => sum + cellOf(r, s.id).female_unpaid, 0);
+    return { active, unpaid, female, femaleUnpaid, rooms: list.filter((c) => c.room).length };
   });
   const grandActive = totals.reduce((sum, t) => sum + t.active, 0);
+  const grandFemale = totals.reduce((sum, t) => sum + t.female, 0);
 
-  const td = "border border-[#c9c9c9] px-2 py-1.5 tabular-nums";
-  const zero = (n: number) => (n === 0 ? "text-[#7b8190]" : "font-semibold");
+  // "Total only" keeps each shift's class total and room, and adds one total for all shifts.
+  const totalsOnly = shiftView === "total";
+  const visible = data.shifts.map((s, index) => ({ s, index })).filter(({ s }) => shiftView === "all" || totalsOnly || String(s.id) === shiftView);
+  const heads = totalsOnly ? ["TO", "CL"] : ["Active", "Unpaid", "TO", "CL"];
+  const hasGroups = rows.some((r) => r.groupId !== null);
+
+  const td = cn(grid.td, "max-sm:px-1");
+  const zero = (n: number) => (n === 0 ? grid.zero : "font-semibold");
 
   return (
-    <section aria-label={`${campusLabel}, ${batchLabel}`} className="overflow-hidden rounded-xl border border-border bg-white shadow-xs">
-      <header className="border-b border-[#c9c9c9] px-4 py-3 text-center text-[#111]">
-        <p className="text-lg font-bold uppercase tracking-wide">Students by class</p>
-        <p className="text-sm text-[#444]">
-          {campusLabel} · {batchLabel} · {grandActive} active students
+    <section aria-label={`${campusLabel}, ${batchLabel}`} className="overflow-hidden rounded-xl border border-border bg-card shadow-xs">
+      <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border px-4 py-3">
+        <p className="text-base font-bold">
+          {campusLabel} · {batchLabel}
         </p>
+        <p className="text-sm text-fg-muted">{nf.format(grandActive)} active students · ♀ {nf.format(grandFemale)}</p>
       </header>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-max border-collapse text-center text-[13px] text-[#111]">
-          <thead className="text-white">
+        {/* Only as wide as its columns need, and not stretched apart when few are shown. */}
+        <table className={cn(grid.table, "min-w-full")}>
+          <thead>
             <tr>
-              {["Campus", "Batch", "Faculty", "Majors", "Group"].map((h) => (
-                <th key={h} rowSpan={2} className="border border-white/40 px-3 py-2 font-bold uppercase" style={{ background: HEAD }}>
-                  {h}
+              <th rowSpan={2} className={cn(grid.th, "px-3 uppercase max-sm:px-1")}>
+                Faculty
+              </th>
+              <th rowSpan={2} className={cn(grid.th, "sticky left-0 z-10 px-3 text-left uppercase max-sm:px-1")}>
+                Major
+              </th>
+              {hasGroups && (
+                <th rowSpan={2} className={cn(grid.th, "uppercase")}>
+                  Group
                 </th>
-              ))}
-              {data.shifts.map((s, i) => (
-                <th key={s.id} colSpan={4} className="border border-white/40 px-2 py-2 text-[14px] font-bold uppercase" style={{ background: SHIFT_HEAD[i % SHIFT_HEAD.length] }}>
+              )}
+              {visible.map(({ s, index }) => (
+                <th key={s.id} colSpan={heads.length} className={cn(grid.th, "text-[13px] uppercase")} style={headTone(SHIFT_HEAD[index % SHIFT_HEAD.length])}>
                   {s.label}
                 </th>
               ))}
+              {totalsOnly && (
+                <th rowSpan={2} className={cn(grid.th, "uppercase")}>
+                  Total
+                </th>
+              )}
             </tr>
-            <tr className="text-[12px]">
-              {data.shifts.map((s, i) =>
-                ["Active", "Unpaid", "TO", "CL"].map((h) => (
-                  <th key={`${s.id}-${h}`} className="border border-white/40 px-2 py-1.5 font-semibold" style={{ background: SHIFT_HEAD[i % SHIFT_HEAD.length] }} title={h === "TO" ? "Total students in the class" : h === "CL" ? "Classroom" : undefined}>
+            <tr>
+              {visible.map(({ s }) =>
+                heads.map((h) => (
+                  <th key={`${s.id}-${h}`} className={cn(grid.th, "max-sm:px-1")} title={h === "TO" ? "Total students in the class" : h === "CL" ? "Classroom" : undefined}>
                     {h.toUpperCase()}
                   </th>
                 )),
@@ -266,47 +309,47 @@ function BlockTable({ data, campusId, batchId, editing }: { data: ClassReport; c
               const faculty = row.facultyId === null ? undefined : facultyOf.get(row.facultyId);
               return (
                 <tr key={`${row.majorId}-${row.groupId}`}>
-                  {i === 0 && (
-                    <>
-                      <td rowSpan={rows.length} className={cn(td, "bg-[#f1d0d0] font-bold uppercase")}>
-                        <span className="inline-block [writing-mode:vertical-rl] rotate-180 text-[15px]">{campusLabel}</span>
-                      </td>
-                      <td rowSpan={rows.length} className={cn(td, "bg-[#f1d0d0] text-[28px] font-black")}>
-                        <span className="inline-block [writing-mode:vertical-rl] rotate-180">{batchLabel}</span>
-                      </td>
-                    </>
-                  )}
                   {facultySpan[i] > 0 && (
-                    <td rowSpan={facultySpan[i]} className={cn(td, "bg-white text-[15px] font-bold")} title={faculty?.label}>
+                    <td rowSpan={facultySpan[i]} className={cn(td, "text-sm font-bold")} style={{ ...cellTone(facultyColor(faculty), 16), boxShadow: `inset 4px 0 0 ${facultyColor(faculty)}` }} title={faculty?.label}>
                       {faculty?.code ?? "—"}
                     </td>
                   )}
-                  <td className={cn(td, "max-w-72 truncate bg-white text-left")} title={major?.label}>
-                    {major?.label ?? "—"}
+                  {/* Stays in view while scrolling sideways; a long name wraps. */}
+                  <td className={cn(td, "sticky left-0 z-10 bg-card px-3 text-left font-semibold", !byCode && "min-w-36 max-w-56 max-sm:min-w-28")} title={major?.label}>
+                    {(byCode ? major?.code : major?.label) ?? "—"}
                   </td>
-                  <td className={cn(td, "bg-white font-medium text-[#b91c1c]")}>{row.groupId === null ? "" : (data.class_groups[String(row.groupId)] ?? "")}</td>
-                  {data.shifts.map((s) => {
+                  {hasGroups && <td className={cn(td, "font-medium text-primary")}>{row.groupId === null ? "" : (data.class_groups[String(row.groupId)] ?? "")}</td>}
+                  {visible.map(({ s, index }) => {
                     const cell = cellOf(row, s.id);
                     const info = classOfRow.get(`${i}|${s.id}`)!;
-                    const tint: CSSProperties = { background: info.tint ?? "#ffffff" };
+                    // Each shift has its own soft colour; combined classes are marked more strongly.
+                    const shiftColor = SHIFT_HEAD[index % SHIFT_HEAD.length];
+                    const tint: CSSProperties = info.tint ? cellTone(info.tint, 18) : cellTone(shiftColor, 7);
                     // Combined classes whose rows sit together are merged like the sheet; otherwise (and while
                     // editing) every row repeats its class's total and room, in the class's tint.
                     const merged = !editing && info.contiguous && info.rows.length > 1;
                     const first = info.rows[0] === i;
                     return (
                       <Fragment key={s.id}>
-                        <td className={cn(td, zero(cell.active))} style={tint}>
-                          {nf.format(cell.active)}
-                        </td>
-                        <td className={cn(td, cell.unpaid > 0 ? "font-semibold text-[#b91c1c]" : "text-[#7b8190]")} style={tint}>
-                          {nf.format(cell.unpaid)}
-                        </td>
+                        {!totalsOnly && (
+                          <>
+                            <td className={cn(td, zero(cell.active))} style={tint}>
+                              {nf.format(cell.active)}
+                              <Female n={cell.female_active} of={cell.active} />
+                            </td>
+                            <td className={cn(td, cell.unpaid > 0 ? "font-semibold text-danger" : grid.zero)} style={tint}>
+                              {nf.format(cell.unpaid)}
+                              <Female n={cell.female_unpaid} of={cell.unpaid} />
+                            </td>
+                          </>
+                        )}
                         {(!merged || first) && (
                           <>
                             <td rowSpan={merged ? info.rows.length : undefined} className={cn(td, "text-[15px]", zero(info.total))} style={tint} title={info.rows.length > 1 ? `${info.rows.length} majors in this class` : undefined}>
                               {nf.format(info.total)}
+                              <Female n={info.female} of={info.total} />
                             </td>
-                            <td rowSpan={merged ? info.rows.length : undefined} className={cn(td, "min-w-16 font-bold")} style={tint}>
+                            <td rowSpan={merged ? info.rows.length : undefined} className={cn(td, "min-w-16 font-bold max-sm:min-w-12")} style={tint}>
                               {editing ? (
                                 <RoomInput
                                   label={`Room: ${major?.label ?? ""}, ${s.label}`}
@@ -322,35 +365,59 @@ function BlockTable({ data, campusId, batchId, editing }: { data: ClassReport; c
                       </Fragment>
                     );
                   })}
+                  {totalsOnly && <RowTotal cells={data.shifts.map((s) => cellOf(row, s.id))} />}
                 </tr>
               );
             })}
           </tbody>
           <tfoot>
-            <tr className="font-bold text-white">
-              <td colSpan={3} className="border border-white/30 px-3 py-2 text-[15px]" style={{ background: "#5c0f0f" }}>
-                {batchLabel}
-              </td>
-              <td colSpan={2} className="border border-white/30 px-3 py-2 text-[15px] tabular-nums" style={{ background: "#5c0f0f" }} title="Active students in all shifts">
+            <tr className={grid.total}>
+              <td className={cn(td, "text-[15px]")}>{batchLabel}</td>
+              <td className={cn(td, "sticky left-0 z-10 bg-surface-muted text-[15px] text-primary")} title="Active students in all shifts">
                 {nf.format(grandActive)}
+                <Female n={grandFemale} of={grandActive} />
               </td>
-              {totals.map((t, i) => (
-                <Fragment key={data.shifts[i].id}>
-                  {[t.active, t.unpaid, t.active].map((n, j) => (
-                    <td key={j} className="border border-white/30 px-2 py-2 text-[15px] tabular-nums" style={{ background: SHIFT_HEAD[i % SHIFT_HEAD.length] }}>
-                      {nf.format(n)}
+              {hasGroups && <td className={td} />}
+              {visible.map(({ s, index }) => {
+                const t = totals[index];
+                const tone = cellTone(SHIFT_HEAD[index % SHIFT_HEAD.length], 12);
+                const figures = totalsOnly ? [[t.active, t.female]] : [[t.active, t.female], [t.unpaid, t.femaleUnpaid], [t.active, t.female]];
+                return (
+                  <Fragment key={s.id}>
+                    {figures.map(([n, girls], j) => (
+                      <td key={j} className={cn(td, "text-[15px]")} style={tone}>
+                        {nf.format(n)}
+                        <Female n={girls} of={n} />
+                      </td>
+                    ))}
+                    <td className={cn(td, "text-[15px]")} style={tone} title="Rooms in use">
+                      {nf.format(t.rooms)}
                     </td>
-                  ))}
-                  <td className="border border-white/30 px-2 py-2 text-[15px] tabular-nums" style={{ background: SHIFT_HEAD[i % SHIFT_HEAD.length] }} title="Rooms in use">
-                    {nf.format(t.rooms)}
-                  </td>
-                </Fragment>
-              ))}
+                  </Fragment>
+                );
+              })}
+              {totalsOnly && (
+                <td className={cn(td, "text-[15px] text-primary")}>
+                  {nf.format(grandActive)}
+                  <Female n={grandFemale} of={grandActive} />
+                </td>
+              )}
             </tr>
           </tfoot>
         </table>
       </div>
     </section>
+  );
+}
+
+/** One major's active students over every shift. */
+function RowTotal({ cells }: { cells: Cell[] }) {
+  const active = cells.reduce((sum, c) => sum + c.active, 0);
+  return (
+    <td className={cn(grid.td, "font-bold")}>
+      {nf.format(active)}
+      <Female n={cells.reduce((sum, c) => sum + c.female_active, 0)} of={active} />
+    </td>
   );
 }
 
@@ -375,7 +442,7 @@ function RoomInput({ label, value, onCommit }: { label: string; value: string; o
         if (e.key === "Enter") e.currentTarget.blur();
         if (e.key === "Escape") setDraft(value);
       }}
-      className="h-7 w-16 rounded border border-[#9ca3af] bg-white px-1 text-center font-bold text-[#111] outline-none focus:border-[#1e3a8a] focus:ring-2 focus:ring-[#1e3a8a]/30"
+      className="h-8 w-16 max-sm:w-12 rounded border border-border-strong bg-card px-1 text-center font-bold text-fg outline-none focus:border-primary focus:ring-2 focus:ring-primary/30"
     />
   );
 }

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { IdCardData } from "./api";
 import { IdCard } from "./id-card";
+import { PhotoError } from "./shrink-photo";
 import { shareOrDownload } from "@/lib/save-file";
 
 /** Pixels per CSS pixel: about 1600 x 1000 px for the card, sharp on a phone screen. */
@@ -11,6 +12,12 @@ const PIXEL_RATIO = 5;
 
 /** Captures per card; only the last is kept (see the comment where it is used). */
 const CAPTURE_PASSES = 3;
+
+const NOT_MADE = new PhotoError(
+  "The card picture could not be made on this phone. Try again, or open this page in Chrome or Safari.",
+  "មិនអាចបង្កើតរូបភាពកាតនៅលើទូរស័ព្ទនេះបានទេ។ សូមព្យាយាមម្តងទៀត ឬបើកទំព័រនេះក្នុង Chrome ឬ Safari។",
+  false,
+);
 
 /**
  * Draws one card out of sight and captures it as a PNG. `card.photo_url` must be a data URL (or null),
@@ -34,6 +41,8 @@ export function CardImageRenderer({
       const el = root.current;
       if (!el) return;
       await waitForImages(el, card.photo_url ? 3 : 2); // background and QR code, plus the photo
+      // Never a card with an empty photo box: the student may download it only once.
+      if (card.photo_url && !el.querySelector<HTMLImageElement>(".id-card-photo")?.naturalWidth) throw NOT_MADE;
       const { toBlob } = await import("html-to-image");
       const cardEl = el.querySelector<HTMLElement>(".id-card");
       const options = { pixelRatio: PIXEL_RATIO, cacheBust: false, style: { boxShadow: "none" } };
@@ -46,9 +55,13 @@ export function CardImageRenderer({
         png = await toBlob(cardEl, options);
       }
       if (cancelled) return;
-      if (!png) throw new Error("The card image could not be created.");
+      if (!png) throw NOT_MADE;
       onReady(png);
-    })().catch((err) => !cancelled && onError(err));
+    })().catch((err) => {
+      if (cancelled) return;
+      if (!(err instanceof PhotoError)) console.error("The card image could not be made.", err);
+      onError(err instanceof PhotoError ? err : NOT_MADE);
+    });
     return () => {
       cancelled = true;
     };

@@ -4,7 +4,7 @@ import { OfficeContact } from "./office-contact";
 export function PublicFooter() {
   return (
     <footer className="public-footer public-site-footer relative mt-10 px-4 pt-6 print:hidden">
-      <OfficeContact />
+      <OfficeContact student />
     </footer>
   );
 }
