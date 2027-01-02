@@ -57,7 +57,7 @@ class AuditLines
         $own = $isRecord ? ($log->properties['old'] ?? $log->properties['new'] ?? []) : [];
         $value = fn (string $key) => $record?->getAttribute($key) ?? ($own[$key] ?? null);
 
-        $name = $value('name_en') ?? $value('name') ?? $value('title') ?? $value('name_kh') ?? $value('full_name');
+        $name = $value('name_en') ?? $value('name') ?? $value('title') ?? $value('name_kh') ?? $value('full_name') ?? $value('subject'); // subject: an attendance class
 
         return [
             'type' => $kind,

@@ -2,12 +2,15 @@
 
 namespace Tests\Feature;
 
+use App\Models\Batch;
 use App\Models\Campus;
 use App\Models\CertificateRecord;
 use App\Models\Faculty;
 use App\Models\Letter;
 use App\Models\Major;
 use App\Models\Province;
+use App\Models\Shift;
+use App\Models\Student;
 use App\Models\User;
 use App\Services\Letters\KhmerCalendar;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -103,6 +106,71 @@ class LetterStatusCertificationTest extends TestCase
             Letter::query()->delete(); // the helper gives every letter the same number
             $r->assertJsonPath('data.lines.kh_paragraph', "បានបញ្ចប់គ្រប់មុខវិជ្ជាដោយជោគជ័យក្នុងឆ្នាំទី{$year} ថ្នាក់ **{$kh}** ឯកទេស **គណនេយ្យ** ឆ្នាំសិក្សា ".KhmerCalendar::digits($ay).' នៅ **សាកលវិទ្យាល័យវេស្ទើន** ពិតប្រាកដមែន។');
         }
+    }
+
+    /** The record's student in the main list, now in Year 2 Semester 2 with this semester status. */
+    private function registered(string $status, string $batch = 'B22'): Student
+    {
+        $student = Student::create([
+            'student_code' => '0014003', 'batch_id' => Batch::firstOrCreate(['code' => $batch], ['name_en' => $batch])->id,
+            'name_kh' => 'ម៉ាន តុចស៊ីណា', 'name_en' => 'Man Tujsina', 'gender' => 'F', 'date_of_birth' => '2003-03-30',
+            'shift_id' => Shift::where('code', 'MOR')->value('id'), 'major_id' => Major::where('name_en', 'Accounting')->value('id'),
+            'campus_id' => $this->tk->id, 'status' => 'new',
+        ]);
+        $student->forceFill(['current_year_level' => 2, 'current_semester' => 2])->save();
+        $student->termRecords()->create(['year_level' => 2, 'semester' => 2, 'status' => $status]);
+
+        return $student;
+    }
+
+    public function test_a_dropped_out_student_gets_the_registrars_wording(): void
+    {
+        $this->registered('dropout');
+        $letter = $this->letter($this->record(range(1, 4)));
+        $kh = 'ជានិស្សិតដែលបានសិក្សាត្រឹមឆ្នាំទី២ ឆមាសទី២ ថ្នាក់ **បរិញ្ញាបត្រ** ឯកទេស **គណនេយ្យ** ឆ្នាំសិក្សា ២០២៣-២០២៤ នៅ **សាកលវិទ្យាល័យវេស្ទើន** ពិតប្រាកដមែន។';
+        $en = "has finished year 2, semester 2, **Bachelor's Degree**, majoring in **Accounting**, 2023-2024, at **WESTERN UNIVERSITY**.";
+
+        $this->actingAs($this->admin)->getJson($this->url($letter))->assertOk()
+            ->assertJsonPath('data.lines.kh_paragraph', $kh)->assertJsonPath('data.lines.en_paragraph', $en);
+
+        // Printed once, the wording stays even if the student comes back.
+        $this->actingAs($this->admin)->postJson($this->url($letter, '/print'))->assertOk();
+        Student::where('student_code', '0014003')->firstOrFail()->termRecords()->update(['status' => 're_enrolled']);
+        $this->actingAs($this->admin)->getJson($this->url($letter))->assertOk()->assertJsonPath('data.lines.en_paragraph', $en);
+    }
+
+    public function test_only_a_dropout_gets_the_dropped_out_wording(): void
+    {
+        $student = $this->registered('active');
+        $id = $this->record(range(1, 4));
+        $letter = $this->letter($id);
+        foreach (['active', 'unpaid', 'deferred', 'campus_move_out'] as $status) {
+            $student->termRecords()->update(['status' => $status]);
+            $line = $this->actingAs($this->admin)->getJson($this->url($letter))->assertOk()->json('data.lines.en_paragraph');
+            $this->assertStringStartsWith('is currently pursuing', $line, $status);
+        }
+
+        // A finished degree keeps the completed wording.
+        $student->termRecords()->update(['status' => 'dropout']);
+        CertificateRecord::findOrFail($id)->update(['in_register_out' => true]);
+        $line = $this->actingAs($this->admin)->getJson($this->url($letter))->assertOk()->json('data.lines.en_paragraph');
+        $this->assertStringStartsWith('has successfully completed', $line);
+    }
+
+    public function test_a_student_who_came_back_is_worded_by_the_records_own_batch(): void
+    {
+        $this->registered('dropout', 'B21');
+        $this->registered('active', 'B22');
+        $id = $this->record(range(1, 4)); // batch B22
+        $letter = $this->letter($id);
+        $line = fn () => $this->actingAs($this->admin)->getJson($this->url($letter))->assertOk()->json('data.lines.en_paragraph');
+
+        $this->assertStringStartsWith('is currently pursuing', $line());
+        CertificateRecord::findOrFail($id)->update(['batch' => 'B21']);
+        $this->assertStringStartsWith('has finished year 2, semester 2', $line());
+        // A batch that matches neither: one registration is still active, so not a dropout.
+        CertificateRecord::findOrFail($id)->update(['batch' => 'B19']);
+        $this->assertStringStartsWith('is currently pursuing', $line());
     }
 
     public function test_the_lunar_date_of_2026_10_17(): void

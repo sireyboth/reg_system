@@ -76,6 +76,9 @@ export type AttendanceClass = {
   faculty: Named;
   students_count?: number;
   sessions_count?: number;
+  /** Only on the list of deleted classes. deleted_by: null when that account is gone. */
+  deleted_at?: string;
+  deleted_by?: string | null;
   /** Only on the class list: today's session, null when it was not opened yet. */
   today_session?: { id: number; is_open: boolean } | null;
 };
@@ -386,6 +389,9 @@ export const attendanceApi = {
   updateClass: (id: number, input: ClassInput) => api.put<{ data: ClassDetail }>(`/attendance/classes/${id}`, input).then((r) => r.data),
   setClassDisabled: (id: number, disabled: boolean) => api.put<{ message: string }>(`/attendance/classes/${id}/disabled`, { disabled }),
   deleteClass: (id: number) => api.delete<null>(`/attendance/classes/${id}`),
+  deletedClasses: (query: ClassFilters, signal?: AbortSignal) => api.get<Paginated<AttendanceClass>>("/attendance/classes/deleted", { query, signal }),
+  /** Refused with its clashes (409, see clashesOf) when the same class was made again, unless allow_clash. */
+  restoreClass: (id: number, allow_clash: boolean) => api.put<{ message: string }>(`/attendance/classes/${id}/restore`, { allow_clash }),
   fill: (id: number) => api.post<{ added: number; removed: number; data: ClassDetail }>(`/attendance/classes/${id}/fill`),
   /** The office's timetable: every class whose term is not over. */
   timetable: (signal?: AbortSignal) => api.get<{ data: TimetableClass[] }>("/attendance/timetable", { signal }).then((r) => r.data),

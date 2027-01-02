@@ -36,6 +36,12 @@ export const RECORD_NAMES: Record<string, string> = {
   ExamRoom: "Exam room",
   ExamSubject: "Exam subject list",
   Lecturer: "Lecturer",
+  AttendanceClass: "Attendance class",
+  AttendanceRecord: "Attendance mark",
+  AttendanceGrade: "Attendance class score",
+  AttendanceTerm: "Attendance term",
+  AcademicEvent: "Academic calendar event",
+  Holiday: "Holiday",
   AcademicYear: "Academic year",
   Batch: "Batch",
   Campus: "Campus",
@@ -77,6 +83,7 @@ const FIELD_NAMES: Record<string, string> = {
   decided_at: "Decided", rejection_reason: "Rejection reason", new_letter_id: "New letter", replaces_letter_id: "Replaces letter",
   transferred_from: "Transferred from",
   title_km: "Title (KH)", title_en: "Title (EN)", body_km: "Text (KH)", body_en: "Text (EN)", starts_on: "First day", ends_on: "Last day",
+  weekdays: "Class day", grade_max: "Highest scores", periods_per_meeting: "Sessions a day", auto_fill: "Students added automatically",
   roles: "Roles", campuses: "Campuses", permissions: "Permissions", total_rows: "Rows in file", rows: "Rows",
 };
 

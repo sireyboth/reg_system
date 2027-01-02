@@ -34,6 +34,22 @@ class ScheduleClashes
     }
 
     /**
+     * The same class set up again after this one was deleted, whatever its day, room or lecturer.
+     *
+     * @return list<array{type: 'same', class_id: int, message: string}>
+     */
+    public function madeAgain(AttendanceClass $class): array
+    {
+        return AttendanceClass::query()->with('lecturer')->whereKeyNot($class->id)
+            ->where($class->only(['campus_id', 'batch_id', 'shift_id', 'class_group_id', 'year_level', 'semester']))
+            ->whereRaw('lower(trim(subject)) = ?', [mb_strtolower(trim($class->subject))])
+            ->get()
+            ->filter(fn ($c) => AttendanceClass::sortedIds($c->majorIds()) === AttendanceClass::sortedIds($class->majorIds()))
+            ->map(fn ($c) => ['type' => 'same', 'class_id' => $c->id, 'message' => "{$c->subject} ({$c->timeText()}, ".($c->lecturer?->name_en ?? 'no lecturer').') is already set up for the same students.'])
+            ->values()->all();
+    }
+
+    /**
      * Every clash inside a list of classes.
      *
      * @param  Collection<int, AttendanceClass>  $classes  with their lecturer loaded

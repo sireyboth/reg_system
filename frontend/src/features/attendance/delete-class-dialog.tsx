@@ -48,10 +48,10 @@ export function DeleteClassDialog({ item: c, onClose, onDeleted }: { item: Atten
         description={
           days > 0 ? (
             <>
-              This class has <strong className="text-fg">{days} day{days === 1 ? "" : "s"} of attendance</strong> and {list}. The lecturer can no longer open it, students can no longer scan, and its attendance and scores leave the report cards.
+              This class has <strong className="text-fg">{days} day{days === 1 ? "" : "s"} of attendance</strong> and {list}. The lecturer can no longer open it, students can no longer scan, and its attendance and scores leave the report cards. The office can restore it from the Deleted tab.
             </>
           ) : (
-            <>No attendance has been taken yet ({list}). The lecturer can no longer open this class. Students stay in the main list.</>
+            <>No attendance has been taken yet ({list}). The lecturer can no longer open this class. Students stay in the main list. The office can restore it from the Deleted tab.</>
           )
         }
         confirmLabel="Yes, delete class"

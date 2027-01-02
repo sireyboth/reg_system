@@ -53,6 +53,26 @@ export function letterTypeOptions(lookups: Lookups | undefined) {
   return (lookups?.options.letter_type ?? []).map((o) => ({ value: o.code, label: o.name_kh && o.name_kh !== o.name_en ? `${o.name_en} · ${o.name_kh}` : o.name_en }));
 }
 
+/** A document the system can print. `path` is its print page: /letters/{id}/{path}. */
+export type PrintableDocument = { path: "transcript" | "status-certification" | "provisional"; label: string };
+
+const PRINTABLE_TYPES: Record<string, PrintableDocument> = {
+  transcript: { path: "transcript", label: "transcript" },
+  status_certification: { path: "status-certification", label: "status certification" },
+  pro_certificate_aa: { path: "provisional", label: "provisional certificate" },
+  pro_certificate_ba: { path: "provisional", label: "provisional certificate" },
+};
+
+/** What can be previewed and printed for this letter, or null: it needs a certificate record and must not be cancelled. */
+export function printableDocument(letter: Letter): PrintableDocument | null {
+  if (!letter.certificate_record_id || letter.status === "cancelled") return null;
+  return PRINTABLE_TYPES[letter.letter_type ?? ""] ?? null;
+}
+
+export function openPrintPage(letterId: number, document: PrintableDocument) {
+  window.open(`/letters/${letterId}/${document.path}`, "_blank", "noopener");
+}
+
 /** letter_type code of "Copy" (config students.letters.copy_type). */
 export const COPY_TYPE = "copy";
 

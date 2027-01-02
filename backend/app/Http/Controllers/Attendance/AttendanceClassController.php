@@ -10,6 +10,7 @@ use App\Models\Attendance\AttendanceSession;
 use App\Models\CampusTransfer;
 use App\Models\Scopes\CampusScope;
 use App\Models\Student;
+use App\Models\User;
 use App\Services\Attendance\AbsenceRules;
 use App\Services\Attendance\AcademicCalendar;
 use App\Services\Attendance\ClassRoster;
@@ -21,6 +22,7 @@ use App\Services\Attendance\LecturerSheetImporter;
 use App\Services\Attendance\OldCampusAttendance;
 use App\Services\Attendance\ScheduleClashes;
 use App\Services\Attendance\UnpaidStudents;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -41,6 +43,24 @@ class AttendanceClassController extends Controller
 
     public function index(Request $request): AnonymousResourceCollection
     {
+        [$classes, $perPage] = $this->filtered($request);
+
+        return AttendanceClassResource::collection($classes->with('todaySession')->orderBy('start_time')->orderBy('subject')->paginate($perPage));
+    }
+
+    /** Deleted classes of the office's campuses, the last deleted first. */
+    public function deleted(Request $request): AnonymousResourceCollection
+    {
+        [$classes, $perPage] = $this->filtered($request);
+        $page = $classes->onlyTrashed()->orderByDesc('deleted_at')->orderByDesc('id')->paginate($perPage);
+        $names = User::query()->whereIn('id', $page->pluck('deleted_by')->filter()->unique())->pluck('name', 'id');
+
+        return AttendanceClassResource::collection($page->through(fn ($c) => $c->setAttribute('deleted_by_name', $names[$c->deleted_by] ?? null)));
+    }
+
+    /** @return array{0: Builder<AttendanceClass>, 1: int} the classes this user may see, narrowed to the filters, and the page size */
+    private function filtered(Request $request): array
+    {
         $filters = $request->validate([
             'campus_id' => ['nullable', 'integer'],
             'batch_id' => ['nullable', 'integer'],
@@ -59,13 +79,10 @@ class AttendanceClassController extends Controller
             ->when($filters['shift_id'] ?? null, fn ($q, $v) => $q->where('shift_id', $v))
             ->when($filters['lecturer_id'] ?? null, fn ($q, $v) => $q->where('lecturer_id', $v))
             ->when($filters['search'] ?? null, fn ($q, $v) => $q->where(fn ($w) => $w->where('subject', 'like', "%{$v}%")->orWhere('room', 'like', "%{$v}%")))
-            ->with([...self::RELATIONS, 'todaySession'])
-            ->withCount(['students', 'sessions'])
-            ->orderBy('start_time')
-            ->orderBy('subject')
-            ->paginate($filters['per_page'] ?? 20);
+            ->with(self::RELATIONS)
+            ->withCount(['students', 'sessions']);
 
-        return AttendanceClassResource::collection($classes);
+        return [$classes, (int) ($filters['per_page'] ?? 20)];
     }
 
     /** Totals at the top of the Attendance page, over the classes this user may see. */
@@ -217,6 +234,31 @@ class AttendanceClassController extends Controller
         });
 
         return response()->json(null, 204);
+    }
+
+    /**
+     * Bring a deleted class back with its list, attendance and scores. The office is warned first (409) when
+     * the same class was made again in the meantime: two of them would both count on the report cards.
+     */
+    public function restore(Request $request, int $class, ClassRoster $roster, ScheduleClashes $clashes): JsonResponse
+    {
+        return DB::transaction(function () use ($request, $class, $roster, $clashes) {
+            // Locked: two people restoring at once write one log line.
+            $deleted = AttendanceClass::onlyTrashed()->visibleTo($request->user())->lockForUpdate()->findOrFail($class);
+            $found = $request->boolean('allow_clash') ? [] : [...$clashes->madeAgain($deleted), ...$clashes->of($deleted)];
+            if ($found) {
+                // One line per class: "made again" already says what its lecturer and room would.
+                $found = collect($found)->unique('class_id')->values()->all();
+
+                return response()->json(['message' => implode(' ', array_column($found, 'message')), 'clashes' => $found], 409);
+            }
+
+            // Who deleted it stays in the Audit Log: the class logs its own delete and restore (RecordsActivity).
+            $deleted->forceFill(['deleted_by' => null])->restore();
+            $roster->sync($deleted); // students may have changed shift or campus while it was deleted
+
+            return response()->json(['message' => 'Class restored.']);
+        });
     }
 
     /** The class's attendance sheet and E-Grade, two sheets of one .xlsx (Excel / Google Sheets). */

@@ -5,6 +5,7 @@ namespace App\Models\Attendance;
 use App\Models\Batch;
 use App\Models\Campus;
 use App\Models\ClassGroup;
+use App\Models\Concerns\RecordsActivity;
 use App\Models\Exam\Lecturer;
 use App\Models\Major;
 use App\Models\Shift;
@@ -25,7 +26,9 @@ class AttendanceClass extends Model
 {
     // A deleted class is hidden everywhere but keeps its list, attendance and scores.
     // Raw queries that join attendance_classes must skip deleted_at themselves (ReportCard).
-    use SoftDeletes;
+    use RecordsActivity, SoftDeletes;
+
+    private const DAY_NAMES = [1 => 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
     protected $guarded = ['id', 'created_at', 'updated_at'];
 
@@ -45,6 +48,36 @@ class AttendanceClass extends Model
             'makeup_starts_on' => 'date:Y-m-d',
             'makeup_ends_on' => 'date:Y-m-d',
         ];
+    }
+
+    /** deleted_by: the log line itself says who. attendance_term_id: follows the dates, which are logged. */
+    protected function activityIgnoredColumns(): array
+    {
+        return ['deleted_by', 'attendance_term_id'];
+    }
+
+    /** Names and days in words: the Audit Log has no list to look these columns up in. */
+    protected function activityValues(array $values): array
+    {
+        $list = fn (string $key): array => (array) json_decode((string) $values[$key], true);
+
+        $text = [];
+        foreach ($values as $key => $value) {
+            match (true) {
+                $key === 'lecturer_id' => $text['lecturer'] = $value ? Lecturer::query()->whereKey($value)->value('name_en') ?? '#'.$value : null,
+                $key === 'major_ids' => $text['majors'] = Major::query()->whereKey($list($key))->orderBy('name_en')->pluck('name_en')->implode(', ') ?: null,
+                $key === 'major_id' => null, // always follows major_ids
+                $key === 'weekdays' => $text[$key] = implode(', ', array_map(fn ($day) => self::DAY_NAMES[$day] ?? $day, $list($key))),
+                $key === 'grade_max' => $text[$key] = $value === null ? null : $list($key),
+                $key === 'auto_fill' => $text[$key] = (bool) $value,
+                $key === 'disabled_at' => $text['disabled'] = $value !== null,
+                in_array($key, ['start_time', 'end_time'], true) => $text[$key] = substr((string) $value, 0, 5),
+                str_ends_with($key, 's_on') => $text[$key] = $value === null ? null : substr((string) $value, 0, 10),
+                default => $text[$key] = $value,
+            };
+        }
+
+        return $text;
     }
 
     /**
