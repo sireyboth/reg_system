@@ -15,8 +15,14 @@ export type Board = {
   /** "live" = today; "saved" = as kept that day; "calculated" = counted from Date Register. */
   source: "live" | "saved" | "calculated";
   saved_at: string | null;
+  /** "4:23 PM"; null for a past day that was not saved. */
+  time: string | null;
+  batch_number: number;
   campuses: { id: number; label: string; label_kh: string | null }[];
   paid_today: CampusRow;
+  /** Missing on days saved before female students were counted. */
+  female_today?: CampusRow;
+  female_total?: CampusRow;
   target: CampusRow;
   percent: CampusRow;
   intakes: (CampusRow & { label: string })[];

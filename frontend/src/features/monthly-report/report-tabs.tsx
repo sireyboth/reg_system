@@ -36,8 +36,9 @@ export function ReportTabs() {
   const group = GROUPS.find((g) => g.some((tab) => tab.href === pathname));
   if (!group) return null;
 
-  // The Daily Record page shows the day's report itself, following its own batch and campus filters.
-  const today = pathname !== "/monthly-report/daily" && can("monthly-report.view");
+  // Not on Daily Statistics: the Year 1 board is about Year 1 only, and the Daily Record shows the day's
+  // report itself, following its own batch and campus filters.
+  const today = group !== GROUPS[0] && can("monthly-report.view");
 
   return (
     <>

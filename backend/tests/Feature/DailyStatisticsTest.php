@@ -102,6 +102,20 @@ class DailyStatisticsTest extends TestCase
         $this->assertSame(1, $board['previous'][0]['values'][$this->second->id], 'counted from the records');
     }
 
+    public function test_the_board_starts_with_the_registrars_own_figures(): void
+    {
+        $campus = Campus::create(['code' => 'SMC', 'name_en' => 'Steung Mean Chey']);
+        $this->student('active', '2027-01-15', $campus)->update(['gender' => 'F']);
+
+        $board = $this->actingAs($this->admin())->getJson('/api/reports/year-one')->assertOk()->json();
+
+        $this->assertSame([2026, 2025], [$board['total']['year'], $board['previous'][0]['year']]);
+        $this->assertSame(1004, $board['previous'][0]['values'][$campus->id]);
+        $this->assertSame(1184, $board['target']['values'][$campus->id]);
+        $this->assertSame(1, $board['female_today']['values'][$campus->id]);
+        $this->assertSame('26-10', substr($board['dates'][0]['first'], 8).'-'.substr($board['dates'][0]['first'], 5, 2));
+    }
+
     public function test_each_day_is_kept_as_it_was_and_unsaved_days_are_counted_from_date_register(): void
     {
         $this->student('active', '2027-01-10');

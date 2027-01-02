@@ -4,103 +4,198 @@ import { monthName, shortDate } from "./format";
 
 export const BOARD_WIDTH = 1040;
 
-/** One colour per campus, in campus order, so a campus is followed by eye. */
-const COLOURS = ["#2457a7", "#b7791f", "#2f855a", "#6b46c1", "#0e7c86", "#b83263", "#5a6478"];
+/** Each campus column, then the total column: background and the colour of the intake 1 figures, as on the registrar's sheet. */
+const COLUMNS = [
+  { bg: "#d3dee3", intake: "#6b8fdc" },
+  { bg: "#fdf2cf", intake: "#8474b8" },
+  { bg: "#dbe8d5", intake: "#638d9a" },
+  { bg: "#d8d2e7", intake: "#b9809b" },
+  { bg: "#e4e7ee", intake: "#5a6478" },
+];
+const TOTAL = { bg: "#f9e4d0", intake: "#d99a52" };
+
+const OLIVE = "#7b5f1e";
+const NAVY = "#17365f";
+const KHMER_MONTHS = ["មករា", "កុម្ភៈ", "មីនា", "មេសា", "ឧសភា", "មិថុនា", "កក្កដា", "សីហា", "កញ្ញា", "តុលា", "វិច្ឆិកា", "ធ្នូ"];
 
 const number = (value: number | null | undefined) => (value === null || value === undefined ? "–" : value.toLocaleString("en-US"));
 const percent = (value: number | null) => (value === null ? "–" : `${value.toFixed(2)}%`);
 const weekday = (date: string) => new Date(`${date}T00:00:00`).toLocaleString("en-GB", { weekday: "short" });
+const khmerDigits = (value: number) => String(value).replace(/\d/g, (d) => "០១២៣៤៥៦៧៨៩"[Number(d)]);
+const khmerDate = (date: string | null) => {
+  if (!date) return "–";
+  const [year, month, day] = date.split("-");
+  return `ថ្ងៃទី ${day}-${KHMER_MONTHS[Number(month) - 1]}-${year}`;
+};
+/** "Intake 1" as the sheet writes it; any other intake keeps its name. */
+const intakeName = (label: string) => {
+  const found = /^intake\s*(\d+)$/i.exec(label);
+  return found ? `វគ្គទី${khmerDigits(Number(found[1]))}` : label;
+};
 
 const cell = "border-b border-[#e3e6ee] px-2 py-1 text-center tabular-nums";
+const box = "border-2 border-[#1d1246] px-2 py-1 text-center tabular-nums";
 
-/** The Year 1 payment board: the day's figures, each campus, earlier batches and the month day by day. */
+/** One row of the sheet: its name, each campus and the total. */
+function SheetRow({ label, labelColour = OLIVE, board, value, total, className, colour }: { label: React.ReactNode; labelColour?: string; board: Board; value: (id: number, i: number) => React.ReactNode; total: React.ReactNode; className?: string; colour?: (i: number) => string }) {
+  return (
+    <tr>
+      <th scope="row" className={cn(box, "text-[22px] font-semibold text-white")} style={{ background: labelColour }}>
+        {label}
+      </th>
+      {board.campuses.map((c, i) => (
+        <td key={c.id} className={cn(box, "font-bold", className)} style={{ background: COLUMNS[i % COLUMNS.length].bg, color: colour?.(i) }}>
+          {value(c.id, i)}
+        </td>
+      ))}
+      <td className={cn(box, "font-bold", className)} style={{ background: TOTAL.bg, color: colour?.(-1) }}>
+        {total}
+      </td>
+    </tr>
+  );
+}
+
+/** A figure with the female students under it, smaller. */
+function WithFemale({ value, female }: { value: number | null | undefined; female: number | null | undefined }) {
+  return (
+    <>
+      <span className="block leading-none">{number(value)}</span>
+      {female !== null && female !== undefined && <span className="mt-1 block text-[15px] font-semibold leading-tight text-[#3d4458]">ស្រី {number(female)}</span>}
+    </>
+  );
+}
+
+/** The Year 1 payment board as the registrar's sheet, then the month day by day. */
 export function BoardSheet({ board, onPick }: { board: Board; onPick?: (date: string) => void }) {
-  const isToday = board.date === board.today;
-  const newLabel = isToday ? "New today" : "New that day";
-  const source =
-    board.source === "live" ? "Live figures" : board.source === "saved" ? `Saved record · ${board.saved_at}` : "Not saved that day: counted from Date Register";
+  const note = board.source === "saved" ? "Saved record of that day" : board.source === "calculated" ? "Not saved that day: counted from Date Register" : null;
 
   return (
     <div className="bg-white p-5 text-[13px] text-[#16213e]" style={{ width: BOARD_WIDTH }}>
-      <header className="flex items-end justify-between gap-4 border-b-4 border-[#17365f] pb-3">
-        <div>
-          <h2 className="text-[26px] font-bold leading-snug text-[#17365f]">និស្សិតបង់ថ្លៃសិក្សាចូលឆ្នាំទី១</h2>
-          <p className="text-sm font-semibold text-[#5a6478]">Students who paid to enter Year 1 · {board.batch_label}</p>
-        </div>
-        <div className="text-right">
-          <p className="text-2xl font-bold leading-tight">{shortDate(board.date)}</p>
-          <p className={cn("mt-1 inline-block rounded-full px-2.5 py-0.5 text-[11px] font-semibold", board.source === "calculated" ? "bg-[#fdf1cf] text-[#7a5300]" : "bg-[#dcebd7] text-[#23603a]")}>
-            {source}
+      <section className="keep">
+        <header className="flex items-center justify-between gap-4 border-2 border-[#1d1246] px-5 py-3 text-white" style={{ background: NAVY }}>
+          <h2 className="text-[28px] font-bold leading-relaxed text-white">និស្សិតបង់ថ្លៃសិក្សាចូលឆ្នាំទី១ ជំនាន់ទី{khmerDigits(board.batch_number)}</h2>
+          <p className="flex gap-6 whitespace-nowrap text-[28px] text-[#fdf65a]">
+            <span>{shortDate(board.date)}</span>
+            {board.time && <span>{board.time}</span>}
           </p>
-        </div>
-      </header>
+        </header>
 
-      <section className="keep mt-4 grid grid-cols-4 gap-3">
-        <Figure label="Paid students" value={number(board.total.total)} tone="bg-[#17365f] text-white" />
-        <Figure label={newLabel} value={`+${number(board.paid_today.total ?? 0)}`} tone="bg-[#8c1c13] text-white" />
-        <Figure label="ផែនការ · Plan" value={number(board.target.total)} tone="border border-[#d5d9e4] bg-[#f6f7fa]" />
-        <Figure label="Plan reached" value={percent(board.percent.total)} tone="border border-[#d5d9e4] bg-[#f6f7fa]">
-          <Bar value={board.percent.total} colour="#17365f" />
-        </Figure>
-      </section>
-
-      <section className="keep mt-4 grid gap-3" style={{ gridTemplateColumns: `repeat(${Math.min(Math.max(board.campuses.length, 1), 4)}, minmax(0, 1fr))` }}>
-        {board.campuses.map((campus, i) => {
-          const colour = COLOURS[i % COLOURS.length];
-          const plan = board.target.values[campus.id] ?? null;
-          return (
-            <article key={campus.id} className="rounded-lg border border-[#d5d9e4] p-3" style={{ borderTop: `5px solid ${colour}` }}>
-              <h3 className="truncate text-sm font-bold">{campus.label_kh || campus.label}</h3>
-              <div className="mt-1 flex items-baseline justify-between gap-2">
-                <p className="text-[32px] font-bold leading-tight tabular-nums" style={{ color: colour }}>
-                  {number(board.total.values[campus.id])}
-                </p>
-                <p className={cn("rounded-full px-2 py-0.5 text-sm font-bold", board.paid_today.values[campus.id] ? "bg-[#8c1c13] text-white" : "bg-[#eef0f5] text-[#7a8299]")}>
-                  +{board.paid_today.values[campus.id] ?? 0}
-                </p>
-              </div>
-              <Bar value={board.percent.values[campus.id] ?? null} colour={colour} />
-              <p className="mt-1 text-[11px] text-[#5a6478]">{plan === null ? "No plan set" : `${percent(board.percent.values[campus.id] ?? null)} of ${number(plan)}`}</p>
-              {board.intakes.length > 0 && (
-                <dl className="mt-2 border-t border-[#e3e6ee] pt-1.5">
-                  {board.intakes.map((intake) => (
-                    <div key={intake.label} className="flex justify-between">
-                      <dt className="text-[#5a6478]">{intake.label}</dt>
-                      <dd className="font-bold tabular-nums">{number(intake.values[campus.id])}</dd>
-                    </div>
-                  ))}
-                </dl>
-              )}
-            </article>
-          );
-        })}
-      </section>
-
-      <section className="keep mt-5">
-        <h3 className="mb-1.5 text-sm font-bold">Compared with earlier batches in Year 1</h3>
-        <table className="w-full border-collapse">
-          <Head first="Batch" board={board} last="Total" />
-          <tbody>
-            {[board.total, ...board.previous].map((row, index) => (
-              <tr key={row.label} className={cn(index === 0 && "bg-[#eef3fb] text-[15px] font-bold")}>
-                <th scope="row" className={cn(cell, "text-left")}>
-                  {row.label}
-                  {row.year !== null && <span className="ml-1 font-normal text-[#7a8299]">{row.year}</span>}
+        <table className="w-full table-fixed border-collapse">
+          <thead>
+            <tr>
+              <th scope="col" className={cn(box, "w-[190px] py-2 text-lg font-semibold text-white")} style={{ background: OLIVE }}>
+                បង់ថ្លៃសិក្សា
+              </th>
+              {board.campuses.map((c, i) => (
+                <th key={c.id} scope="col" className={cn(box, "text-2xl font-bold leading-relaxed")} style={{ background: COLUMNS[i % COLUMNS.length].bg }}>
+                  {c.label_kh || c.label}
                 </th>
-                {board.campuses.map((c) => (
-                  <td key={c.id} className={cell}>
-                    {number(row.values[c.id])}
-                  </td>
-                ))}
-                <td className={cn(cell, "font-bold")}>{number(row.total)}</td>
-              </tr>
+              ))}
+              <th scope="col" className={cn(box, "text-xl font-bold leading-relaxed")} style={{ background: TOTAL.bg }}>
+                សរុបបង់ថ្លៃ
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <SheetRow
+              label={<span className="text-[34px]">{board.date === board.today ? "TODAY" : "THAT DAY"}</span>}
+              board={board}
+              className="text-[88px]"
+              colour={() => "#8c1c13"}
+              value={(id) => <WithFemale value={board.paid_today.values[id] ?? 0} female={board.female_today?.values[id]} />}
+              total={<WithFemale value={board.paid_today.total ?? 0} female={board.female_today?.total} />}
+            />
+            <SheetRow
+              label="ផែនការ"
+              board={board}
+              className="text-2xl"
+              colour={() => "#8c1c13"}
+              value={(id) => (
+                <>
+                  <span className="block">{number(board.target.values[id])}</span>
+                  <span className="block border-t border-[#1d1246] pt-0.5">{percent(board.percent.values[id] ?? null)}</span>
+                </>
+              )}
+              total={
+                <>
+                  <span className="block">{number(board.target.total)}</span>
+                  <span className="block border-t border-[#1d1246] pt-0.5">{percent(board.percent.total)}</span>
+                </>
+              }
+            />
+            {board.intakes.map((intake, index) => (
+              <SheetRow
+                key={intake.label}
+                label={intakeName(intake.label)}
+                labelColour={index === 0 ? "#264480" : "#5b0f07"}
+                board={board}
+                className="text-[44px]"
+                colour={(i) => (index > 0 ? "#24508c" : i < 0 ? TOTAL.intake : COLUMNS[i % COLUMNS.length].intake)}
+                value={(id) => number(intake.values[id])}
+                total={number(intake.total)}
+              />
+            ))}
+            <SheetRow
+              label={`ឆ្នាំ ${board.total.year ?? board.total.label}`}
+              board={board}
+              className="text-[44px]"
+              colour={() => NAVY}
+              value={(id) => <WithFemale value={board.total.values[id]} female={board.female_total?.values[id]} />}
+              total={<WithFemale value={board.total.total} female={board.female_total?.total} />}
+            />
+            {board.previous.map((row) => (
+              <SheetRow
+                key={row.batch_id}
+                label={`ឆ្នាំ ${row.year ?? row.label}`}
+                board={board}
+                className="text-[40px]"
+                colour={() => "#4a74d0"}
+                value={(id) => number(row.values[id])}
+                total={number(row.total)}
+              />
             ))}
           </tbody>
         </table>
+
+        {board.dates.length > 0 && (
+          <table className="w-full table-fixed border-collapse text-lg text-white">
+            <tbody>
+              <tr>
+                <th rowSpan={3} scope="rowgroup" className={cn(box, "w-[280px] text-2xl font-bold leading-relaxed text-[#16213e]")} style={{ background: "#e9c353" }}>
+                  កាលបរិច្ឆេទចូលរៀន
+                </th>
+                {board.dates.map((row, i) => (
+                  <th key={i} colSpan={2} className={cn(box, "font-semibold")} style={{ background: i % 2 ? "#17333d" : "#264480" }}>
+                    {row.label}
+                  </th>
+                ))}
+              </tr>
+              <tr>
+                {board.dates.flatMap((_, i) =>
+                  ["វគ្គទី១", "វគ្គទី២"].map((name) => (
+                    <td key={`${i}-${name}`} className={box} style={{ background: i % 2 ? "#17333d" : "#264480" }}>
+                      {name}
+                    </td>
+                  )),
+                )}
+              </tr>
+              <tr>
+                {board.dates.flatMap((row, i) =>
+                  [row.first, row.second].map((date, n) => (
+                    <td key={`${i}-${n}`} className={cn(box, "text-base")} style={{ background: i % 2 ? "#17333d" : "#264480" }}>
+                      {khmerDate(date)}
+                    </td>
+                  )),
+                )}
+              </tr>
+            </tbody>
+          </table>
+        )}
+        {note && <p className="mt-1 text-[11px] text-[#7a8299]">{note}.</p>}
       </section>
 
       <section className="mt-5">
-        <h3 className="mb-1.5 text-sm font-bold">Day by day · {monthName(board.date.slice(0, 7))}</h3>
+        <h3 className="mb-1.5 text-sm font-bold">Day by day: Year 1 paid, all campuses · {monthName(board.date.slice(0, 7))}</h3>
         <table className="w-full border-collapse">
           <Head first="Date" board={board} last="Total" extra="Plan reached" />
           <tbody>
@@ -140,43 +235,6 @@ export function BoardSheet({ board, onPick }: { board: Board; onPick?: (date: st
           <p className="mt-1 text-[11px] text-[#7a8299]">* No record was saved that day: counted from Date Register with today&apos;s student statuses.</p>
         )}
       </section>
-
-      {board.dates.length > 0 && (
-        <section className="keep mt-5">
-          <h3 className="mb-1.5 text-sm font-bold">កាលបរិច្ឆេទចូលរៀន · Class start dates</h3>
-          <div className="grid grid-cols-2 gap-3">
-            {board.dates.map((row, i) => (
-              <div key={i} className="flex items-center justify-between gap-2 rounded-lg border border-[#d5d9e4] bg-[#f6f7fa] px-3 py-2">
-                <p className="font-bold">{row.label}</p>
-                <p className="text-right">
-                  Intake 1: <b>{shortDate(row.first)}</b>
-                  <span className="ml-3">
-                    Intake 2: <b>{shortDate(row.second)}</b>
-                  </span>
-                </p>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-    </div>
-  );
-}
-
-function Figure({ label, value, tone, children }: { label: string; value: string; tone: string; children?: React.ReactNode }) {
-  return (
-    <div className={cn("rounded-lg px-4 py-3", tone)}>
-      <p className="text-xs font-semibold opacity-80">{label}</p>
-      <p className="text-[34px] font-bold leading-tight tabular-nums">{value}</p>
-      {children}
-    </div>
-  );
-}
-
-function Bar({ value, colour }: { value: number | null; colour: string }) {
-  return (
-    <div className="mt-1 h-2 overflow-hidden rounded-full bg-[#e3e6ee]">
-      <div className="h-full rounded-full" style={{ width: `${Math.min(value ?? 0, 100)}%`, background: colour }} />
     </div>
   );
 }

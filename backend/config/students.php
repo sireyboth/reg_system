@@ -281,6 +281,35 @@ return [
         'send_at' => '21:00',
     ],
 
+    // The Year 1 payment board, as the registrar's sheet (given 2027-01-02). What the office types on the
+    // board ("Plan & dates") wins over the figures here.
+    'year_one' => [
+        // The columns the figures below belong to: the first campus whose code or English name is in `match`.
+        'campuses' => [
+            'toul_kork' => ['label' => 'ទួលគោក', 'match' => ['Toul Kork', 'TK']],
+            'smc' => ['label' => 'ស្ទឹងមានជ័យ', 'match' => ['SMC']],
+            'takhmao' => ['label' => 'តាខ្មៅ', 'match' => ['TKM']],
+            'kampong_cham' => ['label' => 'កំពង់ចាម', 'match' => ['KPC']],
+        ],
+        // The year printed for a batch without a start year: B24 = 2026.
+        'year_of_batch_1' => 2003,
+        // Earlier batches in Year 1: the registrar's own figures, as their records are not all in the system.
+        'history' => [
+            'B23' => ['toul_kork' => 1560, 'smc' => 1004, 'takhmao' => 396, 'kampong_cham' => 445],
+            'B22' => ['toul_kork' => 1389, 'smc' => 959, 'takhmao' => 271, 'kampong_cham' => 459],
+            'B21' => ['toul_kork' => 1629, 'smc' => 345, 'takhmao' => 201, 'kampong_cham' => 644],
+        ],
+        'plan' => [
+            'B24' => ['toul_kork' => 1765, 'smc' => 1184, 'takhmao' => 555, 'kampong_cham' => 734],
+        ],
+        'dates' => [
+            'B24' => [
+                ['label' => 'ភ្នំពេញ-តាខ្មៅ', 'first' => '2026-10-26', 'second' => '2026-12-07'],
+                ['label' => 'កំពង់ចាម', 'first' => '2026-09-21', 'second' => '2026-12-07'],
+            ],
+        ],
+    ],
+
     'active_term_statuses' => ['active', 'campus_move_in', 're_enrolled', 'unpaid', 'transferred'],
 
     // Editable select lists stored in the lookup_options table, keyed by type.
