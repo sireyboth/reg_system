@@ -37,7 +37,7 @@ export function SegmentationView() {
       <PageHeader
         title="Segmentation"
         titleInTabs
-        description="Where students come from: province of birth and high school, for the batches you choose."
+        description="Where students come from: province and high school, for the batches you choose."
         actions={
           data?.sheets.length ? (
             <>

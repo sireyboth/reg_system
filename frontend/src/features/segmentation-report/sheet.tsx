@@ -50,7 +50,7 @@ export function SegmentationSheet({ data, page }: { data: Segmentation; page: Se
         </p>
       )}
 
-      <Table title="1. Students by province of birth" name="Province / City · រាជធានី ខេត្ត" rows={page.provinces} page={page} />
+      <Table title="1. Students by province" name="Province / City · រាជធានី ខេត្ត" rows={page.provinces} page={page} />
       <Table
         title={`2. Students by high school (${nf.format(page.school_count)} schools)`}
         name="High school · វិទ្យាល័យ"
