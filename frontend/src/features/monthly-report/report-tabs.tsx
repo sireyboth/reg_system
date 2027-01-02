@@ -13,12 +13,12 @@ const GROUPS = [
     { href: "/monthly-report/summary", label: "Student Report" },
     { href: "/monthly-report/statistics", label: "Monthly Statistics" },
     { href: "/monthly-report/trends", label: "Trends" },
+    { href: "/monthly-report/segmentation", label: "Segmentation" },
   ],
   [
     { href: "/monthly-report/faculty", label: "Faculty Report" },
     { href: "/monthly-report/detail", label: "Detail by Major" },
     { href: "/monthly-report/classes", label: "Students by Class" },
-    { href: "/monthly-report/segmentation", label: "Segmentation" },
   ],
 ];
 

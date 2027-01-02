@@ -132,7 +132,9 @@ class SegmentationReport
         // The subscript RO can be typed before or after the other subscript and looks the same.
         $key = preg_replace('/(្រ)(្[\x{1780}-\x{17A2}])/u', '$2$1', $key);
         // "High school", "general and technical high school", "private school": not part of the name.
-        $key = preg_replace('/^(វិទ្យាល័យ|វិ|highschool|សាលារៀន|សាលា(?=ប៊ែលធី))/u', '', $key);
+        // "វិ" also begins real names (វិចិត្រ...), so it is not removed from those.
+        $key = preg_replace('/^(វិទ្យាល័យ|វិ(?!ចិត្រ)|highschool)/u', '', $key);
+        $key = preg_replace('/^(សាលារៀន|សាលា(?=ប៊ែលធី))/u', '', $key);
         $key = preg_replace('/^(ចំណេះ(ដឹង)?(ទូទៅ|ទុទៅ)(និង)?(បច្ចេកទេស)?|ចប|បច្ចេកទេស)/u', '', $key);
         // ហស is short for ហ៊ុន សែន, with or without the honorifics before it.
         $key = preg_replace('/ហស(?!្)/u', 'ហ៊ុនសែន', $key);
@@ -177,25 +179,42 @@ class SegmentationReport
         ];
         $biggestFirst = fn (array $a, array $b) => [$b['total'], $a['label']] <=> [$a['total'], $b['label']];
 
-        // Every province is listed, also with nobody in it.
+        // The schools of one group of students, most students first, "Not recorded" last.
+        $schoolsOf = function (Collection $mine) use ($count, $biggestFirst, $schoolNames): array {
+            $bySchool = $mine->groupBy('school_key');
+            $schools = $bySchool->except([''])->map(fn (Collection $of, $key) => $count($schoolNames[$key], null, $of))->values()->all();
+            usort($schools, $biggestFirst);
+            if ($bySchool->has('')) {
+                $schools[] = $count('Not recorded', 'មិនមានទិន្នន័យ', $bySchool->get(''));
+            }
+
+            return $schools;
+        };
+
+        // Each entry is [its row, its students].
         $byProvince = $students->whereNotNull('province_id')->groupBy('province_id');
-        $rows = $provinces->map(fn (Province $p) => $count($p->name_en, $p->name_kh, $byProvince->get($p->id, collect())))->all();
-        usort($rows, $biggestFirst);
+        $places = $provinces->map(function (Province $p) use ($count, $byProvince) {
+            $mine = $byProvince->get($p->id, collect());
+
+            return [$count($p->name_en, $p->name_kh, $mine), $mine];
+        })->all();
+        usort($places, fn (array $a, array $b) => $biggestFirst($a[0], $b[0]));
 
         $elsewhere = $students->whereNull('province_id')->whereNotNull('other_place')->groupBy('other_place')
-            ->map(fn (Collection $mine, $place) => $count("Other: {$place}", null, $mine))->values()->all();
-        usort($elsewhere, $biggestFirst);
+            ->map(fn (Collection $mine, $place) => [$count("Other: {$place}", null, $mine), $mine])->values()->all();
+        usort($elsewhere, fn (array $a, array $b) => $biggestFirst($a[0], $b[0]));
         $unknown = $students->whereNull('province_id')->whereNull('other_place');
         if ($unknown->isNotEmpty()) {
-            $elsewhere[] = $count('Not recorded', 'មិនមានទិន្នន័យ', $unknown);
+            $elsewhere[] = [$count('Not recorded', 'មិនមានទិន្នន័យ', $unknown), $unknown];
         }
+        // A province nobody comes from is left off the report.
+        $places = array_values(array_filter([...$places, ...$elsewhere], fn (array $place) => $place[0]['total'] > 0));
 
-        $bySchool = $students->groupBy('school_key');
-        $schools = $bySchool->except([''])->map(fn (Collection $mine, $key) => $count($schoolNames[$key], null, $mine))->values()->all();
-        usort($schools, $biggestFirst);
-        $schoolCount = count($schools);
-        if ($bySchool->has('')) {
-            $schools[] = $count('Not recorded', 'មិនមានទិន្នន័យ', $bySchool->get(''));
+        // A school's own province is not recorded, so it is listed under its students' province: one school
+        // can appear under more than one.
+        $groups = [];
+        foreach ($places as [$row, $mine]) {
+            $groups[] = [...$row, 'schools' => $schoolsOf($mine)];
         }
 
         return [
@@ -203,9 +222,9 @@ class SegmentationReport
             'total' => $students->count(),
             'female' => $students->where('gender', 'F')->count(),
             'batches' => array_values(array_map(fn ($label, $id) => $count($label, null, $students->where('batch_id', $id)), $batches, array_keys($batches))),
-            'provinces' => [...$rows, ...$elsewhere],
-            'school_count' => $schoolCount,
-            'schools' => $schools,
+            'provinces' => array_column($places, 0),
+            'school_count' => $students->pluck('school_key')->filter(fn ($key) => $key !== '')->unique()->count(),
+            'school_groups' => $groups,
         ];
     }
 }

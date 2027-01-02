@@ -120,8 +120,8 @@ export const navigation: NavSection[] = [
     icon: Activity,
     items: [
       // Each entry is a group of pages, switched by the tabs at the top (features/monthly-report/report-tabs.tsx).
-      { type: "link", id: "monthly-report", label: "Monthly Reports", href: "/monthly-report", icon: ChartColumn, except: ["/monthly-report/letters", "/monthly-report/faculty", "/monthly-report/detail", "/monthly-report/classes", "/monthly-report/segmentation"], permission: "monthly-report.view" },
-      { type: "link", id: "faculty-report", label: "Faculty & Major", href: "/monthly-report/faculty", icon: GraduationCap, also: ["/monthly-report/detail", "/monthly-report/classes", "/monthly-report/segmentation"], permission: "monthly-report.view" },
+      { type: "link", id: "monthly-report", label: "Monthly Reports", href: "/monthly-report", icon: ChartColumn, except: ["/monthly-report/letters", "/monthly-report/faculty", "/monthly-report/detail", "/monthly-report/classes"], permission: "monthly-report.view" },
+      { type: "link", id: "faculty-report", label: "Faculty & Major", href: "/monthly-report/faculty", icon: GraduationCap, also: ["/monthly-report/detail", "/monthly-report/classes"], permission: "monthly-report.view" },
       { type: "link", id: "certificate-letters", label: "Certificate Letters", href: "/monthly-report/letters", icon: FileText, permission: "monthly-report.view" },
     ],
   },

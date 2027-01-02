@@ -14,7 +14,8 @@ export type SegmentationPage = {
   batches: SegmentRow[];
   provinces: SegmentRow[];
   school_count: number;
-  schools: SegmentRow[];
+  /** The high schools of each province's students, biggest province and biggest school first. */
+  school_groups: (SegmentRow & { schools: SegmentRow[] })[];
 };
 
 /** GET /reports/segmentation. */

@@ -56,9 +56,16 @@ class SegmentationReportTest extends TestCase
         $this->assertSame(1, $provinces['Other: Turkmenistan']['total']);
         $this->assertSame(1, $provinces['Not recorded']['total']);
         $this->assertSame(5, array_sum(array_column($all['provinces'], 'total')));
+        // Only places somebody comes from.
+        $this->assertNotContains(0, array_column($all['provinces'], 'total'));
         $this->assertSame(2, $first['school_count'] + 1);
-        $this->assertSame([2, 1], [$first['schools'][0]['total'], $first['schools'][0]['female']]);
-        $this->assertSame(5, array_sum(array_column($all['schools'], 'total')));
+        // The schools of each province's students, the biggest province first.
+        $groups = collect($all['school_groups']);
+        $this->assertSame('Kandal', $groups[0]['label']);
+        $this->assertSame([2, 1], [$groups[0]['schools'][0]['total'], $groups[0]['schools'][0]['female']]);
+        $this->assertSame('Not recorded', $groups->last()['label']);
+        $this->assertSame(5, $groups->sum('total'));
+        $this->assertSame(5, $groups->sum(fn ($g) => array_sum(array_column($g['schools'], 'total'))));
 
         $this->getJson("/api/reports/segmentation?batches={$batch->id}&campus_id={$second->id}")->assertOk()->assertJsonCount(1, 'sheets');
         $this->get("/api/reports/segmentation/export?batches={$batch->id}")->assertOk();
@@ -77,6 +84,8 @@ class SegmentationReportTest extends TestCase
 
         $this->assertSame($key('វិ.ហ៊ុនសែនបុរី១០០ខ្នង'), $key('វិ ហសបុរី100ខ្នង'));
         $this->assertSame($key('ហ៊ុនសែនភ្នំពេញថ្មី'), $key('វិ.សម្ដេចតេជោហ៊ុនសែនភ្នំពេញថ្មី'));
+        $this->assertSame($key('វិ.វិចិត្រសិល្បៈ'), $key('វិចិត្រសិល្បៈ'));
+        $this->assertSame($key('វិ.សាលាប៊ែលធីអន្តរជាតិ'), $key('ប៊ែលធីអន្តរជាតិ'));
         $this->assertNotSame($key('វិ.ហ៊ុនសែនសួង'), $key('វិ.ហ៊ុនសែនស្គន់'));
     }
 

@@ -8,7 +8,9 @@ const nf = new Intl.NumberFormat("en-US");
 const cell = "border border-[#93acd6] px-2 py-[1px] leading-5";
 const head = "border border-[#93acd6] bg-[#dbe7fb] px-2 py-1 font-bold";
 
-const share = (n: number, total: number) => (total > 0 ? `${((n / total) * 100).toFixed(1)}%` : "—");
+// Nobody is a dash, not a 0.
+const figure = (n: number) => (n > 0 ? nf.format(n) : "–");
+const share = (n: number, total: number) => (n > 0 && total > 0 ? `${((n / total) * 100).toFixed(1)}%` : "–");
 
 /** One campus (or all campuses): the provinces, then the high schools. */
 export function SegmentationSheet({ data, page }: { data: Segmentation; page: SegmentationPage }) {
@@ -44,41 +46,19 @@ export function SegmentationSheet({ data, page }: { data: Segmentation; page: Se
         <p className="mt-3 text-center">
           {page.batches.map((b) => (
             <span key={b.label} className="mx-2 inline-block">
-              <b>{b.label}</b>: {nf.format(b.total)} ({nf.format(b.female)} female)
+              <b>{b.label}</b>: {figure(b.total)} ({figure(b.female)} female)
             </span>
           ))}
         </p>
       )}
 
-      <Table title="1. Students by province" name="Province / City · រាជធានី ខេត្ត" rows={page.provinces} page={page} />
-      <Table
-        title={`2. Students by high school (${nf.format(page.school_count)} schools)`}
-        name="High school · វិទ្យាល័យ"
-        rows={page.schools}
-        page={page}
-        closing={<Signing date={date} />}
-      />
-
+      <ProvinceTable page={page} />
+      <SchoolTable page={page} closing={<Signing date={date} />} />
     </div>
   );
 }
 
-/** `closing` ends the report: it prints on the same page as the table's last rows, never on a page of its own. */
-function Table({ title, name, rows, page, closing }: { title: string; name: string; rows: SegmentRow[]; page: SegmentationPage; closing?: React.ReactNode }) {
-  const split = closing ? Math.max(0, rows.length - 3) : rows.length;
-  const line = (row: SegmentRow, i: number) => (
-    <tr key={row.label} className={cn(row.total === 0 && "text-[#999]")}>
-      <td className={cn(cell, "text-center text-[#666]")}>{i + 1}</td>
-      <td className={cn(cell, "font-semibold")}>
-        {row.label}
-        {row.label_kh && <span className="ml-2 font-normal text-[#555]">{row.label_kh}</span>}
-      </td>
-      <td className={cn(cell, "text-center font-bold")}>{nf.format(row.total)}</td>
-      <td className={cn(cell, "text-center")}>{nf.format(row.female)}</td>
-      <td className={cn(cell, "text-center text-[#555]")}>{share(row.total, page.total)}</td>
-    </tr>
-  );
-
+function Section({ title, name, children }: { title: string; name: string; children: React.ReactNode }) {
   return (
     <section className="mt-4">
       <h3 className="mb-1.5 border-l-4 border-[#1e4fa3] pl-2 text-[13px] font-bold">{title}</h3>
@@ -92,25 +72,104 @@ function Table({ title, name, rows, page, closing }: { title: string; name: stri
             <th className={cn(head, "w-16")}>%</th>
           </tr>
         </thead>
-        <tbody>{rows.slice(0, split).map(line)}</tbody>
-        <tbody className="keep">
-          {rows.slice(split).map((row, i) => line(row, split + i))}
-          <tr className="bg-[#dbe7fb] font-bold">
-            <td colSpan={2} className={cell}>
-              TOTAL · សរុបរួម
-            </td>
-            <td className={cn(cell, "text-center")}>{nf.format(page.total)}</td>
-            <td className={cn(cell, "text-center")}>{nf.format(page.female)}</td>
-            <td className={cn(cell, "text-center")}>{share(page.total, page.total)}</td>
-          </tr>
-          {closing && (
-            <tr>
-              <td colSpan={5}>{closing}</td>
-            </tr>
-          )}
-        </tbody>
+        {children}
       </table>
     </section>
+  );
+}
+
+/** One province or school; `of` is what its percentage is a share of. */
+function Line({ no, row, of }: { no: number; row: SegmentRow; of: number }) {
+  return (
+    <tr className={cn(row.total === 0 && "text-[#999]")}>
+      <td className={cn(cell, "text-center text-[#666]")}>{no}</td>
+      <td className={cn(cell, "font-semibold")}>
+        {row.label}
+        {row.label_kh && <span className="ml-2 font-normal text-[#555]">{row.label_kh}</span>}
+      </td>
+      <td className={cn(cell, "text-center font-bold")}>{figure(row.total)}</td>
+      <td className={cn(cell, "text-center")}>{figure(row.female)}</td>
+      <td className={cn(cell, "text-center text-[#555]")}>{share(row.total, of)}</td>
+    </tr>
+  );
+}
+
+function Total({ page }: { page: SegmentationPage }) {
+  return (
+    <tr className="bg-[#dbe7fb] font-bold">
+      <td colSpan={2} className={cell}>
+        TOTAL · សរុបរួម
+      </td>
+      <td className={cn(cell, "text-center")}>{nf.format(page.total)}</td>
+      <td className={cn(cell, "text-center")}>{figure(page.female)}</td>
+      <td className={cn(cell, "text-center")}>{share(page.total, page.total)}</td>
+    </tr>
+  );
+}
+
+function ProvinceTable({ page }: { page: SegmentationPage }) {
+  return (
+    <Section title="1. Students by province" name="Province / City · រាជធានី ខេត្ត">
+      <tbody>
+        {page.provinces.map((row, i) => (
+          <Line key={row.label} no={i + 1} row={row} of={page.total} />
+        ))}
+        <Total page={page} />
+      </tbody>
+    </Section>
+  );
+}
+
+/**
+ * The high schools under their province. Rows are printed in blocks that never break across pages: a province's
+ * name stays with its first schools, and the last rows stay with `closing`, so neither is left alone.
+ */
+function SchoolTable({ page, closing }: { page: SegmentationPage; closing: React.ReactNode }) {
+  const lines = page.school_groups.flatMap((group) => [
+    {
+      key: group.label,
+      stays: false,
+      node: (
+        <tr key={group.label} className="bg-[#eef4fd] font-bold text-[#1e4fa3]">
+          <td colSpan={2} className={cn(cell, "text-[13px]")}>
+            {group.label}
+            {group.label_kh && <span className="ml-2">{group.label_kh}</span>}
+          </td>
+          <td className={cn(cell, "text-center text-[13px]")}>{nf.format(group.total)}</td>
+          <td className={cn(cell, "text-center")}>{figure(group.female)}</td>
+          <td className={cn(cell, "text-center")}>{share(group.total, page.total)}</td>
+        </tr>
+      ),
+    },
+    ...group.schools.map((row, i) => ({
+      key: `${group.label} ${row.label}`,
+      stays: i < 3,
+      node: <Line key={`${group.label} ${row.label}`} no={i + 1} row={row} of={group.total} />,
+    })),
+  ]);
+
+  const blocks: (typeof lines)[] = [];
+  lines.forEach((line, i) => {
+    if (blocks.length > 0 && (line.stays || i >= lines.length - 2)) blocks[blocks.length - 1].push(line);
+    else blocks.push([line]);
+  });
+
+  return (
+    <Section title={`2. High schools by province (${nf.format(page.school_count)} schools)`} name="High school · វិទ្យាល័យ">
+      {blocks.map((block, i) => (
+        <tbody key={block[0].key} className="keep">
+          {block.map((line) => line.node)}
+          {i === blocks.length - 1 && (
+            <>
+              <Total page={page} />
+              <tr>
+                <td colSpan={5}>{closing}</td>
+              </tr>
+            </>
+          )}
+        </tbody>
+      ))}
+    </Section>
   );
 }
 
@@ -119,7 +178,8 @@ function Signing({ date }: { date: string }) {
   return (
     <div className="mt-6 ml-auto w-72 text-center text-[12px]">
       <p>Phnom Penh, Date: {date}</p>
-      <p className="mt-1 text-[13px] font-bold">Registrar&apos;s Office</p>
+      <p className={`${moul} mt-1 text-[13px] leading-[1.9]`}>ការិយាល័យសិក្សា</p>
+      <p className="text-[12px] font-bold">Registrar&apos;s Office</p>
       <div className="h-24" />
       <p className="border-t border-[#555] pt-1 text-[#555]">Signature and stamp</p>
     </div>
