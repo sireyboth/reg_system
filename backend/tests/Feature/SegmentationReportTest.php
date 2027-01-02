@@ -8,6 +8,7 @@ use App\Models\DegreeType;
 use App\Models\Province;
 use App\Models\Student;
 use App\Models\User;
+use App\Services\Reports\SegmentationReport;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -61,6 +62,15 @@ class SegmentationReportTest extends TestCase
 
         $this->getJson("/api/reports/segmentation?batch_id={$batch->id}&campus_id={$second->id}")->assertOk()->assertJsonCount(1, 'sheets');
         $this->get("/api/reports/segmentation/export?batch_id={$batch->id}")->assertOk();
+    }
+
+    public function test_one_high_school_typed_several_ways_has_one_key(): void
+    {
+        $key = fn (string $name) => SegmentationReport::schoolKey($name);
+
+        $this->assertSame($key('វិ.ហ៊ុនសែនបុរី១០០ខ្នង'), $key('វិ ហសបុរី100ខ្នង'));
+        $this->assertSame($key('ហ៊ុនសែនភ្នំពេញថ្មី'), $key('វិ.សម្ដេចតេជោហ៊ុនសែនភ្នំពេញថ្មី'));
+        $this->assertNotSame($key('វិ.ហ៊ុនសែនសួង'), $key('វិ.ហ៊ុនសែនស្គន់'));
     }
 
     public function test_it_needs_a_signed_in_user(): void

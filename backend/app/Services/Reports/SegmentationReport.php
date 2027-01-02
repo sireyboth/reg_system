@@ -53,7 +53,7 @@ class SegmentationReport
         $students->each(function (Student $s) {
             [$s->province_id, $s->other_place] = $this->province($s);
         });
-        $schoolNames = $this->schoolNames($students);
+        $schoolNames = $this->schools($students);
 
         $sheets = [];
         foreach ($campuses as $id => $name) {
@@ -100,27 +100,51 @@ class SegmentationReport
     }
 
     /**
-     * What makes two typed high school names the same school: only differences in writing (the "វិ." prefix,
-     * spaces, punctuation, letters that look the same typed another way). Misspelled names stay apart.
+     * The same key for two typed high school names means one school. Differences in writing are removed here
+     * (the "វិ." prefix, spaces, "ហស" for ហ៊ុនសែន, letters that look the same typed another way); misspellings
+     * are only joined when config lists them.
      */
     public static function schoolKey(?string $name): string
     {
         $key = mb_strtolower(trim((string) $name));
         $key = preg_replace('/[\x{200B}-\x{200D}\s.,\-_()]+/u', '', $key);
-        $key = str_replace(['្ដ', 'ឫ'], ['្ត', 'ឬ'], $key);
+        $key = str_replace(['្ដ', 'ឫ', 'ុី'], ['្ត', 'ឬ', '៊ី'], $key);
+        $key = str_replace(range('0', '9'), ['០', '១', '២', '៣', '៤', '៥', '៦', '៧', '៨', '៩'], $key);
         // The subscript RO can be typed before or after the other subscript and looks the same.
         $key = preg_replace('/(្រ)(្[\x{1780}-\x{17A2}])/u', '$2$1', $key);
+        // "High school", "general and technical high school", "private school": not part of the name.
+        $key = preg_replace('/^(វិទ្យាល័យ|វិ|highschool|សាលារៀន|សាលា(?=ប៊ែលធី))/u', '', $key);
+        $key = preg_replace('/^(ចំណេះ(ដឹង)?(ទូទៅ|ទុទៅ)(និង)?(បច្ចេកទេស)?|ចប|បច្ចេកទេស)/u', '', $key);
+        // ហស is short for ហ៊ុន សែន, with or without the honorifics before it.
+        $key = preg_replace('/ហស(?!្)/u', 'ហ៊ុនសែន', $key);
 
-        return preg_replace('/^(វិទ្យាល័យ|វិ|highschool)/u', '', $key);
+        return preg_replace('/(សម្តេច)?(តេជោ)?(?=ហ៊ុនសែន)/u', '', $key);
     }
 
-    /** key => the spelling used most often, so a school has one name on every sheet. */
-    private function schoolNames(Collection $students): array
+    /**
+     * Each student's school, misspellings joined, and the name to print for each school: the one in config,
+     * else the spelling used most often, so a school has one name on every sheet.
+     *
+     * @return array<string, string> key => name
+     */
+    private function schools(Collection $students): array
     {
-        return $students->map(fn (Student $s) => trim((string) $s->previousEducation?->high_school))
-            ->filter(fn ($name) => self::schoolKey($name) !== '')
-            ->groupBy(fn ($name) => self::schoolKey($name))
-            ->map(fn (Collection $names) => $names->countBy()->sortDesc()->keys()->first())
+        $aliases = [];
+        $names = [];
+        foreach ((array) config('students.segmentation.school_names') as $name => $others) {
+            $names[self::schoolKey($name)] = "វិ.{$name}";
+            foreach ($others as $other) {
+                $aliases[self::schoolKey($other)] = self::schoolKey($name);
+            }
+        }
+
+        $students->each(function (Student $s) use ($aliases) {
+            $key = self::schoolKey($s->previousEducation?->high_school);
+            $s->school_key = $aliases[$key] ?? $key;
+        });
+
+        return $names + $students->where('school_key', '!=', '')->groupBy('school_key')
+            ->map(fn (Collection $mine) => $mine->countBy(fn (Student $s) => trim($s->previousEducation->high_school))->sortDesc()->keys()->first())
             ->all();
     }
 
@@ -147,7 +171,7 @@ class SegmentationReport
             $elsewhere[] = $count('Not recorded', 'មិនមានទិន្នន័យ', $unknown);
         }
 
-        $bySchool = $students->groupBy(fn (Student $s) => self::schoolKey($s->previousEducation?->high_school));
+        $bySchool = $students->groupBy('school_key');
         $schools = $bySchool->except([''])->map(fn (Collection $mine, $key) => $count($schoolNames[$key], null, $mine))->values()->all();
         usort($schools, $biggestFirst);
         $schoolCount = count($schools);
