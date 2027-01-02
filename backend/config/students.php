@@ -135,6 +135,11 @@ return [
 
     // Monthly report. A student is counted by the status of their current semester (term_status).
     // Codes are read when the report is shown, so a change here also applies to months already saved.
+    // Segmentation Report: other ways a province has been typed (lower case) => its name in the Provinces list.
+    'segmentation' => [
+        'province_spellings' => ['mondolkiri' => 'Mondulkiri'],
+    ],
+
     'monthly_report' => [
         // Degree types (by code) the reports include, in column order. Empty = every degree.
         'degree_codes' => ['BACH', 'ASSOC'],

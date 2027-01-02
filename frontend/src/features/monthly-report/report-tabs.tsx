@@ -18,6 +18,7 @@ const GROUPS = [
     { href: "/monthly-report/faculty", label: "Faculty Report" },
     { href: "/monthly-report/detail", label: "Detail by Major" },
     { href: "/monthly-report/classes", label: "Students by Class" },
+    { href: "/monthly-report/segmentation", label: "Segmentation" },
   ],
 ];
 

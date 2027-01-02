@@ -1,0 +1,70 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Batch;
+use App\Models\Campus;
+use App\Models\DegreeType;
+use App\Models\Province;
+use App\Models\Student;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class SegmentationReportTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected bool $seed = true;
+
+    public function test_it_counts_one_batch_by_province_and_high_school_for_each_campus(): void
+    {
+        $admin = User::where('email', 'admin@example.com')->firstOrFail();
+        Province::firstOrCreate(['name_en' => 'Kandal'], ['name_kh' => 'កណ្ដាល']);
+        Province::firstOrCreate(['name_en' => 'Mondulkiri'], ['name_kh' => 'មណ្ឌលគិរី']);
+        $batch = Batch::create(['code' => 'B24', 'name_en' => 'B24']);
+        $other = Batch::create(['code' => 'B23', 'name_en' => 'B23']);
+        $main = Campus::create(['code' => 'MAIN', 'name_en' => 'Main']);
+        $second = Campus::create(['code' => 'TWO', 'name_en' => 'Two']);
+        $bachelor = DegreeType::firstOrCreate(['code' => 'BACH'], ['name_en' => 'Bachelor'])->id;
+        $student = function (Campus $campus, string $gender, ?string $born, ?string $school, Batch $of) use ($bachelor): void {
+            $s = Student::factory()->create([
+                'campus_id' => $campus->id, 'batch_id' => $of->id, 'degree_type_id' => $bachelor,
+                'gender' => $gender, 'place_of_birth' => $born, 'place_of_birth_en' => null, 'place_of_birth_kh' => null,
+            ]);
+            if ($school !== null) {
+                $s->previousEducation()->create(['high_school' => $school]);
+            }
+        };
+        $student($main, 'F', 'Kandal', 'វិ.ឥន្ទ្រទេវី', $batch);
+        $student($main, 'M', 'ខេត្ដកណ្ដាល', 'វិ ឥន្រ្ទទេវី', $batch); // same province and school, typed differently
+        $student($main, 'M', null, null, $batch);
+        $student($second, 'F', 'Mondolkiri', 'វិ.បាក់ទូក', $batch);
+        $student($second, 'M', 'Turkmenistan', 'វិ.បាក់ទូក', $batch);
+        $student($main, 'F', 'Kandal', 'វិ.បាក់ទូក', $other); // another batch: left out
+
+        $data = $this->actingAs($admin)->getJson("/api/reports/segmentation?batch_id={$batch->id}")->assertOk()->json();
+
+        $this->assertSame(['Main', 'Two', 'All campuses'], array_column($data['sheets'], 'campus_label'));
+        [$first, , $all] = $data['sheets'];
+        $this->assertSame([3, 1], [$first['total'], $first['female']]);
+        $this->assertSame([5, 2], [$all['total'], $all['female']]);
+        $provinces = collect($all['provinces'])->keyBy('label');
+        $this->assertSame([2, 1], [$provinces['Kandal']['total'], $provinces['Kandal']['female']]);
+        $this->assertSame(1, $provinces['Mondulkiri']['total']);
+        $this->assertSame(1, $provinces['Other: Turkmenistan']['total']);
+        $this->assertSame(1, $provinces['Not recorded']['total']);
+        $this->assertSame(5, array_sum(array_column($all['provinces'], 'total')));
+        $this->assertSame(2, $first['school_count'] + 1);
+        $this->assertSame([2, 1], [$first['schools'][0]['total'], $first['schools'][0]['female']]);
+        $this->assertSame(5, array_sum(array_column($all['schools'], 'total')));
+
+        $this->getJson("/api/reports/segmentation?batch_id={$batch->id}&campus_id={$second->id}")->assertOk()->assertJsonCount(1, 'sheets');
+        $this->get("/api/reports/segmentation/export?batch_id={$batch->id}")->assertOk();
+    }
+
+    public function test_it_needs_a_signed_in_user(): void
+    {
+        $this->getJson('/api/reports/segmentation')->assertUnauthorized();
+    }
+}

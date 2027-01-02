@@ -37,6 +37,7 @@ use App\Http\Controllers\Reports\MonthlyReportController;
 use App\Http\Controllers\Reports\ManagementSummaryController;
 use App\Http\Controllers\Reports\MonthlyLettersController;
 use App\Http\Controllers\Reports\MonthlyStatisticsController;
+use App\Http\Controllers\Reports\SegmentationReportController;
 use App\Http\Controllers\Reports\StudentReportController;
 use App\Http\Controllers\Reports\StudentsByClassController;
 use App\Http\Controllers\Setup\CourseController;
@@ -360,6 +361,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/reports/student-report/export', [StudentReportController::class, 'export'])->middleware('permission:monthly-report.export');
     Route::get('/reports/management-summary', [ManagementSummaryController::class, 'show'])->middleware('permission:monthly-report.view');
     Route::get('/reports/management-summary/export', [ManagementSummaryController::class, 'export'])->middleware('permission:monthly-report.export');
+    Route::get('/reports/segmentation', [SegmentationReportController::class, 'show'])->middleware('permission:monthly-report.view');
+    Route::get('/reports/segmentation/export', [SegmentationReportController::class, 'export'])->middleware('permission:monthly-report.export');
     Route::get('/reports/students-by-class', [StudentsByClassController::class, 'show'])->middleware('permission:monthly-report.view');
     Route::put('/reports/students-by-class/rooms', [StudentsByClassController::class, 'saveRoom'])->middleware('permission:monthly-report.update');
     Route::put('/monthly-report/colors', [MonthlyReportController::class, 'saveColors'])->middleware('permission:monthly-report.update');
