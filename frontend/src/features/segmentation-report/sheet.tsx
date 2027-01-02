@@ -1,3 +1,4 @@
+import { Stamp } from "@/features/monthly-statistics/statistics-sheet";
 import { cn } from "@/lib/cn";
 import type { Segmentation, SegmentationPage, SegmentRow } from "./api";
 
@@ -17,7 +18,7 @@ export function SegmentationSheet({ data, page }: { data: Segmentation; page: Se
   const date = new Date(data.reported_at).toLocaleDateString("en-GB", { day: "2-digit", month: "long", year: "numeric" });
 
   return (
-    <div className="box-border bg-white px-8 py-7 text-[12px] text-[#111]" style={{ width: SEGMENTATION_WIDTH }}>
+    <div className="box-border bg-white px-8 py-7 text-[12px] text-[#111] print:pb-0" style={{ width: SEGMENTATION_WIDTH }}>
       <header className="border-b-2 border-[#1e4fa3] pb-3">
         <div className="flex items-start justify-between">
           <div className="flex flex-col items-center text-center">
@@ -52,6 +53,7 @@ export function SegmentationSheet({ data, page }: { data: Segmentation; page: Se
         </p>
       )}
 
+      <ProvinceChart page={page} />
       <ProvinceTable page={page} />
       <SchoolTable page={page} closing={<Signing date={date} />} />
     </div>
@@ -107,9 +109,51 @@ function Total({ page }: { page: SegmentationPage }) {
   );
 }
 
+/** For management: the provinces as bars, the most students on top. Other places and "Not recorded" are grey. */
+function ProvinceChart({ page }: { page: SegmentationPage }) {
+  const ranked = (row: SegmentRow) => row.label !== "Not recorded" && !row.label.startsWith("Other:");
+  const provinces = page.provinces.filter(ranked);
+  if (provinces.length === 0) return null;
+
+  const longest = Math.max(...page.provinces.map((r) => r.total));
+  const highest = provinces[0];
+  const lowest = provinces.filter((r) => r.total === provinces[provinces.length - 1].total);
+
+  return (
+    <section className="keep mt-4">
+      <h3 className="mb-1.5 border-l-4 border-[#1e4fa3] pl-2 text-[13px] font-bold">1. Where students come from: highest to lowest</h3>
+      <p className="mb-2 flex flex-wrap gap-x-5 text-[12px]">
+        <span>
+          <b className="text-[#15803d]">▲ Highest:</b> {highest.label} {nf.format(highest.total)} ({share(highest.total, page.total)})
+        </span>
+        <span>
+          <b className="text-[#b91c1c]">▼ Lowest:</b> {lowest.map((r) => r.label).join(", ")} {nf.format(lowest[0].total)}
+        </span>
+      </p>
+      <div role="img" aria-label={page.provinces.map((r) => `${r.label} ${r.total}`).join(", ")}>
+        {page.provinces.map((row) => (
+          <div key={row.label} className="flex h-[19px] items-center gap-2 text-[11px] leading-none">
+            <span className="w-32 shrink-0 truncate text-right font-semibold">{row.label}</span>
+            <span className="flex flex-1 items-center gap-1.5">
+              <span
+                className={cn("h-[13px] min-w-[2px] rounded-r-[3px]", ranked(row) ? "bg-[#1e4fa3]" : "bg-[#9ca3af]")}
+                // Room is left at the end for the longest bar's figure.
+                style={{ width: `${(row.total / longest) * 82}%` }}
+              />
+              <span className="whitespace-nowrap">
+                <b>{nf.format(row.total)}</b> <span className="text-[#666]">{share(row.total, page.total)}</span>
+              </span>
+            </span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function ProvinceTable({ page }: { page: SegmentationPage }) {
   return (
-    <Section title="1. Students by province" name="Province / City · រាជធានី ខេត្ត">
+    <Section title="2. Students by province" name="Province / City · រាជធានី ខេត្ត">
       <tbody>
         {page.provinces.map((row, i) => (
           <Line key={row.label} no={i + 1} row={row} of={page.total} />
@@ -155,7 +199,7 @@ function SchoolTable({ page, closing }: { page: SegmentationPage; closing: React
   });
 
   return (
-    <Section title={`2. High schools by province (${nf.format(page.school_count)} schools)`} name="High school · វិទ្យាល័យ">
+    <Section title={`3. High schools by province (${nf.format(page.school_count)} schools)`} name="High school · វិទ្យាល័យ">
       {blocks.map((block, i) => (
         <tbody key={block[0].key} className="keep">
           {block.map((line) => line.node)}
@@ -173,15 +217,16 @@ function SchoolTable({ page, closing }: { page: SegmentationPage; closing: React
   );
 }
 
-/** No office stamp is drawn: a space is left to sign and stamp, as on the other reports. */
+/** Signed and stamped as on Monthly Statistics: the office's own rectangular stamp. */
 function Signing({ date }: { date: string }) {
   return (
-    <div className="mt-6 ml-auto w-72 text-center text-[12px]">
+    <div className="mt-6 ml-auto flex w-72 flex-col items-center text-center text-[12px]">
       <p>Phnom Penh, Date: {date}</p>
-      <p className={`${moul} mt-1 text-[13px] leading-[1.9]`}>ការិយាល័យសិក្សា</p>
-      <p className="text-[12px] font-bold">Registrar&apos;s Office</p>
-      <div className="h-24" />
-      <p className="border-t border-[#555] pt-1 text-[#555]">Signature and stamp</p>
+      <p className="text-[13px] font-bold">Registrar&apos;s Office</p>
+      <div className="mt-2 flex h-24 w-56 items-center justify-center">
+        <Stamp />
+      </div>
+      <p className="w-56 border-t border-[#555] pt-0.5 text-[10px] text-[#555]">Signature</p>
     </div>
   );
 }
