@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Pencil, Printer } from "@/components/icons";
+import { Pencil, Printer, RefreshCw } from "@/components/icons";
 import { Button, ButtonLink, Card, EmptyState, ErrorState, Input, PageContainer, PageHeader, Skeleton } from "@/components/ui";
 import { ChoiceSelect } from "@/features/students/shared";
 import { useRequest } from "@/hooks/use-request";
@@ -30,9 +30,13 @@ export function BoardView() {
         actions={
           data?.campuses.length ? (
             <>
+              {/* Students added since the page was opened are counted only when asked for again. */}
+              <Button variant="outline" leftIcon={RefreshCw} loading={loading} loadingText="Updating…" onClick={() => refetch()}>
+                Update data
+              </Button>
               {can("monthly-report.update") && (
                 <Button variant="outline" leftIcon={Pencil} onClick={() => setEditing(true)}>
-                  Plan &amp; dates
+                  Edit board
                 </Button>
               )}
               <ButtonLink href={`/monthly-report/year-one/print${query ? `?${query}` : ""}`} leftIcon={Printer}>
@@ -67,10 +71,8 @@ export function BoardView() {
             <EmptyState title="No students yet" description="Nobody of this batch has paid for Year 1." />
           </Card>
         ) : (
-          <div className={cn("overflow-x-auto rounded-xl border border-border bg-white shadow-xs transition-opacity", loading && "opacity-60")}>
-            <div className="mx-auto w-fit">
-              <BoardSheet board={data} onPick={pickDate} />
-            </div>
+          <div className={cn("overflow-hidden rounded-xl border border-border bg-white shadow-xs transition-opacity", loading && "opacity-60")}>
+            <BoardSheet board={data} onPick={pickDate} />
           </div>
         )}
       </div>

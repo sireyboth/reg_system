@@ -36,3 +36,4 @@ export { Tabs, type TabItem } from "./tabs";
 export { ToastProvider, useToast } from "./toast";
 export { Tooltip } from "./tooltip";
 export * from "./filter-panel";
+export * from "./fit-width";

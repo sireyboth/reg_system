@@ -18,14 +18,15 @@ export type Board = {
   /** "4:23 PM"; null for a past day that was not saved. */
   time: string | null;
   batch_number: number;
-  campuses: { id: number; label: string; label_kh: string | null }[];
+  campuses: { id: number; label: string }[];
   paid_today: CampusRow;
   /** Missing on days saved before female students were counted. */
   female_today?: CampusRow;
   female_total?: CampusRow;
   target: CampusRow;
   percent: CampusRow;
-  intakes: (CampusRow & { label: string })[];
+  /** `typed` = the campuses whose figure the office typed. */
+  intakes: (CampusRow & { label: string; typed?: number[] })[];
   total: CampusRow & { label: string; year: number | null };
   /** Earlier batches; `typed` = the campuses whose figure the office typed. */
   previous: (CampusRow & { batch_id: number; label: string; year: number | null; typed: number[] })[];
@@ -43,6 +44,8 @@ export type BoardDay = {
   total: number;
   total_change: number;
   percent: number | null;
+  /** Who registered that day. */
+  registered: { campus_id: number; shift: string; major: string; total: number; female: number }[];
 };
 
 export type ScheduleDates = { label: string; first: string | null; second: string | null };
@@ -51,6 +54,8 @@ export type BoardSettings = {
   batch_id: number;
   targets: Record<string, number | null>;
   previous: Record<string, Record<string, number | null>>;
+  intakes: Record<string, Record<string, number | null>>;
+  names: Record<string, string>;
   dates: ScheduleDates[];
 };
 

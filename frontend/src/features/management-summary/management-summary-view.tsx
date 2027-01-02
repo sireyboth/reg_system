@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { FileSpreadsheet, Printer } from "@/components/icons";
-import { Button, ButtonLink, Card, EmptyState, ErrorState, PageContainer, PageHeader, Skeleton, useToast } from "@/components/ui";
+import { Button, ButtonLink, Card, EmptyState, ErrorState, FitWidth, PageContainer, PageHeader, Skeleton, useToast } from "@/components/ui";
 import { ChoiceSelect } from "@/features/students/shared";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
@@ -11,7 +11,7 @@ import { getErrorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
 import { summaryApi, type SummaryFilters } from "./api";
-import { SummarySheet } from "./sheet";
+import { SummarySheet, SUMMARY_WIDTH } from "./sheet";
 
 /** The Monthly Summary Report for management: pick the month and campus, then print or export. */
 export function ManagementSummaryView() {
@@ -68,9 +68,9 @@ export function ManagementSummaryView() {
         ) : (
           <div className={cn("flex flex-col gap-5 transition-opacity", loading && "opacity-60")}>
             {data.sheets.map((page) => (
-              <div key={page.campus_label} className="overflow-x-auto rounded-xl border border-border bg-white shadow-xs">
+              <FitWidth key={page.campus_label} width={SUMMARY_WIDTH}>
                 <SummarySheet data={data} page={page} />
-              </div>
+              </FitWidth>
             ))}
           </div>
         )}

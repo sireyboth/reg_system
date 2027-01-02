@@ -2,13 +2,13 @@
 
 import { useState } from "react";
 import { Printer } from "@/components/icons";
-import { ButtonLink, Card, ErrorState, Input, PageContainer, PageHeader, Skeleton } from "@/components/ui";
+import { ButtonLink, Card, ErrorState, FitWidth, Input, PageContainer, PageHeader, Skeleton } from "@/components/ui";
 import { ChoiceSelect } from "@/features/students/shared";
 import { useRequest } from "@/hooks/use-request";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
 import { dailyApi, type DailyFilters } from "./api";
-import { DailySheet, scopeLabel } from "./daily-sheet";
+import { DailySheet, DAILY_WIDTH, scopeLabel } from "./daily-sheet";
 import { TelegramCard } from "./telegram-card";
 import { TodayReport } from "./today-report";
 
@@ -64,10 +64,10 @@ export function DailyView() {
         ) : !data ? (
           <Skeleton className="h-[600px] rounded-xl" />
         ) : (
-          <div className={cn("overflow-x-auto rounded-xl border border-border bg-white shadow-xs transition-opacity", loading && "opacity-60")}>
-            <div className="mx-auto w-fit">
+          <div className={cn("transition-opacity", loading && "opacity-60")}>
+            <FitWidth width={DAILY_WIDTH}>
               <DailySheet data={data} scope={scopeLabel(data, filters.batch_id, filters.campus_id)} />
-            </div>
+            </FitWidth>
           </div>
         )}
       </div>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { FileSpreadsheet } from "@/components/icons";
+import { FileSpreadsheet, RefreshCw } from "@/components/icons";
 import { Button, Card, Input, Skeleton, useToast } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
@@ -83,6 +83,9 @@ export function TodayReport({ group = "batch", batchId, campusId, startOpen = fa
         </dl>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <Input aria-label="Day" type="date" value={date || data.date} max={data.today} onChange={(e) => setDate(e.target.value)} />
+          <Button variant="outline" size="sm" leftIcon={RefreshCw} loading={loading} loadingText="Updating…" onClick={() => refetch()}>
+            Update data
+          </Button>
           <Button variant="outline" size="sm" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
             {open ? "Hide details" : "Show details"}
           </Button>

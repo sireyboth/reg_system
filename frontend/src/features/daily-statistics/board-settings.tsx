@@ -14,7 +14,24 @@ export function BoardSettingsModal({ board, onClose, onSaved }: { board: Board; 
   const [previous, setPrevious] = useState<Record<string, Record<string, string>>>(() =>
     Object.fromEntries(board.previous.map((row) => [row.batch_id, Object.fromEntries(board.campuses.map((c) => [c.id, row.typed.includes(c.id) ? text(row.values[c.id]) : ""]))])),
   );
-  const [dates, setDates] = useState<ScheduleDates[]>(() => (board.dates.length ? board.dates : [{ label: "ភ្នំពេញ-តាខ្មៅ", first: null, second: null }, { label: "កំពង់ចាម", first: null, second: null }]));
+  const shown = (c: Board["campuses"][number]) => c.label;
+  const [names, setNames] = useState<Record<string, string>>(() => Object.fromEntries(board.campuses.map((c) => [c.id, shown(c)])));
+  // Both intakes can be typed even before anybody is in them.
+  const intakeLabels = [...new Set(["Intake 1", "Intake 2", ...board.intakes.map((i) => i.label)])].filter((label) => label !== "No intake");
+  const [intakes, setIntakes] = useState<Record<string, Record<string, string>>>(() =>
+    Object.fromEntries(
+      intakeLabels.map((label) => {
+        const row = board.intakes.find((i) => i.label === label);
+        return [label, Object.fromEntries(board.campuses.map((c) => [c.id, row?.typed?.includes(c.id) ? text(row.values[c.id]) : ""]))];
+      }),
+    ),
+  );
+  const [dates, setDates] = useState<ScheduleDates[]>(() => {
+    // One line for each campus, and any other line the office added.
+    const names = board.campuses.map((c) => c.label);
+    const saved = new Map(board.dates.map((d) => [d.label, d]));
+    return [...names.map((label) => saved.get(label) ?? { label, first: null, second: null }), ...board.dates.filter((d) => !names.includes(d.label))];
+  });
 
   const numbers = (values: Record<string, string>) => Object.fromEntries(Object.entries(values).map(([key, v]) => [key, v.trim() === "" ? null : Number(v)]));
   const save = useAsyncAction(
@@ -23,7 +40,16 @@ export function BoardSettingsModal({ board, onClose, onSaved }: { board: Board; 
         batch_id: board.batch_id!,
         targets: numbers(targets),
         previous: Object.fromEntries(Object.entries(previous).map(([batch, values]) => [batch, numbers(values)])),
-        dates: dates.filter((d) => d.label.trim() !== ""),
+        intakes: Object.fromEntries(Object.entries(intakes).map(([label, values]) => [label, numbers(values)])),
+        // Only the names that were changed, so the others still follow Academic Setup.
+        names: Object.fromEntries(board.campuses.filter((c) => (names[c.id] ?? "") !== shown(c)).map((c) => [c.id, names[c.id] ?? ""])),
+        // A campus's date line follows its new name.
+        dates: dates
+          .map((d) => {
+            const campus = board.campuses.find((c) => shown(c) === d.label);
+            return campus ? { ...d, label: names[campus.id]?.trim() || d.label } : d;
+          })
+          .filter((d) => d.label.trim() !== ""),
       });
       onSaved();
     },
@@ -35,7 +61,7 @@ export function BoardSettingsModal({ board, onClose, onSaved }: { board: Board; 
     <Modal
       open
       onClose={onClose}
-      title={`Plan and dates · ${board.batch_label}`}
+      title={`Edit the board · ${board.batch_label}`}
       footer={
         <>
           <Button variant="outline" onClick={onClose}>
@@ -49,6 +75,15 @@ export function BoardSettingsModal({ board, onClose, onSaved }: { board: Board; 
     >
       <div className="flex flex-col gap-5">
         <fieldset>
+          <legend className="mb-1 text-sm font-semibold">Campus names on the board</legend>
+          <p className="mb-2 text-xs text-fg-muted">Empty a box to go back to the usual name.</p>
+          <div className="grid grid-cols-2 gap-3">
+            {board.campuses.map((c) => (
+              <Input key={c.id} id={`n-${c.id}`} label={c.label} value={names[c.id] ?? ""} onChange={(e) => setNames((n) => ({ ...n, [c.id]: e.target.value }))} />
+            ))}
+          </div>
+        </fieldset>
+        <fieldset>
           <legend className="mb-2 text-sm font-semibold">Plan (target number of students)</legend>
           <div className="grid grid-cols-2 gap-3">
             {board.campuses.map((c) => (
@@ -56,6 +91,27 @@ export function BoardSettingsModal({ board, onClose, onSaved }: { board: Board; 
             ))}
           </div>
         </fieldset>
+        {intakeLabels.map((label) => (
+          <fieldset key={label}>
+            <legend className="mb-1 text-sm font-semibold">{label}</legend>
+            <p className="mb-2 text-xs text-fg-muted">Leave a box empty to count from the student list.</p>
+            <div className="grid grid-cols-2 gap-3">
+              {board.campuses.map((c) => (
+                <Input
+                  key={c.id}
+                  id={`i-${label}-${c.id}`}
+                  label={c.label}
+                  type="number"
+                  min={0}
+                  inputMode="numeric"
+                  placeholder={text(board.intakes.find((i) => i.label === label)?.values[c.id] ?? 0)}
+                  value={intakes[label]?.[c.id] ?? ""}
+                  onChange={(e) => setIntakes((all) => ({ ...all, [label]: { ...all[label], [c.id]: e.target.value } }))}
+                />
+              ))}
+            </div>
+          </fieldset>
+        ))}
         {board.previous.map((row) => (
           <fieldset key={row.batch_id}>
             <legend className="mb-1 text-sm font-semibold">{row.label} in Year 1</legend>
@@ -78,7 +134,7 @@ export function BoardSettingsModal({ board, onClose, onSaved }: { board: Board; 
           </fieldset>
         ))}
         <fieldset className="flex flex-col gap-3">
-          <legend className="mb-2 text-sm font-semibold">Class start dates (clear a name to remove its line)</legend>
+          <legend className="mb-2 text-sm font-semibold">Class start dates of each campus (clear a name to remove its line)</legend>
           {dates.map((row, i) => (
             <div key={i} className="grid gap-2 sm:grid-cols-3">
               <Input id={`d-label-${i}`} label="Campuses" value={row.label} onChange={(e) => setDate(i, { label: e.target.value })} />

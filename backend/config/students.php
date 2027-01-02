@@ -286,10 +286,10 @@ return [
     'year_one' => [
         // The columns the figures below belong to: the first campus whose code or English name is in `match`.
         'campuses' => [
-            'toul_kork' => ['label' => 'ទួលគោក', 'match' => ['Toul Kork', 'TK']],
-            'smc' => ['label' => 'ស្ទឹងមានជ័យ', 'match' => ['SMC']],
-            'takhmao' => ['label' => 'តាខ្មៅ', 'match' => ['TKM']],
-            'kampong_cham' => ['label' => 'កំពង់ចាម', 'match' => ['KPC']],
+            'toul_kork' => ['match' => ['Toul Kork', 'TK']],
+            'smc' => ['match' => ['SMC', 'Stueng Mean Chey', 'Stoueng Mean Chey', 'Steung Mean Chey']],
+            'takhmao' => ['match' => ['TKM', 'Takhmau', 'Takhmao', 'Ta Khmau']],
+            'kampong_cham' => ['match' => ['KPC', 'Kampong Cham']],
         ],
         // The year printed for a batch without a start year: B24 = 2026.
         'year_of_batch_1' => 2003,
@@ -302,10 +302,13 @@ return [
         'plan' => [
             'B24' => ['toul_kork' => 1765, 'smc' => 1184, 'takhmao' => 555, 'kampong_cham' => 734],
         ],
+        // First and second intake's first class day.
         'dates' => [
             'B24' => [
-                ['label' => 'ភ្នំពេញ-តាខ្មៅ', 'first' => '2026-10-26', 'second' => '2026-12-07'],
-                ['label' => 'កំពង់ចាម', 'first' => '2026-09-21', 'second' => '2026-12-07'],
+                'toul_kork' => ['2026-10-26', '2026-12-07'],
+                'smc' => ['2026-10-26', '2026-12-07'],
+                'takhmao' => ['2026-10-26', '2026-12-07'],
+                'kampong_cham' => ['2026-09-21', '2026-12-07'],
             ],
         ],
     ],

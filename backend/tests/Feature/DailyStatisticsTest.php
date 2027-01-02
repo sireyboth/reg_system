@@ -114,6 +114,24 @@ class DailyStatisticsTest extends TestCase
         $this->assertSame(1184, $board['target']['values'][$campus->id]);
         $this->assertSame(1, $board['female_today']['values'][$campus->id]);
         $this->assertSame('26-10', substr($board['dates'][0]['first'], 8).'-'.substr($board['dates'][0]['first'], 5, 2));
+
+        // The day's new students by campus, shift and major.
+        $this->assertSame([1, 1], [$board['days'][0]['registered'][0]['total'], $board['days'][0]['registered'][0]['female']]);
+
+        // An intake typed by the office wins over the count.
+        $this->putJson('/api/reports/year-one', [
+            'batch_id' => $this->batch->id, 'targets' => [], 'previous' => [], 'dates' => [], 'intakes' => ['Intake 2' => [$campus->id => 12]],
+        ])->assertNoContent();
+        $intakes = collect($this->getJson('/api/reports/year-one')->json('intakes'))->keyBy('label');
+        $this->assertSame(12, $intakes['Intake 2']['values'][$campus->id]);
+        $this->assertSame([$campus->id], $intakes['Intake 2']['typed']);
+        // The total follows: the one student counted (no intake) and the 12 typed.
+        $this->assertSame(13, $this->getJson('/api/reports/year-one')->json('total.values.'.$campus->id));
+
+        $this->putJson('/api/reports/year-one', [
+            'batch_id' => $this->batch->id, 'targets' => [], 'previous' => [], 'dates' => [], 'names' => [$campus->id => 'New name'],
+        ])->assertNoContent();
+        $this->assertSame('New name', collect($this->getJson('/api/reports/year-one')->json('campuses'))->firstWhere('id', $campus->id)['label']);
     }
 
     public function test_each_day_is_kept_as_it_was_and_unsaved_days_are_counted_from_date_register(): void

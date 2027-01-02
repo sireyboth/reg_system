@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { ChevronDown, Download, FileSpreadsheet, Printer, RefreshCw } from "@/components/icons";
-import { Button, Card, Dropdown, ErrorState, IconButton, Input, PageContainer, PageHeader, Skeleton, useToast, type DropdownItem, FilterPanel } from "@/components/ui";
+import { Button, Card, Dropdown, ErrorState, FilterPanel, FitWidth, IconButton, Input, PageContainer, PageHeader, Skeleton, type DropdownItem, useToast } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api";
@@ -190,26 +190,6 @@ export function StatisticsPrintView() {
             <StatisticsSheet data={data} />
           </div>
         ) : <Skeleton className="mx-auto h-[1400px] max-w-[1000px]" />}
-      </div>
-    </div>
-  );
-}
-
-/** Shows the fixed-width sheet scaled down to the space available, like a page preview. */
-export function FitWidth({ width, children }: { width: number; children: ReactNode }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(1);
-  useEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    const observer = new ResizeObserver(([entry]) => setScale(Math.min(1, entry.contentRect.width / width)));
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [width]);
-  return (
-    <div ref={box} className="w-full">
-      <div className="mx-auto w-fit shadow-lg" style={{ zoom: scale }}>
-        {children}
       </div>
     </div>
   );

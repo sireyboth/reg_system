@@ -5,12 +5,13 @@ import { ArrowLeft, Printer } from "@/components/icons";
 import { Button, ButtonLink, ErrorState, Skeleton } from "@/components/ui";
 import { useRequest } from "@/hooks/use-request";
 import { segmentationApi } from "./api";
-import { SegmentationSheet, SEGMENTATION_WIDTH } from "./sheet";
+import { PARTS, SegmentationSheet, SEGMENTATION_WIDTH } from "./sheet";
 
 /** The report alone on A4 portrait; each campus starts a new page and long lists run on. */
 export function SegmentationPrintView() {
   const params = useSearchParams();
   const filters = { batches: params.get("batches") ?? undefined, campus_id: params.get("campus_id") ?? undefined, total_only: params.get("total_only") ?? undefined };
+  const part = PARTS.find((p) => p.id === params.get("part"))?.id;
   const { data, error, refetch } = useRequest((signal) => segmentationApi.get(filters, signal), filters);
 
   return (
@@ -34,7 +35,7 @@ export function SegmentationPrintView() {
         ) : (
           data.sheets.map((page) => (
             <div key={page.campus_label} className="sheet-page">
-              <SegmentationSheet data={data} page={page} />
+              <SegmentationSheet data={data} page={page} part={part} />
             </div>
           ))
         )}

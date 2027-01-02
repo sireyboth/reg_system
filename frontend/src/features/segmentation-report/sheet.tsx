@@ -13,12 +13,23 @@ const head = "border border-[#93acd6] bg-[#dbe7fb] px-2 py-1 font-bold";
 const figure = (n: number) => (n > 0 ? nf.format(n) : "–");
 const share = (n: number, total: number) => (n > 0 && total > 0 ? `${((n / total) * 100).toFixed(1)}%` : "–");
 
-/** One campus (or all campuses): the provinces, then the high schools. */
-export function SegmentationSheet({ data, page }: { data: Segmentation; page: SegmentationPage }) {
+/** What can be shown and printed on its own. */
+export const PARTS = [
+  { id: "all", label: "Everything" },
+  { id: "province", label: "Province" },
+  { id: "grade", label: "Grade & scholarship" },
+  { id: "school", label: "High school" },
+] as const;
+
+export type Part = (typeof PARTS)[number]["id"];
+
+/** One campus (or all campuses): the provinces, grades and scholarships, then the high schools. */
+export function SegmentationSheet({ data, page, part = "all" }: { data: Segmentation; page: SegmentationPage; part?: Part }) {
+  const shows = (name: Part) => part === "all" || part === name;
   const date = new Date(data.reported_at).toLocaleDateString("en-GB", { day: "2-digit", month: "long", year: "numeric" });
 
   return (
-    <div className="box-border bg-white px-8 py-7 text-[12px] text-[#111] print:pb-0" style={{ width: SEGMENTATION_WIDTH }}>
+    <div className="@container box-border w-full bg-white px-3 py-5 text-[12px] text-[#111] sm:px-8 sm:py-7 print:pb-0">
       <header className="border-b-2 border-[#1e4fa3] pb-3">
         <div className="flex items-start justify-between">
           <div className="flex flex-col items-center text-center">
@@ -53,13 +64,21 @@ export function SegmentationSheet({ data, page }: { data: Segmentation; page: Se
         </p>
       )}
 
-      <ProvinceChart page={page} />
-      <ProvinceTable page={page} />
-      <CountTable page={page} title="3. Grade 12 results (A to F)" name="Grade · និន្ទេស" rows={page.grades} />
-      <CountTable page={page} title="4. Scholarship by group" name="Scholarship group" rows={page.scholarship_types} />
-      <CountTable page={page} title="5. Scholarship by % offered" name="% offered" rows={page.scholarship_discounts} />
-      <MatrixTable page={page} />
-      <SchoolTable page={page} closing={<Signing date={date} />} />
+      {shows("province") && (
+        <>
+          <ProvinceChart page={page} />
+          <ProvinceTable page={page} />
+        </>
+      )}
+      {shows("grade") && (
+        <>
+          <CountTable page={page} title="Grade 12 results (A to F)" name="Grade · និន្ទេស" rows={page.grades} />
+          <CountTable page={page} title="Scholarship by group" name="Scholarship group" rows={page.scholarship_types} />
+          <CountTable page={page} title="Scholarship by % offered" name="% offered" rows={page.scholarship_discounts} />
+          <MatrixTable page={page} />
+        </>
+      )}
+      {shows("school") ? <SchoolTable page={page} closing={<Signing date={date} />} /> : <Signing date={date} />}
     </div>
   );
 }
@@ -125,7 +144,7 @@ function ProvinceChart({ page }: { page: SegmentationPage }) {
 
   return (
     <section className="keep mt-4">
-      <h3 className="mb-1.5 border-l-4 border-[#1e4fa3] pl-2 text-[13px] font-bold">1. Where students come from: highest to lowest</h3>
+      <h3 className="mb-1.5 border-l-4 border-[#1e4fa3] pl-2 text-[13px] font-bold">Where students come from: highest to lowest</h3>
       <p className="mb-2 flex flex-wrap gap-x-5 text-[12px]">
         <span>
           <b className="text-[#15803d]">▲ Highest:</b> {highest.label} {nf.format(highest.total)} ({share(highest.total, page.total)})
@@ -157,7 +176,7 @@ function ProvinceChart({ page }: { page: SegmentationPage }) {
 
 function ProvinceTable({ page }: { page: SegmentationPage }) {
   return (
-    <Section title="2. Students by province" name="Province / City · រាជធានី ខេត្ត">
+    <Section title="Students by province" name="Province / City · រាជធានី ខេត្ត">
       <tbody>
         {page.provinces.map((row, i) => (
           <Line key={row.label} no={i + 1} row={row} of={page.total} />
@@ -226,7 +245,8 @@ function MatrixTable({ page }: { page: SegmentationPage }) {
 
   return (
     <section className="keep mt-4">
-      <h3 className="mb-1.5 border-l-4 border-[#1e4fa3] pl-2 text-[13px] font-bold">6. Scholarship group by % offered</h3>
+      <h3 className="mb-1.5 border-l-4 border-[#1e4fa3] pl-2 text-[13px] font-bold">Scholarship group by % offered</h3>
+      <div className="overflow-x-auto">
       <table className="w-full border-collapse text-[11px]">
         <thead>
           <tr className="bg-[#dbe7fb]">
@@ -262,6 +282,7 @@ function MatrixTable({ page }: { page: SegmentationPage }) {
           </tr>
         </tbody>
       </table>
+      </div>
     </section>
   );
 }
@@ -301,7 +322,7 @@ function SchoolTable({ page, closing }: { page: SegmentationPage; closing: React
   });
 
   return (
-    <Section title={`7. High schools by province (${nf.format(page.school_count)} schools)`} name="High school · វិទ្យាល័យ">
+    <Section title={`High schools by province (${nf.format(page.school_count)} schools)`} name="High school · វិទ្យាល័យ">
       {blocks.map((block, i) => (
         <tbody key={block[0].key} className="keep">
           {block.map((line) => line.node)}

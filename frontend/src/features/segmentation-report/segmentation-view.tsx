@@ -10,13 +10,15 @@ import { getErrorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
 import { segmentationApi, type SegmentationFilters } from "./api";
-import { SegmentationSheet } from "./sheet";
+import { PARTS, SegmentationSheet, type Part } from "./sheet";
 
 /** Segmentation Report: pick the batch and campus, then print or export. */
 export function SegmentationView() {
   const { can } = useAuth();
   const toast = useToast();
   const [filters, setFilters] = useState<SegmentationFilters>({});
+  // Only changes what is drawn, so it is not sent with the request.
+  const [part, setPart] = useState<Part>("all");
   const { data, loading, error, refetch } = useRequest((signal) => segmentationApi.get(filters, signal), filters);
   const excel = useAsyncAction(() => segmentationApi.export(filters), {
     onError: (err) => toast.error("Could not export the Excel file", { description: getErrorMessage(err) }),
@@ -30,14 +32,14 @@ export function SegmentationView() {
   const setBatches = (value: string) => setFilters((f) => ({ ...f, batches: value || undefined }));
   // Unticking the last batch goes back to the newest one.
   const toggle = (id: number) => setBatches((chosen.includes(id) ? chosen.filter((c) => c !== id) : [...chosen, id]).join(","));
-  const query = new URLSearchParams(Object.entries(filters).filter((e): e is [string, string] => Boolean(e[1]))).toString();
+  const query = new URLSearchParams(Object.entries({ ...filters, part: part === "all" ? undefined : part }).filter((e): e is [string, string] => Boolean(e[1]))).toString();
 
   return (
     <PageContainer width="full">
       <PageHeader
         title="Segmentation"
         titleInTabs
-        description="Where students come from: province and high school, for the batches you choose."
+        description="Province, grade 12 results, scholarship and high school, for the batches you choose."
         actions={
           data?.sheets.length ? (
             <>
@@ -70,6 +72,16 @@ export function SegmentationView() {
                 ))}
               </div>
             </fieldset>
+            <fieldset>
+              <legend className="mb-1.5 text-sm font-medium">Show and print</legend>
+              <div className="flex flex-wrap gap-1.5">
+                {PARTS.map((p) => (
+                  <BatchChip key={p.id} on={part === p.id} onClick={() => setPart(p.id)}>
+                    {p.label}
+                  </BatchChip>
+                ))}
+              </div>
+            </fieldset>
             <div className="sm:max-w-xs">
               <ChoiceSelect
                 id="sg-campus"
@@ -97,8 +109,8 @@ export function SegmentationView() {
           <div className={cn("flex flex-col gap-5 transition-opacity", loading && "opacity-60")}>
             {data.sheets.map((page) => (
               <div key={page.campus_label} className="overflow-x-auto rounded-xl border border-border bg-white shadow-xs">
-                <div className="mx-auto w-fit">
-                  <SegmentationSheet data={data} page={page} />
+                <div className="w-full">
+                  <SegmentationSheet data={data} page={page} part={part} />
                 </div>
               </div>
             ))}

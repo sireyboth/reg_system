@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Printer } from "@/components/icons";
-import { Button, ErrorState, Skeleton } from "@/components/ui";
+import { Button, ErrorState, FitWidth, Skeleton } from "@/components/ui";
 import { useRequest } from "@/hooks/use-request";
 import { ChoiceSelect } from "@/features/students/shared";
 import { studentReportApi, type StudentReport } from "./api";
@@ -72,9 +72,9 @@ export function StudentReportPrintView() {
         ) : !data ? (
           <Skeleton className="mx-auto h-[1400px] max-w-[1100px]" />
         ) : data.month ? (
-          <div className="mx-auto w-fit shadow-lg print:shadow-none">
+          <FitWidth width={REPORT_WIDTH}>
             <ReportSheet data={data} />
-          </div>
+          </FitWidth>
         ) : (
           <p className="text-center">No month is saved yet.</p>
         )}

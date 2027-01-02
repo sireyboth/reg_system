@@ -34,6 +34,8 @@ class DailyStatisticsController extends Controller
             'batch_id' => ['required', 'integer', 'exists:batches,id'],
             'targets' => ['present', 'array'], 'targets.*' => $number,
             'previous' => ['present', 'array'], 'previous.*' => ['array'], 'previous.*.*' => $number,
+            'intakes' => ['sometimes', 'array', 'max:8'], 'intakes.*' => ['array'], 'intakes.*.*' => $number,
+            'names' => ['sometimes', 'array'], 'names.*' => ['nullable', 'string', 'max:80'],
             'dates' => ['present', 'array', 'max:8'],
             'dates.*.label' => ['required', 'string', 'max:80'],
             'dates.*.first' => ['nullable', 'date_format:Y-m-d'],
@@ -61,9 +63,27 @@ class DailyStatisticsController extends Controller
             $previous[$batchId] = $merge($previous[$batchId] ?? [], $values);
         }
 
+        $intakes = $saved['intakes'] ?? [];
+        foreach ($data['intakes'] ?? [] as $label => $values) {
+            $intakes[$label] = $merge($intakes[$label] ?? [], $values);
+        }
+
+        $names = YearOneBoard::names();
+        foreach ($data['names'] ?? [] as $campus => $name) {
+            abort_if($campuses !== null && ! in_array((int) $campus, $campuses, true), 403, 'This campus is not one of yours.');
+            // An emptied box goes back to the usual name.
+            if (trim((string) $name) === '') {
+                unset($names[$campus]);
+            } else {
+                $names[$campus] = trim($name);
+            }
+        }
+        AppSetting::put(YearOneBoard::NAMES_KEY, json_encode($names), $request->user()->id);
+
         AppSetting::put(YearOneBoard::settingKey((int) $data['batch_id']), json_encode([
             'targets' => $merge($saved['targets'] ?? [], $data['targets']),
             'previous' => array_filter($previous),
+            'intakes' => array_filter($intakes),
             // The dates are for the whole school, so a campus user cannot change them.
             'dates' => $campuses === null ? array_values($data['dates']) : ($saved['dates'] ?? []),
         ]), $request->user()->id);

@@ -7,6 +7,8 @@ use App\Models\Attendance\AttendanceClass;
 use App\Models\Batch;
 use App\Models\Campus;
 use App\Models\Intake;
+use App\Models\Major;
+use App\Models\Shift;
 use App\Models\Student;
 use App\Models\YearOneRecord;
 use Carbon\CarbonImmutable;
@@ -28,12 +30,21 @@ class YearOneBoard
      */
     public function __construct(private ?int $batchId = null, private ?array $campusIds = null) {}
 
+    /** Campus names as the office renamed them on the board, for every batch. */
+    public const NAMES_KEY = 'year_one_board_names';
+
+    /** @return array<int, string> campus id => name */
+    public static function names(): array
+    {
+        return json_decode((string) AppSetting::get(self::NAMES_KEY), true) ?: [];
+    }
+
     public static function settingKey(int $batchId): string
     {
         return "year_one_board:{$batchId}";
     }
 
-    /** @return array{targets?: array<int, int>, previous?: array<int, array<int, int>>, dates?: list<array<string, ?string>>} */
+    /** @return array{intakes?: array<string, array<int, int>>, targets?: array<int, int>, previous?: array<int, array<int, int>>, dates?: list<array<string, ?string>>} */
     public static function settings(int $batchId): array
     {
         return json_decode((string) AppSetting::get(self::settingKey($batchId)), true) ?: [];
@@ -130,6 +141,7 @@ class YearOneBoard
         $current = $paid->where('batch_id', $batch->id)->filter(fn ($s) => $s['date'] === null || $s['date'] <= $date);
 
         $keys = $this->sheetCampuses();
+        $names = self::names();
         $targets = $this->plan($batch);
         $campuses = Campus::query()
             ->when($this->campusIds !== null, fn ($q) => $q->whereIn('id', $this->campusIds))
@@ -147,17 +159,27 @@ class YearOneBoard
             $intakes[] = ['label' => 'No intake', 'values' => $count($current->whereNull('intake_id'))];
         }
 
+        // The office can type an intake's figure; it wins over the count, as for earlier batches.
+        $counted = collect($intakes)->keyBy('label');
+        $typed = $settings['intakes'] ?? [];
+        $intakes = $counted->keys()->merge(array_keys($typed))->unique()->map(fn ($label) => [
+            'label' => $label,
+            'typed' => array_map('intval', array_keys($typed[$label] ?? [])),
+            'values' => $values(fn ($campus) => $typed[$label][$campus] ?? $counted->get($label)['values'][$campus] ?? 0),
+        ])->sortBy(fn (array $i) => [$i['label'] === 'No intake', $i['label']])->values()->all();
+
+        $extra = $this->typedExtra($batch, $current);
+        $totals = $values(fn ($campus) => $current->where('campus_id', $campus)->count() + ($extra[$campus] ?? 0));
+
         return [
-            'campuses' => $campuses->map(fn (Campus $c) => [
-                'id' => $c->id, 'label' => $c->name_en,
-                'label_kh' => config('students.year_one.campuses.'.($keys[$c->id] ?? '').'.label') ?? $c->name_kh,
-            ])->all(),
+            // One name each, as the student list writes it, unless the office renamed it on the board.
+            'campuses' => $campuses->map(fn (Campus $c) => ['id' => $c->id, 'label' => $names[$c->id] ?? $c->name_en])->all(),
             'paid_today' => ['values' => $count($current->where('date', $date))],
             'female_today' => ['values' => $count($current->where('date', $date)->where('gender', 'F'))],
             'female_total' => ['values' => $count($current->where('gender', 'F'))],
             'target' => ['values' => $values(fn ($id) => $targets[$id] ?? null)],
             'intakes' => $intakes,
-            'total' => ['label' => $batch->code ?: $batch->name_en, 'year' => $this->year($batch), 'values' => $count($current)],
+            'total' => ['label' => $batch->code ?: $batch->name_en, 'year' => $this->year($batch), 'values' => $totals],
             'previous' => $this->previous($batches, $batch)->map(function (Batch $b) use ($values, $paid, $settings, $keys) {
                 $typed = $settings['previous'][$b->id] ?? [];
                 $list = $paid->where('batch_id', $b->id);
@@ -170,22 +192,48 @@ class YearOneBoard
                     'values' => $values(fn ($campus) => $typed[$campus] ?? $given[$keys[$campus] ?? ''] ?? ($list->isEmpty() ? null : $list->where('campus_id', $campus)->count())),
                 ];
             })->all(),
-            'dates' => $settings['dates'] ?? config('students.year_one.dates.'.($batch->code ?: $batch->name_en), []),
+            'dates' => $settings['dates'] ?? $campuses
+                ->map(function (Campus $c) use ($batch, $keys, $names) {
+                    [$first, $second] = config('students.year_one.dates.'.($batch->code ?: $batch->name_en).'.'.($keys[$c->id] ?? ''), [null, null]);
+
+                    return ['label' => $names[$c->id] ?? $c->name_en, 'first' => $first, 'second' => $second];
+                })
+                ->filter(fn (array $line) => $line['first'] !== null)->values()->all(),
         ];
     }
 
-    /** @return array<int, string> campus id => its column in config, one campus for each column */
+    /** @return array<int, int> campus id => how far the typed intake figures are above (or below) the student list */
+    private function typedExtra(Batch $batch, Collection $current): array
+    {
+        $ids = Intake::query()->pluck('id', 'name_en');
+        $extra = [];
+        foreach (self::settings($batch->id)['intakes'] ?? [] as $label => $campuses) {
+            foreach ($campuses as $campus => $typed) {
+                $counted = $current->where('campus_id', (int) $campus)->where('intake_id', $ids->get($label, 0))->count();
+                $extra[(int) $campus] = ($extra[(int) $campus] ?? 0) + $typed - $counted;
+            }
+        }
+
+        return $extra;
+    }
+
+    /**
+     * One campus for each column of config: of those matching, the one the students are in, so an old empty
+     * campus with another spelling does not take the column.
+     *
+     * @return array<int, string> campus id => column
+     */
     private function sheetCampuses(): array
     {
-        $all = Campus::query()->get(['id', 'code', 'name_en']);
+        $all = Campus::query()->orderBy('id')->get(['id', 'code', 'name_en']);
+        $students = Student::query()->selectRaw('campus_id, count(*) as n')->groupBy('campus_id')->toBase()->pluck('n', 'campus_id');
         $found = [];
         foreach ((array) config('students.year_one.campuses') as $key => $column) {
-            foreach ($column['match'] as $word) {
-                $campus = $all->first(fn (Campus $c) => strcasecmp((string) $c->code, $word) === 0 || strcasecmp($c->name_en, $word) === 0);
-                if ($campus) {
-                    $found[$campus->id] = $key;
-                    break;
-                }
+            $words = array_map('mb_strtolower', $column['match']);
+            $campus = $all->filter(fn (Campus $c) => in_array(mb_strtolower((string) $c->code), $words, true) || in_array(mb_strtolower($c->name_en), $words, true))
+                ->sortByDesc(fn (Campus $c) => (int) ($students[$c->id] ?? 0))->first();
+            if ($campus) {
+                $found[$campus->id] = $key;
             }
         }
 
@@ -272,11 +320,28 @@ class YearOneBoard
         $ids = array_column($campuses, 'id');
         $students = $paid->where('batch_id', $batch->id);
         $targets = array_intersect_key($this->plan($batch), array_flip($ids));
-        $calculated = function (string $date) use ($students, $ids): array {
-            $counts = $students->filter(fn ($s) => $s['date'] === null || $s['date'] <= $date)->countBy('campus_id');
+        $calculated = function (string $date) use ($batch, $students, $ids): array {
+            $current = $students->filter(fn ($s) => $s['date'] === null || $s['date'] <= $date);
+            $counts = $current->countBy('campus_id');
+            $extra = $this->typedExtra($batch, $current);
 
-            return array_combine($ids, array_map(fn ($id) => $counts->get($id, 0), $ids));
+            return array_combine($ids, array_map(fn ($id) => $counts->get($id, 0) + ($extra[$id] ?? 0), $ids));
         };
+
+        $shifts = Shift::query()->pluck('name_en', 'id');
+        $majors = Major::query()->pluck('name_en', 'id');
+        // Who registered that day: how many of each campus, shift and major.
+        $detail = fn (string $date) => $students->where('date', $date)->whereIn('campus_id', $ids)
+            ->groupBy(fn ($s) => "{$s['campus_id']}|{$s['shift_id']}|{$s['major_id']}")
+            ->map(fn (Collection $same) => [
+                'campus_id' => $same->first()['campus_id'],
+                'shift' => $shifts[$same->first()['shift_id']] ?? 'No shift',
+                'major' => $majors[$same->first()['major_id']] ?? 'No major',
+                'total' => $same->count(),
+                'female' => $same->where('gender', 'F')->count(),
+            ])
+            ->sortBy([fn (array $a, array $b) => [array_search($a['campus_id'], $ids), $a['shift'], $a['major']] <=> [array_search($b['campus_id'], $ids), $b['shift'], $b['major']]])
+            ->values()->all();
 
         $first = CarbonImmutable::parse("{$month}-01");
         // The first row's rise needs the day before it.
@@ -300,6 +365,7 @@ class YearOneBoard
                 'change' => $change,
                 'total' => array_sum($values),
                 'total_change' => array_sum($change),
+                'registered' => $detail($date),
                 'percent' => $this->percent(array_sum(array_intersect_key($values, $targets)), $targets === [] ? null : array_sum($targets)),
             ];
             $previous = $values;
@@ -321,9 +387,9 @@ class YearOneBoard
             ->when($this->campusIds !== null, fn ($q) => $q->whereIn('campus_id', $this->campusIds))
             ->whereHas('termRecords', fn ($q) => $firstSemester($q)->whereIn('status', $statuses))
             ->with(['termRecords' => $firstSemester])
-            ->get(['id', 'batch_id', 'campus_id', 'intake_id', 'gender', 'registered_at'])
+            ->get(['id', 'batch_id', 'campus_id', 'intake_id', 'shift_id', 'major_id', 'gender', 'registered_at'])
             ->map(fn (Student $s) => [
-                'batch_id' => $s->batch_id, 'campus_id' => $s->campus_id, 'intake_id' => $s->intake_id, 'gender' => $s->gender,
+                'batch_id' => $s->batch_id, 'campus_id' => $s->campus_id, 'intake_id' => $s->intake_id, 'shift_id' => $s->shift_id, 'major_id' => $s->major_id, 'gender' => $s->gender,
                 'date' => ($s->termRecords->first()?->registered_at ?? $s->registered_at)?->format('Y-m-d'),
             ])->toBase();
     }

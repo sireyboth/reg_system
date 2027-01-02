@@ -1,9 +1,8 @@
 "use client";
 
-import { Card, ErrorState, Skeleton } from "@/components/ui";
+import { Card, ErrorState, FitWidth, Skeleton } from "@/components/ui";
 import { useRequest } from "@/hooks/use-request";
 import { cn } from "@/lib/cn";
-import { FitWidth } from "@/features/monthly-statistics/statistics-view";
 import { studentReportApi } from "./api";
 import { REPORT_WIDTH, ReportSheet } from "./report-sheet";
 
