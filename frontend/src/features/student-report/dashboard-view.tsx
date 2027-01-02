@@ -38,8 +38,6 @@ const ACTIVE_PARTS: Part[] = [
 ];
 
 const NEW_PARTS: Part[] = [
-  { key: "new_active", label: "Active", icon: UserCheck, tone: "green" },
-  { key: "new_unpaid", label: "Unpaid", icon: DollarSign, tone: "orange" },
   { key: "re_enrolled", label: "Re-enrolled", icon: RotateCcw, tone: "blue" },
   { key: "campus_move_in", label: "Campus move in", icon: LogIn, tone: "cyan" },
   { key: "transferred", label: "Transferred in", icon: ArrowRight, tone: "purple" },
@@ -228,7 +226,7 @@ function Overview({ data, sex, onSelect }: { data: DashboardData; sex: Sex; onSe
         <Kpi icon={Users} tone="indigo" label="Active (incl. unpaid)" hint="Studying" data={data} figure="active" sex={sex} />
         <Kpi icon={Wallet} tone="green" label="Paid" hint="Active, not unpaid" data={data} figure="paid" sex={sex} />
         <Kpi icon={DollarSign} tone="orange" label="Unpaid" hint="Part of Active" data={data} figure="unpaid" sex={sex} inverse />
-        <Kpi icon={UserPlus} tone="blue" label="New" hint="Joined in this period" data={data} figure="new_total" sex={sex} />
+        <Kpi icon={UserPlus} tone="blue" label="New" hint="Transfer, re-enroll, move in" data={data} figure="new_total" sex={sex} />
         <Kpi icon={UserX} tone="rose" label="Drop-out" hint="Left in this period" data={data} figure="left_total" sex={sex} inverse />
       </div>
 

@@ -177,7 +177,7 @@ export function ReportSheet({ data }: { data: SavedStudentReport }) {
             </tbody>
           </table>
           <p className="mt-2 max-w-[520px] text-[9.5px] leading-snug text-[#555]">
-            New rows: students active this month who were not active at that campus last month. Drop-out rows: students who left since last month.
+            Active = paid students; Unpaid is counted apart. New total = Transferred + Re-enrolled + Campus move in since last month. New drop = students who left since last month.
             {data.previous_label ? "" : " They need the month before to be saved (—)."}
           </p>
         </div>

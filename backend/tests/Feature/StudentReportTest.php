@@ -75,11 +75,12 @@ class StudentReportTest extends TestCase
         $all = collect($report['sections'][0]['groups'])->firstWhere('label', 'All campuses');
         $this->assertSame([
             'active' => 5, 'not_unpaid' => 4, 'unpaid' => 1,
-            'new_active' => 1, 'new_unpaid' => 1, 'transferred' => 1, 're_enrolled' => 1, 'campus_move_in' => 0, 'new_total' => 4,
+            // New total leaves out the two first registrations (one paid, one unpaid).
+            'transferred' => 1, 're_enrolled' => 1, 'campus_move_in' => 0, 'new_total' => 2,
             'campus_move_out' => 0, 'deferred' => 0, 'dropout' => 1, 'graduated' => 0, 'left_total' => 1,
         ], $all['current']);
         // No month before November: its New and Drop-out figures are unknown, not "everyone is new".
-        $this->assertSame(2, $all['previous']['active']);
+        $this->assertSame(2, $all['previous']['not_unpaid']);
         $this->assertNull($all['previous']['new_total']);
         $this->assertNull($all['previous']['left_total']);
         $this->assertSame([1, 0, 0], collect($report['optional']['rows'])->firstWhere('label', 'Total')['values']);
@@ -122,7 +123,7 @@ class StudentReportTest extends TestCase
             ->assertJsonPath('previous_label', 'Nov 2026')->json();
         $this->assertSame([2, 2], $month['current']['active']);
         $this->assertSame([1, 1], $month['current']['unpaid']);
-        $this->assertSame([1, 1], $month['current']['new_total']);
+        $this->assertSame([0, 0], $month['current']['new_total']); // a first registration is not New
         $this->assertSame([1, 0], $month['current']['left_total']);
         $this->assertSame([1, 0], $month['current']['status_graduated']);
         $this->assertNull($month['previous']['new_total']); // nothing is saved before November
@@ -132,7 +133,7 @@ class StudentReportTest extends TestCase
             ->assertJsonPath('period_label', 'Semester 1 · 2026–2027')
             ->assertJsonPath('previous_label', null)->json();
         $this->assertSame([3, 2], $semester['current']['active']);
-        $this->assertSame([2, 1], $semester['current']['new_total']);
+        $this->assertSame([1, 0], $semester['current']['new_total']);
         $this->assertSame([1, 0], $semester['current']['left_total']);
         $this->assertSame([3, 2], $semester['breakdowns']['campus'][0]['current']['active']);
         $this->assertSame([3, 2], $semester['campuses'][0]['batch'][0]['current']['active']);
