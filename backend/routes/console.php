@@ -12,6 +12,7 @@ use App\Services\Attendance\CalendarReminder;
 use App\Services\Attendance\ParentBot;
 use App\Services\Courses\CourseBackfill;
 use App\Services\Letters\LetterRecordLinker;
+use App\Services\Reports\DailyStatisticsSender;
 use App\Services\Reports\MonthlySnapshotTaker;
 use App\Services\Setup\AcademicSetupTransfer;
 use App\Services\Students\NameParts;
@@ -1069,6 +1070,21 @@ Schedule::command('calendar:remind')->dailyAt('08:00')->timezone('Asia/Phnom_Pen
 // A month nobody saved with "Update" is lost for good, so it is saved on its last evening. A month the
 // office saved itself is never replaced.
 Schedule::command('reports:snapshot --if-missing')->lastDayOfMonth('23:00')->timezone('Asia/Phnom_Penh');
+
+Artisan::command('reports:daily-telegram', function (DailyStatisticsSender $sender) {
+    try {
+        $this->info(['sent' => 'Sent.', 'off' => 'Switched off on the Daily Statistics page.', 'already' => 'Already sent today.'][$sender->sendDaily()]);
+    } catch (\Throwable $e) {
+        report($e);
+        $this->error($e->getMessage());
+
+        return 1;
+    }
+
+    return 0;
+})->purpose("Send the day's student statistics to Telegram");
+
+Schedule::command('reports:daily-telegram')->dailyAt(config('students.daily_statistics.send_at'))->timezone('Asia/Phnom_Penh');
 
 // Lecturers' own attendance workbooks (registrar's Google Sheets), a whole folder at once. Rules: LecturerSheetImporter.
 // Local or one-off use: it reads files on this computer.

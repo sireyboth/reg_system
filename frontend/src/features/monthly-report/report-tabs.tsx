@@ -8,6 +8,10 @@ import { cn } from "@/lib/cn";
 /** The report pages that belong together: one menu entry each, switched here. */
 const GROUPS = [
   [
+    { href: "/monthly-report/year-one", label: "Year 1 Payment" },
+    { href: "/monthly-report/daily", label: "Daily Record" },
+  ],
+  [
     { href: "/monthly-report", label: "Monthly Report" },
     { href: "/monthly-report/management", label: "Management Summary" },
     { href: "/monthly-report/summary", label: "Student Report" },

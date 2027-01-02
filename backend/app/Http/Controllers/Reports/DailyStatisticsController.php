@@ -1,0 +1,116 @@
+<?php
+
+namespace App\Http\Controllers\Reports;
+
+use App\Http\Controllers\Controller;
+use App\Models\AppSetting;
+use App\Services\Reports\DailyStatistics;
+use App\Services\Reports\DailyStatisticsSender;
+use App\Services\Reports\YearOneBoard;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Validation\ValidationException;
+
+/** Daily Statistics: the Year 1 payment board, the day-by-day record and its Telegram send. */
+class DailyStatisticsController extends Controller
+{
+    public function board(Request $request): JsonResponse
+    {
+        $filters = $request->validate(['batch_id' => ['nullable', 'integer']]);
+
+        return response()->json((new YearOneBoard(isset($filters['batch_id']) ? (int) $filters['batch_id'] : null, $request->user()->campusIds()))->toArray());
+    }
+
+    /** The figures the office types: plan per campus, enrolment dates and earlier batches. */
+    public function saveBoard(Request $request): Response
+    {
+        $number = ['nullable', 'integer', 'min:0', 'max:1000000'];
+        $data = $request->validate([
+            'batch_id' => ['required', 'integer', 'exists:batches,id'],
+            'targets' => ['present', 'array'], 'targets.*' => $number,
+            'previous' => ['present', 'array'], 'previous.*' => ['array'], 'previous.*.*' => $number,
+            'dates' => ['present', 'array', 'max:8'],
+            'dates.*.label' => ['required', 'string', 'max:80'],
+            'dates.*.first' => ['nullable', 'date_format:Y-m-d'],
+            'dates.*.second' => ['nullable', 'date_format:Y-m-d'],
+        ]);
+        $campuses = $request->user()->campusIds();
+        $saved = YearOneBoard::settings((int) $data['batch_id']);
+
+        // A user of some campuses changes only their own columns; an emptied box goes back to "not set".
+        $merge = function (array $old, array $new) use ($campuses): array {
+            foreach ($new as $campus => $value) {
+                abort_if($campuses !== null && ! in_array((int) $campus, $campuses, true), 403, 'This campus is not one of yours.');
+                if ($value === null) {
+                    unset($old[$campus]);
+                } else {
+                    $old[$campus] = (int) $value;
+                }
+            }
+
+            return $old;
+        };
+
+        $previous = $saved['previous'] ?? [];
+        foreach ($data['previous'] as $batchId => $values) {
+            $previous[$batchId] = $merge($previous[$batchId] ?? [], $values);
+        }
+
+        AppSetting::put(YearOneBoard::settingKey((int) $data['batch_id']), json_encode([
+            'targets' => $merge($saved['targets'] ?? [], $data['targets']),
+            'previous' => array_filter($previous),
+            // The dates are for the whole school, so a campus user cannot change them.
+            'dates' => $campuses === null ? array_values($data['dates']) : ($saved['dates'] ?? []),
+        ]), $request->user()->id);
+
+        return response()->noContent();
+    }
+
+    public function daily(Request $request): JsonResponse
+    {
+        $filters = $request->validate([
+            'month' => ['nullable', 'date_format:Y-m'], 'batch_id' => ['nullable', 'integer'], 'campus_id' => ['nullable', 'integer'],
+        ]);
+        $campus = isset($filters['campus_id']) ? (int) $filters['campus_id'] : null;
+        $campuses = $request->user()->campusIds();
+        abort_if($campus !== null && $campuses !== null && ! in_array($campus, $campuses, true), 403, 'This campus is not one of yours.');
+
+        return response()->json((new DailyStatistics($filters['month'] ?? null, isset($filters['batch_id']) ? (int) $filters['batch_id'] : null, $campus, $campuses))->toArray());
+    }
+
+    public function telegram(Request $request): JsonResponse
+    {
+        $this->wholeSchoolOnly($request);
+
+        return response()->json([...DailyStatisticsSender::settings(), 'send_at' => config('students.daily_statistics.send_at')]);
+    }
+
+    public function saveTelegram(Request $request): JsonResponse
+    {
+        $this->wholeSchoolOnly($request);
+        // A phone number or a Telegram @username, as for a parent's Telegram.
+        $data = $request->validate(['to' => ['present', 'nullable', 'string', 'max:64', 'regex:/^(\+?[\d\s]{8,}|@?[A-Za-z]\w{3,31})$/'], 'enabled' => ['required', 'boolean']]);
+        DailyStatisticsSender::save((string) $data['to'], (bool) $data['enabled'], $request->user()->id);
+
+        return $this->telegram($request);
+    }
+
+    public function sendNow(Request $request, DailyStatisticsSender $sender): Response
+    {
+        $this->wholeSchoolOnly($request);
+        try {
+            $sender->send(DailyStatisticsSender::settings()['to']);
+        } catch (\RuntimeException $e) {
+            throw ValidationException::withMessages(['to' => $e->getMessage()]);
+        }
+
+        return response()->noContent();
+    }
+
+    /** The message holds every campus, so a user limited to some campuses neither sees nor sends it. */
+    private function wholeSchoolOnly(Request $request): void
+    {
+        abort_if($request->user()->campusIds() !== null, 403, 'Only a user of all campuses can set up the Telegram report.');
+    }
+}

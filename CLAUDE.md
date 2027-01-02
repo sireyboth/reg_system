@@ -53,6 +53,7 @@ Defined in `backend/routes/console.php`:
 - `students:deploy-check [--limit=30]` (read-only: ID+Major+Batch clashes, what a permanent clear deletes, students changed after import)
 - `students:fill-names [--dry-run] [--include-long] [--review=file.csv]` (blank surname/given name from the full name; names of 3+ words are only listed unless `--include-long`)
 - `reports:snapshot`
+- `reports:daily-telegram` (scheduled 21:00 Phnom Penh; sends only while switched on for a recipient on the Daily Record page, once a day)
 - `logs:prune [--days=365] [--all] [--dry-run]` (sign-in lines only by default; `--all` also removes students' Change log history)
 - `setup:export`
 - `setup:import`
@@ -101,6 +102,11 @@ These rules represent actual registrar business logic. Never change them based o
 - "Dean's detail" (same print page, `?layout=detail`, A3, 2027-01-02): the registrar's full sheet per campus and batch (Bachelor / Associate / total with female for Y1–Y5, Active and Dropped, shift tables, Unpaid now), then every major by shift for that batch, then all campuses, who is studying now, and one total page of every year, batch and campus. The print page filters by faculty, major, batch, campus and shift (a dean is not limited to their faculty). Same figures and Drop % rule; no overall drop rate across years.
 
 - Segmentation Report (`/monthly-report/segmentation`, `SegmentationReport`, 2027-01-02): the ticked batches or all of them (newest by default), a sheet per campus then all campuses, or the all-campuses sheet alone; everyone registered in the batch, whatever their status. Province = place of birth (not current address), printed as just "province", first as a ranked bar chart for management; it ends with the office stamp of Monthly Statistics (asked for 2027-01-02); a province with no students is left off, and other zeros print as a dash (2027-01-02). The high schools are listed under their students' province, biggest province and biggest school first (a school's own province is not recorded, so it can appear under several). High schools with the same name are merged (asked for 2027-01-02): differences in writing by `schoolKey`, misspellings and short forms only when listed in `students.segmentation.school_names`; branches of Beltei and Sovannaphumi count as one school. Stored data is not changed.
+
+### Daily Statistics, asked for 2027-01-02
+- Year 1 Payment (`/monthly-report/year-one`, `YearOneBoard`): paid = Y1S1 status active and not Unpaid, Bachelor and Associate; today = Date Register is today; intakes from the student's Intake; earlier batches counted the same way unless the office typed a figure; a batch with no Year 1 record shows a dash. Plan and class start dates are typed (`app_settings`), % = paid ÷ plan.
+- Daily Record (`/monthly-report/daily`, `DailyStatistics`): New = Date Register that day, without Unpaid and those coming in. In = re-enrolled, transferred, campus move in; Out = drop out, campus move out, deferred (not Graduated). A semester added with a status is dated by its registration date; a status changed later by the day it was saved (change log, last of that day); campus moves by the Campus Transfer dates. Lists and send time: `students.daily_statistics`.
+- Telegram: totals only, no names, to one phone number or @username who has pressed Start on the office bot; set up only by a user of all campuses with `monthly-report.update`. Needs the bot token, the webhook and the server's scheduler.
 
 ### Lecturer Management (class attendance), confirmed 2026-12-26
 - Only the office (`attendance.create`) sets up or changes classes and lecturer details. Lecturers take attendance and type marks and scores.

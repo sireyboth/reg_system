@@ -260,6 +260,17 @@ return [
     ],
 
     // Semester statuses that count as one "ACTIVE" student on the dashboard (and the `term_status=active_group` filter).
+    // Daily Statistics (asked for 2027-01-02): the Year 1 payment board and the day-by-day record.
+    'daily_statistics' => [
+        // Semester statuses counted as coming in and going out. Total in / Total out add each list.
+        'in' => ['re_enrolled' => 'Re-enroll', 'transferred' => 'Transfer', 'campus_move_in' => 'Campus move in'],
+        'out' => ['dropout' => 'Drop out', 'campus_move_out' => 'Campus move out', 'deferred' => 'Deferred'],
+        // Batches before the chosen one shown on the Year 1 board.
+        'previous_batches' => 3,
+        // Phnom Penh time the day's figures are sent to Telegram.
+        'send_at' => '21:00',
+    ],
+
     'active_term_statuses' => ['active', 'campus_move_in', 're_enrolled', 'unpaid', 'transferred'],
 
     // Editable select lists stored in the lookup_options table, keyed by type.
