@@ -21,7 +21,15 @@ export function SegmentationView() {
   const excel = useAsyncAction(() => segmentationApi.export(filters), {
     onError: (err) => toast.error("Could not export the Excel file", { description: getErrorMessage(err) }),
   });
-  const set = (key: keyof SegmentationFilters) => (value: string) => setFilters((f) => ({ ...f, [key]: value || undefined }));
+  // One list holds both choices about campuses: "total" is the All campuses sheet alone.
+  const setCampus = (value: string) =>
+    setFilters((f) => ({ ...f, campus_id: value && value !== "total" ? value : undefined, total_only: value === "total" ? "1" : undefined }));
+  const batches = data?.batches ?? [];
+  const chosen = data?.batch_ids ?? [];
+  const everyBatch = filters.batches === "all" || (batches.length > 0 && chosen.length === batches.length);
+  const setBatches = (value: string) => setFilters((f) => ({ ...f, batches: value || undefined }));
+  // Unticking the last batch goes back to the newest one.
+  const toggle = (id: number) => setBatches((chosen.includes(id) ? chosen.filter((c) => c !== id) : [...chosen, id]).join(","));
   const query = new URLSearchParams(Object.entries(filters).filter((e): e is [string, string] => Boolean(e[1]))).toString();
 
   return (
@@ -29,7 +37,7 @@ export function SegmentationView() {
       <PageHeader
         title="Segmentation"
         titleInTabs
-        description="Where a batch comes from: province of birth and high school, campus by campus."
+        description="Where students come from: province of birth and high school, for the batches you choose."
         actions={
           data?.sheets.length ? (
             <>
@@ -48,9 +56,30 @@ export function SegmentationView() {
 
       <div className="flex flex-col gap-5">
         <Card>
-          <div className="grid grid-cols-2 gap-3 sm:max-w-md">
-            <ChoiceSelect id="sg-batch" label="Batch" emptyLabel="Newest batch" value={filters.batch_id ?? ""} onChange={set("batch_id")} options={(data?.batches ?? []).map((b) => ({ value: String(b.id), label: b.label }))} />
-            <ChoiceSelect id="sg-campus" label="Campus" emptyLabel="All campuses" value={filters.campus_id ?? ""} onChange={set("campus_id")} options={(data?.campuses ?? []).map((c) => ({ value: String(c.id), label: c.label }))} />
+          <div className="flex flex-col gap-4">
+            <fieldset>
+              <legend className="mb-1.5 text-sm font-medium">Batches</legend>
+              <div className="flex flex-wrap gap-1.5">
+                <BatchChip on={everyBatch} onClick={() => setBatches(everyBatch ? "" : "all")}>
+                  All batches
+                </BatchChip>
+                {batches.map((b) => (
+                  <BatchChip key={b.id} on={chosen.includes(b.id)} onClick={() => toggle(b.id)}>
+                    {b.label}
+                  </BatchChip>
+                ))}
+              </div>
+            </fieldset>
+            <div className="sm:max-w-xs">
+              <ChoiceSelect
+                id="sg-campus"
+                label="Campus"
+                emptyLabel="Each campus, then all campuses"
+                value={filters.total_only ? "total" : (filters.campus_id ?? "")}
+                onChange={setCampus}
+                options={[{ value: "total", label: "All campuses together only" }, ...(data?.campuses ?? []).map((c) => ({ value: String(c.id), label: c.label }))]}
+              />
+            </div>
           </div>
         </Card>
 
@@ -62,7 +91,7 @@ export function SegmentationView() {
           <Skeleton className="h-[600px] rounded-xl" />
         ) : !data.sheets.length ? (
           <Card>
-            <EmptyState title="No students to report" description="No student is registered in this batch at this campus." />
+            <EmptyState title="No students to report" description="No student of these batches is registered at this campus." />
           </Card>
         ) : (
           <div className={cn("flex flex-col gap-5 transition-opacity", loading && "opacity-60")}>
@@ -77,5 +106,18 @@ export function SegmentationView() {
         )}
       </div>
     </PageContainer>
+  );
+}
+
+function BatchChip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={onClick}
+      className={cn("h-9 rounded-lg border px-3 text-sm font-semibold transition-colors", on ? "border-primary bg-primary text-primary-fg" : "border-border text-fg-muted hover:bg-surface-hover hover:text-fg")}
+    >
+      {children}
+    </button>
   );
 }

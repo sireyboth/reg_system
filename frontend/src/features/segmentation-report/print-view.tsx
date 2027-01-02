@@ -10,7 +10,7 @@ import { SegmentationSheet, SEGMENTATION_WIDTH } from "./sheet";
 /** The report alone on A4 portrait; each campus starts a new page and long lists run on. */
 export function SegmentationPrintView() {
   const params = useSearchParams();
-  const filters = { batch_id: params.get("batch_id") ?? undefined, campus_id: params.get("campus_id") ?? undefined };
+  const filters = { batches: params.get("batches") ?? undefined, campus_id: params.get("campus_id") ?? undefined, total_only: params.get("total_only") ?? undefined };
   const { data, error, refetch } = useRequest((signal) => segmentationApi.get(filters, signal), filters);
 
   return (

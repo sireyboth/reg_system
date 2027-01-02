@@ -1,7 +1,8 @@
 import { api } from "@/lib/api";
 import { downloadFile } from "@/features/students/api";
 
-export type SegmentationFilters = { batch_id?: string; campus_id?: string };
+/** batches: "all" or ids such as "3,4"; left out = the newest batch. total_only: "1" = only the All campuses sheet. */
+export type SegmentationFilters = { batches?: string; campus_id?: string; total_only?: string };
 
 export type SegmentRow = { label: string; label_kh: string | null; total: number; female: number };
 
@@ -9,6 +10,8 @@ export type SegmentationPage = {
   campus_label: string;
   total: number;
   female: number;
+  /** Only when more than one batch is chosen. */
+  batches: SegmentRow[];
   provinces: SegmentRow[];
   school_count: number;
   schools: SegmentRow[];
@@ -16,7 +19,7 @@ export type SegmentationPage = {
 
 /** GET /reports/segmentation. */
 export type Segmentation = {
-  batch_id: number | null;
+  batch_ids: number[];
   batch_label: string | null;
   batches: { id: number; label: string }[];
   campuses: { id: number; label: string }[];

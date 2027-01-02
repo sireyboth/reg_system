@@ -16,7 +16,14 @@ class SegmentationReportExporter
         foreach ($report['sheets'] as $i => $page) {
             $sheet = $i === 0 ? ExcelSheet::first($writer, $page['campus_label']) : ExcelSheet::next($writer, $page['campus_label']);
             $sheet->title("Western University — Segmentation Report, {$report['batch_label']} ({$page['campus_label']})")
-                ->note('Province of birth and high school of every student registered in the batch.');
+                ->note('Province of birth and high school of every student registered in the chosen batches.');
+
+            if ($page['batches'] !== []) {
+                $sheet->blank()->section('BY BATCH')->header(['Batch', 'Total', 'Female'], main: false);
+                foreach ($page['batches'] as $row) {
+                    $sheet->row([$row['label'], $row['total'], $row['female']]);
+                }
+            }
 
             foreach (['provinces' => 'Province / City', 'schools' => 'High school'] as $key => $title) {
                 $sheet->blank()->section(mb_strtoupper("By {$title}"))->header(['No', $title, 'Khmer', 'Total', 'Female'], main: false);

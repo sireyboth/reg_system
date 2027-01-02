@@ -15,8 +15,8 @@ export function SegmentationSheet({ data, page }: { data: Segmentation; page: Se
   return (
     <div className="box-border bg-white px-8 py-7 text-[12px] text-[#111]" style={{ width: SEGMENTATION_WIDTH }}>
       <header className="border-b-2 border-[#1e4fa3] pb-3">
-        <div className="grid grid-cols-[1fr_auto_1fr] items-start">
-          <div>
+        <div className="flex items-start justify-between">
+          <div className="flex flex-col items-center text-center">
             {/* eslint-disable-next-line @next/next/no-img-element -- static logo, also used when printing */}
             <img src="/logo_wu.webp" alt="" className="h-[64px] w-auto" />
             <p className={`${moul} mt-1 text-[11px] leading-[1.9]`}>សាកលវិទ្យាល័យវេស្ទើន</p>
@@ -26,18 +26,27 @@ export function SegmentationSheet({ data, page }: { data: Segmentation; page: Se
             <p>ព្រះរាជាណាចក្រកម្ពុជា</p>
             <p>ជាតិ សាសនា ព្រះមហាក្សត្រ</p>
           </div>
-          <div />
         </div>
         <div className="mt-3 text-center">
           <h2 className="text-[19px] font-bold tracking-wide text-[#1e4fa3]">SEGMENTATION REPORT</h2>
           <p className="text-[13px] font-semibold">
-            Batch {data.batch_label} · {page.campus_label}
+            {data.batch_label} · {page.campus_label}
           </p>
           <p className="text-[12px] text-[#444]">
             {nf.format(page.total)} students · {nf.format(page.female)} female · exported {new Date(data.reported_at).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}
           </p>
         </div>
       </header>
+
+      {page.batches.length > 0 && (
+        <p className="mt-3 text-center">
+          {page.batches.map((b) => (
+            <span key={b.label} className="mx-2 inline-block">
+              <b>{b.label}</b>: {nf.format(b.total)} ({nf.format(b.female)} female)
+            </span>
+          ))}
+        </p>
+      )}
 
       <Table title="1. Students by province of birth" name="Province / City · រាជធានី ខេត្ត" rows={page.provinces} page={page} />
       <Table title={`2. Students by high school (${nf.format(page.school_count)} schools)`} name="High school · វិទ្យាល័យ" rows={page.schools} page={page} />

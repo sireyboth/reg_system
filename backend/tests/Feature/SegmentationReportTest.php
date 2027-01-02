@@ -44,7 +44,7 @@ class SegmentationReportTest extends TestCase
         $student($second, 'M', 'Turkmenistan', 'វិ.បាក់ទូក', $batch);
         $student($main, 'F', 'Kandal', 'វិ.បាក់ទូក', $other); // another batch: left out
 
-        $data = $this->actingAs($admin)->getJson("/api/reports/segmentation?batch_id={$batch->id}")->assertOk()->json();
+        $data = $this->actingAs($admin)->getJson("/api/reports/segmentation?batches={$batch->id}")->assertOk()->json();
 
         $this->assertSame(['Main', 'Two', 'All campuses'], array_column($data['sheets'], 'campus_label'));
         [$first, , $all] = $data['sheets'];
@@ -60,8 +60,15 @@ class SegmentationReportTest extends TestCase
         $this->assertSame([2, 1], [$first['schools'][0]['total'], $first['schools'][0]['female']]);
         $this->assertSame(5, array_sum(array_column($all['schools'], 'total')));
 
-        $this->getJson("/api/reports/segmentation?batch_id={$batch->id}&campus_id={$second->id}")->assertOk()->assertJsonCount(1, 'sheets');
-        $this->get("/api/reports/segmentation/export?batch_id={$batch->id}")->assertOk();
+        $this->getJson("/api/reports/segmentation?batches={$batch->id}&campus_id={$second->id}")->assertOk()->assertJsonCount(1, 'sheets');
+        $this->get("/api/reports/segmentation/export?batches={$batch->id}")->assertOk();
+
+        // Both batches together, and only the sheet for all campuses.
+        $both = $this->getJson('/api/reports/segmentation?batches=all&total_only=1')->assertOk()->assertJsonPath('batch_label', 'All batches')->json('sheets');
+        $this->assertSame(['All campuses'], array_column($both, 'campus_label'));
+        $this->assertSame(6, $both[0]['total']);
+        $this->assertSame(['B24' => 5, 'B23' => 1], array_column($both[0]['batches'], 'total', 'label'));
+        $this->getJson('/api/reports/segmentation?batches=1;2')->assertUnprocessable();
     }
 
     public function test_one_high_school_typed_several_ways_has_one_key(): void

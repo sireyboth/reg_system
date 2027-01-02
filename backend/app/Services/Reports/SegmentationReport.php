@@ -10,8 +10,9 @@ use App\Services\Certificates\ProvinceMatcher;
 use Illuminate\Support\Collection;
 
 /**
- * The "Segmentation Report": where the students of one batch come from, by province of birth and by high school,
- * with female students. One sheet for each campus that has students, then all campuses together.
+ * The "Segmentation Report": where the students of the chosen batches come from, by province of birth and by high
+ * school, with female students. One sheet for each campus that has students, then all campuses together (or only
+ * that last sheet, when asked).
  *
  * Read live from the main list. Everyone registered in the batch counts, whatever their status now: it describes
  * the intake, not who is still studying.
@@ -21,9 +22,10 @@ class SegmentationReport
     private ProvinceMatcher $matcher;
 
     /**
+     * @param  'all'|list<int>|null  $chosen  the batches; null = the newest one
      * @param  list<int>|null  $campusIds  the user's campuses; null = every campus
      */
-    public function __construct(private ?int $batchId, private ?int $campusId, private ?array $campusIds)
+    public function __construct(private string|array|null $chosen, private ?int $campusId, private ?array $campusIds, private bool $totalOnly = false)
     {
         $this->matcher = new ProvinceMatcher;
     }
@@ -38,14 +40,25 @@ class SegmentationReport
         $batches = Batch::query()->whereIn('id', $used)->get()
             ->sortByDesc(fn (Batch $b) => [strlen((string) ($b->code ?: $b->name_en)), $b->code ?: $b->name_en])
             ->mapWithKeys(fn (Batch $b) => [$b->id => $b->code ?: $b->name_en])->all();
-        $batchId = $this->batchId ?? array_key_first($batches);
+        $batchIds = match (true) {
+            $this->chosen === 'all' => array_keys($batches),
+            $this->chosen !== null => array_values(array_intersect(array_keys($batches), $this->chosen)),
+            default => array_slice(array_keys($batches), 0, 1),
+        };
+        $labels = array_values(array_intersect_key($batches, array_flip($batchIds)));
+        $batchLabel = match (true) {
+            $labels === [] => null,
+            count($labels) === 1 => "Batch {$labels[0]}",
+            count($labels) === count($batches) => 'All batches',
+            default => 'Batches '.implode(', ', $labels),
+        };
 
         $options = fn (array $list) => collect($list)->map(fn ($label, $id) => ['id' => $id, 'label' => $label])->values()->all();
         $students = $this->students()
-            ->where('batch_id', $batchId)
+            ->whereIn('batch_id', $batchIds)
             ->when($this->campusId !== null, fn ($q) => $q->where('campus_id', $this->campusId))
             ->with('previousEducation:id,student_id,high_school')
-            ->get(['id', 'gender', 'campus_id', 'place_of_birth', 'place_of_birth_en', 'place_of_birth_kh'])
+            ->get(['id', 'gender', 'campus_id', 'batch_id', 'place_of_birth', 'place_of_birth_en', 'place_of_birth_kh'])
             // A plain collection: on a model collection, except() means "without these ids".
             ->toBase();
 
@@ -55,21 +68,27 @@ class SegmentationReport
         });
         $schoolNames = $this->schools($students);
 
+        // With several batches, each sheet also says how many come from each.
+        $perBatch = count($batchIds) > 1 ? array_intersect_key($batches, array_flip($batchIds)) : [];
+        $sheet = fn (string $name, Collection $mine) => $this->sheet($name, $mine, $provinces, $schoolNames, $perBatch);
+
         $sheets = [];
-        foreach ($campuses as $id => $name) {
-            $mine = $students->where('campus_id', $id);
-            if ($mine->isNotEmpty()) {
-                $sheets[] = $this->sheet($name, $mine, $provinces, $schoolNames);
+        if (! $this->totalOnly) {
+            foreach ($campuses as $id => $name) {
+                $mine = $students->where('campus_id', $id);
+                if ($mine->isNotEmpty()) {
+                    $sheets[] = $sheet($name, $mine);
+                }
             }
         }
-        // One campus is already the total.
-        if (count($sheets) > 1) {
-            $sheets[] = $this->sheet('All campuses', $students, $provinces, $schoolNames);
+        // One campus is already the total, unless only the total was asked for.
+        if ($students->isNotEmpty() && ($this->totalOnly || count($sheets) > 1)) {
+            $sheets[] = $sheet('All campuses', $students);
         }
 
         return [
-            'batch_id' => $batchId,
-            'batch_label' => $batches[$batchId] ?? null,
+            'batch_ids' => $batchIds,
+            'batch_label' => $batchLabel,
             'batches' => $options($batches),
             'campuses' => $options($campuses),
             'reported_at' => now()->toIso8601String(),
@@ -148,7 +167,7 @@ class SegmentationReport
             ->all();
     }
 
-    private function sheet(string $campus, Collection $students, Collection $provinces, array $schoolNames): array
+    private function sheet(string $campus, Collection $students, Collection $provinces, array $schoolNames, array $batches): array
     {
         $count = fn (string $label, ?string $labelKh, Collection $mine) => [
             'label' => $label,
@@ -183,6 +202,7 @@ class SegmentationReport
             'campus_label' => $campus,
             'total' => $students->count(),
             'female' => $students->where('gender', 'F')->count(),
+            'batches' => array_values(array_map(fn ($label, $id) => $count($label, null, $students->where('batch_id', $id)), $batches, array_keys($batches))),
             'provinces' => [...$rows, ...$elsewhere],
             'school_count' => $schoolCount,
             'schools' => $schools,
