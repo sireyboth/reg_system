@@ -154,7 +154,7 @@ export function IdCard({
       {/* An <img>, not a CSS background, so printing and image capture wait for it. */}
       {background && (
         // eslint-disable-next-line @next/next/no-img-element -- plain <img> so printing waits for it
-        <img src={CARD_BACKGROUNDS[card.design] ?? CARD_BACKGROUNDS.bachelor} alt="" className="absolute inset-0 h-full w-full" style={{ objectFit: "fill" }} />
+        <img src={CARD_BACKGROUNDS[card.design] ?? CARD_BACKGROUNDS.bachelor} alt="" className="id-card-background absolute inset-0 h-full w-full" style={{ objectFit: "fill" }} />
       )}
 
       {/* Photo */}

@@ -10,7 +10,7 @@ import { shareOrDownload } from "@/lib/save-file";
 /** Pixels per CSS pixel: about 1600 x 1000 px for the card, sharp on a phone screen. */
 const PIXEL_RATIO = 5;
 
-/** Captures per card; only the last is kept (see the comment where it is used). */
+/** Captures of the text per card; only the last is kept (see drawCard). */
 const CAPTURE_PASSES = 3;
 
 const NOT_MADE = new PhotoError(
@@ -40,20 +40,13 @@ export function CardImageRenderer({
     (async () => {
       const el = root.current;
       if (!el) return;
-      await waitForImages(el, card.photo_url ? 3 : 2); // background and QR code, plus the photo
-      // Never a card with an empty photo box: the student may download it only once.
-      if (card.photo_url && !el.querySelector<HTMLImageElement>(".id-card-photo")?.naturalWidth) throw NOT_MADE;
-      const { toBlob } = await import("html-to-image");
+      const expected = card.photo_url ? 3 : 2; // background and QR code, plus the photo
+      await waitForImages(el, expected);
+      // Never an incomplete card: the student may download it only once.
+      const images = Array.from(el.querySelectorAll("img"));
+      if (images.length < expected || images.some((img) => !img.naturalWidth)) throw NOT_MADE;
       const cardEl = el.querySelector<HTMLElement>(".id-card");
-      const options = { pixelRatio: PIXEL_RATIO, cacheBust: false, style: { boxShadow: "none" } };
-      // Phone browsers (Safari on iPhone above all) draw the card snapshot before the images inside
-      // it are decoded, so the first capture comes out without the photo. Capturing once more lets
-      // the browser decode them; the last capture is the complete card. PC browsers do not need it,
-      // but the extra pass is cheap and keeps one code path.
-      let png: Blob | null = null;
-      for (let pass = 0; pass < CAPTURE_PASSES && cardEl && !cancelled; pass++) {
-        png = await toBlob(cardEl, options);
-      }
+      const png = cardEl && !cancelled ? await drawCard(cardEl, images) : null;
       if (cancelled) return;
       if (!png) throw NOT_MADE;
       onReady(png);
@@ -73,6 +66,75 @@ export function CardImageRenderer({
       <IdCard card={card} />
     </div>,
     host,
+  );
+}
+
+/**
+ * The card as a PNG. Phone browsers may draw a page snapshot before the images inside it are decoded,
+ * and cards were saved without their background. So only the text comes from a snapshot; the
+ * background, photo and QR code are drawn straight onto the canvas from the loaded images.
+ */
+async function drawCard(cardEl: HTMLElement, images: HTMLImageElement[]): Promise<Blob | null> {
+  const { toCanvas } = await import("html-to-image");
+  const options = {
+    pixelRatio: PIXEL_RATIO,
+    style: { boxShadow: "none", background: "transparent" },
+    filter: (node: HTMLElement) => node.tagName !== "IMG",
+  };
+  let text = await toCanvas(cardEl, options);
+  // The first snapshot on a phone can also miss the card font; the later ones have it.
+  for (let pass = 1; pass < CAPTURE_PASSES; pass++) text = await toCanvas(cardEl, options);
+
+  const canvas = document.createElement("canvas");
+  canvas.width = text.width;
+  canvas.height = text.height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  ctx.imageSmoothingQuality = "high";
+
+  const cardBox = cardEl.getBoundingClientRect();
+  clipRounded(ctx, parseFloat(getComputedStyle(cardEl).borderTopLeftRadius) * PIXEL_RATIO);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  const isBackground = (img: HTMLImageElement) => img.classList.contains("id-card-background");
+  for (const img of images.filter(isBackground)) ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  ctx.drawImage(text, 0, 0);
+  // After the text layer, which holds the tinted box behind the photo.
+  for (const img of images.filter((i) => !isBackground(i))) drawCover(ctx, img, cardBox);
+
+  return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+}
+
+/** Keeps the card's rounded corners. Drawn by hand: older phones have no ctx.roundRect. */
+function clipRounded(ctx: CanvasRenderingContext2D, radius: number) {
+  const { width, height } = ctx.canvas;
+  ctx.beginPath();
+  ctx.moveTo(radius, 0);
+  ctx.arcTo(width, 0, width, height, radius);
+  ctx.arcTo(width, height, 0, height, radius);
+  ctx.arcTo(0, height, 0, 0, radius);
+  ctx.arcTo(0, 0, width, 0, radius);
+  ctx.closePath();
+  ctx.clip();
+}
+
+/** Draws an image where it sits on the card, filling its box and cropping the rest (CSS object-fit: cover). */
+function drawCover(ctx: CanvasRenderingContext2D, img: HTMLImageElement, cardBox: DOMRect) {
+  const box = img.getBoundingClientRect();
+  const scale = Math.max(box.width / img.naturalWidth, box.height / img.naturalHeight);
+  const w = box.width / scale;
+  const h = box.height / scale;
+  ctx.drawImage(
+    img,
+    (img.naturalWidth - w) / 2,
+    (img.naturalHeight - h) / 2,
+    w,
+    h,
+    (box.left - cardBox.left) * PIXEL_RATIO,
+    (box.top - cardBox.top) * PIXEL_RATIO,
+    box.width * PIXEL_RATIO,
+    box.height * PIXEL_RATIO,
   );
 }
 
