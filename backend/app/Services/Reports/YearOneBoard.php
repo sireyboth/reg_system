@@ -8,6 +8,8 @@ use App\Models\Batch;
 use App\Models\Campus;
 use App\Models\Intake;
 use App\Models\Student;
+use App\Models\YearOneRecord;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 
 /**
@@ -36,21 +38,91 @@ class YearOneBoard
         return json_decode((string) AppSetting::get(self::settingKey($batchId)), true) ?: [];
     }
 
-    public function toArray(): array
+    /**
+     * The board of a day, and that month day by day.
+     *
+     * Today is counted live. A past day shows what was saved that day; a day nothing was saved is worked
+     * out from Date Register (the students who had registered by then, with their status of now).
+     *
+     * @param  string|null  $date  "2027-01-02"; null or a future day = today
+     */
+    public function toArray(?string $date = null): array
     {
-        // "B9" comes before "B10": by the number in the code, newest first.
-        $batches = Batch::query()->get()->sortByDesc(fn (Batch $b) => (int) preg_replace('/\D/', '', (string) ($b->code ?: $b->name_en)))->values();
-        $batch = $batches->firstWhere('id', $this->batchId) ?? $batches->first();
+        $today = AttendanceClass::localToday();
+        $date = $date === null || $date > $today->format('Y-m-d') ? $today->format('Y-m-d') : $date;
+        [$batches, $batch] = $this->batches();
         $options = $batches->map(fn (Batch $b) => ['id' => $b->id, 'label' => $b->code ?: $b->name_en])->all();
-        $today = AttendanceClass::localToday()->format('Y-m-d');
         if (! $batch) {
-            return ['batch_id' => null, 'batch_label' => null, 'batches' => $options, 'today' => $today, 'campuses' => []];
+            return ['batch_id' => null, 'batch_label' => null, 'batches' => $options, 'date' => $date, 'today' => $today->format('Y-m-d'), 'saved_at' => null, 'source' => 'live', 'campuses' => [], 'days' => []];
         }
 
-        $previous = $batches->slice($batches->search(fn (Batch $b) => $b->is($batch)) + 1, (int) config('students.daily_statistics.previous_batches'))->values();
-        $paid = $this->paid([$batch->id, ...$previous->pluck('id')->all()]);
-        $current = $paid->where('batch_id', $batch->id);
+        $paid = $this->paid([$batch->id, ...$this->previous($batches, $batch)->pluck('id')->all()]);
+        $month = substr($date, 0, 7);
+        $records = YearOneRecord::query()->where('batch_id', $batch->id)
+            ->whereDate('date', '>=', "{$month}-01")->whereDate('date', '<=', "{$month}-31")
+            ->get()->keyBy(fn (YearOneRecord $r) => $r->date->format('Y-m-d'));
+
+        $saved = $date < $today->format('Y-m-d') ? $records->get($date) : null;
+        $data = $saved ? $this->onlyMine($saved->data) : $this->build($batches, $batch, $paid, $date);
+
+        return [
+            'batch_id' => $batch->id,
+            'batch_label' => $batch->code ?: $batch->name_en,
+            'batches' => $options,
+            'date' => $date,
+            'today' => $today->format('Y-m-d'),
+            'saved_at' => $saved?->updated_at->setTimezone($today->timezone)->format('H:i'),
+            'source' => $saved ? 'saved' : ($date === $today->format('Y-m-d') ? 'live' : 'calculated'),
+            ...$this->withTotals($data),
+            'days' => $this->days($batch, $data['campuses'], $paid, $records, $month),
+        ];
+    }
+
+    /**
+     * Keeps today's board of the newest batch. Run each evening, and when the board is opened, so a day is
+     * not lost if the evening run did not happen. Only with every campus in sight, never a part of them.
+     */
+    public function record(): void
+    {
+        if ($this->campusIds !== null) {
+            return;
+        }
+        [$batches, $batch] = (new self)->batches();
+        if (! $batch) {
+            return;
+        }
+        $date = AttendanceClass::localToday()->format('Y-m-d');
+        $data = $this->build($batches, $batch, $this->paid([$batch->id, ...$this->previous($batches, $batch)->pluck('id')->all()]), $date);
+        if ($data['campuses'] === []) {
+            return;
+        }
+        $record = YearOneRecord::query()->where('batch_id', $batch->id)->whereDate('date', $date)->first()
+            ?? new YearOneRecord(['batch_id' => $batch->id, 'date' => $date]);
+        $record->data = $data;
+        $record->updated_at = now();
+        $record->save();
+    }
+
+    /** @return array{0: Collection<int, Batch>, 1: ?Batch} every batch, newest first, and the chosen one */
+    private function batches(): array
+    {
+        // "B9" comes before "B10": by the number in the code.
+        $batches = Batch::query()->get()->sortByDesc(fn (Batch $b) => (int) preg_replace('/\D/', '', (string) ($b->code ?: $b->name_en)))->values();
+
+        return [$batches, $batches->firstWhere('id', $this->batchId) ?? $batches->first()];
+    }
+
+    private function previous(Collection $batches, Batch $batch): Collection
+    {
+        return $batches->slice($batches->search(fn (Batch $b) => $b->is($batch)) + 1, (int) config('students.daily_statistics.previous_batches'))->values();
+    }
+
+    /** The figures per campus of one day, without totals: this is what is saved. */
+    private function build(Collection $batches, Batch $batch, Collection $paid, string $date): array
+    {
         $settings = self::settings($batch->id);
+        // Who had registered by that day. A record with no Date Register is an old one: always counted.
+        $current = $paid->where('batch_id', $batch->id)->filter(fn ($s) => $s['date'] === null || $s['date'] <= $date);
 
         $campuses = Campus::query()
             ->when($this->campusIds !== null, fn ($q) => $q->whereIn('id', $this->campusIds))
@@ -59,43 +131,22 @@ class YearOneBoard
             ->filter(fn (Campus $c) => $paid->contains('campus_id', $c->id) || isset($settings['targets'][$c->id]))
             ->values();
         $ids = $campuses->pluck('id')->all();
-
-        /** One row of the board: a figure per campus, and their total. */
-        $row = function (callable $value) use ($ids): array {
-            $values = collect($ids)->mapWithKeys(fn ($id) => [$id => $value($id)]);
-
-            $known = $values->filter(fn ($v) => $v !== null);
-
-            return ['values' => $values->all(), 'total' => $known->isEmpty() ? null : $known->sum()];
-        };
-        $count = fn (Collection $list) => $row(fn ($campus) => $list->where('campus_id', $campus)->count());
-
-        $target = $row(fn ($id) => $settings['targets'][$id] ?? null);
-        $total = $count($current);
-        $percent = fn (int|float $have, int|float|null $plan) => $plan ? round($have / $plan * 100, 2) : null;
+        $values = fn (callable $value) => collect($ids)->mapWithKeys(fn ($id) => [$id => $value($id)])->all();
+        $count = fn (Collection $list) => $values(fn ($campus) => $list->where('campus_id', $campus)->count());
 
         $intakes = Intake::query()->whereIn('id', $current->pluck('intake_id')->filter()->unique())->orderBy('sort_order')->orderBy('name_en')->get()
-            ->map(fn (Intake $i) => ['label' => $i->name_en, ...$count($current->where('intake_id', $i->id))])->values()->all();
+            ->map(fn (Intake $i) => ['label' => $i->name_en, 'values' => $count($current->where('intake_id', $i->id))])->values()->all();
         if ($current->whereNull('intake_id')->isNotEmpty()) {
-            $intakes[] = ['label' => 'No intake', ...$count($current->whereNull('intake_id'))];
+            $intakes[] = ['label' => 'No intake', 'values' => $count($current->whereNull('intake_id'))];
         }
 
         return [
-            'batch_id' => $batch->id,
-            'batch_label' => $batch->code ?: $batch->name_en,
-            'batches' => $options,
-            'today' => $today,
             'campuses' => $campuses->map(fn (Campus $c) => ['id' => $c->id, 'label' => $c->name_en, 'label_kh' => $c->name_kh])->all(),
-            'paid_today' => $count($current->where('date', $today)),
-            'target' => $target,
-            'percent' => [
-                'values' => collect($ids)->mapWithKeys(fn ($id) => [$id => $percent($total['values'][$id], $target['values'][$id])])->all(),
-                // Against the campuses that have a plan only, so a campus without one does not inflate it.
-                'total' => $percent(collect($total['values'])->filter(fn ($v, $id) => $target['values'][$id] !== null)->sum(), $target['total']),
-            ],
+            'paid_today' => ['values' => $count($current->where('date', $date))],
+            'target' => ['values' => $values(fn ($id) => $settings['targets'][$id] ?? null)],
             'intakes' => $intakes,
-            'total' => ['label' => $batch->code ?: $batch->name_en, 'year' => $batch->start_year, ...$total],
-            'previous' => $previous->map(function (Batch $b) use ($row, $paid, $settings) {
+            'total' => ['label' => $batch->code ?: $batch->name_en, 'year' => $batch->start_year, 'values' => $count($current)],
+            'previous' => $this->previous($batches, $batch)->map(function (Batch $b) use ($values, $paid, $settings) {
                 $typed = $settings['previous'][$b->id] ?? [];
                 $list = $paid->where('batch_id', $b->id);
 
@@ -103,11 +154,105 @@ class YearOneBoard
                     'batch_id' => $b->id, 'label' => $b->code ?: $b->name_en, 'year' => $b->start_year,
                     'typed' => array_map('intval', array_keys($typed)),
                     // A batch with no Year 1 record at all was never loaded: a dash, not a zero.
-                    ...$row(fn ($campus) => $typed[$campus] ?? ($list->isEmpty() ? null : $list->where('campus_id', $campus)->count())),
+                    'values' => $values(fn ($campus) => $typed[$campus] ?? ($list->isEmpty() ? null : $list->where('campus_id', $campus)->count())),
                 ];
             })->all(),
             'dates' => $settings['dates'] ?? [],
         ];
+    }
+
+    /** A saved day holds every campus: a campus user gets their own columns only. */
+    private function onlyMine(array $data): array
+    {
+        if ($this->campusIds === null) {
+            return $data;
+        }
+        $mine = fn (array $row) => [...$row, 'values' => array_intersect_key($row['values'], array_flip($this->campusIds))];
+        $data['campuses'] = array_values(array_filter($data['campuses'], fn ($c) => in_array($c['id'], $this->campusIds, true)));
+        foreach (['paid_today', 'target', 'total'] as $key) {
+            $data[$key] = $mine($data[$key]);
+        }
+        $data['intakes'] = array_map($mine, $data['intakes']);
+        $data['previous'] = array_map($mine, $data['previous']);
+
+        return $data;
+    }
+
+    /** Adds each row's total and the percentage of the plan. */
+    private function withTotals(array $data): array
+    {
+        $sum = function (array $row): array {
+            $known = array_filter($row['values'], fn ($v) => $v !== null);
+
+            return [...$row, 'total' => $known === [] ? null : array_sum($known)];
+        };
+        foreach (['paid_today', 'target', 'total'] as $key) {
+            $data[$key] = $sum($data[$key]);
+        }
+        $data['intakes'] = array_map($sum, $data['intakes']);
+        $data['previous'] = array_map($sum, $data['previous']);
+
+        $target = $data['target'];
+        $values = [];
+        foreach ($data['total']['values'] as $id => $have) {
+            $values[$id] = $this->percent($have, $target['values'][$id] ?? null);
+        }
+        // Against the campuses that have a plan only, so a campus without one does not inflate it.
+        $planned = array_intersect_key($data['total']['values'], array_filter($target['values'], fn ($v) => $v !== null));
+        $data['percent'] = ['values' => $values, 'total' => $this->percent(array_sum($planned), $target['total'])];
+
+        return $data;
+    }
+
+    private function percent(int|float $have, int|float|null $plan): ?float
+    {
+        return $plan ? round($have / $plan * 100, 2) : null;
+    }
+
+    /**
+     * The month day by day, newest first: the total of each campus at the end of the day and how much it
+     * rose since the day before. A day with a saved record shows it; today and unsaved days are counted.
+     */
+    private function days(Batch $batch, array $campuses, Collection $paid, Collection $records, string $month): array
+    {
+        $today = AttendanceClass::localToday()->format('Y-m-d');
+        $ids = array_column($campuses, 'id');
+        $students = $paid->where('batch_id', $batch->id);
+        $targets = array_intersect_key(self::settings($batch->id)['targets'] ?? [], array_flip($ids));
+        $calculated = function (string $date) use ($students, $ids): array {
+            $counts = $students->filter(fn ($s) => $s['date'] === null || $s['date'] <= $date)->countBy('campus_id');
+
+            return array_combine($ids, array_map(fn ($id) => $counts->get($id, 0), $ids));
+        };
+
+        $first = CarbonImmutable::parse("{$month}-01");
+        // The first row's rise needs the day before it.
+        $eve = $first->subDay()->format('Y-m-d');
+        $before = YearOneRecord::query()->where('batch_id', $batch->id)->whereDate('date', $eve)->first();
+        $previous = $before ? array_intersect_key($before->data['total']['values'], array_flip($ids)) : $calculated($eve);
+
+        $days = [];
+        for ($day = $first; $day->format('Y-m') === $month && $day->format('Y-m-d') <= $today; $day = $day->addDay()) {
+            $date = $day->format('Y-m-d');
+            $record = $date < $today ? $records->get($date) : null;
+            $values = $record ? array_intersect_key($record->data['total']['values'], array_flip($ids)) : $calculated($date);
+            $change = [];
+            foreach ($values as $id => $value) {
+                $change[$id] = $value - ($previous[$id] ?? 0);
+            }
+            $days[] = [
+                'date' => $date,
+                'source' => $record ? 'saved' : ($date === $today ? 'live' : 'calculated'),
+                'values' => $values,
+                'change' => $change,
+                'total' => array_sum($values),
+                'total_change' => array_sum($change),
+                'percent' => $this->percent(array_sum(array_intersect_key($values, $targets)), $targets === [] ? null : array_sum($targets)),
+            ];
+            $previous = $values;
+        }
+
+        return array_reverse($days);
     }
 
     /** Students of these batches who paid Y1S1: their campus, intake and the day they registered. */

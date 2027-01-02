@@ -17,9 +17,11 @@ class DailyStatisticsController extends Controller
 {
     public function board(Request $request): JsonResponse
     {
-        $filters = $request->validate(['batch_id' => ['nullable', 'integer']]);
+        $filters = $request->validate(['batch_id' => ['nullable', 'integer'], 'date' => ['nullable', 'date_format:Y-m-d']]);
+        $board = new YearOneBoard(isset($filters['batch_id']) ? (int) $filters['batch_id'] : null, $request->user()->campusIds());
+        $board->record();
 
-        return response()->json((new YearOneBoard(isset($filters['batch_id']) ? (int) $filters['batch_id'] : null, $request->user()->campusIds()))->toArray());
+        return response()->json($board->toArray($filters['date'] ?? null));
     }
 
     /** The figures the office types: plan per campus, enrolment dates and earlier batches. */

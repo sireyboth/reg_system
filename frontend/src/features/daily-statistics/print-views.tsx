@@ -29,8 +29,9 @@ function PrintPage({ back, ready, width, children }: { back: string; ready: bool
 }
 
 export function BoardPrintView() {
-  const batchId = useSearchParams().get("batch_id") ?? undefined;
-  const { data, error, refetch } = useRequest((signal) => dailyApi.board(batchId, signal), { batchId });
+  const params = useSearchParams();
+  const filters = { batch_id: params.get("batch_id") ?? undefined, date: params.get("date") ?? undefined };
+  const { data, error, refetch } = useRequest((signal) => dailyApi.board(filters, signal), filters);
 
   return (
     <PrintPage back="/monthly-report/year-one" ready={Boolean(data)} width={BOARD_WIDTH}>

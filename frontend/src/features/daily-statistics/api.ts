@@ -8,7 +8,12 @@ export type Board = {
   batch_id: number | null;
   batch_label: string | null;
   batches: { id: number; label: string }[];
+  /** The day shown. */
+  date: string;
   today: string;
+  /** "live" = today; "saved" = as kept that day; "calculated" = counted from Date Register. */
+  source: "live" | "saved" | "calculated";
+  saved_at: string | null;
   campuses: { id: number; label: string; label_kh: string | null }[];
   paid_today: CampusRow;
   target: CampusRow;
@@ -18,6 +23,19 @@ export type Board = {
   /** Earlier batches; `typed` = the campuses whose figure the office typed. */
   previous: (CampusRow & { batch_id: number; label: string; year: number | null; typed: number[] })[];
   dates: ScheduleDates[];
+  /** The month of `date`, newest day first. */
+  days: BoardDay[];
+};
+
+export type BoardDay = {
+  date: string;
+  source: Board["source"];
+  /** Total per campus at the end of the day, and the rise since the day before. */
+  values: Record<string, number>;
+  change: Record<string, number>;
+  total: number;
+  total_change: number;
+  percent: number | null;
 };
 
 export type ScheduleDates = { label: string; first: string | null; second: string | null };
@@ -31,6 +49,8 @@ export type BoardSettings = {
 
 /** One count for each metric (new, re_enrolled, ...), plus total_in and total_out. */
 export type Counts = Record<string, number>;
+
+export type BoardFilters = { batch_id?: string; date?: string };
 
 export type DailyFilters = { month?: string; batch_id?: string; campus_id?: string };
 
@@ -50,7 +70,7 @@ export type Daily = {
 export type TelegramSettings = { to: string; enabled: boolean; ready: boolean; send_at: string };
 
 export const dailyApi = {
-  board: (batchId: string | undefined, signal?: AbortSignal) => api.get<Board>("/reports/year-one", { query: { batch_id: batchId }, signal }),
+  board: (filters: BoardFilters, signal?: AbortSignal) => api.get<Board>("/reports/year-one", { query: filters, signal }),
   saveBoard: (settings: BoardSettings) => api.put<void>("/reports/year-one", settings),
   daily: (filters: DailyFilters, signal?: AbortSignal) => api.get<Daily>("/reports/daily-statistics", { query: filters, signal }),
   telegram: (signal?: AbortSignal) => api.get<TelegramSettings>("/reports/daily-statistics/telegram", { signal }),

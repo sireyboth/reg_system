@@ -14,6 +14,7 @@ use App\Services\Courses\CourseBackfill;
 use App\Services\Letters\LetterRecordLinker;
 use App\Services\Reports\DailyStatisticsSender;
 use App\Services\Reports\MonthlySnapshotTaker;
+use App\Services\Reports\YearOneBoard;
 use App\Services\Setup\AcademicSetupTransfer;
 use App\Services\Students\NameParts;
 use App\Services\Students\StudentIdPadder;
@@ -1083,6 +1084,14 @@ Artisan::command('reports:daily-telegram', function (DailyStatisticsSender $send
 
     return 0;
 })->purpose("Send the day's student statistics to Telegram");
+
+Artisan::command('reports:year-one-record', function () {
+    (new YearOneBoard)->record();
+    $this->info("Today's Year 1 payment board is saved.");
+})->purpose("Keep today's Year 1 payment board");
+
+// Late in the evening, so the day's last registrations are in it.
+Schedule::command('reports:year-one-record')->dailyAt('23:50')->timezone('Asia/Phnom_Penh');
 
 Schedule::command('reports:daily-telegram')->dailyAt(config('students.daily_statistics.send_at'))->timezone('Asia/Phnom_Penh');
 

@@ -79,6 +79,25 @@ class DailyStatisticsTest extends TestCase
         $this->assertSame(1, $board['previous'][0]['values'][$this->second->id], 'counted from the records');
     }
 
+    public function test_each_day_is_kept_as_it_was_and_unsaved_days_are_counted_from_date_register(): void
+    {
+        $this->student('active', '2027-01-10');
+        $late = $this->student('active', '2027-01-15');
+        $main = $this->main->id;
+        $this->artisan('reports:year-one-record')->assertSuccessful();
+
+        // The next day the saved figure stays, even though the student has since dropped out.
+        Carbon::setTestNow('2027-01-16 05:00:00');
+        $late->termRecords()->first()->setRelation('student', $late)->update(['status' => 'dropout']);
+        $board = $this->actingAs($this->admin())->getJson('/api/reports/year-one?date=2027-01-15')->assertOk()->json();
+
+        $this->assertSame(['saved', 2, 1], [$board['source'], $board['total']['values'][$main], $board['paid_today']['values'][$main]]);
+        $days = collect($board['days'])->keyBy('date');
+        $this->assertSame(['saved', 2, 1], [$days['2027-01-15']['source'], $days['2027-01-15']['total'], $days['2027-01-15']['total_change']]);
+        $this->assertSame(['calculated', 1, 1], [$days['2027-01-10']['source'], $days['2027-01-10']['total'], $days['2027-01-10']['total_change']]);
+        $this->assertSame(['live', 1, -1], [$days['2027-01-16']['source'], $days['2027-01-16']['total'], $days['2027-01-16']['total_change']]);
+    }
+
     public function test_the_daily_record_dates_each_event_and_follows_the_batch_filter(): void
     {
         $this->student('active', '2027-01-15');
