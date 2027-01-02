@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, CircleX, FileText, Link2, Pencil, Printer, RefreshCw, RotateCcw } from "@/components/icons";
+import { Check, CircleX, Eye, FileText, Link2, Pencil, Printer, RefreshCw, RotateCcw } from "@/components/icons";
 import { Badge, Button, DataTable, EmptyState, Modal, RowActions, useToast, type DataTableColumn } from "@/components/ui";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
@@ -10,8 +10,9 @@ import { formatDate, Textarea } from "@/features/students/shared";
 import { useAuth } from "@/providers/auth-provider";
 import { lettersApi, type Letter, type ReissueReason } from "./api";
 import { LetterFormModal, RecordPicker } from "./letter-form-modal";
+import { LetterPreviewModal } from "./letter-preview-modal";
 import { ChoiceSelect } from "@/features/students/shared";
-import { letterTypeLabel, LetterStatusBadge, REISSUE_REASONS } from "./shared";
+import { letterTypeLabel, LetterStatusBadge, openPrintPage, printableDocument, REISSUE_REASONS } from "./shared";
 
 /** The letters table with its row actions (edit, mark done, cancel). Shared by the register and the certificate record page. */
 export function LetterTable({
@@ -36,6 +37,7 @@ export function LetterTable({
 }) {
   const { can, user } = useAuth();
   const toast = useToast();
+  const [previewing, setPreviewing] = useState<Letter | null>(null);
   const [editing, setEditing] = useState<Letter | null>(null);
   const [cancelling, setCancelling] = useState<Letter | null>(null);
   const [reissuing, setReissuing] = useState<Letter | null>(null);
@@ -133,15 +135,11 @@ export function LetterTable({
             cell: (l: Letter) => {
               const actions = [];
               const open = l.status === "in_progress" || l.status === "done";
-              // The Official Transcript prints on letterhead paper from its own page (opens in a new tab).
-              if (l.letter_type === "transcript" && l.certificate_record_id && l.status !== "cancelled") {
-                actions.push({ id: "print", label: "Print transcript", icon: Printer, onSelect: () => window.open(`/letters/${l.id}/transcript`, "_blank", "noopener") });
-              }
-              if (l.letter_type === "status_certification" && l.certificate_record_id && l.status !== "cancelled") {
-                actions.push({ id: "print-status", label: "Print status certification", icon: Printer, onSelect: () => window.open(`/letters/${l.id}/status-certification`, "_blank", "noopener") });
-              }
-              if ((l.letter_type === "pro_certificate_aa" || l.letter_type === "pro_certificate_ba") && l.certificate_record_id && l.status !== "cancelled") {
-                actions.push({ id: "print-provisional", label: "Print provisional certificate", icon: Printer, onSelect: () => window.open(`/letters/${l.id}/provisional`, "_blank", "noopener") });
+              // Preview only shows the paper; the print page (new tab) saves the content on its first print.
+              const document = printableDocument(l);
+              if (document) {
+                actions.push({ id: "preview", label: "Preview", icon: Eye, onSelect: () => setPreviewing(l) });
+                actions.push({ id: "print", label: `Print ${document.label}`, icon: Printer, onSelect: () => openPrintPage(l.id, document) });
               }
               if (canEdit && open) {
                 actions.push({ id: "edit", label: "Edit", icon: Pencil, onSelect: () => setEditing(l) });
@@ -186,6 +184,7 @@ export function LetterTable({
         onRetry={onRetry}
         empty={<EmptyState compact icon={FileText} title={emptyTitle} />}
       />
+      {previewing && <LetterPreviewModal letter={previewing} onClose={() => setPreviewing(null)} />}
       {editing && (
         <LetterFormModal
           letter={editing}

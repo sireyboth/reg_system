@@ -152,7 +152,7 @@ export function StatusCertificationPrint({ id }: { id: number }) {
       )}
       {actionError && <p role="alert" className="bg-[#b42318] px-4 py-2 text-sm text-white print:hidden">{actionError}</p>}
       <div className="flex justify-center py-6 print:block print:p-0">
-        <Sheet data={data} />
+        <StatusCertificationSheet data={data} />
       </div>
     </div>
   );
@@ -169,7 +169,7 @@ function Row({ label, children, bold }: { label: string; children: React.ReactNo
 }
 
 /** The paper itself. Left column Khmer, right column English. */
-function Sheet({ data }: { data: StatusCertificationData }) {
+export function StatusCertificationSheet({ data }: { data: StatusCertificationData }) {
   const { person: p, content: c, lines: l } = data;
   const khmerNationality = /^(khmer|cambodian)$/i.test((p.nationality ?? "").trim()) ? "ខ្មែរ" : p.nationality;
 
