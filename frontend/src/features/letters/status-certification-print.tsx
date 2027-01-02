@@ -152,7 +152,7 @@ export function StatusCertificationPrint({ id }: { id: number }) {
       )}
       {actionError && <p role="alert" className="bg-[#b42318] px-4 py-2 text-sm text-white print:hidden">{actionError}</p>}
       <div className="flex justify-center py-6 print:block print:p-0">
-        <Sheet data={data} />
+        <StatusCertificationSheet data={data} />
       </div>
     </div>
   );
@@ -169,7 +169,7 @@ function Row({ label, children, bold }: { label: string; children: React.ReactNo
 }
 
 /** The paper itself. Left column Khmer, right column English. */
-function Sheet({ data }: { data: StatusCertificationData }) {
+export function StatusCertificationSheet({ data }: { data: StatusCertificationData }) {
   const { person: p, content: c, lines: l } = data;
   const khmerNationality = /^(khmer|cambodian)$/i.test((p.nationality ?? "").trim()) ? "ខ្មែរ" : p.nationality;
 
@@ -191,7 +191,7 @@ function Sheet({ data }: { data: StatusCertificationData }) {
           <p className="kh-bold sc-head-kh">សាកលវិទ្យាល័យវេស្ទើន បញ្ជាក់ថា:</p>
           <Row label="ឈ្មោះ:" bold>{p.name_kh}</Row>
           <Row label="ភេទ:">{p.sex_kh}</Row>
-          <Row label="អត្តលេខ:">{p.student_code}</Row>
+          <Row label="អត្តលេខ:"><span className="en sc-id">{p.student_code}</span></Row>
           <Row label="សញ្ជាតិ:">{khmerNationality}</Row>
           <Row label="ថ្ងៃខែឆ្នាំកំណើត:">{l.kh_dob}</Row>
           <Row label="ទីកន្លែងកំណើត:">{p.place_of_birth_kh}</Row>
@@ -257,6 +257,8 @@ const SHEET_CSS = `
   .sc-columns { display: grid; grid-template-columns: var(--left-col) var(--right-col); column-gap: var(--col-gap); align-items: start; margin-top: 2.4mm; }
   .sc-kh { font-size: 11.2pt; line-height: var(--kh-row); }
   .sc-en { font-size: 12.5pt; line-height: var(--en-row); }
+  /* The ID in the Khmer column looks like the English one. line-height 1 keeps the Khmer row height. */
+  .sc-kh .sc-id { font-size: 12.5pt; line-height: 1; }
   .sc-row { display: grid; overflow-wrap: break-word; }
   .sc-kh .sc-row { grid-template-columns: var(--kh-label) 1fr; }
   .sc-en .sc-row { grid-template-columns: var(--en-label) 1fr; }

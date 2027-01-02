@@ -124,6 +124,10 @@ These rules represent actual registrar business logic. Never change them based o
 - Bachelor only; a number needs all 14 details, both គល់បញ្ជីចូល and គល់បញ្ជីចេញ ticked, and Y1S1–Y4S2 paid and passed (`CertificateEligibility`). Every batch is blocked, and each letter takes a new number.
 - B18 and below were already printed: check the record and record it in Outgoing Letters only. A print format is to be built for B19 onwards.
 
+### Status Certification wording, confirmed 2027-01-02
+- Three wordings (`StatusBuilder::lines`): finished (គល់បញ្ជីចេញ ticked), dropped out, or currently studying.
+- Dropped out = the student's current semester status in the main list is `dropout` only, found by student ID (then batch and major). It names the last paid year and semester. Deferred and Campus Move Out have no wording of their own yet and still print as currently studying.
+
 ### Certificate Letters report (Reports menu), 2026-12-30
 - Counted from the Outgoing Letters register only (`MonthlyLetters`), in Phnom Penh months. `letters.done_at` is the finish date; the `Letter` model sets it on In progress → Done and clears it on going back (the importer bulk-inserts and sets it itself).
 - One letter = 1 document, a copy included. By letter type a copy counts only in a "Copy of <original>" row (`copy_of_type`), never in the original's row.

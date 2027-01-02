@@ -140,14 +140,14 @@ export function TranscriptPrint({ id }: { id: number }) {
       </div>
       {actionError && <p role="alert" className="bg-[#b42318] px-4 py-2 text-sm text-white print:hidden">{actionError}</p>}
       <div className="flex justify-center py-6 print:block print:p-0">
-        <Sheet data={data} />
+        <TranscriptSheet data={data} />
       </div>
     </div>
   );
 }
 
 /** The paper itself: ONE table, so columns line up across every year block like the Excel columns. */
-function Sheet({ data }: { data: TranscriptData }) {
+export function TranscriptSheet({ data }: { data: TranscriptData }) {
   const sheet = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
 

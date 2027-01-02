@@ -5,8 +5,10 @@ namespace App\Services\Letters;
 use App\Models\CertificateRecord;
 use App\Models\Letter;
 use App\Models\Major;
+use App\Models\Student;
 use App\Services\Certificates\CertificateRecordData;
 use App\Services\Certificates\CertificateScores;
+use App\Services\IdCards\CardValidity;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -61,7 +63,7 @@ class StatusBuilder
      * Checks the year chosen in Take number and returns it (the current year when none was chosen).
      *
      * TEMPORARY RULE: only the student's CURRENT year may be certified. The registrar has not yet decided the wording
-     * for dropouts and past years. To allow other years later, change only this method.
+     * for past years. A dropout is certified for the last year they paid (see droppedOut). To allow other years later, change only this method.
      */
     public function resolveYear(CertificateRecord $record, ?int $year): int
     {
@@ -81,6 +83,27 @@ class StatusBuilder
         }
 
         return $year;
+    }
+
+    /**
+     * Whether the student dropped out: the status of their current semester in the main list is Dropout (Deferred and
+     * Campus Move Out are not). The record is typed by hand and not linked to the main list, so it is found by student
+     * ID. Someone who left and came back has several registrations: the record's own batch and major decide, and when
+     * they match none, every registration must be a dropout. Not in the main list = not a dropout.
+     */
+    private function droppedOut(CertificateRecord $record): bool
+    {
+        if (blank($record->student_code)) {
+            return false;
+        }
+        $same = fn (?string $typed, ?string ...$names) => filled($typed)
+            && in_array(mb_strtolower(trim($typed)), array_map(fn ($n) => mb_strtolower(trim((string) $n)), $names), true);
+
+        $all = CardValidity::withCurrentStatus(Student::query())->with(['batch', 'major'])->where('student_code', trim($record->student_code))->get();
+        $own = $all->filter(fn (Student $s) => $same($record->batch, $s->batch?->code, $s->batch?->name_en) && $same($record->major, $s->major?->name_en, $s->major?->code));
+        $registrations = $own->isNotEmpty() ? $own : $all;
+
+        return $registrations->isNotEmpty() && $registrations->every(fn (Student $s) => CardValidity::currentStatus($s) === 'dropout');
     }
 
     /** First 4-digit year of the intake's academic year ("2022-2026"), else of the batch; null when neither has one. */
@@ -133,6 +156,8 @@ class StatusBuilder
             'year' => $shownYear,
             'semester' => $semester,
             'completed' => $completed,
+            // A finished degree stays finished, whatever the main list says.
+            'dropped_out' => ! $completed && $this->droppedOut($record),
             'academic_year' => $text('academic_year', $start ? ($start + $shownYear - 1).'-'.($start + $shownYear) : null),
             'degree_en' => $kind ? config("students.certificates.degrees.{$kind}.en_print") : null,
             'degree_kh' => $kind ? config("students.certificates.degrees.{$kind}.kh") : null,
@@ -200,18 +225,27 @@ class StatusBuilder
         $k = fn ($v) => KhmerCalendar::digits($v);
         $dob = $p['date_of_birth'];
         $issue = $c['issue_date'];
-        $completed = $c['completed'] ?? false; // letters saved before this wording existed have no flag
+        // Letters saved before a wording existed have no flag for it.
+        $wording = match (true) {
+            $c['completed'] ?? false => 'completed',
+            $c['dropped_out'] ?? false => 'dropped_out',
+            default => 'studying',
+        };
 
         return [
             'number' => 'លេខ: '.$k(sprintf('%04d', $letter->number)).'/'.$k(sprintf('%02d', $letter->year % 100)).' ស.វ/ក.ស',
             'kh_dob' => $dob ? KhmerCalendar::longDate($dob) : null,
             'en_dob' => $dob ? KhmerCalendar::englishDate($dob) : null,
-            'kh_paragraph' => $completed
-                ? 'បានបញ្ចប់គ្រប់មុខវិជ្ជាដោយជោគជ័យក្នុងឆ្នាំទី'.$k($c['year'])." ថ្នាក់ **{$c['degree_kh']}** ឯកទេស **{$c['major_kh']}** ឆ្នាំសិក្សា ".$k($c['academic_year']).' នៅ **សាកលវិទ្យាល័យវេស្ទើន** ពិតប្រាកដមែន។'
-                : "ជានិស្សិតកំពុងសិក្សាថ្នាក់ **{$c['degree_kh']}** ឯកទេស **{$c['major_kh']}** ឆ្នាំទី".$k($c['year']).' ឆមាសទី'.$k($c['semester']).' ឆ្នាំសិក្សា '.$k($c['academic_year']).' នៅ **សាកលវិទ្យាល័យវេស្ទើន** ពិតប្រាកដមែន។',
-            'en_paragraph' => $completed
-                ? "has successfully completed all the required courses of year {$c['year']} of **{$c['degree_en']} Degree**, majoring in **{$p['major']}**, {$c['academic_year']}, at **WESTERN UNIVERSITY**."
-                : "is currently pursuing year {$c['year']}, semester {$c['semester']} **{$c['degree_en']} Degree**, majoring in **{$p['major']}**, {$c['academic_year']}, at **WESTERN UNIVERSITY**.",
+            'kh_paragraph' => match ($wording) {
+                'completed' => 'បានបញ្ចប់គ្រប់មុខវិជ្ជាដោយជោគជ័យក្នុងឆ្នាំទី'.$k($c['year'])." ថ្នាក់ **{$c['degree_kh']}** ឯកទេស **{$c['major_kh']}** ឆ្នាំសិក្សា ".$k($c['academic_year']).' នៅ **សាកលវិទ្យាល័យវេស្ទើន** ពិតប្រាកដមែន។',
+                'dropped_out' => 'ជានិស្សិតដែលបានសិក្សាត្រឹមឆ្នាំទី'.$k($c['year']).' ឆមាសទី'.$k($c['semester'])." ថ្នាក់ **{$c['degree_kh']}** ឯកទេស **{$c['major_kh']}** ឆ្នាំសិក្សា ".$k($c['academic_year']).' នៅ **សាកលវិទ្យាល័យវេស្ទើន** ពិតប្រាកដមែន។',
+                'studying' => "ជានិស្សិតកំពុងសិក្សាថ្នាក់ **{$c['degree_kh']}** ឯកទេស **{$c['major_kh']}** ឆ្នាំទី".$k($c['year']).' ឆមាសទី'.$k($c['semester']).' ឆ្នាំសិក្សា '.$k($c['academic_year']).' នៅ **សាកលវិទ្យាល័យវេស្ទើន** ពិតប្រាកដមែន។',
+            },
+            'en_paragraph' => match ($wording) {
+                'completed' => "has successfully completed all the required courses of year {$c['year']} of **{$c['degree_en']} Degree**, majoring in **{$p['major']}**, {$c['academic_year']}, at **WESTERN UNIVERSITY**.",
+                'dropped_out' => "has finished year {$c['year']}, semester {$c['semester']}, **{$c['degree_en']} Degree**, majoring in **{$p['major']}**, {$c['academic_year']}, at **WESTERN UNIVERSITY**.",
+                'studying' => "is currently pursuing year {$c['year']}, semester {$c['semester']} **{$c['degree_en']} Degree**, majoring in **{$p['major']}**, {$c['academic_year']}, at **WESTERN UNIVERSITY**.",
+            },
             'lunar_date' => $c['lunar_date'],
             'kh_issue_date' => 'រាជធានីភ្នំពេញ '.KhmerCalendar::longDate($issue),
             'en_issue_date' => 'Phnom Penh, '.KhmerCalendar::englishDate($issue),

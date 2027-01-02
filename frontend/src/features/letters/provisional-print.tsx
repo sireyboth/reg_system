@@ -154,7 +154,7 @@ export function ProvisionalPrint({ id }: { id: number }) {
       )}
       {actionError && <p role="alert" className="bg-[#b42318] px-4 py-2 text-sm text-white print:hidden">{actionError}</p>}
       <div className="flex justify-center py-6 print:block print:p-0">
-        <Sheet data={data} />
+        <ProvisionalSheet data={data} />
       </div>
     </div>
   );
@@ -227,7 +227,7 @@ function EnglishParagraph({ text, major }: { text: string; major: string | null 
 }
 
 /** The paper itself. Left column Khmer, right column English. */
-function Sheet({ data }: { data: ProvisionalData }) {
+export function ProvisionalSheet({ data }: { data: ProvisionalData }) {
   const { person: p, content: c, lines: l } = data;
   const khmerNationality = /^(khmer|cambodian)$/i.test((p.nationality ?? "").trim()) ? "ខ្មែរ" : p.nationality;
 
