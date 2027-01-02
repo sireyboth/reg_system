@@ -368,6 +368,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/reports/year-one', [DailyStatisticsController::class, 'board'])->middleware('permission:monthly-report.view');
     Route::put('/reports/year-one', [DailyStatisticsController::class, 'saveBoard'])->middleware('permission:monthly-report.update');
     Route::get('/reports/daily-statistics', [DailyStatisticsController::class, 'daily'])->middleware('permission:monthly-report.view');
+    Route::get('/reports/daily-statistics/day', [DailyStatisticsController::class, 'day'])->middleware('permission:monthly-report.view');
+    Route::get('/reports/daily-statistics/day/export', [DailyStatisticsController::class, 'exportDay'])->middleware('permission:monthly-report.export');
     Route::get('/reports/daily-statistics/telegram', [DailyStatisticsController::class, 'telegram'])->middleware('permission:monthly-report.update');
     Route::put('/reports/daily-statistics/telegram', [DailyStatisticsController::class, 'saveTelegram'])->middleware('permission:monthly-report.update');
     Route::post('/reports/daily-statistics/telegram/send', [DailyStatisticsController::class, 'sendNow'])->middleware(['permission:monthly-report.update', 'throttle:6,1']);

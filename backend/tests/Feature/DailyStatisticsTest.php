@@ -55,6 +55,29 @@ class DailyStatisticsTest extends TestCase
         return User::where('email', 'admin@example.com')->firstOrFail();
     }
 
+    public function test_todays_report_lists_who_and_counts_them_by_batch(): void
+    {
+        $this->student('active', '2027-01-15');
+        $this->student('active', '2027-01-15');
+        $this->student('active', '2027-01-02');
+        $this->student('unpaid', '2027-01-15'); // studying, but not a new paid registration
+        $this->student('active', '2027-01-15', $this->second, $this->older);
+
+        $day = $this->actingAs($this->admin())->getJson('/api/reports/daily-statistics/day')->assertOk()->json();
+
+        $this->assertSame(['new' => 3, 'in' => 0, 'out' => 0], $day['total']['today']);
+        $this->assertSame(4, $day['total']['month']['new']);
+        $this->assertSame(['B24', 'B23'], array_column($day['by_batch'], 'label'));
+        $this->assertSame(2, $day['by_batch'][0]['today']['new']);
+        $this->assertSame(4, $day['by_batch'][0]['studying']);
+        $this->assertCount(3, $day['students']);
+        $this->assertSame(1, $day['students'][0]['year']);
+        $this->assertSame(1, $this->getJson('/api/reports/daily-statistics/day?date=2027-01-02')->assertOk()->json('total.today.new'));
+        $this->assertSame(1, $this->getJson("/api/reports/daily-statistics/day?campus_id={$this->second->id}")->json('total.today.new'));
+        $this->get('/api/reports/daily-statistics/day/export')->assertOk()->assertDownload('daily-report-2027-01-15.xlsx');
+        $this->actingAs(User::factory()->create(['is_active' => true]))->getJson('/api/reports/daily-statistics/day')->assertForbidden();
+    }
+
     public function test_the_board_counts_paid_year_one_students_against_the_plan(): void
     {
         $this->student('active', '2027-01-15');

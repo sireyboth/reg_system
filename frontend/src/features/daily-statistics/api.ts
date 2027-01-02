@@ -1,3 +1,4 @@
+import { downloadFile } from "@/features/students/api";
 import { api } from "@/lib/api";
 
 /** Figures keyed by campus id, and their total. */
@@ -67,9 +68,41 @@ export type Daily = {
   campuses: { id: number; label: string; code: string | null; today: Counts; month: Counts }[];
 };
 
+export type Short = { new: number; in: number; out: number };
+
+export type DayLine = { label: string; today: Short; month: Short; studying: number };
+
+export type DayStudent = {
+  code: string;
+  name: string;
+  kind: keyof Short;
+  type: string;
+  batch: string;
+  year: number | null;
+  shift: string;
+  faculty: string;
+  major: string;
+  campus: string;
+};
+
+export type DayFilters = { date?: string; batch_id?: string; campus_id?: string };
+
+/** GET /reports/daily-statistics/day. */
+export type DayReport = {
+  date: string;
+  today: string;
+  total: { today: Short; month: Short; studying: number };
+  by_batch: DayLine[];
+  by_faculty: DayLine[];
+  by_major: DayLine[];
+  students: DayStudent[];
+};
+
 export type TelegramSettings = { to: string; enabled: boolean; ready: boolean; send_at: string };
 
 export const dailyApi = {
+  day: (filters: DayFilters, signal?: AbortSignal) => api.get<DayReport>("/reports/daily-statistics/day", { query: filters, signal }),
+  exportDay: (filters: DayFilters) => downloadFile("/reports/daily-statistics/day/export", filters, "daily-report.xlsx"),
   board: (filters: BoardFilters, signal?: AbortSignal) => api.get<Board>("/reports/year-one", { query: filters, signal }),
   saveBoard: (settings: BoardSettings) => api.put<void>("/reports/year-one", settings),
   daily: (filters: DailyFilters, signal?: AbortSignal) => api.get<Daily>("/reports/daily-statistics", { query: filters, signal }),

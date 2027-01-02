@@ -2,8 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { TodayReport } from "@/features/daily-statistics/today-report";
 import { useActiveInView } from "@/hooks/use-active-in-view";
 import { cn } from "@/lib/cn";
+import { useAuth } from "@/providers/auth-provider";
 
 /** The report pages that belong together: one menu entry each, switched here. */
 const GROUPS = [
@@ -29,11 +31,16 @@ const GROUPS = [
 export function ReportTabs() {
   const pathname = usePathname();
   const strip = useActiveInView<HTMLElement>(pathname);
+  const { can } = useAuth();
   // Print pages and anything else under /monthly-report get no tabs.
   const group = GROUPS.find((g) => g.some((tab) => tab.href === pathname));
   if (!group) return null;
 
+  // The Daily Record page shows the day's report itself, following its own batch and campus filters.
+  const today = pathname !== "/monthly-report/daily" && can("monthly-report.view");
+
   return (
+    <>
     <nav ref={strip} aria-label="Reports in this group" className="tab-strip mx-auto w-full overflow-x-auto px-3 pt-4 sm:px-6 lg:px-8 print:hidden">
       <ul className="inline-flex gap-1 rounded-xl border border-border bg-surface-muted p-1">
         {group.map((tab) => (
@@ -49,5 +56,12 @@ export function ReportTabs() {
         ))}
       </ul>
     </nav>
+    {today && (
+      <div className="mx-auto w-full px-3 pt-4 sm:px-6 lg:px-8 print:hidden">
+        {/* A new page starts with its own grouping. */}
+        <TodayReport key={pathname} group={pathname === "/monthly-report/faculty" ? "faculty" : pathname === "/monthly-report/detail" ? "major" : "batch"} />
+      </div>
+    )}
+    </>
   );
 }

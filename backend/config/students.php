@@ -138,6 +138,16 @@ return [
     // Segmentation Report: other ways a province has been typed (lower case) => its name in the Provinces list.
     'segmentation' => [
         'province_spellings' => ['mondolkiri' => 'Mondulkiri'],
+        // Segmentation Report: which scholarship group a typed scholarship type belongs to (given by the registrar,
+        // 2027-01-02). A type holding one of the words counts in that group; spaces and capitals do not matter.
+        // Types in no group are printed under their own name.
+        'scholarship_categories' => [
+            'Ministry' => ['ministry', 'ក្រសួង'],
+            'Chairman' => ['chairman', 'te laurent'],
+            'Board' => ['board', 'suy rocher', 'yong panha'],
+            'Lucky Draw' => ['lucky draw'],
+        ],
+
         // One high school, typed several ways: the name printed => the other ways it was typed (asked for
         // 2027-01-02). Writing "វិ.", spaces, "ហស" for ហ៊ុនសែន and the like are already handled by the code.
         'school_names' => [

@@ -10,6 +10,7 @@ import { useAuth } from "@/providers/auth-provider";
 import { dailyApi, type DailyFilters } from "./api";
 import { DailySheet, scopeLabel } from "./daily-sheet";
 import { TelegramCard } from "./telegram-card";
+import { TodayReport } from "./today-report";
 
 /** The daily record of a month, for one batch or campus if asked. */
 export function DailyView() {
@@ -54,6 +55,7 @@ export function DailyView() {
             />
           </div>
         </Card>
+        <TodayReport batchId={filters.batch_id} campusId={filters.campus_id} startOpen />
         {can("monthly-report.update") && <TelegramCard />}
         {error && !data ? (
           <Card>

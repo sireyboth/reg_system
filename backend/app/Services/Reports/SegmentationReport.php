@@ -11,7 +11,7 @@ use Illuminate\Support\Collection;
 
 /**
  * The "Segmentation Report": where the students of the chosen batches come from, by province of birth and by high
- * school, with female students. One sheet for each campus that has students, then all campuses together (or only
+ * school, their grade 12 grade and their scholarship, with female students. One sheet for each campus that has students, then all campuses together (or only
  * that last sheet, when asked).
  *
  * Read live from the main list. Everyone registered in the batch counts, whatever their status now: it describes
@@ -57,7 +57,7 @@ class SegmentationReport
         $students = $this->students()
             ->whereIn('batch_id', $batchIds)
             ->when($this->campusId !== null, fn ($q) => $q->where('campus_id', $this->campusId))
-            ->with('previousEducation:id,student_id,high_school')
+            ->with(['previousEducation:id,student_id,high_school,grade', 'scholarships:id,student_id,scholarship_type,discount'])
             ->get(['id', 'gender', 'campus_id', 'batch_id', 'place_of_birth', 'place_of_birth_en', 'place_of_birth_kh'])
             // A plain collection: on a model collection, except() means "without these ids".
             ->toBase();
@@ -169,6 +169,125 @@ class SegmentationReport
             ->all();
     }
 
+    /**
+     * One row of a grade or scholarship table: its students, and how many of them are in each batch.
+     *
+     * @param  array<int, string>  $batches  empty when only one batch is chosen
+     */
+    private function countRow(string $label, Collection $mine, array $batches): array
+    {
+        return [
+            'label' => $label,
+            'per_batch' => array_map(fn ($id) => $mine->where('batch_id', $id)->count(), array_keys($batches)),
+            'total' => $mine->count(),
+            'female' => $mine->where('gender', 'F')->count(),
+        ];
+    }
+
+    /** Grade 12 (Bac II) grade, in the order of config; a grade nobody has is left off. */
+    private function grades(Collection $students, array $batches): array
+    {
+        $by = $students->groupBy(fn (Student $s) => mb_strtoupper(trim((string) $s->previousEducation?->grade)));
+        $known = (array) config('students.exam_grades');
+        $order = [...$known, ...$by->keys()->map(fn ($g) => (string) $g)->diff([...$known, ''])->sort()->all()];
+
+        $rows = [];
+        foreach ($order as $grade) {
+            if ($by->has($grade)) {
+                $rows[] = $this->countRow("Grade {$grade}", $by->get($grade), $batches);
+            }
+        }
+        if ($by->has('')) {
+            $rows[] = $this->countRow('Not recorded', $by->get(''), $batches);
+        }
+
+        return $rows;
+    }
+
+    /**
+     * By scholarship group or discount, biggest first. A student with two different ones is counted in both.
+     */
+    private function scholarships(Collection $students, array $batches, string $field, string $blank): array
+    {
+        $none = 'No scholarship recorded';
+        $groups = [];
+        $names = [];
+        foreach ($students as $student) {
+            $labels = $student->scholarships->map(fn ($s) => $field === 'scholarship_type'
+                ? $this->category($s->scholarship_type)
+                : (trim((string) $s->discount) ?: $blank));
+            // "Staff" and "STAFF" are one type, printed as first seen.
+            foreach (($labels->isEmpty() ? collect([$none]) : $labels)->unique(fn ($l) => mb_strtolower($l)) as $label) {
+                $key = mb_strtolower($label);
+                $names[$key] ??= $label;
+                $groups[$key][] = $student;
+            }
+        }
+
+        $last = [mb_strtolower($blank), mb_strtolower($none)];
+
+        return collect($groups)
+            ->map(fn (array $mine, $key) => [$key, $this->countRow($names[$key], collect($mine), $batches)])
+            ->sortBy([
+                fn (array $a, array $b) => in_array($a[0], $last, true) <=> in_array($b[0], $last, true),
+                fn (array $a, array $b) => [$b[1]['total'], $a[1]['label']] <=> [$a[1]['total'], $b[1]['label']],
+            ])
+            ->map(fn (array $pair) => $pair[1])->values()->all();
+    }
+
+    /** The group a scholarship type belongs to; the numbered types (N1, N2, ...) are one line. */
+    private function category(?string $type): string
+    {
+        $text = trim((string) $type);
+        $plain = fn (string $v) => mb_strtolower(preg_replace('/[\s.]+/u', '', $v));
+
+        foreach ((array) config('students.segmentation.scholarship_categories') as $name => $words) {
+            foreach ($words as $word) {
+                if (str_contains($plain($text), $plain($word))) {
+                    return $name;
+                }
+            }
+        }
+
+        return match (true) {
+            $text === '' => 'No type written',
+            preg_match('/^N\d+$/i', $text) === 1 => 'Numbered (N1, N2, …)',
+            default => $text,
+        };
+    }
+
+    /**
+     * How many students of each scholarship group were offered each discount. Money amounts share one column.
+     *
+     * @return array{columns: list<string>, rows: list<array{label: string, cells: list<int>, total: int}>, totals: list<int>}
+     */
+    private function matrix(Collection $students): array
+    {
+        $offer = function (?string $discount): string {
+            $text = mb_strtoupper(trim((string) $discount));
+
+            return match (true) {
+                $text === '' => 'Not written',
+                str_contains($text, '$') => '$ amount',
+                default => $text,
+            };
+        };
+        $lines = $students->flatMap(fn (Student $s) => $s->scholarships->map(fn ($line) => [
+            'student' => $s->id, 'group' => $this->category($line->scholarship_type), 'offer' => $offer($line->discount),
+        ]));
+
+        // Percentages from small to big, then the others, with "Not written" at the end.
+        $columns = $lines->pluck('offer')->unique()->sortBy([fn (string $a, string $b) => [$a === 'Not written', ! str_ends_with($a, '%'), (float) $a, $a]
+            <=> [$b === 'Not written', ! str_ends_with($b, '%'), (float) $b, $b]])->values();
+        $count = fn (Collection $mine) => $columns->map(fn ($c) => $mine->where('offer', $c)->unique('student')->count())->all();
+
+        $rows = $lines->groupBy(fn (array $l) => mb_strtolower($l['group']))
+            ->map(fn (Collection $mine) => ['label' => $mine->first()['group'], 'cells' => $count($mine), 'total' => $mine->unique('student')->count()])
+            ->sortBy([fn (array $a, array $b) => [$b['total'], $a['label']] <=> [$a['total'], $b['label']]])->values()->all();
+
+        return ['columns' => $columns->all(), 'rows' => $rows, 'totals' => $count($lines)];
+    }
+
     private function sheet(string $campus, Collection $students, Collection $provinces, array $schoolNames, array $batches): array
     {
         $count = fn (string $label, ?string $labelKh, Collection $mine) => [
@@ -223,6 +342,10 @@ class SegmentationReport
             'female' => $students->where('gender', 'F')->count(),
             'batches' => array_values(array_map(fn ($label, $id) => $count($label, null, $students->where('batch_id', $id)), $batches, array_keys($batches))),
             'provinces' => array_column($places, 0),
+            'grades' => $this->grades($students, $batches),
+            'scholarship_types' => $this->scholarships($students, $batches, 'scholarship_type', 'No type written'),
+            'scholarship_discounts' => $this->scholarships($students, $batches, 'discount', 'No discount written'),
+            'scholarship_matrix' => $this->matrix($students),
             'school_count' => $students->pluck('school_key')->filter(fn ($key) => $key !== '')->unique()->count(),
             'school_groups' => $groups,
         ];

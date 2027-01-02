@@ -76,6 +76,30 @@ class SegmentationReportTest extends TestCase
         $this->assertSame(6, $both[0]['total']);
         $this->assertSame(['B24' => 5, 'B23' => 1], array_column($both[0]['batches'], 'total', 'label'));
         $this->getJson('/api/reports/segmentation?batches=1;2')->assertUnprocessable();
+
+        // Grades in their order, scholarships biggest first, each with its batches.
+        $mine = Student::where('batch_id', $batch->id)->orderBy('id')->get();
+        $mine[0]->previousEducation->update(['grade' => 'B']);
+        $mine[1]->previousEducation->update(['grade' => 'a']);
+        foreach (['N12', 'n13', 'Chairman'] as $i => $type) {
+            $mine[$i]->scholarships()->create(['source' => 'school', 'scholarship_type' => $type, 'discount' => '15%']);
+        }
+        $all = $this->getJson('/api/reports/segmentation?batches=all&total_only=1')->json('sheets.0');
+        $this->assertSame(['Grade A', 'Grade B', 'Not recorded'], array_column($all['grades'], 'label'));
+        $this->assertSame([1, 0], $all['grades'][0]['per_batch']);
+        $this->assertSame(['Numbered (N1, N2, …)', 'Chairman', 'No scholarship recorded'], array_column($all['scholarship_types'], 'label'));
+        $this->assertSame([2, 1, 3], array_column($all['scholarship_types'], 'total'));
+        $this->assertSame(3, $all['scholarship_discounts'][0]['total']);
+        $this->assertSame(['15%'], $all['scholarship_matrix']['columns']);
+        $this->assertSame([3], $all['scholarship_matrix']['totals']);
+
+        // The names the registrar counts under Chairman and Board.
+        $mine[3]->scholarships()->create(['source' => 'school', 'scholarship_type' => 'H.E TE LAURENT', 'discount' => '100%']);
+        $mine[4]->scholarships()->create(['source' => 'school', 'scholarship_type' => 'Suy Rocher', 'discount' => '250$']);
+        $again = $this->getJson('/api/reports/segmentation?batches=all&total_only=1')->json('sheets.0');
+        $types = collect($again['scholarship_types'])->pluck('total', 'label');
+        $this->assertSame([2, 1], [$types['Chairman'], $types['Board']]);
+        $this->assertSame(['15%', '100%', '$ amount'], $again['scholarship_matrix']['columns']);
     }
 
     public function test_one_high_school_typed_several_ways_has_one_key(): void

@@ -1,6 +1,6 @@
 import { Stamp } from "@/features/monthly-statistics/statistics-sheet";
 import { cn } from "@/lib/cn";
-import type { Segmentation, SegmentationPage, SegmentRow } from "./api";
+import type { CountRow, Segmentation, SegmentationPage, SegmentRow } from "./api";
 
 export const SEGMENTATION_WIDTH = 794;
 
@@ -55,6 +55,10 @@ export function SegmentationSheet({ data, page }: { data: Segmentation; page: Se
 
       <ProvinceChart page={page} />
       <ProvinceTable page={page} />
+      <CountTable page={page} title="3. Grade 12 results (A to F)" name="Grade · និន្ទេស" rows={page.grades} />
+      <CountTable page={page} title="4. Scholarship by group" name="Scholarship group" rows={page.scholarship_types} />
+      <CountTable page={page} title="5. Scholarship by % offered" name="% offered" rows={page.scholarship_discounts} />
+      <MatrixTable page={page} />
       <SchoolTable page={page} closing={<Signing date={date} />} />
     </div>
   );
@@ -164,6 +168,104 @@ function ProvinceTable({ page }: { page: SegmentationPage }) {
   );
 }
 
+/** Students counted by grade or scholarship, with a column for each batch when several are chosen. */
+function CountTable({ page, title, name, rows }: { page: SegmentationPage; title: string; name: string; rows: CountRow[] }) {
+  return (
+    <section className="keep mt-4">
+      <h3 className="mb-1.5 border-l-4 border-[#1e4fa3] pl-2 text-[13px] font-bold">{title}</h3>
+      <table className="w-full border-collapse">
+        <thead>
+          <tr>
+            <th className={cn(head, "text-left")}>{name}</th>
+            {page.batches.map((b) => (
+              <th key={b.label} className={head}>
+                {b.label}
+              </th>
+            ))}
+            <th className={cn(head, "w-20")}>Total</th>
+            <th className={cn(head, "w-20")}>Female</th>
+            <th className={cn(head, "w-16")}>%</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.label}>
+              <td className={cn(cell, "font-semibold")}>{row.label}</td>
+              {row.per_batch.map((n, i) => (
+                <td key={i} className={cn(cell, "text-center")}>
+                  {figure(n)}
+                </td>
+              ))}
+              <td className={cn(cell, "text-center font-bold")}>{figure(row.total)}</td>
+              <td className={cn(cell, "text-center")}>{figure(row.female)}</td>
+              <td className={cn(cell, "text-center text-[#555]")}>{share(row.total, page.total)}</td>
+            </tr>
+          ))}
+          <tr className="bg-[#dbe7fb] font-bold">
+            <td className={cell}>TOTAL STUDENTS · និស្សិតសរុប</td>
+            {page.batches.map((b) => (
+              <td key={b.label} className={cn(cell, "text-center")}>
+                {figure(b.total)}
+              </td>
+            ))}
+            <td className={cn(cell, "text-center")}>{nf.format(page.total)}</td>
+            <td className={cn(cell, "text-center")}>{figure(page.female)}</td>
+            <td className={cn(cell, "text-center")}>{share(page.total, page.total)}</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+/** Which group was offered which discount. */
+function MatrixTable({ page }: { page: SegmentationPage }) {
+  const { columns, rows, totals } = page.scholarship_matrix;
+  if (rows.length === 0) return null;
+  const narrow = "border border-[#93acd6] px-1 py-[1px] text-center leading-5";
+
+  return (
+    <section className="keep mt-4">
+      <h3 className="mb-1.5 border-l-4 border-[#1e4fa3] pl-2 text-[13px] font-bold">6. Scholarship group by % offered</h3>
+      <table className="w-full border-collapse text-[11px]">
+        <thead>
+          <tr className="bg-[#dbe7fb]">
+            <th className={cn(narrow, "text-left")}>Group</th>
+            {columns.map((c) => (
+              <th key={c} className={narrow}>
+                {c}
+              </th>
+            ))}
+            <th className={narrow}>Students</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.label}>
+              <td className={cn(narrow, "text-left font-semibold")}>{row.label}</td>
+              {row.cells.map((n, i) => (
+                <td key={columns[i]} className={narrow}>
+                  {figure(n)}
+                </td>
+              ))}
+              <td className={cn(narrow, "font-bold")}>{figure(row.total)}</td>
+            </tr>
+          ))}
+          <tr className="bg-[#dbe7fb] font-bold">
+            <td className={cn(narrow, "text-left")}>TOTAL</td>
+            {totals.map((n, i) => (
+              <td key={columns[i]} className={narrow}>
+                {figure(n)}
+              </td>
+            ))}
+            <td className={narrow}>{figure(rows.reduce((sum, r) => sum + r.total, 0))}</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
 /**
  * The high schools under their province. Rows are printed in blocks that never break across pages: a province's
  * name stays with its first schools, and the last rows stay with `closing`, so neither is left alone.
@@ -199,7 +301,7 @@ function SchoolTable({ page, closing }: { page: SegmentationPage; closing: React
   });
 
   return (
-    <Section title={`3. High schools by province (${nf.format(page.school_count)} schools)`} name="High school · វិទ្យាល័យ">
+    <Section title={`7. High schools by province (${nf.format(page.school_count)} schools)`} name="High school · វិទ្យាល័យ">
       {blocks.map((block, i) => (
         <tbody key={block[0].key} className="keep">
           {block.map((line) => line.node)}

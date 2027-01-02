@@ -6,6 +6,9 @@ export type SegmentationFilters = { batches?: string; campus_id?: string; total_
 
 export type SegmentRow = { label: string; label_kh: string | null; total: number; female: number };
 
+/** A grade or scholarship line; `per_batch` follows the page's batches (empty for one batch). */
+export type CountRow = { label: string; per_batch: number[]; total: number; female: number };
+
 export type SegmentationPage = {
   campus_label: string;
   total: number;
@@ -13,6 +16,11 @@ export type SegmentationPage = {
   /** Only when more than one batch is chosen. */
   batches: SegmentRow[];
   provinces: SegmentRow[];
+  grades: CountRow[];
+  scholarship_types: CountRow[];
+  scholarship_discounts: CountRow[];
+  /** Students of each scholarship group (rows) by discount offered (columns). */
+  scholarship_matrix: { columns: string[]; rows: { label: string; cells: number[]; total: number }[]; totals: number[] };
   school_count: number;
   /** The high schools of each province's students, biggest province and biggest school first. */
   school_groups: (SegmentRow & { schools: SegmentRow[] })[];

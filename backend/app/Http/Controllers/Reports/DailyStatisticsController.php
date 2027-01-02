@@ -6,11 +6,13 @@ use App\Http\Controllers\Controller;
 use App\Models\AppSetting;
 use App\Services\Reports\DailyStatistics;
 use App\Services\Reports\DailyStatisticsSender;
+use App\Services\Reports\DailyTodayExporter;
 use App\Services\Reports\YearOneBoard;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 /** Daily Statistics: the Year 1 payment board, the day-by-day record and its Telegram send. */
 class DailyStatisticsController extends Controller
@@ -79,6 +81,34 @@ class DailyStatisticsController extends Controller
         abort_if($campus !== null && $campuses !== null && ! in_array($campus, $campuses, true), 403, 'This campus is not one of yours.');
 
         return response()->json((new DailyStatistics($filters['month'] ?? null, isset($filters['batch_id']) ? (int) $filters['batch_id'] : null, $campus, $campuses))->toArray());
+    }
+
+    public function day(Request $request): JsonResponse
+    {
+        return response()->json($this->dayReport($request));
+    }
+
+    public function exportDay(Request $request, DailyTodayExporter $exporter): BinaryFileResponse
+    {
+        $report = $this->dayReport($request);
+        $path = tempnam(sys_get_temp_dir(), 'daily-report').'.xlsx';
+        $exporter->write($report, $path);
+
+        return response()->download($path, "daily-report-{$report['date']}.xlsx", [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ])->deleteFileAfterSend();
+    }
+
+    private function dayReport(Request $request): array
+    {
+        $filters = $request->validate([
+            'date' => ['nullable', 'date_format:Y-m-d'], 'batch_id' => ['nullable', 'integer'], 'campus_id' => ['nullable', 'integer'],
+        ]);
+        $campus = isset($filters['campus_id']) ? (int) $filters['campus_id'] : null;
+        $campuses = $request->user()->campusIds();
+        abort_if($campus !== null && $campuses !== null && ! in_array($campus, $campuses, true), 403, 'This campus is not one of yours.');
+
+        return (new DailyStatistics(null, isset($filters['batch_id']) ? (int) $filters['batch_id'] : null, $campus, $campuses))->day($filters['date'] ?? null);
     }
 
     public function telegram(Request $request): JsonResponse
