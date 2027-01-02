@@ -12,8 +12,10 @@ export type Board = {
   /** The day shown. */
   date: string;
   today: string;
-  /** "live" = today; "saved" = as kept that day; "calculated" = counted from Date Register. */
-  source: "live" | "saved" | "calculated";
+  /** "live" = today; "saved" = as kept that day; "calculated" = counted from Date Register; "closed" = the season's final figures. */
+  source: "live" | "saved" | "calculated" | "closed";
+  /** The enrolment season was closed on this day; null while it is open. */
+  closed: { date: string; by: string | null } | null;
   saved_at: string | null;
   /** "4:23 PM"; null for a past day that was not saved. */
   time: string | null;
@@ -76,8 +78,13 @@ export type Daily = {
   out: Record<string, string>;
   days: (Counts & { date: string })[];
   total: Counts;
-  campuses: { id: number; label: string; code: string | null; today: Counts; month: Counts }[];
+  /** Campuses with something in the month: the tables. */
+  campuses: CampusCounts[];
+  /** Every campus in use: the big cards. */
+  campus_cards: CampusCounts[];
 };
+
+export type CampusCounts = { id: number; label: string; code: string | null; today: Counts; month: Counts };
 
 export type Short = { new: number; in: number; out: number };
 
@@ -116,6 +123,8 @@ export const dailyApi = {
   exportDay: (filters: DayFilters) => downloadFile("/reports/daily-statistics/day/export", filters, "daily-report.xlsx"),
   board: (filters: BoardFilters, signal?: AbortSignal) => api.get<Board>("/reports/year-one", { query: filters, signal }),
   saveBoard: (settings: BoardSettings) => api.put<void>("/reports/year-one", settings),
+  closeSeason: (batch_id: number) => api.post<void>("/reports/year-one/close", { batch_id }),
+  reopenSeason: (batch_id: number) => api.post<void>("/reports/year-one/reopen", { batch_id }),
   daily: (filters: DailyFilters, signal?: AbortSignal) => api.get<Daily>("/reports/daily-statistics", { query: filters, signal }),
   telegram: (signal?: AbortSignal) => api.get<TelegramSettings>("/reports/daily-statistics/telegram", { signal }),
   saveTelegram: (settings: { to: string; enabled: boolean }) => api.put<TelegramSettings>("/reports/daily-statistics/telegram", settings),

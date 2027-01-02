@@ -10,6 +10,7 @@ use App\Models\Intake;
 use App\Models\Major;
 use App\Models\Shift;
 use App\Models\Student;
+use App\Models\User;
 use App\Models\YearOneRecord;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -22,9 +23,15 @@ use Illuminate\Support\Collection;
  * Earlier batches are counted the same way, unless the office typed the figure (old data may be incomplete).
  * The plan (target) and the enrolment dates are typed by the office and kept per batch; config holds the
  * registrar's starting figures (students.year_one).
+ * When the office closes a batch's enrolment season, its board is frozen as it stands: that is the figure
+ * later years are compared with. Students can still be registered, and every other report goes on counting.
  */
 class YearOneBoard
 {
+    private ?Collection $shifts = null;
+
+    private ?Collection $majors = null;
+
     /**
      * @param  list<int>|null  $campusIds  the user's campuses; null = every campus
      */
@@ -32,6 +39,44 @@ class YearOneBoard
 
     /** Campus names as the office renamed them on the board, for every batch. */
     public const NAMES_KEY = 'year_one_board_names';
+
+    private static function closedKey(int $batchId): string
+    {
+        return "year_one_closed:{$batchId}";
+    }
+
+    /** @return ?array{date: string, at: string, by: ?string, data: array, registered: list<array>} the closed season */
+    public static function closed(int $batchId): ?array
+    {
+        return json_decode((string) AppSetting::get(self::closedKey($batchId)), true) ?: null;
+    }
+
+    /** Freezes the chosen batch's board as it is now. Every campus is kept, whoever closes it. */
+    public function close(User $by): void
+    {
+        $all = new self($this->batchId);
+        [$batches, $batch] = $all->batches();
+        if (! $batch || self::closed($batch->id)) {
+            return;
+        }
+        $today = AttendanceClass::localToday()->format('Y-m-d');
+        $paid = $all->paid([$batch->id, ...$all->previous($batches, $batch)->pluck('id')->all()]);
+        $data = $all->build($batches, $batch, $paid, $today);
+
+        AppSetting::put(self::closedKey($batch->id), json_encode([
+            'date' => $today,
+            'at' => now()->toIso8601String(),
+            'by' => $by->name,
+            'data' => $data,
+            // Who registered on the last day, so that day's list does not grow afterwards.
+            'registered' => $all->registered($paid->where('batch_id', $batch->id), $today, array_column($data['campuses'], 'id')),
+        ]), $by->id);
+    }
+
+    public static function reopen(int $batchId, User $by): void
+    {
+        AppSetting::put(self::closedKey($batchId), null, $by->id);
+    }
 
     /** @return array<int, string> campus id => name */
     public static function names(): array
@@ -65,8 +110,12 @@ class YearOneBoard
         [$batches, $batch] = $this->batches();
         $options = $batches->map(fn (Batch $b) => ['id' => $b->id, 'label' => $b->code ?: $b->name_en])->all();
         if (! $batch) {
-            return ['batch_id' => null, 'batch_label' => null, 'batches' => $options, 'date' => $date, 'today' => $today->format('Y-m-d'), 'saved_at' => null, 'source' => 'live', 'campuses' => [], 'days' => []];
+            return ['batch_id' => null, 'batch_label' => null, 'batches' => $options, 'date' => $date, 'today' => $today->format('Y-m-d'), 'saved_at' => null, 'source' => 'live', 'closed' => null, 'campuses' => [], 'days' => []];
         }
+        $closed = self::closed($batch->id);
+        // A closed season ends on the day it was closed.
+        $date = $closed ? min($date, $closed['date']) : $date;
+        $final = $closed && $date === $closed['date'];
 
         $paid = $this->paid([$batch->id, ...$this->previous($batches, $batch)->pluck('id')->all()]);
         $month = substr($date, 0, 7);
@@ -74,8 +123,14 @@ class YearOneBoard
             ->whereDate('date', '>=', "{$month}-01")->whereDate('date', '<=', "{$month}-31")
             ->get()->keyBy(fn (YearOneRecord $r) => $r->date->format('Y-m-d'));
 
-        $saved = $date < $today->format('Y-m-d') ? $records->get($date) : null;
-        $data = $saved ? $this->onlyMine($saved->data) : $this->build($batches, $batch, $paid, $date);
+        $saved = ! $final && $date < $today->format('Y-m-d') ? $records->get($date) : null;
+        $data = match (true) {
+            $final => $this->onlyMine($closed['data']),
+            $saved !== null => $this->onlyMine($saved->data),
+            default => $this->build($batches, $batch, $paid, $date),
+        };
+        $savedAt = $final ? CarbonImmutable::parse($closed['at']) : $saved?->updated_at;
+        $savedAt = $savedAt?->setTimezone($today->timezone)->format('g:i A');
 
         return [
             'batch_id' => $batch->id,
@@ -83,14 +138,15 @@ class YearOneBoard
             'batches' => $options,
             'date' => $date,
             'today' => $today->format('Y-m-d'),
-            'saved_at' => $saved?->updated_at->setTimezone($today->timezone)->format('g:i A'),
+            'saved_at' => $savedAt,
             // The time on the sheet: now for today, the time it was saved for a past day.
-            'time' => $saved?->updated_at->setTimezone($today->timezone)->format('g:i A')
+            'time' => $savedAt
                 ?? ($date === $today->format('Y-m-d') ? CarbonImmutable::now($today->timezone)->format('g:i A') : null),
             'batch_number' => (int) preg_replace('/\D/', '', (string) ($batch->code ?: $batch->name_en)),
-            'source' => $saved ? 'saved' : ($date === $today->format('Y-m-d') ? 'live' : 'calculated'),
+            'source' => $final ? 'closed' : ($saved ? 'saved' : ($date === $today->format('Y-m-d') ? 'live' : 'calculated')),
+            'closed' => $closed ? ['date' => $closed['date'], 'by' => $closed['by']] : null,
             ...$this->withTotals($data),
-            'days' => $this->days($batch, $data['campuses'], $paid, $records, $month),
+            'days' => $this->days($batch, $data['campuses'], $paid, $records, $month, $closed),
         ];
     }
 
@@ -104,7 +160,7 @@ class YearOneBoard
             return;
         }
         [$batches, $batch] = (new self)->batches();
-        if (! $batch) {
+        if (! $batch || self::closed($batch->id)) {
             return;
         }
         $date = AttendanceClass::localToday()->format('Y-m-d');
@@ -184,12 +240,14 @@ class YearOneBoard
                 $typed = $settings['previous'][$b->id] ?? [];
                 $list = $paid->where('batch_id', $b->id);
                 $given = (array) config('students.year_one.history.'.($b->code ?: $b->name_en));
+                $final = self::closed($b->id)['data']['total']['values'] ?? [];
 
                 return [
                     'batch_id' => $b->id, 'label' => $b->code ?: $b->name_en, 'year' => $this->year($b),
                     'typed' => array_map('intval', array_keys($typed)),
-                    // Typed, else the registrar's figure, else counted. A batch never loaded is a dash, not a zero.
-                    'values' => $values(fn ($campus) => $typed[$campus] ?? $given[$keys[$campus] ?? ''] ?? ($list->isEmpty() ? null : $list->where('campus_id', $campus)->count())),
+                    // Typed, else the figure its season closed with, else the registrar's, else counted. A batch never
+                    // loaded is a dash, not a zero.
+                    'values' => $values(fn ($campus) => $typed[$campus] ?? $final[$campus] ?? $given[$keys[$campus] ?? ''] ?? ($list->isEmpty() ? null : $list->where('campus_id', $campus)->count())),
                 ];
             })->all(),
             'dates' => $settings['dates'] ?? $campuses
@@ -314,9 +372,10 @@ class YearOneBoard
      * The month day by day, newest first: the total of each campus at the end of the day and how much it
      * rose since the day before. A day with a saved record shows it; today and unsaved days are counted.
      */
-    private function days(Batch $batch, array $campuses, Collection $paid, Collection $records, string $month): array
+    private function days(Batch $batch, array $campuses, Collection $paid, Collection $records, string $month, ?array $closed): array
     {
         $today = AttendanceClass::localToday()->format('Y-m-d');
+        $last = $closed['date'] ?? $today;
         $ids = array_column($campuses, 'id');
         $students = $paid->where('batch_id', $batch->id);
         $targets = array_intersect_key($this->plan($batch), array_flip($ids));
@@ -328,21 +387,6 @@ class YearOneBoard
             return array_combine($ids, array_map(fn ($id) => $counts->get($id, 0) + ($extra[$id] ?? 0), $ids));
         };
 
-        $shifts = Shift::query()->pluck('name_en', 'id');
-        $majors = Major::query()->pluck('name_en', 'id');
-        // Who registered that day: how many of each campus, shift and major.
-        $detail = fn (string $date) => $students->where('date', $date)->whereIn('campus_id', $ids)
-            ->groupBy(fn ($s) => "{$s['campus_id']}|{$s['shift_id']}|{$s['major_id']}")
-            ->map(fn (Collection $same) => [
-                'campus_id' => $same->first()['campus_id'],
-                'shift' => $shifts[$same->first()['shift_id']] ?? 'No shift',
-                'major' => $majors[$same->first()['major_id']] ?? 'No major',
-                'total' => $same->count(),
-                'female' => $same->where('gender', 'F')->count(),
-            ])
-            ->sortBy([fn (array $a, array $b) => [array_search($a['campus_id'], $ids), $a['shift'], $a['major']] <=> [array_search($b['campus_id'], $ids), $b['shift'], $b['major']]])
-            ->values()->all();
-
         $first = CarbonImmutable::parse("{$month}-01");
         // The first row's rise needs the day before it.
         $eve = $first->subDay()->format('Y-m-d');
@@ -350,28 +394,51 @@ class YearOneBoard
         $previous = $before ? array_intersect_key($before->data['total']['values'], array_flip($ids)) : $calculated($eve);
 
         $days = [];
-        for ($day = $first; $day->format('Y-m') === $month && $day->format('Y-m-d') <= $today; $day = $day->addDay()) {
+        for ($day = $first; $day->format('Y-m') === $month && $day->format('Y-m-d') <= $last; $day = $day->addDay()) {
             $date = $day->format('Y-m-d');
-            $record = $date < $today ? $records->get($date) : null;
-            $values = $record ? array_intersect_key($record->data['total']['values'], array_flip($ids)) : $calculated($date);
+            $final = $closed && $date === $closed['date'];
+            $record = ! $final && $date < $today ? $records->get($date) : null;
+            $kept = $final ? $closed['data'] : $record?->data;
+            $values = $kept ? array_intersect_key($kept['total']['values'], array_flip($ids)) : $calculated($date);
             $change = [];
             foreach ($values as $id => $value) {
                 $change[$id] = $value - ($previous[$id] ?? 0);
             }
             $days[] = [
                 'date' => $date,
-                'source' => $record ? 'saved' : ($date === $today ? 'live' : 'calculated'),
+                'source' => $final ? 'closed' : ($record ? 'saved' : ($date === $today ? 'live' : 'calculated')),
                 'values' => $values,
                 'change' => $change,
                 'total' => array_sum($values),
                 'total_change' => array_sum($change),
-                'registered' => $detail($date),
+                'registered' => $final
+                    ? array_values(array_filter($closed['registered'], fn (array $row) => in_array($row['campus_id'], $ids, true)))
+                    : $this->registered($students, $date, $ids),
                 'percent' => $this->percent(array_sum(array_intersect_key($values, $targets)), $targets === [] ? null : array_sum($targets)),
             ];
             $previous = $values;
         }
 
         return array_reverse($days);
+    }
+
+    /** @return list<array> who registered that day: how many of each campus, shift and major */
+    private function registered(Collection $students, string $date, array $ids): array
+    {
+        $this->shifts ??= Shift::query()->pluck('name_en', 'id');
+        $this->majors ??= Major::query()->pluck('name_en', 'id');
+
+        return $students->where('date', $date)->whereIn('campus_id', $ids)
+            ->groupBy(fn ($s) => "{$s['campus_id']}|{$s['shift_id']}|{$s['major_id']}")
+            ->map(fn (Collection $same) => [
+                'campus_id' => $same->first()['campus_id'],
+                'shift' => $this->shifts[$same->first()['shift_id']] ?? 'No shift',
+                'major' => $this->majors[$same->first()['major_id']] ?? 'No major',
+                'total' => $same->count(),
+                'female' => $same->where('gender', 'F')->count(),
+            ])
+            ->sortBy([fn (array $a, array $b) => [array_search($a['campus_id'], $ids), $a['shift'], $a['major']] <=> [array_search($b['campus_id'], $ids), $b['shift'], $b['major']]])
+            ->values()->all();
     }
 
     /** Students of these batches who paid Y1S1: their campus, intake and the day they registered. */

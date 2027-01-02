@@ -134,6 +134,33 @@ class DailyStatisticsTest extends TestCase
         $this->assertSame('New name', collect($this->getJson('/api/reports/year-one')->json('campuses'))->firstWhere('id', $campus->id)['label']);
     }
 
+    public function test_a_closed_season_keeps_its_figures_and_is_what_next_year_is_compared_with(): void
+    {
+        $this->student('active', '2027-01-15');
+        $this->student('active', '2027-01-02');
+        $this->actingAs($this->admin())->postJson('/api/reports/year-one/close', ['batch_id' => $this->batch->id])->assertNoContent();
+
+        // Registration goes on: the daily report counts it, the closed board does not.
+        $this->student('active', '2027-01-15');
+        Carbon::setTestNow('2027-01-20 05:00:00');
+        $this->student('active', '2027-01-20');
+
+        $board = $this->getJson("/api/reports/year-one?batch_id={$this->batch->id}")->assertOk()->json();
+        $this->assertSame(['closed', '2027-01-15', 2], [$board['source'], $board['date'], $board['total']['total']]);
+        $this->assertSame('2027-01-15', $board['closed']['date']);
+        $this->assertSame([2, 1], [$board['days'][0]['total'], $board['days'][0]['registered'][0]['total']]);
+        $this->assertSame(1, $this->getJson('/api/reports/daily-statistics/day')->json('total.today.new'));
+        $this->putJson('/api/reports/year-one', ['batch_id' => $this->batch->id, 'targets' => [], 'previous' => [], 'dates' => []])->assertStatus(422);
+
+        $next = Batch::create(['code' => 'B25', 'name_en' => 'B25']);
+        $row = $this->getJson("/api/reports/year-one?batch_id={$next->id}")->json('previous.0');
+        $this->assertSame(['B24', 2], [$row['label'], $row['total']]);
+
+        $this->postJson('/api/reports/year-one/reopen', ['batch_id' => $this->batch->id])->assertNoContent();
+        $board = $this->getJson("/api/reports/year-one?batch_id={$this->batch->id}")->json();
+        $this->assertSame(['live', null, 4], [$board['source'], $board['closed'], $board['total']['total']]);
+    }
+
     public function test_each_day_is_kept_as_it_was_and_unsaved_days_are_counted_from_date_register(): void
     {
         $this->student('active', '2027-01-10');
@@ -181,6 +208,17 @@ class DailyStatisticsTest extends TestCase
         $this->assertSame([1, 0], [$older['total']['total_in'], $older['total']['total_out']]);
     }
 
+    public function test_the_big_cards_show_every_campus_in_use_and_the_tables_only_the_busy_ones(): void
+    {
+        $this->student('active', '2027-01-15');
+        $this->student('active', '2026-05-01', $this->second);
+
+        $daily = $this->actingAs($this->admin())->getJson('/api/reports/daily-statistics')->assertOk()->json();
+
+        $this->assertSame([$this->main->id], array_column($daily['campuses'], 'id'));
+        $this->assertSame([$this->main->id, $this->second->id], array_column($daily['campus_cards'], 'id'));
+    }
+
     public function test_the_evening_send_goes_once_and_only_when_switched_on(): void
     {
         config(['services.telegram.bot_token' => 'test-token']);
@@ -197,6 +235,13 @@ class DailyStatisticsTest extends TestCase
         $this->assertSame('already', $sender->sendDaily());
         Http::assertSentCount(1);
         Http::assertSent(fn ($request) => $request['chat_id'] === 42 && str_contains($request['text'], 'Daily student statistics'));
+    }
+
+    public function test_a_campus_user_cannot_close_the_season(): void
+    {
+        $user = $this->admin();
+        $user->campuses()->sync([$this->main->id]);
+        $this->actingAs($user->fresh())->postJson('/api/reports/year-one/close', ['batch_id' => $this->batch->id])->assertForbidden();
     }
 
     public function test_a_campus_user_cannot_change_another_campus_or_the_telegram_send(): void

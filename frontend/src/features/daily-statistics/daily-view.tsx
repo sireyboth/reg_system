@@ -1,13 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { Printer } from "@/components/icons";
-import { ButtonLink, Card, ErrorState, FitWidth, Input, PageContainer, PageHeader, Skeleton } from "@/components/ui";
+import { Printer, RefreshCw } from "@/components/icons";
+import { Button, ButtonLink, Card, ErrorState, FitWidth, Input, PageContainer, PageHeader, Skeleton } from "@/components/ui";
 import { ChoiceSelect } from "@/features/students/shared";
 import { useRequest } from "@/hooks/use-request";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
 import { dailyApi, type DailyFilters } from "./api";
+import { DailyBoard } from "./daily-board";
 import { DailySheet, DAILY_WIDTH, scopeLabel } from "./daily-sheet";
 import { TelegramCard } from "./telegram-card";
 import { TodayReport } from "./today-report";
@@ -27,9 +28,14 @@ export function DailyView() {
         description="New registrations, students coming in and going out, day by day."
         actions={
           data ? (
-            <ButtonLink href={`/monthly-report/daily/print${query ? `?${query}` : ""}`} leftIcon={Printer}>
-              Print / PDF
-            </ButtonLink>
+            <>
+              <Button variant="outline" leftIcon={RefreshCw} loading={loading} loadingText="Updating…" onClick={() => refetch()}>
+                Update data
+              </Button>
+              <ButtonLink href={`/monthly-report/daily/print${query ? `?${query}` : ""}`} leftIcon={Printer}>
+                Print / PDF
+              </ButtonLink>
+            </>
           ) : undefined
         }
       />
@@ -55,6 +61,7 @@ export function DailyView() {
             />
           </div>
         </Card>
+        {data && <DailyBoard data={data} />}
         <TodayReport batchId={filters.batch_id} campusId={filters.campus_id} startOpen />
         {can("monthly-report.update") && <TelegramCard />}
         {error && !data ? (

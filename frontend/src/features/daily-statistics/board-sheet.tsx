@@ -16,8 +16,11 @@ const cell = "whitespace-nowrap border-b border-[#e3e6ee] px-2 py-1 text-center 
 /** The Year 1 payment board: enrolled today and in all, for every campus; then the plan, earlier years and day by day. */
 export function BoardSheet({ board, onPick }: { board: Board; onPick?: (date: string) => void }) {
   const isToday = board.date === board.today;
-  const source =
-    board.source === "live" ? "Live figures" : board.source === "saved" ? `Saved record · ${board.saved_at}` : "Not saved that day: counted from Date Register";
+  const source = board.closed
+    ? board.source === "closed"
+      ? `Season closed ${shortDate(board.closed.date)} · final figures`
+      : `Season closed ${shortDate(board.closed.date)}`
+    : board.source === "live" ? "Live figures" : board.source === "saved" ? `Saved record · ${board.saved_at}` : "Not saved that day: counted from Date Register";
   // An intake nobody is in is left off.
   const intakes = board.intakes.filter((i) => (i.total ?? 0) > 0);
   const campuses = board.campuses.map((c, i) => ({
@@ -70,14 +73,14 @@ export function BoardSheet({ board, onPick }: { board: Board; onPick?: (date: st
 
       <section className="keep mt-4 flex flex-col gap-3 @3xl:flex-row">
         {[whole].map((c) => (
-          <article key={c.key} className="rounded-xl bg-[#17365f] p-4 text-center text-white @3xl:w-[300px] @3xl:shrink-0">
-            <h3 className="text-lg font-bold leading-relaxed text-white">{c.name}</h3>
+          <article key={c.key} className="rounded-xl bg-[#17365f] p-3 text-center text-white @3xl:w-[250px] @3xl:shrink-0">
+            <h3 className="text-base font-bold leading-relaxed text-white">{c.name}</h3>
             <p className="mt-1 text-xs font-semibold uppercase tracking-wide text-white/90">{isToday ? "Enrolled today" : "Enrolled that day"}</p>
-            <p className="text-[96px] font-bold leading-none tabular-nums text-[#ffd666]">{number(c.today)}</p>
-            <p className="min-h-5 text-base font-semibold text-white/85">{female(c.femaleToday)}</p>
+            <p className="text-[68px] font-bold leading-none tabular-nums text-[#ffd666]">{number(c.today)}</p>
+            <p className="min-h-5 text-sm font-semibold text-white/85">{female(c.femaleToday)}</p>
             <div className="mt-3 border-t border-white/25 pt-3">
               <p className="text-xs font-semibold uppercase tracking-wide text-white/90">Total {board.batch_label} since enrolment started</p>
-              <p className="text-[48px] font-bold leading-tight tabular-nums">{number(c.paid)}</p>
+              <p className="text-[36px] font-bold leading-tight tabular-nums">{number(c.paid)}</p>
               <p className="min-h-5 font-semibold text-white/85">{female(c.female)}</p>
               <Intakes rows={c.intakes} />
             </div>
@@ -88,20 +91,20 @@ export function BoardSheet({ board, onPick }: { board: Board; onPick?: (date: st
         ))}
         <div className="grid flex-1 grid-cols-2 gap-2 @xl:grid-cols-4 @2xl:gap-3 @3xl:grid-cols-2 @5xl:grid-cols-4">
           {campuses.map((c) => (
-            <article key={c.key} className="flex flex-col gap-3 rounded-xl border border-[#d5d9e4] p-3 text-center" style={{ borderTop: `6px solid ${c.colour}` }}>
+            <article key={c.key} className="flex flex-col gap-2 rounded-xl border border-[#d5d9e4] p-3 text-center" style={{ borderTop: `6px solid ${c.colour}` }}>
               {/* Two lines high for every campus, so a long name wraps and the figures stay level. */}
-              <h3 className="flex min-h-12 items-center justify-center text-lg font-bold leading-tight">{c.name}</h3>
-              <p className="text-[72px] font-bold leading-none tabular-nums @2xl:text-[92px]" style={{ color: c.today ? c.colour : "#aab1c2" }}>
+              <h3 className="flex min-h-10 items-center justify-center text-base font-bold leading-tight">{c.name}</h3>
+              <p className="text-[52px] font-bold leading-none tabular-nums @2xl:text-[64px]" style={{ color: c.today ? c.colour : "#aab1c2" }}>
                 {number(c.today)}
               </p>
-              <p className="min-h-6 text-base font-semibold text-[#5a6478]">{female(c.femaleToday)}</p>
-              <div className="border-t border-[#e3e6ee] pt-3">
+              <p className="min-h-5 text-sm font-semibold text-[#5a6478]">{female(c.femaleToday)}</p>
+              <div className="border-t border-[#e3e6ee] pt-2">
                 <p className="text-xs font-semibold uppercase text-[#7a8299]">Total since start</p>
-                <p className="text-[40px] font-bold leading-tight tabular-nums @2xl:text-[46px]">{number(c.paid)}</p>
-                <p className="min-h-6 text-base text-[#5a6478]">{female(c.female)}</p>
+                <p className="text-[30px] font-bold leading-tight tabular-nums @2xl:text-[34px]">{number(c.paid)}</p>
+                <p className="min-h-5 text-sm text-[#5a6478]">{female(c.female)}</p>
                 <Intakes rows={c.intakes} />
               </div>
-              <div className="mt-auto border-t border-[#e3e6ee] pt-3">
+              <div className="mt-auto border-t border-[#e3e6ee] pt-2">
                 <Plan plan={c.plan} percent={c.percent} colour={c.colour} />
               </div>
             </article>
@@ -137,8 +140,8 @@ export function BoardSheet({ board, onPick }: { board: Board; onPick?: (date: st
       </section>
 
       <section className="mt-6">
-        <h3 className="mb-2 text-base font-bold">Day by day: Year 1 paid, all campuses · {monthName(board.date.slice(0, 7))}</h3>
-        <ol className="flex flex-col gap-3">
+        <h3 className="mb-2 text-sm font-bold">Day by day: Year 1 paid, all campuses · {monthName(board.date.slice(0, 7))}</h3>
+        <ol className="flex flex-col gap-2">
           {board.days.map((day) => (
             <Day key={day.date} day={day} campuses={board.campuses} chosen={day.date === board.date} onPick={onPick} />
           ))}
@@ -174,7 +177,7 @@ export function BoardSheet({ board, onPick }: { board: Board; onPick?: (date: st
 
 function Bar({ value, colour }: { value: number | null; colour: string }) {
   return (
-    <div className="mt-1 h-3 overflow-hidden rounded-full bg-[#e3e6ee]">
+    <div className="mt-1 h-2 overflow-hidden rounded-full bg-[#e3e6ee]">
       <div className="h-full rounded-full" style={{ width: `${Math.min(value ?? 0, 100)}%`, background: colour }} />
     </div>
   );
@@ -194,17 +197,17 @@ function Day({ day, campuses, chosen, onPick }: { day: Board["days"][number]; ca
     <li className={cn("keep overflow-hidden rounded-xl border", chosen ? "border-[#d9a400]" : "border-[#d5d9e4]")}>
       <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2", chosen ? "bg-[#fff6d8]" : "bg-[#f3f5fa]")}>
         {onPick ? (
-          <button type="button" className="text-lg font-bold" onClick={() => onPick(day.date)}>
+          <button type="button" className="text-[15px] font-bold" onClick={() => onPick(day.date)}>
             {title}
           </button>
         ) : (
-          <p className="text-lg font-bold">{title}</p>
+          <p className="text-[15px] font-bold">{title}</p>
         )}
-        <p className={cn("rounded-full px-3 py-0.5 text-sm font-bold", added ? "bg-[#8c1c13] text-white" : "bg-[#e3e6ee] text-[#7a8299]")}>
+        <p className={cn("rounded-full px-2.5 py-0.5 text-xs font-bold", added ? "bg-[#8c1c13] text-white" : "bg-[#e3e6ee] text-[#7a8299]")}>
           {added ? `${number(added)} new` : "No new student"}
         </p>
-        <p className="ml-auto text-sm text-[#5a6478]">
-          Total <b className="text-lg tabular-nums text-[#17365f]">{number(day.total)}</b>
+        <p className="ml-auto text-[13px] text-[#5a6478]">
+          Total <b className="text-[15px] tabular-nums text-[#17365f]">{number(day.total)}</b>
           <Change value={day.total_change} />
           {day.percent !== null && <span className="ml-2">{percent(day.percent)} of plan</span>}
         </p>
@@ -213,7 +216,7 @@ function Day({ day, campuses, chosen, onPick }: { day: Board["days"][number]; ca
         {campuses.map((c) => (
           <div key={c.id} className="bg-white px-3 py-1.5">
             <dt className="truncate text-xs font-semibold text-[#5a6478]">{c.label}</dt>
-            <dd className="text-lg font-bold tabular-nums">
+            <dd className="text-[15px] font-bold tabular-nums">
               {number(day.values[c.id])}
               <Change value={day.change[c.id] ?? 0} />
             </dd>
@@ -222,7 +225,7 @@ function Day({ day, campuses, chosen, onPick }: { day: Board["days"][number]; ca
       </dl>
       {day.registered.length > 0 && (
         <div className="overflow-x-auto border-t border-[#e3e6ee]">
-          <table className="w-full border-collapse text-sm">
+          <table className="w-full border-collapse text-[13px]">
             <thead>
               <tr className="text-left text-xs uppercase text-[#7a8299]">
                 <th scope="col" className="px-3 py-1 font-semibold">Campus</th>
@@ -238,7 +241,7 @@ function Day({ day, campuses, chosen, onPick }: { day: Board["days"][number]; ca
                   <td className="whitespace-nowrap px-3 py-1.5 font-semibold">{campuses.find((c) => c.id === row.campus_id)?.label}</td>
                   <td className="whitespace-nowrap px-3 py-1.5">{row.shift}</td>
                   <td className="px-3 py-1.5">{row.major}</td>
-                  <td className="px-3 py-1.5 text-center text-base font-bold tabular-nums text-[#8c1c13]">{row.total}</td>
+                  <td className="px-3 py-1.5 text-center font-bold tabular-nums text-[#8c1c13]">{row.total}</td>
                   <td className="px-3 py-1.5 text-center tabular-nums">{row.female || "–"}</td>
                 </tr>
               ))}
@@ -254,11 +257,11 @@ function Day({ day, campuses, chosen, onPick }: { day: Board["days"][number]; ca
 function Plan({ plan, percent: reached, colour }: { plan: number | null; percent: number | null; colour: string }) {
   return (
     <>
-      <p className="flex items-baseline justify-between gap-2 text-base">
+      <p className="flex items-baseline justify-between gap-2 text-sm">
         <span>Plan</span>
-        <b className="text-2xl tabular-nums">{number(plan)}</b>
+        <b className="text-lg tabular-nums">{number(plan)}</b>
       </p>
-      <p className="mt-2 text-[34px] font-bold leading-none tabular-nums">{percent(reached)}</p>
+      <p className="mt-1 text-[26px] font-bold leading-none tabular-nums">{percent(reached)}</p>
       <p className="mb-1 text-xs font-semibold uppercase opacity-70">of plan reached</p>
       <Bar value={reached} colour={colour} />
     </>
@@ -271,7 +274,7 @@ function Intakes({ rows: all }: { rows: { label: string; value: number | null | 
   const rows = all.filter((row) => (row.value ?? 0) > 0);
   if (rows.length === 0) return null;
   return (
-    <dl className="mt-1.5 flex flex-wrap justify-center gap-x-3 text-[15px]">
+    <dl className="mt-1 flex flex-wrap justify-center gap-x-3 text-[13px]">
       {rows.map((row) => (
         <div key={row.label} className="flex gap-1">
           <dt className="opacity-75">{row.label}</dt>

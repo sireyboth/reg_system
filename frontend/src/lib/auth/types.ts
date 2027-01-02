@@ -5,6 +5,8 @@ export type User = {
   avatarUrl?: string | null;
   /** Holds a super role: every permission. The backend already expands `permissions` for these users. */
   is_super?: boolean;
+  /** The campuses this user is limited to; empty = every campus. */
+  campus_ids?: number[];
   /** The REG-AWP unit whose part of the work plan this user edits. */
   awp_units?: number[];
   roles?: { id: number; name: string }[];

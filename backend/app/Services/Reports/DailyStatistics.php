@@ -62,6 +62,15 @@ class DailyStatistics
         $shown = $campuses->filter(fn (Campus $c) => $this->campusId !== null ? $c->id === $this->campusId : $events->contains('campus_id', $c->id))->values();
         $date = $today->format('Y-m-d');
 
+        $figures = fn (Campus $c) => [
+            'id' => $c->id, 'label' => $c->name_en, 'code' => $c->code,
+            'today' => $this->count($events->where('campus_id', $c->id)->where('date', $date)),
+            'month' => $this->count($events->where('campus_id', $c->id)),
+        ];
+        // The big cards show every campus that is in use, also on a quiet day; an old empty one stays out.
+        $used = Student::query()->distinct()->pluck('campus_id')->flip();
+        $cards = $campuses->filter(fn (Campus $c) => $this->campusId !== null ? $c->id === $this->campusId : $used->has($c->id) || $events->contains('campus_id', $c->id))->values();
+
         return [
             'month' => $first->format('Y-m'),
             'today' => $date,
@@ -74,11 +83,8 @@ class DailyStatistics
             'out' => config('students.daily_statistics.out'),
             'days' => $days,
             'total' => $this->count($events),
-            'campuses' => $shown->map(fn (Campus $c) => [
-                'id' => $c->id, 'label' => $c->name_en, 'code' => $c->code,
-                'today' => $this->count($events->where('campus_id', $c->id)->where('date', $date)),
-                'month' => $this->count($events->where('campus_id', $c->id)),
-            ])->all(),
+            'campuses' => $shown->map($figures)->all(),
+            'campus_cards' => $cards->map($figures)->all(),
         ];
     }
 

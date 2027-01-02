@@ -26,6 +26,30 @@ class DailyStatisticsController extends Controller
         return response()->json($board->toArray($filters['date'] ?? null));
     }
 
+    /** Ends a batch's Year 1 enrolment season: the board keeps its figures as they are now. */
+    public function closeSeason(Request $request): Response
+    {
+        (new YearOneBoard($this->seasonBatch($request)))->close($request->user());
+
+        return response()->noContent();
+    }
+
+    /** Undoes closing: the board counts from the student list again. */
+    public function reopenSeason(Request $request): Response
+    {
+        YearOneBoard::reopen($this->seasonBatch($request), $request->user());
+
+        return response()->noContent();
+    }
+
+    private function seasonBatch(Request $request): int
+    {
+        // The season is the whole school's, so a user of some campuses cannot end it.
+        abort_if($request->user()->campusIds() !== null, 403, 'Only a user of all campuses can close or reopen a season.');
+
+        return (int) $request->validate(['batch_id' => ['required', 'integer', 'exists:batches,id']])['batch_id'];
+    }
+
     /** The figures the office types: plan per campus, enrolment dates and earlier batches. */
     public function saveBoard(Request $request): Response
     {
@@ -41,6 +65,7 @@ class DailyStatisticsController extends Controller
             'dates.*.first' => ['nullable', 'date_format:Y-m-d'],
             'dates.*.second' => ['nullable', 'date_format:Y-m-d'],
         ]);
+        abort_if(YearOneBoard::closed((int) $data['batch_id']) !== null, 422, 'This Year 1 season is closed. Reopen it to change the board.');
         $campuses = $request->user()->campusIds();
         $saved = YearOneBoard::settings((int) $data['batch_id']);
 
