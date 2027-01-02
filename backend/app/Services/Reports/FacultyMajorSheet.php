@@ -100,7 +100,9 @@ class FacultyMajorSheet
             'campuses' => $list('campus'),
             'shifts' => $list('shift'),
             'batches' => $list('batch'),
+            // In the configured column order: Bachelor, then Associate.
             'degrees' => DegreeType::query()->whereIn('id', MonthlyReport::degreeIds())->get(['id', 'name_en', 'code'])
+                ->sortBy(fn ($d) => array_search($d->id, MonthlyReport::degreeIds()))->values()
                 ->map(fn ($d) => ['id' => $d->id, 'label' => $d->name_en, 'code' => $d->code])->all(),
             'detail_from_batch' => (string) $config['detail_from_batch'],
             'history' => array_values($history),
