@@ -311,8 +311,8 @@ export function FacultyPrintView() {
   const monthOptions = [...saved].reverse().map((m) => ({ value: m.month, label: m.label }));
 
   // Filtering narrows what the lists hold, so each keeps the choices it had before anything was picked.
-  const [choices, setChoices] = useState<Pick<FacultySheet, "campuses" | "shifts">>();
-  if (data && !choices) setChoices({ campuses: data.campuses, shifts: data.shifts });
+  const [choices, setChoices] = useState<Pick<FacultySheet, "campuses" | "shifts" | "faculties" | "majors" | "batches">>();
+  if (data && !choices) setChoices({ campuses: data.campuses, shifts: data.shifts, faculties: data.faculties, majors: data.majors, batches: data.batches });
 
   // A page that is still too tall (many majors or years) is shrunk to fit one sheet: A4 landscape less 8 mm margins.
   useEffect(() => {
@@ -373,6 +373,16 @@ export function FacultyPrintView() {
         )}
         <div className="w-48">
           <ChoiceSelect id="fp-campus" label="Campus" emptyLabel="All campuses" value={filters.campus_id ?? ""} onChange={set("campus_id")} options={options(choices?.campuses)} />
+        </div>
+        <div className="w-56">
+          {/* A dean picks their faculty; its majors are then the only ones offered. */}
+          <ChoiceSelect id="fp-faculty" label="Faculty" emptyLabel="All faculties" value={filters.faculty_id ?? ""} onChange={(v) => setFilters((f) => ({ ...f, faculty_id: v || undefined, major_id: undefined }))} options={options(choices?.faculties)} />
+        </div>
+        <div className="w-56">
+          <ChoiceSelect id="fp-major" label="Major" emptyLabel="All majors" value={filters.major_id ?? ""} onChange={set("major_id")} options={options(choices?.majors.filter((m) => !filters.faculty_id || String(m.faculty_id) === filters.faculty_id))} />
+        </div>
+        <div className="w-32">
+          <ChoiceSelect id="fp-batch" label="Batch" emptyLabel="All batches" value={filters.batch_id ?? ""} onChange={set("batch_id")} options={options(choices?.batches)} />
         </div>
         <div className="w-40">
           <ChoiceSelect id="fp-shift" label="Shift" emptyLabel="All shifts" value={filters.shift_id ?? ""} onChange={set("shift_id")} options={options(choices?.shifts)} />
