@@ -1,7 +1,7 @@
 import { downloadFile } from "@/features/students/api";
 import { api } from "@/lib/api";
 
-export type AuditArea = "students" | "exams" | "setup" | "users" | "student-home" | "sign-ins";
+export type AuditArea = "students" | "exams" | "attendance" | "setup" | "users" | "student-home" | "sign-ins";
 
 export type AuditEvent =
   | "created"

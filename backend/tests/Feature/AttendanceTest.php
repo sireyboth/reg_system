@@ -20,6 +20,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class AttendanceTest extends TestCase
@@ -993,6 +994,66 @@ class AttendanceTest extends TestCase
         $this->getJson("/api/attendance/report-cards?student_code={$student->student_code}")->assertOk()->assertJsonCount(1, 'data.0.subjects');
     }
 
+    public function test_the_office_restores_a_deleted_class_with_its_attendance(): void
+    {
+        $student = $this->student();
+        $class = $this->createClass();
+        $this->giveMarks($class, $student, ['present']);
+        $this->actingAs($this->admin)->getJson('/api/attendance/classes/deleted')->assertOk()->assertJsonCount(0, 'data');
+        $this->putJson("/api/attendance/classes/{$class->id}/restore")->assertNotFound(); // not deleted
+        $this->deleteJson("/api/attendance/classes/{$class->id}")->assertNoContent();
+
+        $this->getJson('/api/attendance/classes/deleted')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $class->id)->assertJsonPath('data.0.deleted_by', $this->admin->name)
+            ->assertJsonPath('data.0.students_count', 1)->assertJsonPath('data.0.sessions_count', 1);
+        $this->getJson('/api/attendance/classes/deleted?search=nothing')->assertOk()->assertJsonCount(0, 'data');
+
+        $this->putJson("/api/attendance/classes/{$class->id}/restore")->assertOk();
+
+        $this->assertNotSoftDeleted($class);
+        $this->assertNull($class->refresh()->deleted_by);
+        $this->assertDatabaseHas('activity_logs', ['record_type' => 'AttendanceClass', 'record_id' => $class->id, 'event' => 'restored', 'causer_id' => $this->admin->id]);
+        $this->getJson('/api/attendance/classes/deleted')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson("/api/attendance/classes/{$class->id}")->assertOk()->assertJsonPath('data.students.0.totals.present', 1);
+        $this->getJson("/api/attendance/report-cards?student_code={$student->student_code}")->assertOk()->assertJsonCount(1, 'data.0.subjects');
+    }
+
+    public function test_restoring_a_class_that_was_made_again_warns_first(): void
+    {
+        $class = $this->createClass();
+        $this->deleteJson("/api/attendance/classes/{$class->id}")->assertNoContent();
+        // Another day and room: no clash of time, but the same students would have the subject twice.
+        $again = $this->createClass(['weekdays' => [3], 'room' => 'B1']);
+
+        $this->putJson("/api/attendance/classes/{$class->id}/restore")->assertStatus(409)
+            ->assertJsonCount(1, 'clashes')->assertJsonPath('clashes.0.type', 'same')->assertJsonPath('clashes.0.class_id', $again->id);
+        $this->assertSoftDeleted($class);
+        $this->putJson("/api/attendance/classes/{$class->id}/restore", ['allow_clash' => true])->assertOk();
+        $this->assertNotSoftDeleted($class);
+    }
+
+    public function test_only_the_office_of_the_campus_sees_and_restores_deleted_classes(): void
+    {
+        $lecturer = Lecturer::create(['code' => 'L903', 'name_en' => 'DARA', 'is_active' => true]);
+        app(LecturerAccounts::class)->create($lecturer);
+        $teacher = User::findOrFail($lecturer->refresh()->user_id);
+        $teacher->roles()->first()->permissions()->attach(Permission::where('key', 'attendance.delete')->value('id'));
+        $class = $this->createClass(['lecturer_id' => $lecturer->id]);
+        $this->deleteJson("/api/attendance/classes/{$class->id}")->assertNoContent();
+
+        $this->actingAs($teacher->refresh())->getJson('/api/attendance/classes/deleted')->assertForbidden();
+        $this->putJson("/api/attendance/classes/{$class->id}/restore")->assertForbidden();
+
+        $role = Role::create(['name' => 'Other campus office', 'slug' => 'other-campus-office']);
+        $role->permissions()->sync(Permission::whereIn('key', ['attendance.view', 'attendance.create', 'attendance.delete'])->pluck('id'));
+        $office = User::factory()->create();
+        $office->roles()->sync([$role->id]);
+        $office->campuses()->sync([Campus::create(['code' => 'AWAY', 'name_en' => 'Away'])->id]);
+        $this->actingAs($office->refresh())->getJson('/api/attendance/classes/deleted')->assertOk()->assertJsonCount(0, 'data');
+        $this->putJson("/api/attendance/classes/{$class->id}/restore")->assertNotFound();
+        $this->assertSoftDeleted($class);
+    }
+
     public function test_a_lecturer_cannot_delete_a_class_even_with_the_delete_permission(): void
     {
         $lecturer = Lecturer::create(['code' => 'L902', 'name_en' => 'DARA', 'is_active' => true]);
@@ -1003,5 +1064,55 @@ class AttendanceTest extends TestCase
 
         $this->actingAs($user->refresh())->deleteJson("/api/attendance/classes/{$class->id}")->assertForbidden();
         $this->assertNotSoftDeleted($class);
+    }
+
+    public function test_every_change_of_a_class_is_in_the_audit_log(): void
+    {
+        $lecturer = Lecturer::create(['code' => 'L904', 'name_en' => 'DARA', 'is_active' => true]);
+        $class = $this->createClass(['room' => 'A1']);
+        $url = "/api/attendance/classes/{$class->id}";
+        $this->putJson($url, $this->classPayload(['room' => 'A1', 'allow_clash' => true]))->assertOk(); // nothing changed: no line
+        $this->putJson("{$url}/lecturer", ['lecturer_id' => $lecturer->id])->assertOk();
+        $this->putJson("{$url}/disabled", ['disabled' => true])->assertOk();
+        $this->deleteJson($url)->assertNoContent();
+        $this->putJson("{$url}/restore")->assertOk();
+
+        $lines = collect($this->getJson('/api/admin/audit-logs?area=attendance')->assertOk()->json('data'))->reverse()->values();
+        $this->assertSame(['created', 'updated', 'updated', 'deleted', 'restored'], $lines->pluck('event')->all());
+        $this->assertSame([['lecturer' => null], ['lecturer' => 'DARA']], [$lines[1]['old'], $lines[1]['new']]);
+        $this->assertSame([['disabled' => false], ['disabled' => true]], [$lines[2]['old'], $lines[2]['new']]);
+        $this->assertSame([$class->subject, 'DARA', 'A1'], [$lines[3]['old']['subject'], $lines[3]['old']['lecturer'], $lines[3]['old']['room']]);
+        $this->assertSame([$this->admin->name, $class->subject], [$lines[3]['causer']['name'], $lines[3]['subject']['label']]);
+    }
+
+    public function test_the_audit_log_hides_classes_of_other_campuses(): void
+    {
+        $class = $this->createClass();
+        $this->deleteJson("/api/attendance/classes/{$class->id}")->assertNoContent();
+        $role = Role::create(['name' => 'Auditor', 'slug' => 'auditor']);
+        $role->permissions()->sync(Permission::where('key', 'audit-log.view')->pluck('id'));
+
+        foreach ([[$class->campus_id, 2], [Campus::create(['code' => 'AWAY', 'name_en' => 'Away'])->id, 0]] as [$campus, $lines]) {
+            $auditor = User::factory()->create();
+            $auditor->roles()->sync([$role->id]);
+            $auditor->campuses()->sync([$campus]);
+            $this->actingAs($auditor->refresh())->getJson('/api/admin/audit-logs?area=attendance')->assertOk()->assertJsonCount($lines, 'data');
+        }
+    }
+
+    public function test_classes_deleted_before_they_were_logged_get_their_line_once(): void
+    {
+        $class = $this->createClass();
+        $this->deleteJson("/api/attendance/classes/{$class->id}")->assertNoContent();
+        $logs = fn () => DB::table('activity_logs')->where('record_type', 'AttendanceClass')->where('event', 'deleted');
+        $logs()->delete();
+
+        $migration = require database_path('migrations/2027_01_23_090000_log_deleted_attendance_classes.php');
+        $migration->up();
+        $migration->up();
+
+        $this->assertSame(1, $logs()->count());
+        $this->assertSame($this->admin->id, (int) $logs()->value('causer_id'));
+        $this->assertSame((string) DB::table('attendance_classes')->where('id', $class->id)->value('deleted_at'), (string) $logs()->value('created_at'));
     }
 }

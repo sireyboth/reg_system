@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
+use App\Models\Attendance\AttendanceClass;
 use App\Models\Exam\ExamPeriod;
 use App\Models\Student;
 use App\Models\User;
@@ -31,6 +32,7 @@ class AuditLogController extends Controller
         'students' => ['Student', 'StudentTermRecord', 'StudentScholarship', 'StudentPreviousEducation', 'StudentTransfer', 'CampusTransfer', 'CampusTransferExport',
             'StudentRetake', 'StudentProblem', 'StudentPhoto', 'StudentCardOutput', 'StudentImport', 'StudentExport', 'IdCardExport', 'IdCardSettings'],
         'exams' => ['ExamPeriod', 'ExamCandidate', 'ExamRegistration', 'ExamRoom', 'Lecturer', 'ExamSubject'],
+        'attendance' => ['AttendanceClass', 'AttendanceRecord', 'AttendanceGrade', 'AttendanceTerm', 'AcademicEvent', 'Holiday'],
         'setup' => ['AcademicYear', 'Batch', 'Campus', 'ClassGroup', 'DegreeType', 'Faculty', 'Intake', 'LookupOption', 'Major', 'Shift'],
         'users' => ['User', 'UserAccess', 'Role', 'RolePermissions', 'AuditLog', 'AuditLogExport'],
         'student-home' => ['HomeNotice', 'HomeNoticeExport', 'OfficeInfo'],
@@ -167,15 +169,17 @@ class AuditLogController extends Controller
 
     /**
      * Log lines the signed-in user may read. A user limited to some campuses must not learn about
-     * students or exam periods of other campuses through the log, so lines filed under those are
-     * kept only when the record itself is visible to them (the models' CampusScope does the check).
+     * students, exam periods or attendance classes of other campuses through the log, so lines filed under those are
+     * kept only when the record itself is visible to them (the models' CampusScope does the check;
+     * an attendance class has none, so its campus is checked here).
      */
     private function visible(Request $request): Builder
     {
         $query = ActivityLog::query();
 
         if ($request->user()->campusIds() !== null) {
-            foreach ([Student::withTrashed(), ExamPeriod::query()] as $scoped) {
+            $classes = AttendanceClass::withTrashed()->whereIn('campus_id', $request->user()->campusIds());
+            foreach ([Student::withTrashed(), ExamPeriod::query(), $classes] as $scoped) {
                 $type = $scoped->getModel()->getMorphClass();
                 $query->where(fn (Builder $q) => $q->where('subject_type', '!=', $type)
                     ->orWhereIn('subject_id', $scoped->select($scoped->getModel()->getQualifiedKeyName())));

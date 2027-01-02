@@ -275,6 +275,9 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/attendance/summary', [AttendanceClassController::class, 'summary'])->middleware('permission:attendance.view');
     Route::get('/attendance/classes', [AttendanceClassController::class, 'index'])->middleware('permission:attendance.view');
     Route::post('/attendance/classes', [AttendanceClassController::class, 'store'])->middleware('permission:attendance.create');
+    // Before {class}, which would read "deleted" as an ID.
+    Route::get('/attendance/classes/deleted', [AttendanceClassController::class, 'deleted'])->middleware(['permission:attendance.create', 'permission:attendance.delete']);
+    Route::put('/attendance/classes/{class}/restore', [AttendanceClassController::class, 'restore'])->whereNumber('class')->middleware(['permission:attendance.create', 'permission:attendance.delete']);
     Route::get('/attendance/classes/{class}', [AttendanceClassController::class, 'show'])->middleware('permission:attendance.view');
     Route::put('/attendance/classes/{class}', [AttendanceClassController::class, 'update'])->middleware('permission:attendance.create');
     Route::put('/attendance/classes/{class}/disabled', [AttendanceClassController::class, 'setDisabled'])->middleware('permission:attendance.create');

@@ -3,23 +3,25 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CalendarDays, ClipboardCheck, ClipboardList, Plus, QrCode, TriangleExclamationPoint, Upload, Users, type IconComponent } from "@/components/icons";
+import { CalendarDays, ClipboardCheck, ClipboardList, Plus, QrCode, RotateCcw, Trash2, TriangleExclamationPoint, Upload, Users, type IconComponent } from "@/components/icons";
 import { Badge, Button, Card, ConfirmationDialog, DataTable, EmptyState, ErrorState, Pagination, SearchInput, Select, Skeleton, useToast, type DataTableColumn } from "@/components/ui";
 import { SegmentedTabs, ToneIcon, subjectTone, toneStyle, type Tone } from "@/features/exams/ui";
-import { toOptions, useLookups } from "@/features/students/shared";
+import { formatDate, toOptions, useLookups } from "@/features/students/shared";
 import { useRequest } from "@/hooks/use-request";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
 import { attendanceApi, type AttendanceClass, type AttendanceSummary } from "./api";
 import { ClassActions } from "./class-actions";
 import { ClassFormModal } from "./class-form";
+import { canDeleteClass } from "./delete-class-dialog";
 import { ImportSheetsModal } from "./import-sheets-modal";
+import { RestoreClassDialog } from "./restore-class-dialog";
 import { AttendanceShell } from "./shell";
 import { classLine, classPath, timeRange, weekdayText } from "./ui";
 
 const PAGE_SIZE = 20;
 const ALL = "all";
-type Tab = "today" | "all";
+type Tab = "today" | "all" | "deleted";
 
 const longDate = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long" });
 
@@ -42,13 +44,14 @@ export function AttendanceClassesView() {
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
   const [toggling, setToggling] = useState<AttendanceClass | null>(null);
+  const [restoring, setRestoring] = useState<AttendanceClass | null>(null);
 
   // Start on today's classes; on a day without classes (or if the totals fail) start on the full list.
   const tab: Tab = picked ?? (summary.data?.today ? "today" : "all");
   const ready = picked !== null || !!summary.data || !!summary.error;
 
   const query = { today: tab === "today" ? (1 as const) : undefined, search, campus_id: campus, batch_id: batch, shift_id: shift, page, per_page: PAGE_SIZE };
-  const { data, loading, error, refetch } = useRequest((signal) => attendanceApi.classes(query, signal), query, { enabled: ready });
+  const { data, loading, error, refetch } = useRequest((signal) => (tab === "deleted" ? attendanceApi.deletedClasses : attendanceApi.classes)(query, signal), { tab, ...query }, { enabled: ready });
   const filtered = !!(search || campus || batch || shift);
 
   const filter = (setter: (v: string) => void) => (v: string) => {
@@ -71,9 +74,13 @@ export function AttendanceClassesView() {
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full bg-(--tone)" />
             {/* The link keeps the row reachable by keyboard; stopPropagation avoids opening the class twice. */}
-            <Link href={`/attendance/classes/${c.id}`} onClick={(e) => e.stopPropagation()} className="font-semibold break-words hover:underline">
-              {c.subject}
-            </Link>
+            {c.deleted_at ? (
+              <span className="font-semibold break-words">{c.subject}</span>
+            ) : (
+              <Link href={`/attendance/classes/${c.id}`} onClick={(e) => e.stopPropagation()} className="font-semibold break-words hover:underline">
+                {c.subject}
+              </Link>
+            )}
             {c.disabled && <Badge tone="warning">Disabled</Badge>}
             {c.today_session && (
               <Badge tone={c.today_session.is_open ? "success" : "neutral"} dot>
@@ -86,6 +93,7 @@ export function AttendanceClassesView() {
           <p className="text-xs text-fg-muted md:hidden">
             {timeRange(c.start_time, c.end_time)} · {weekdayText(c.weekdays)}
           </p>
+          {c.deleted_at && <p className="text-xs text-fg-muted md:hidden">Deleted {deletedText(c)}</p>}
         </div>
       ),
     },
@@ -105,18 +113,38 @@ export function AttendanceClassesView() {
     ...(user?.is_lecturer ? [] : [{ key: "lecturer", header: "Lecturer", hideBelow: "lg", cell: (c) => c.lecturer?.name ?? <span className="text-fg-muted">No lecturer</span> } satisfies DataTableColumn<AttendanceClass>]),
     { key: "students_count", header: "Students", align: "center", hideBelow: "sm" },
     { key: "sessions_count", header: "Meetings", align: "center", hideBelow: "sm" },
+    ...(tab === "deleted"
+      ? [
+          {
+            key: "deleted_at",
+            header: "Deleted",
+            hideBelow: "md",
+            cell: (c) => (
+              <div>
+                <p>{formatDate(c.deleted_at, true)}</p>
+                {c.deleted_by && <p className="text-xs text-fg-muted">by {c.deleted_by}</p>}
+              </div>
+            ),
+          } satisfies DataTableColumn<AttendanceClass>,
+        ]
+      : []),
     {
       key: "actions",
       header: <span className="sr-only">Actions</span>,
       align: "right",
-      cell: (c) => (
-        <ClassActions
-          item={c}
-          canOpen={can("attendance.update")}
-          showOpen={tab === "today"}
-          onToggle={canAdd ? () => setToggling(c) : undefined}
-        />
-      ),
+      cell: (c) =>
+        c.deleted_at ? (
+          <Button size="sm" variant="outline" leftIcon={RotateCcw} onClick={() => setRestoring(c)}>
+            Restore
+          </Button>
+        ) : (
+          <ClassActions
+            item={c}
+            canOpen={can("attendance.update")}
+            showOpen={tab === "today"}
+            onToggle={canAdd ? () => setToggling(c) : undefined}
+          />
+        ),
     },
   ];
 
@@ -152,6 +180,7 @@ export function AttendanceClassesView() {
             items={[
               { id: "today", label: <span className="whitespace-nowrap">Today{count(summary.data?.today)}</span> },
               { id: "all", label: <span className="whitespace-nowrap">All classes{count(summary.data?.classes)}</span> },
+              ...(canDeleteClass(can) ? [{ id: "deleted" as const, label: "Deleted" }] : []),
             ]}
           />
         </div>
@@ -193,15 +222,18 @@ export function AttendanceClassesView() {
           onRetry={refetch}
           getRowId={(c) => c.id}
           rowNumberOffset={(page - 1) * PAGE_SIZE}
-          onRowClick={(c) => router.push(`/attendance/classes/${c.id}`)}
+          // A deleted class has no page until it is restored.
+          onRowClick={tab === "deleted" ? undefined : (c) => router.push(`/attendance/classes/${c.id}`)}
           empty={
           <EmptyState
             compact
-            icon={ClipboardCheck}
-            title={filtered ? "No matching classes" : tab === "today" ? "No classes today" : "No classes yet"}
+            icon={tab === "deleted" ? Trash2 : ClipboardCheck}
+            title={filtered ? "No matching classes" : tab === "deleted" ? "No deleted classes" : tab === "today" ? "No classes today" : "No classes yet"}
             description={
               filtered
                 ? "Try another search or filter."
+                : tab === "deleted"
+                  ? "A class you delete is kept here with its attendance and scores, and can be restored."
                 : tab === "today"
                   ? "No class has a lesson on this day of the week."
                   : can("attendance.create")
@@ -245,6 +277,17 @@ export function AttendanceClassesView() {
         }}
       />
 
+      {restoring && (
+        <RestoreClassDialog
+          item={restoring}
+          onClose={() => setRestoring(null)}
+          onRestored={() => {
+            summary.refetch();
+            refetch();
+          }}
+        />
+      )}
+
       {importing && (
         <ImportSheetsModal
           onClose={() => setImporting(false)}
@@ -268,6 +311,9 @@ export function AttendanceClassesView() {
     </AttendanceShell>
   );
 }
+
+/** "1 Jan 2027, 10:30 by Dara". */
+const deletedText = (c: AttendanceClass) => [formatDate(c.deleted_at, true), c.deleted_by && `by ${c.deleted_by}`].filter(Boolean).join(" ");
 
 function Totals({ data }: { data: AttendanceSummary | undefined }) {
   if (!data) {

@@ -57,6 +57,7 @@ const AREA_OPTIONS = [
   { value: ALL, label: "All areas" },
   { value: "students", label: "Students" },
   { value: "exams", label: "Examinations" },
+  { value: "attendance", label: "Attendance" },
   { value: "setup", label: "Academic Setup" },
   { value: "users", label: "Users & roles" },
   { value: "student-home", label: "Student home page" },
