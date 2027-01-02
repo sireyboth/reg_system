@@ -1,5 +1,5 @@
 import { cn } from "@/lib/cn";
-import type { Headline, SavedSummary, SummaryTable } from "./api";
+import type { Headline, SavedSummary, SummaryPage, SummaryTable } from "./api";
 
 /** The page is drawn at this width (px) and shrunk to fit one A4 landscape sheet. */
 export const SUMMARY_WIDTH = 1400;
@@ -65,8 +65,8 @@ function Figure({ figure }: { figure: Headline }) {
 }
 
 /** The summary as a sheet of paper (white in both app themes, so it shows what prints). */
-export function SummarySheet({ data }: { data: SavedSummary }) {
-  const t = data.tables;
+export function SummarySheet({ data, page }: { data: SavedSummary; page: SummaryPage }) {
+  const t = page.tables;
   const date = new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "Asia/Phnom_Penh" }).format(new Date(data.reported_at));
 
   return (
@@ -74,12 +74,12 @@ export function SummarySheet({ data }: { data: SavedSummary }) {
       <header className="text-center">
         <h2 className="text-[24px] font-extrabold uppercase leading-tight">Western University</h2>
         <p className="text-[15px] font-bold">
-          MONTHLY SUMMARY REPORT, {data.month_label} ({data.campus_label})
+          MONTHLY SUMMARY REPORT, {data.month_label} ({page.campus_label})
         </p>
         <p className="text-right text-[10px] text-[#555]">Exported {date}</p>
       </header>
       <div className="mb-3 mt-1 grid grid-cols-5 gap-2">
-        {data.headline.map((f) => (
+        {page.headline.map((f) => (
           <Figure key={f.label} figure={f} />
         ))}
       </div>

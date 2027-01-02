@@ -16,6 +16,9 @@ use Illuminate\Support\Facades\DB;
  * Built from saved months only and with the Student Report's counting (StudentReport::movements), so the two
  * reports agree. Every table is a title, column headings and rows, which the page and the Excel both print.
  *
+ * With no campus chosen there is one sheet for each campus that has students, then one for all campuses
+ * together. With a campus chosen there is only its sheet.
+ *
  *  - Current: studying this month (Unpaid included).
  *  - New / New drop: this month's movements. Graduated is not a drop here, as on the registrar's sample.
  *  - Dropped to date: everyone whose current semester has a drop status.
@@ -61,9 +64,36 @@ class ManagementSummary
             ->sortByDesc(fn (Batch $b) => [strlen((string) ($b->code ?: $b->name_en)), $b->code ?: $b->name_en])
             ->mapWithKeys(fn (Batch $b) => [$b->id => $b->code ?: $b->name_en])->all();
 
-        $view = MovedOutStudents::view($this->campusId, $this->campusIds);
+        $sheet = fn (?int $campus) => $this->sheet($campus, $campuses, $all, $last, $earlier);
+        if ($this->campusId !== null) {
+            $sheets = [$sheet($this->campusId)];
+        } else {
+            $withStudents = $all->concat($last ?? [])->pluck('campus_id')->map(fn ($id) => (int) $id)->unique()->all();
+            $sheets = array_map($sheet, array_values(array_intersect(array_keys($campuses), $withStudents)));
+            // A user of one campus has nothing to add up.
+            if (count($campuses) > 1) {
+                $sheets[] = $sheet(null);
+            }
+        }
+
+        return [
+            'month' => $target->month,
+            'month_label' => MonthlyReport::label($target->month),
+            'previous_label' => $previous->get(0) ? MonthlyReport::label($previous->get(0)->month) : null,
+            'months' => $months,
+            'campuses' => $options,
+            'reported_at' => now()->toIso8601String(),
+            'sheets' => $sheets,
+        ];
+    }
+
+    /** One page: the figures of one campus, or (null) of all the user's campuses together. */
+    private function sheet(?int $campus, array $campuses, Collection $all, ?Collection $last, ?Collection $earlier): array
+    {
+        $view = MovedOutStudents::view($campus, $this->campusIds);
         $rows = $this->withMoves($this->inView($all, $view), $last);
         $beforeRows = $last === null ? null : $this->withMoves($this->inView($last, $view), $earlier);
+        // A campus asked for on its own shows the total of all campuses under its current students.
         $everyCampus = $this->campusId !== null && count($campuses) > 1
             ? $this->withMoves($this->inView($all, $this->campusIds), $last)
             : null;
@@ -74,13 +104,7 @@ class ManagementSummary
         ];
 
         return [
-            'month' => $target->month,
-            'month_label' => MonthlyReport::label($target->month),
-            'previous_label' => $previous->get(0) ? MonthlyReport::label($previous->get(0)->month) : null,
-            'months' => $months,
-            'campuses' => $options,
-            'campus_label' => $this->campusId === null ? 'All campuses' : ($campuses[$this->campusId] ?? '—'),
-            'reported_at' => now()->toIso8601String(),
+            'campus_label' => $campus === null ? 'All campuses' : ($campuses[$campus] ?? '—'),
             'headline' => [
                 ['label' => 'Current students', 'inverse' => false, ...$compared(fn ($r) => $this->active($r)->count())],
                 ['label' => 'Paid', 'inverse' => false, ...$compared(fn ($r) => $this->active($r)->count() - $this->unpaid($r)->count())],
@@ -95,9 +119,7 @@ class ManagementSummary
                 'dropped_batch' => $this->byBatch('Dropped students to date, by batch', $this->dropped($rows), null),
                 'dropped_status' => $this->droppedByStatus($rows),
                 'statistics' => $this->statistics($rows),
-                'campuses' => $this->campusId === null && count($campuses) > 1
-                    ? $this->campusTable($campuses, $all, $last)
-                    : null,
+                'campuses' => $campus === null && count($campuses) > 1 ? $this->campusTable($campuses, $all, $last) : null,
             ],
         ];
     }

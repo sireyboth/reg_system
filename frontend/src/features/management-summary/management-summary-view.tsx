@@ -13,7 +13,7 @@ import { useAuth } from "@/providers/auth-provider";
 import { summaryApi, type SummaryFilters } from "./api";
 import { SummarySheet } from "./sheet";
 
-/** The one-page Monthly Summary Report for management: pick the month and campus, then print or export. */
+/** The Monthly Summary Report for management: pick the month and campus, then print or export. */
 export function ManagementSummaryView() {
   const { can } = useAuth();
   const toast = useToast();
@@ -30,7 +30,7 @@ export function ManagementSummaryView() {
       <PageHeader
         title="Management Summary"
         titleInTabs
-        description="One-page monthly summary for management."
+        description="Monthly summary for management: a page for each campus, then all campuses."
         actions={
           data?.month ? (
             <>
@@ -66,8 +66,12 @@ export function ManagementSummaryView() {
             <EmptyState title="No month saved yet" description="Press “Update” on the Monthly Report page first." action={<Link href="/monthly-report" className="underline">Open Monthly Report</Link>} />
           </Card>
         ) : (
-          <div className={cn("overflow-x-auto rounded-xl border border-border bg-white shadow-xs transition-opacity", loading && "opacity-60")}>
-            <SummarySheet data={data} />
+          <div className={cn("flex flex-col gap-5 transition-opacity", loading && "opacity-60")}>
+            {data.sheets.map((page) => (
+              <div key={page.campus_label} className="overflow-x-auto rounded-xl border border-border bg-white shadow-xs">
+                <SummarySheet data={data} page={page} />
+              </div>
+            ))}
           </div>
         )}
       </div>

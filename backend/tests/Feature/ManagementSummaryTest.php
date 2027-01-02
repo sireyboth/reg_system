@@ -44,8 +44,12 @@ class ManagementSummaryTest extends TestCase
         $data = $this->actingAs($admin)->getJson('/api/reports/management-summary')->assertOk()
             ->assertJsonPath('month', '2026-12')->assertJsonPath('previous_label', 'Nov 2026')->json();
 
-        $this->assertSame([3, 2, 1, 1, 1], array_column($data['headline'], 'current'));
-        $rows = fn (string $table) => collect($data['tables'][$table]['rows'])->keyBy(fn ($r) => $r['cells'][0]);
+        // One sheet for the campus with students, then all campuses together.
+        $this->assertSame(['Main', 'All campuses'], array_column($data['sheets'], 'campus_label'));
+        $this->assertSame([3, 2, 1, 1, 1], array_column($data['sheets'][1]['headline'], 'current'));
+        $this->assertNull($data['sheets'][0]['tables']['campuses']);
+        $this->assertCount(1, $this->getJson("/api/reports/management-summary?campus_id={$campus->id}")->assertOk()->json('sheets'));
+        $rows = fn (string $table) => collect($data['sheets'][0]['tables'][$table]['rows'])->keyBy(fn ($r) => $r['cells'][0]);
         $total = fn (string $table, string $row) => collect($rows($table)[$row]['cells'])->last();
         $this->assertSame(1, $total('movement_year', 'New'));
         $this->assertSame(1, $total('movement_shift', 'New drop'));
