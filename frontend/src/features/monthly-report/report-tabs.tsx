@@ -9,6 +9,7 @@ import { cn } from "@/lib/cn";
 const GROUPS = [
   [
     { href: "/monthly-report", label: "Monthly Report" },
+    { href: "/monthly-report/management", label: "Management Summary" },
     { href: "/monthly-report/summary", label: "Student Report" },
     { href: "/monthly-report/statistics", label: "Monthly Statistics" },
     { href: "/monthly-report/trends", label: "Trends" },

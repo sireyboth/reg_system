@@ -15,10 +15,11 @@ use Illuminate\Support\Facades\DB;
  * Built only from saved months (MonthlySnapshotTaker), so a signed report does not change when the main
  * list is edited later. Bachelor and Associate only, like the Monthly Report.
  *
- *  - Active / Unpaid: the current semester status, same codes as the Monthly Report.
- *  - New rows count actual students (registrar chose this 2026-12-26): active this month but not active at
- *    that campus in the month before. Each is in exactly one row: Re-enrolled, Campus move in, Transferred,
- *    Unpaid or Active. So "New total" is NOT the change in Active: students who left are not subtracted.
+ *  - Active means PAID here (2027-01-02): studying and not Unpaid. Unpaid has its own row and is not inside
+ *    Active. Semester status only, same codes as the Monthly Report.
+ *  - New rows (2027-01-02): Transferred, Re-enrolled and Campus move in students who are studying this month
+ *    and were not at that campus in the month before. "New total" is those three only; students who registered
+ *    for the first time are not in it. So it is NOT the change in Active.
  *  - Drop-out rows: students who were on last month's list without a leaving status and have one now.
  *  - Optional: students whose current semester status is Add Subject, Retake Subject or Other.
  *
@@ -28,26 +29,23 @@ class StudentReport
 {
     /** Row key => [label, kind, a rise is bad news]. Kinds: plain, sub (indented), total. */
     public const ROWS = [
-        'active' => ['Active', 'plain', false],
-        'not_unpaid' => ['Active, not unpaid', 'sub', false],
-        'unpaid' => ['Unpaid (within active)', 'plain', true],
-        'new_active' => ['New: Active this month', 'sub', false],
-        'new_unpaid' => ['New: Unpaid this month', 'sub', true],
+        'not_unpaid' => ['Active', 'plain', false],
+        'unpaid' => ['Unpaid', 'plain', true],
         'transferred' => ['Transferred', 'plain', false],
         're_enrolled' => ['Re-enrolled', 'plain', false],
         'campus_move_in' => ['Campus move in', 'plain', false],
-        'new_total' => ['New total', 'total', false],
+        'new_total' => ['New total (this month)', 'total', false],
         'campus_move_out' => ['Campus move out', 'plain', true],
         'deferred' => ['Deferred', 'plain', true],
         'dropout' => ['Dropout', 'plain', true],
         'graduated' => ['Graduated', 'plain', false],
-        'left_total' => ['Drop-out total', 'total', true],
+        'left_total' => ['New drop (this month)', 'total', true],
     ];
 
     /** Semester statuses of the "Optional (this month)" table: code => label. */
     public const OPTIONAL = ['add_subject' => 'Add Subject', 'retake_subject' => 'Retake Subject', 'other' => 'Other'];
 
-    private const NEW_ROWS = ['new_active', 'new_unpaid', 'transferred', 're_enrolled', 'campus_move_in', 'new_total'];
+    private const NEW_ROWS = ['transferred', 're_enrolled', 'campus_move_in', 'new_total'];
 
     private const LEFT_ROWS = ['campus_move_out', 'deferred', 'dropout', 'graduated', 'left_total'];
 
@@ -141,13 +139,15 @@ class StudentReport
         $rows = [];
 
         if (in_array($row->term_status, $active, true) && ! in_array($last?->term_status, $active, true)) {
-            $rows[] = match (true) {
+            $new = match (true) {
                 $row->term_status === 're_enrolled' => 're_enrolled',
                 $row->term_status === 'campus_move_in' => 'campus_move_in',
                 in_array($row->term_status, (array) $config['transferred'], true) || $row->is_transfer => 'transferred',
-                in_array($row->term_status, (array) $config['unpaid'], true) => 'new_unpaid',
-                default => 'new_active',
+                default => null, // a first registration: counted as Active or Unpaid only
             };
+            if ($new !== null) {
+                $rows[] = $new;
+            }
         }
         // Someone first seen already dropped (old history just imported) did not leave this month.
         if ($last && in_array($row->term_status, $left, true) && ! in_array($last->term_status, $left, true)) {
@@ -176,7 +176,7 @@ class StudentReport
             $campusOnly = MovedOutStudents::countedElsewhere($r, $this->campusIds);
             $cell = "{$r->campus_id}:{$r->batch_id}:".(int) $campusOnly;
             if (! isset($cells[$cell])) {
-                $values = array_fill_keys(array_keys(self::ROWS), 0);
+                $values = array_fill_keys(['active', ...array_keys(self::ROWS)], 0);
                 if ($before === null) {
                     $values = [...$values, ...array_fill_keys([...self::NEW_ROWS, ...self::LEFT_ROWS], null)];
                 }
@@ -215,7 +215,7 @@ class StudentReport
     {
         // Start from null when the month before is missing, so "unknown" is not shown as 0.
         $unknown = isset($cells[0]) && $cells[0]['values']['new_total'] === null;
-        $total = array_fill_keys(array_keys(self::ROWS), 0);
+        $total = array_fill_keys(['active', ...array_keys(self::ROWS)], 0);
         if ($unknown) {
             $total = [...$total, ...array_fill_keys([...self::NEW_ROWS, ...self::LEFT_ROWS], null)];
         }

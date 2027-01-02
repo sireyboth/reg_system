@@ -29,11 +29,11 @@ class StudentDashboard
     private const TREND = ['month' => 12, 'semester' => 6, 'year' => 5];
 
     private const FLOWS = [
-        'new_total', 'new_active', 'new_unpaid', 'transferred', 're_enrolled', 'campus_move_in',
+        'new_total', 'transferred', 're_enrolled', 'campus_move_in',
         'left_total', 'campus_move_out', 'deferred', 'dropout', 'graduated',
     ];
 
-    private const NEW_PARTS = ['new_active', 'new_unpaid', 'transferred', 're_enrolled', 'campus_move_in'];
+    private const NEW_PARTS = ['transferred', 're_enrolled', 'campus_move_in'];
 
     /** Filter and breakdown name => snapshot column. */
     private const DIMENSIONS = ['campus' => 'campus_id', 'batch' => 'batch_id', 'major' => 'major_id', 'shift' => 'shift_id'];

@@ -236,8 +236,8 @@ function IntakeTable({ section, faculties, showOlder, byCode }: { section: Secti
 }
 
 /** The printable pages, with the same filters as the screen. */
-function printHref(filters: ByYearFilters) {
-  const query = new URLSearchParams(Object.entries(filters).filter((e): e is [string, string] => Boolean(e[1]))).toString();
+function printHref(filters: ByYearFilters, layout?: "detail") {
+  const query = new URLSearchParams(Object.entries({ ...filters, layout }).filter((e): e is [string, string] => Boolean(e[1]))).toString();
   return `/monthly-report/faculty/print${query ? `?${query}` : ""}`;
 }
 
@@ -270,6 +270,9 @@ export function FacultyReportView() {
           <>
             <ButtonLink href={printHref(filters)} variant="outline" leftIcon={Printer}>
               Print report
+            </ButtonLink>
+            <ButtonLink href={printHref(filters, "detail")} variant="outline" leftIcon={Printer}>
+              Dean&apos;s detail
             </ButtonLink>
             {can("monthly-report.export") && (
               <Button leftIcon={FileSpreadsheet} loading={excel.pending} loadingText="Exporting…" disabled={!data} onClick={() => void excel.run()}>
