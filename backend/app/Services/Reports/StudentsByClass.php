@@ -2,6 +2,7 @@
 
 namespace App\Services\Reports;
 
+use App\Models\AcademicYear;
 use App\Models\Batch;
 use App\Models\Campus;
 use App\Models\ClassGroup;
@@ -54,6 +55,10 @@ class StudentsByClass
 
         return [
             'generated_at' => now()->toIso8601String(),
+            // For the printed sheet's heading and room summary.
+            'academic_year' => $this->academicYear(),
+            'detail_from_batch' => config('students.monthly_report.detail_from_batch'),
+            'batch_years' => $this->batchYears(),
             'filters' => [
                 'campuses' => $this->campuses()->ordered()->get()->map(fn (Campus $c) => ['id' => $c->id, 'label' => $c->name_en])->all(),
                 'batches' => Batch::query()->ordered()->get()->map(fn (Batch $b) => ['id' => $b->id, 'label' => $b->code ?: $b->name_en])->all(),
@@ -95,6 +100,29 @@ class StudentsByClass
     private function campuses()
     {
         return Campus::query()->when($this->campusIds !== null, fn ($q) => $q->whereIn('id', $this->campusIds));
+    }
+
+    /** "2026-2027": the academic year today falls in, else the one marked current. */
+    private function academicYear(): ?string
+    {
+        $today = now('Asia/Phnom_Penh')->toDateString();
+        $year = AcademicYear::query()->whereDate('start_date', '<=', $today)->whereDate('end_date', '>=', $today)->first()
+            ?? AcademicYear::query()->where('is_current', true)->first();
+
+        return $year ? "{$year->start_year}-{$year->end_year}" : null;
+    }
+
+    /** The study year most students of each batch are in now (re-joiners and repeaters may differ). */
+    private function batchYears(): array
+    {
+        return Student::query()
+            ->whereNotNull('batch_id')->whereNotNull('current_year_level')
+            ->selectRaw('batch_id, current_year_level, count(*) as total')
+            ->groupBy('batch_id', 'current_year_level')
+            ->toBase()->get()
+            ->sortBy('total')
+            ->mapWithKeys(fn ($r) => [$r->batch_id => (int) $r->current_year_level])
+            ->all();
     }
 
     /** Live counts per campus, batch, major, student group and shift. */

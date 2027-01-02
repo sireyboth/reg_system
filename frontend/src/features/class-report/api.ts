@@ -7,6 +7,10 @@ export type ClassRoomSlot = { campus_id: number | null; batch_id: number | null;
 /** GET /reports/students-by-class: live counts from the main list, and the rooms set for each class. */
 export type ClassReport = {
   generated_at: string;
+  academic_year: string | null;
+  detail_from_batch: string;
+  /** batch id => the study year most of its students are in. */
+  batch_years: Record<string, number>;
   filters: { campuses: { id: number; label: string }[]; batches: { id: number; label: string }[]; year_levels: number; semesters_per_year: number };
   shifts: { id: number; label: string }[];
   campuses: Record<string, string>;

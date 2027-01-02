@@ -68,7 +68,10 @@ class EnrollmentByYearTest extends TestCase
         $month = $this->getJson('/api/monthly-report')->assertOk()->json('months.0');
         $this->assertSame([2, 1, 1], [$month['values']['active'], $month['female']['active'], $month['female']['drop']]);
 
-        $classes = collect($this->getJson('/api/reports/students-by-class')->assertOk()->json('cells'));
+        $report = $this->getJson('/api/reports/students-by-class')->assertOk();
+        // The printed sheet's room summary shows the study year of each batch.
+        $report->assertJsonPath("batch_years.{$batch->id}", 1);
+        $classes = collect($report->json('cells'));
         $this->assertSame([2, 1], [$classes->sum('active'), $classes->sum('female_active')]);
 
         $table = $this->getJson('/api/reports/monthly-statistics')->assertOk()->json('tables.status');

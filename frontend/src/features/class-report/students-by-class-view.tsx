@@ -4,8 +4,8 @@ import { facultyColor } from "@/features/monthly-report/chart-colors";
 import { Female } from "@/components/female";
 import { ShiftViewTabs, type ShiftView } from "@/components/shift-view";
 import { Fragment, useMemo, useState, type CSSProperties } from "react";
-import { Building, Check, Pencil, RefreshCw } from "@/components/icons";
-import { Button, Card, EmptyState, ErrorState, IconButton, PageContainer, PageHeader, Skeleton, useToast, FilterPanel } from "@/components/ui";
+import { Building, Check, Pencil, Printer, RefreshCw } from "@/components/icons";
+import { Button, ButtonLink, Card, EmptyState, ErrorState, IconButton, PageContainer, PageHeader, Skeleton, useToast, FilterPanel } from "@/components/ui";
 import { useRequest } from "@/hooks/use-request";
 import { getErrorMessage } from "@/lib/api";
 import { cellTone, headTone, SHIFT_COLORS as SHIFT_HEAD, sheetGrid as grid } from "@/components/report-table";
@@ -13,17 +13,10 @@ import { cn } from "@/lib/cn";
 import { useAuth } from "@/providers/auth-provider";
 import { ChoiceSelect } from "@/features/students/shared";
 import { SegmentedTabs } from "@/features/exams/ui";
+import { blockRows, groupClasses, type Cell, type Row } from "./block";
 import { classReportApi, slotKey, type ClassReport, type ClassReportFilters, type ClassRoomSlot } from "./api";
 
 const nf = new Intl.NumberFormat("en-US");
-
-/** Colours that mark which rows share a class (the sheet's merged blocks). */
-const CLASS_TINTS = ["#2563eb", "#d97706", "#16a34a", "#c026d3", "#ea580c", "#0891b2", "#7c3aed", "#a16207"];
-
-type Row = { majorId: number; groupId: number | null; facultyId: number | null };
-type Cell = { active: number; unpaid: number; female_active: number; female_unpaid: number };
-/** One class in one shift: its rows (indexes into the block's rows), room and total. */
-type ClassInfo = { room: string | null; rows: number[]; total: number; female: number; tint: string | null; contiguous: boolean };
 
 /**
  * Students by class (for APDO and the registrar): each major's Active and Unpaid students per shift from
@@ -47,11 +40,16 @@ export function StudentsByClassView() {
         titleInTabs
         description="Students and rooms by major and shift."
         actions={
-          canEdit && data && data.blocks.length > 0 ? (
-            <Button variant={editing ? "primary" : "outline"} leftIcon={editing ? Check : Pencil} onClick={() => setEditing((e) => !e)}>
-              {editing ? "Done" : "Edit rooms"}
-            </Button>
-          ) : undefined
+          <>
+            <ButtonLink href={printHref(filters)} variant="outline" leftIcon={Printer}>
+              Print / PDF
+            </ButtonLink>
+            {canEdit && data && data.blocks.length > 0 && (
+              <Button variant={editing ? "primary" : "outline"} leftIcon={editing ? Check : Pencil} onClick={() => setEditing((e) => !e)}>
+                {editing ? "Done" : "Edit rooms"}
+              </Button>
+            )}
+          </>
         }
       />
 
@@ -136,6 +134,12 @@ export function StudentsByClassView() {
   );
 }
 
+/** The printable sheet, with the same filters as the screen. */
+function printHref(filters: ClassReportFilters) {
+  const query = new URLSearchParams(Object.entries(filters).filter((e): e is [string, string] => Boolean(e[1]))).toString();
+  return `/monthly-report/classes/print${query ? `?${query}` : ""}`;
+}
+
 /* One campus and batch ------------------------------------------------------------------------- */
 
 function BlockTable({ data, campusId, batchId, editing, shiftView, byCode }: { data: ClassReport; campusId: number | null; batchId: number | null; editing: boolean; shiftView: ShiftView; byCode: boolean }) {
@@ -143,31 +147,7 @@ function BlockTable({ data, campusId, batchId, editing, shiftView, byCode }: { d
   // Rooms saved from this page, layered over what the server sent, so a change shows at once.
   const [roomEdits, setRoomEdits] = useState<Map<string, string>>(new Map());
 
-  const { rows, cells } = useMemo(() => {
-    const cellMap = new Map<string, Cell>();
-    const present = new Set<string>();
-    for (const c of data.cells) {
-      if (c.campus_id !== campusId || c.batch_id !== batchId || c.major_id === null) continue;
-      present.add(`${c.major_id}|${c.class_group_id ?? ""}`);
-      if (c.shift_id === null) continue;
-      cellMap.set(`${c.major_id}|${c.class_group_id ?? ""}|${c.shift_id}`, { active: c.active, unpaid: c.unpaid, female_active: c.female_active, female_unpaid: c.female_unpaid });
-    }
-    // Faculties in their order, majors in theirs, then student group.
-    const facultyRank = new Map(data.faculties.map((f, i) => [f.id, i]));
-    const majorRank = new Map(data.majors.map((m, i) => [m.id, i]));
-    const majorOf = new Map(data.majors.map((m) => [m.id, m]));
-    const list: Row[] = [...present].map((key) => {
-      const [m, g] = key.split("|");
-      return { majorId: Number(m), groupId: g ? Number(g) : null, facultyId: majorOf.get(Number(m))?.faculty_id ?? null };
-    });
-    list.sort(
-      (a, b) =>
-        (facultyRank.get(a.facultyId ?? -1) ?? 999) - (facultyRank.get(b.facultyId ?? -1) ?? 999) ||
-        (majorRank.get(a.majorId) ?? 999) - (majorRank.get(b.majorId) ?? 999) ||
-        (data.class_groups[String(a.groupId)] ?? "").localeCompare(data.class_groups[String(b.groupId)] ?? ""),
-    );
-    return { rows: list, cells: cellMap };
-  }, [data, campusId, batchId]);
+  const { rows, cellOf } = useMemo(() => blockRows(data, campusId, batchId), [data, campusId, batchId]);
 
   const slotOf = (row: Row, shiftId: number): ClassRoomSlot => ({ campus_id: campusId, batch_id: batchId, shift_id: shiftId, major_id: row.majorId, class_group_id: row.groupId });
   const serverRooms = useMemo(() => new Map(data.rooms.map((r) => [slotKey(r), r.room])), [data.rooms]);
@@ -175,40 +155,8 @@ function BlockTable({ data, campusId, batchId, editing, shiftView, byCode }: { d
     const key = slotKey(slotOf(row, shiftId));
     return (roomEdits.has(key) ? roomEdits.get(key) : serverRooms.get(key)) || null;
   };
-  const cellOf = (row: Row, shiftId: number): Cell => cells.get(`${row.majorId}|${row.groupId ?? ""}|${shiftId}`) ?? { active: 0, unpaid: 0, female_active: 0, female_unpaid: 0 };
 
-  // Classes per shift: rows with the same room form one class; a row without a room is its own class.
-  const classes = new Map<number, ClassInfo[]>();
-  const classOfRow = new Map<string, ClassInfo>();
-  for (const s of data.shifts) {
-    const byRoom = new Map<string, ClassInfo>();
-    const list: ClassInfo[] = [];
-    rows.forEach((row, i) => {
-      const room = roomOf(row, s.id);
-      const { active, female_active } = cellOf(row, s.id);
-      if (room) {
-        const k = room.toLowerCase();
-        let info = byRoom.get(k);
-        if (!info) {
-          info = { room, rows: [], total: 0, female: 0, tint: null, contiguous: true };
-          byRoom.set(k, info);
-          list.push(info);
-        }
-        info.rows.push(i);
-        info.total += active;
-        info.female += female_active;
-      } else {
-        list.push({ room: null, rows: [i], total: active, female: female_active, tint: null, contiguous: true });
-      }
-    });
-    let tintIndex = 0;
-    for (const info of list) {
-      info.contiguous = info.rows.every((r, j) => j === 0 || r === info.rows[j - 1] + 1);
-      if (info.room) info.tint = CLASS_TINTS[tintIndex++ % CLASS_TINTS.length];
-      for (const r of info.rows) classOfRow.set(`${r}|${s.id}`, info);
-    }
-    classes.set(s.id, list);
-  }
+  const { classes, classOfRow } = groupClasses(data.shifts, rows, roomOf, cellOf);
 
   const saveRoom = async (row: Row, shiftId: number, value: string) => {
     const slot = slotOf(row, shiftId);
